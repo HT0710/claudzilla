@@ -7,9 +7,11 @@ import { join, resolve } from "node:path";
 // A search command at the start of a part, after shell keywords, VAR= settings, xargs or a path.
 const SEARCH_START = /^(\s*(do|then|else|!|\{|xargs(\s+-\S+)*|\w+=\S*)\s)*\s*(\S*\/)?(git\s+)?(grep|rg|find|fd|ag|ack)(\s|$)/;
 const RECURSIVE = /\s-\w*[rR]|\s--(dereference-)?recursive/;
+const PREFIX = /^(\s*(do|then|else|!|\{|xargs(\s+-\S+)*|\w+=\S*)\s)*\s*(\S*\/)?/;
+const SCAN_START = new RegExp(PREFIX.source + /(sed|awk|tree|git\s+ls-files)(\s|$)/.source);
 // Delegating a 1-2 search lookup cost the same and took twice as long (routing eval, 2026-11-10).
 const FREE = 2;
-const MSG = "Third search this turn with no Agent call. Delegate the lookup: Agent(subagent_type: atlas, model: haiku, effort: low) with the question and file:line quotes asked. Read of a known path, and grep inside one known file, stay allowed. When it answers, check hits by reading the cited file:line; never re-run its search. Empty or weak result: retry the agent on sonnet. When atlas is not in the agent list, use Explore instead.";
+const MSG = "Third search this turn with no Agent call. Delegate the lookup: Agent(subagent_type: atlas, model: haiku, effort: low) with the question and file:line quotes asked. Rewriting it as cat | grep, sed, awk, ls or git ls-files counts too. Never skip the lookup instead: delegate it. If you still skip it, say in the reply that it was not checked. Read of a known path, and grep inside one known file, stay allowed. When it answers, check hits by reading the cited file:line; never re-run its search. Empty or weak result: retry the agent on sonnet. When atlas is not in the agent list, use Explore instead.";
 
 // Same-length blanking keeps every index in `bare` pointing at the same character in `cmd`.
 const blank = (m) => m.replace(/[^\n]/g, "_");
@@ -36,6 +38,7 @@ try {
   let base = d.cwd ?? ".";
   const abs = (p) => resolve(base, p.replace(/^["']|["']$/g, "").replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, homedir()));
   const isFile = (p) => { try { return statSync(abs(p)).isFile(); } catch { return false; } };
+  const isPath = (p) => { try { statSync(abs(p)); return true; } catch { return false; } };
   const cmd = d.tool_input?.command ?? "";
   // Heredoc bodies, escapes, quoted text and fd redirects are data, not commands.
   const bare = cmd
@@ -47,16 +50,42 @@ try {
   let at = 0, sep = "";
   for (const m of bare.matchAll(/&&|\|\||[;|&\n()`]/g)) { segs.push([at, m.index, sep]); at = m.index + m[0].length; sep = m[0]; }
   segs.push([at, cmd.length, sep]);
+  // Word spans come from bare, so quoted words (all "_") never split into fake paths.
+  const argsOf = (a, b) => [...bare.slice(a, b).matchAll(/\S+/g)].slice(1).filter((m) => !/^_+$/.test(m[0]) && !m[0].startsWith("-") && !/^\d*[<>]/.test(m[0])).map((m) => cmd.slice(a + m.index, a + m.index + m[0].length));
+  // Named files are known paths, so reading several stays free; a glob is an unknown set of files.
+  const glob = (a, b) => argsOf(a, b).some((x) => /[*?]/.test(x));
+  const many = (a, b) => glob(a, b) || argsOf(a, b).filter(isPath).length >= 2;
   // Every search part is a non-recursive grep whose last word is one existing file: lookups in known files.
-  let anySearch = false;
+  let anySearch = false, prev = null;
   const knownFiles = segs.every(([a, b, before]) => {
     const s = bare.slice(a, b);
     const cd = /^\s*cd\s+(\S+)\s*$/.exec(cmd.slice(a, b));
     if (cd) base = abs(cd[1]);
+    const upstream = prev; prev = [a, b];
+    const piped = before === "|";
+    if (piped && upstream && /^\s*(grep|rg|awk|sed)\s/.test(s)) {
+      const us = bare.slice(...upstream).replace(PREFIX, "");
+      // grep -v drops lines and looks for nothing; awk or sed after a listing picks fields, not files.
+      const finder = /^\s*(grep|rg)\s/.test(s) && !/\s-\w*v/.test(s);
+      const lists = /^(git\s+ls-files|tree)\b/.test(us) || /^ls\b/.test(us) && (/\s-\w*R|\s--recursive/.test(us) || many(...upstream));
+      if (finder && lists || /^(cat|head|tail)\b/.test(us) && glob(...upstream) && (finder || /^\s*(awk|sed)\s/.test(s))) { anySearch = true; return false; }
+    }
+    if (!piped && SCAN_START.test(s)) {
+      const us = s.replace(PREFIX, "");
+      if (/^tree\b/.test(us)) { anySearch = true; return false; }
+      // A plain listing is an overview like ls; a glob, quoted or not, makes it a file search.
+      if (/^git\s+ls-files\b/.test(us)) {
+        if (/[*?]/.test(cmd.slice(a, b))) { anySearch = true; return false; }
+        return true;
+      }
+      if (/\s-i/.test(us)) return true;
+      if (glob(a, b)) { anySearch = true; return false; }
+      return true;
+    }
     if (!SEARCH_START.test(s)) return true;
     const plainGrep = /^\s*grep\s/.test(s) && !RECURSIVE.test(s);
     // A grep fed by a pipe filters that output; it searches no files.
-    if (plainGrep && before === "|") return true;
+    if (plainGrep && piped) return true;
     anySearch = true;
     const words = cmd.slice(a, b).replace(/\s\d*>>?\s*\S+/g, "").trim().split(/\s+/);
     return plainGrep && isFile(words.pop());

@@ -92,6 +92,37 @@ check "message: names the Explore fallback" msg_explore
 nolog() { on; third >/dev/null; [ -z "$(find "$TMP/cfg" -name 'delegate-nudge-denies.log')" ]; }
 check "no deny log" nolog
 
+# Rewrites of a search over a glob or several folders count; reads of named files and command-output filters stay free.
+mkdir -p "$TMP/w/a" "$TMP/w/b"; : >"$TMP/w/a/1.yml"; : >"$TMP/w/a/2.yml"; : >"$TMP/w/b/3.yml"
+W="$TMP/w"
+dn() { warm; denied "$(CWD="$W" bash_ev "$1")"; }
+check_eq "cat glob | grep denied" yes "$(dn 'cat a/*.yml | grep x')"
+check_eq "sed over a glob denied" yes "$(dn "sed -n '/x/p' a/*.yml")"
+check_eq "awk over a glob denied" yes "$(dn "awk '/x/' a/*.yml")"
+check_eq "git ls-files | grep denied" yes "$(dn 'git ls-files | grep x')"
+check_eq "git ls-files with a quoted glob denied" yes "$(dn "git ls-files '*.sh'")"
+check_eq "ls two dirs | grep denied" yes "$(dn 'ls a b | grep x')"
+check_eq "ls -R | grep denied" yes "$(dn 'ls -R a | grep x')"
+check_eq "tree denied" yes "$(dn 'tree')"
+check_eq "head of a glob | grep denied" yes "$(dn 'head -5 a/*.yml | grep x')"
+check_eq "cat one file | grep allowed" no "$(dn 'cat a/1.yml | grep x')"
+check_eq "git diff | grep allowed" no "$(dn 'git diff | grep x')"
+check_eq "sed on one file allowed" no "$(dn 'sed -n 1,5p a/1.yml')"
+check_eq "sed -i on two files allowed" no "$(dn "sed -i 's/a/b/' a/1.yml a/2.yml")"
+check_eq "awk on one file allowed" no "$(dn "awk '/x/' a/1.yml")"
+check_eq "awk on two named files allowed" no "$(dn "awk '/x/' a/1.yml a/2.yml")"
+check_eq "cat of named files | grep -v allowed" no "$(dn "cat a/1.yml a/2.yml b/3.yml | grep -v '^---'")"
+check_eq "git ls-files | head allowed" no "$(dn 'git ls-files | head -50')"
+check_eq "ls of a glob | awk fields allowed" no "$(dn "ls -l a/*.yml | awk '{print \$5}'")"
+check_eq "glob | grep -v allowed" no "$(dn 'cat a/*.yml | grep -v x')"
+check_eq "cat glob | sed -n pattern denied" yes "$(dn "cat a/*.yml | sed -n '/x/p'")"
+check_eq "ls one dir | grep allowed" no "$(dn 'ls /tmp | grep x')"
+check_eq "ls -lrt one dir | grep allowed" no "$(dn 'ls -lrt a | grep x')"
+check_eq "git ls-files --error-unmatch one file allowed" no "$(dn 'git ls-files --error-unmatch a/1.yml')"
+check_eq "grep with a quoted space in one file allowed" no "$(dn 'grep -n "a b" a/1.yml')"
+msg_skip() { on; [[ "$(third)" == *"Never skip the lookup"* ]]; }
+check "message: says never skip the lookup" msg_skip
+
 bigdrain() {
   local big="$TMP/big.json"
   off
