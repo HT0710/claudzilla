@@ -1025,6 +1025,25 @@ test('Show in folder runs the reveal script with the path and its encoded file U
   expect(await pathText(ui)).toBe('opened src/a b,c.ts')
 })
 
+test('at the working folder, the opened notices name it while Copy path still copies .', async ($, on) => {
+  const copied: string[] = []
+  on('ui.copy', (_, e) => (copied.push(e.text), { value: { isCopied: true } }) as any)
+  const ui = await explorerRoot($, on, { '/repo': [{ name: 'src', kind: 'dir' }] })
+  open({ path: '/repo', kind: 'folder' })
+  await ui.redraw()
+  for (const key of ['open-editor', 'show-folder']) {
+    await ui.press({ key: 'menu' })
+    await ui.press({ key })
+    await ui.redraw()
+    expect(await pathText(ui)).toBe('opened repo')
+  }
+  await ui.press({ key: 'menu' })
+  await ui.press({ key: 'copy-path' })
+  await ui.redraw()
+  expect(await pathText(ui)).toBe('copied .')
+  expect(copied).toEqual(['.'])
+})
+
 test('Show in folder says it failed when the launch fails', async ($, on) => {
   const ui = await explorer($, on, { path: '/repo/src/a.ts' }, lines(3))
   launch.exit = 1
