@@ -1078,7 +1078,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   } else if (loaded?.unreadable) {
     body = [emptyNote(ctx.el, codeRows, "Can't show this file", <Text color={HUD.faint}>{loaded.missing ? 'It no longer exists.' : 'It is binary, unreadable or over 4 MiB.'}</Text>)]
   } else if (loaded && viewMd) {
-    if (state.mdCache?.of !== loaded || state.mdCache.width !== C) state.mdCache = { of: loaded, width: C, ...mdLayout(lines.join('\n'), C - 1) }
+    if (state.mdCache?.of !== loaded || state.mdCache.width !== C + G) state.mdCache = { of: loaded, width: C + G, ...mdLayout(lines.join('\n'), C + G - 1) }
     const mdr = state.mdCache.rows
     state.remapTop = false
     if (state.keepLine !== undefined) state.top = mdTopFor(state.mdCache.lines, state.keepLine)
