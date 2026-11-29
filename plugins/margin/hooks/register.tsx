@@ -341,9 +341,17 @@ const PROMPTS_ARE = 'These are the prompts a user sent in one coding-assistant c
 const SESSION_LINE =
   'Reply with one line starting "> ": what the whole session is about, high level, in one short sentence of at most 15 words, with no file names, branches, PR numbers or step details,'
 const IN_LANGUAGE = 'Write them in the language the user writes in.'
+// Told only what a topic is not, the model made topics of asks about how to run the chat:
+// 6 of 43 first-read topics over 6 past chats, 0 of 29 with this (replayed once each).
+const TOPIC_IS = [
+  'A topic is a piece of work, named by what it produces or settles, such as a feature, a fix, a doc or a decision.',
+  'Asks that only steer how the assistant runs this chat, such as which model or subagents, reply style, review, tests, commit or push,',
+  'belong to the topic they serve and never make a topic of their own; nor do one-off questions or tool checks.',
+].join(' ')
 const OVERVIEW_ASK = [
   PROMPTS_ARE,
   'Group them into topics: the pieces of work the chat covered, oldest first, the newest work last.',
+  TOPIC_IS,
   SESSION_LINE,
   'then only the topics, one per line, each starting "- ", at most 8 words.',
   IN_LANGUAGE,
@@ -359,7 +367,7 @@ const LATEST_ASK = [
   IN_LANGUAGE,
 ].join(' ')
 const OVERVIEW_KEEP = [
-  'Topics are pieces of work, not one-off questions or tool checks.',
+  TOPIC_IS,
   'Current topics, shown to the user, oldest first; all but the last stay as they are:',
 ].join(' ')
 // Written fresh, the summary was reworded every read; sent back, it held until the work changed (replayed over past chats).
@@ -373,7 +381,6 @@ const OVERVIEW_TOKENS = 2000
 // Exact counts: told only "at the limit", Opus sent 32 topics back unchanged.
 const overviewMerge = (count: number) =>
   [
-    'Topics are pieces of work, not one-off questions or tool checks.',
     `There are ${count} current topics, shown to the user; the reply must have at most ${MERGE_TO} lines,`,
     'so combine the most closely related topics into fewer lines, keep the newest few lines word for word, in order,',
     'and reword the last to fit the newest prompts or add a new last topic when they start a different piece of work:',
