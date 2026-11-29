@@ -1152,4 +1152,4 @@ When the last thread held, the tamer walked through the shop one more time. Ther
 
 "Good," said the tamer, and the chapter was bound.
 
-Rumours already ride ahead of the next one: a room for settings, and a margin tab where the tamer can keep notes of their own.
+Rumours already ride ahead of the next one: a room for settings, and a tab that counts what each session spends.
