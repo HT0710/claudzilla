@@ -718,19 +718,24 @@ export const register: Register = on => {
   const queued = new Map<string, number>()
   // A queued prompt is in the turn once a main request goes out after its submit; until then its row waits below the chat.
   let steps = 0
+  // Each queued prompt whose chat row drew: that row, and the steps count at its submit.
+  const delivered = new Map<string, { at: number; row: string }>()
   let running = false
   // A prompt sent while idle starts its own turn, whose first step can land before its row draws.
   let idle: string | undefined
   on('prompt.submit', async ($, e, next) => {
-    if (e.turnId) queued.set(e.text, steps)
-    else idle = e.text
+    if (e.turnId) {
+      queued.set(e.text, steps)
+      // Rows drawn just before their submit landed are previews too: the last row goes back past them.
+      while (lastRow && waiting(lastRow)) lastRow = displaced.get(lastRow)
+    } else idle = e.text
     t.turn()
     void t.flush(traceIo($))
     return next(e)
   })
 
   on('turn.complete', async ($, e, next) => {
-    if (e.agentId === undefined) { queued.clear(); running = false }
+    if (e.agentId === undefined) { queued.clear(); delivered.clear(); running = false }
     return next(e)
   })
 
@@ -738,7 +743,7 @@ export const register: Register = on => {
     // A /clear or resume goes on under a new session id, which needs its own cols file.
     wroteColumns = 0
     transcriptPath = ''
-    for (const rows of [runs, done, placed, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queued, queuedRows, displaced, rowBefore, callIds, seeking]) rows.clear()
+    for (const rows of [runs, done, placed, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queued, delivered, queuedRows, displaced, rowBefore, callIds, seeking]) rows.clear()
     running = false
     idle = undefined
     redrawAll = () => {}
@@ -769,7 +774,7 @@ export const register: Register = on => {
   // The row each queued prompt row took the join over from: rows drawn while that prompt waits belong to it.
   const displaced = new Map<string, string | undefined>()
   // shortcut: a prompt pulled back into the composer counts as sent at the next request; needs a queue-removal event to drop it.
-  const waiting = (id: string) => queuedRows.has(id) && queued.get(prompts.get(id)!) === steps
+  const waiting = (id: string) => queuedRows.has(id) && queued.get(prompts.get(id)!) === steps && delivered.get(prompts.get(id)!)?.row !== id
   const promptBefore = new Map<string, string>()
   // Only composer prompts expand images and attachments; plugin prompts may quote them.
   const promptImages = new Map<string, number>()
@@ -1363,7 +1368,15 @@ export const register: Register = on => {
     // A finished row of a call a run already holds stays in that run: as a run of its own it would cut the next live row off.
     if (e.component === 'ToolUse' && runs.has(e.requestId)) return
     const origin = e.component === 'UserMessage' ? e.props.origin : undefined
-    // The engine re-keys a queued prompt's row as it moves into the chat: the new key takes the old one's place.
+    // A waiting prompt draws as preview rows below the chat; its chat row draws once a request takes it. Only that first
+    // row after the request is its card: the previews, and any later row with its text, are gone from the chat.
+    const queuedAt = origin?.kind === 'composer' && e.props.text !== idle ? queued.get(e.props.text) : undefined
+    if (queuedAt !== undefined) {
+      // shortcut: of two prompts with one text delivered in one batch, only the first row is a card; needs the engine's queue id.
+      if (queuedAt === steps || delivered.get(e.props.text)?.at === queuedAt) return
+      delivered.set(e.props.text, { at: queuedAt, row: e.requestId })
+    }
+    // A row with the text of the prompt in the last row is that prompt drawn again under a new key: it takes the old one's place.
     // shortcut: a prompt queued with the same text as the turn's own prompt, before any row, takes its join; needs the engine's queue id to tell apart.
     if (origin?.kind === 'composer' && lastRow && prompts.get(lastRow) === e.props.text) {
       prompts.set(e.requestId, e.props.text)

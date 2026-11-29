@@ -4279,11 +4279,14 @@ test('a prompt queued after the turn joined its rail takes ╭ for the rows belo
   const card = await prompt($, 'hi')
   await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
   await $.prompt.submit({ text: 'oke', turnId: 't1' } as any)
-  const q = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'q1',
+  const preview = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'q1',
     props: { text: 'oke', origin: { kind: 'composer' } }, viewport: { columns: 80, rows: 20, isFullscreen: true } })
   await step()
+  const q = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'q2',
+    props: { text: 'oke', origin: { kind: 'composer' } }, viewport: { columns: 80, rows: 20, isFullscreen: true } })
   await mountRow($, 'Read', 'y', {}, '/p/b.txt', 'r2')
   expect(await ruleOf(card)).toBe('╭')
+  expect(await ruleOf(preview)).toBe('╌')
   expect(await ruleOf(q)).toBe('╭')
 })
 
@@ -4346,7 +4349,7 @@ test('a row after a group that swallowed a lone ToolSearch row and a folded row 
   expect(await textOf(later, 'r1')).toContain('Read')
 })
 
-test('a queued prompt the engine re-keys twice takes ╭ on its last key', async ($, on) => {
+test('a prompt drawn before and after its submit takes ╭ on its chat row', async ($, on) => {
   native(on)
   nativePrompt(on)
   on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
@@ -4356,14 +4359,15 @@ test('a queued prompt the engine re-keys twice takes ╭ on its last key', async
   await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
   const view = { columns: 80, rows: 20, isFullscreen: true }
   const mount = (requestId: string) => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId, props: { text: 'oke', origin: { kind: 'composer' } }, viewport: view })
-  // Drawn once before its submit lands in `queued`, then twice more under new keys.
+  // Drawn once before its submit lands in `queued`, twice more as previews, then as its chat row once delivered.
   await mount('q1')
   await $.prompt.submit({ text: 'oke', turnId: 't1' } as any)
   await mount('q2')
-  const q3 = await mount('q3')
+  await mount('q3')
   await step()
+  const q4 = await mount('q4')
   await mountRow($, 'Read', 'y', {}, '/p/b.txt', 'r2')
-  expect(await ruleOf(q3)).toBe('╭')
+  expect(await ruleOf(q4)).toBe('╭')
 })
 
 test('of two prompts queued in a row, only the later one takes ╭', async ($, on) => {
@@ -4376,9 +4380,12 @@ test('of two prompts queued in a row, only the later one takes ╭', async ($, o
   await $.prompt.submit({ text: 'oke', turnId: 't1' } as any)
   await $.prompt.submit({ text: 'also', turnId: 't1' } as any)
   const view = { columns: 80, rows: 20, isFullscreen: true }
-  const q1 = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'q1', props: { text: 'oke', origin: { kind: 'composer' } }, viewport: view })
-  const q2 = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'q2', props: { text: 'also', origin: { kind: 'composer' } }, viewport: view })
+  const mount = (requestId: string, text: string) => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId, props: { text, origin: { kind: 'composer' } }, viewport: view })
+  await mount('w1', 'oke')
+  await mount('w2', 'also')
   await step()
+  const q1 = await mount('q1', 'oke')
+  const q2 = await mount('q2', 'also')
   await mountRow($, 'Read', 'y', {}, '/p/b.txt', 'r2')
   expect(await ruleOf(q1)).toBe('╌')
   expect(await ruleOf(q2)).toBe('╭')
@@ -4398,14 +4405,110 @@ test('a prompt queued after a delivered one leaves ╭ to the delivered card', a
   await mount('a1', 'oke')
   await $.prompt.submit({ text: 'oke', turnId: 't1' } as any)
   await mount('a2', 'oke')
-  const delivered = await mount('a3', 'oke')
   await step()
+  const delivered = await mount('a3', 'oke')
   await mount('b1', 'also')
   await $.prompt.submit({ text: 'also', turnId: 't1' } as any)
   const waiting = await mount('b2', 'also')
   await mountRow($, 'Read', 'y', {}, '/p/b.txt', 'r2')
   expect(await ruleOf(delivered)).toBe('╭')
   expect(await ruleOf(waiting)).toBe('╌')
+})
+
+// A waiting prompt draws as preview rows under new keys; at delivery the request goes out first, then the batch draws its chat row.
+const queuedRow = ($: any, requestId: string, text = 'oke') => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId,
+  props: { text, origin: { kind: 'composer' } }, viewport: VIEW })
+
+test("a notification delivered with a queued prompt joins none of its previews: they keep ╌, the chat row takes ╭", async ($, on) => {
+  finished(on)
+  on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
+  const step = mainSteps($, on)
+  await prompt($, 'hi')
+  await step()
+  await mountRow($, 'Agent', launched, { input: { description: 'Slow task', prompt: 'p' } }, '/p/a.txt', 'a1')
+  await $.prompt.submit({ text: 'oke', turnId: 't1' } as any)
+  const previews = [await queuedRow($, 'q1'), await queuedRow($, 'q2')]
+  await step()
+  await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'n1',
+    props: { text: 'n', origin: { kind: 'task-notification' }, isExpanded: false, task: { toolUseId: 'a1', status: 'completed' } }, viewport: VIEW })
+  const card = await queuedRow($, 'd1')
+  await mountRow($, 'Read', 'y', {}, '/p/b.txt', 'r2')
+  for (const preview of previews) expect(await ruleOf(preview)).toBe('╌')
+  expect(await ruleOf(card)).toBe('╭')
+})
+
+test('a preview drawn before its submit lands keeps ╌ when a notification is delivered with its prompt', async ($, on) => {
+  finished(on)
+  on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
+  const step = mainSteps($, on)
+  await prompt($, 'hi')
+  await step()
+  await mountRow($, 'Agent', launched, { input: { description: 'Slow task', prompt: 'p' } }, '/p/a.txt', 'a1')
+  const preview = await queuedRow($, 'q1')
+  await $.prompt.submit({ text: 'oke', turnId: 't1' } as any)
+  await queuedRow($, 'q2')
+  await step()
+  await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'n1',
+    props: { text: 'n', origin: { kind: 'task-notification' }, isExpanded: false, task: { toolUseId: 'a1', status: 'completed' } }, viewport: VIEW })
+  const card = await queuedRow($, 'd1')
+  await mountRow($, 'Read', 'y', {}, '/p/b.txt', 'r2')
+  expect(await ruleOf(preview)).toBe('╌')
+  expect(await ruleOf(card)).toBe('╭')
+})
+
+test('two previews drawn before their submits land keep ╌ when a notification is delivered with their prompts', async ($, on) => {
+  finished(on)
+  on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
+  const step = mainSteps($, on)
+  await prompt($, 'hi')
+  await step()
+  await mountRow($, 'Agent', launched, { input: { description: 'Slow task', prompt: 'p' } }, '/p/a.txt', 'a1')
+  const previews = [await queuedRow($, 'w1', 'oke'), await queuedRow($, 'w2', 'also')]
+  await $.prompt.submit({ text: 'oke', turnId: 't1' } as any)
+  await $.prompt.submit({ text: 'also', turnId: 't1' } as any)
+  await step()
+  await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'n1',
+    props: { text: 'n', origin: { kind: 'task-notification' }, isExpanded: false, task: { toolUseId: 'a1', status: 'completed' } }, viewport: VIEW })
+  await queuedRow($, 'd1', 'oke')
+  await queuedRow($, 'd2', 'also')
+  await mountRow($, 'Read', 'y', {}, '/p/b.txt', 'r2')
+  for (const preview of previews) expect(await ruleOf(preview)).toBe('╌')
+})
+
+test("a prompt queued again with a delivered one's text leaves ╭ to the delivered card", async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
+  const step = mainSteps($, on)
+  await prompt($, 'hi')
+  await step()
+  await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  await $.prompt.submit({ text: 'oke', turnId: 't1' } as any)
+  await queuedRow($, 'q1')
+  await step()
+  const card = await queuedRow($, 'd1')
+  await $.prompt.submit({ text: 'oke', turnId: 't1' } as any)
+  await mountRow($, 'Read', 'y', {}, '/p/b.txt', 'r2')
+  expect(await ruleOf(card)).toBe('╭')
+})
+
+test("a row with a delivered prompt's text drawn after its chat row takes no join", async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
+  const step = mainSteps($, on)
+  await prompt($, 'hi')
+  await step()
+  await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  await $.prompt.submit({ text: 'oke', turnId: 't1' } as any)
+  await queuedRow($, 'q1')
+  await queuedRow($, 'q2')
+  await step()
+  const card = await queuedRow($, 'd1')
+  const later = await queuedRow($, 'd2')
+  await mountRow($, 'Read', 'y', {}, '/p/b.txt', 'r2')
+  expect(await ruleOf(card)).toBe('╭')
+  expect(await ruleOf(later)).toBe('╌')
 })
 
 test('a prompt queued during the last reply takes ╭ when it starts the next turn under a new key', async ($, on) => {
