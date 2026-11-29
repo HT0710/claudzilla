@@ -260,3 +260,74 @@ test('flipping the view keeps the top source line', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: 'item 100' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'Title' })).toBeUndefined()
 })
+
+const wide = '| # | item | note |\n|---|---|---|\n| 1 | ' + 'x'.repeat(60) + ' | ' + 'y'.repeat(60) + ' |'
+const tableWheel = ($: any, by: number) => $.ui.scroll({ component: 'Pane', requestId: 'margin', offset: 0, by, bodyRows: 19, contentRows: 19, origin: { kind: 'person' }, pointer: { column: 0, row: 8 } })
+
+test('a table too wide for the pane gets its own bar, keyed by its first source line', async ($, on) => {
+  const ui = await explorer($, on, { path: '/repo/a.md' }, wide)
+  const bar = (await ui.find({ key: 'explorer:tbar:0' }))?.props.props
+  expect(bar?.total).toBe(58)
+  expect(bar?.shown).toBe(32)
+  expect(bar?.top).toBe(0)
+})
+
+test('a wheel step on a table bar moves its columns 4 and keeps the first column', async ($, on) => {
+  const ui = await explorer($, on, { path: '/repo/a.md' }, wide)
+  await tableWheel($, 1)
+  await ui.redraw()
+  expect((await ui.find({ key: 'explorer:tbar:0' }))?.props.props.top).toBe(4)
+  expect(await ui.find({ type: 'Text', text: '#' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'item' })).toBeUndefined()
+})
+
+test('two wheel steps on a table bar before a redraw add up', async ($, on) => {
+  const ui = await explorer($, on, { path: '/repo/a.md' }, wide)
+  await tableWheel($, 1)
+  await tableWheel($, 1)
+  await ui.redraw()
+  expect((await ui.find({ key: 'explorer:tbar:0' }))?.props.props.top).toBe(8)
+})
+
+test('a drag on a table bar posts its top', async ($, on) => {
+  const ui = await explorer($, on, { path: '/repo/a.md' }, wide)
+  await ui.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: 'explorer:tbar:0' })
+  await ui.pointer({ type: 'move', x: 4, y: 0, button: 'left', in: 'explorer:tbar:0' })
+  await ui.pointer({ type: 'up', x: 4, y: 0, button: 'left', in: 'explorer:tbar:0' })
+  await ui.redraw()
+  expect((await ui.find({ key: 'explorer:tbar:0' }))?.props.props.top).toBe(7)
+})
+
+test('a wheel over a table body row moves the file, and the bar leaves the window', async ($, on) => {
+  const long = wide + '\n\n' + Array.from({ length: 60 }, (_, i) => `- item ${i}`).join('\n')
+  const ui = await explorer($, on, { path: '/repo/a.md' }, long)
+  expect(await ui.find({ key: 'explorer:tbar:0' })).toBeDefined()
+  // Pane row 7 is body row 6, a table body line, so the file zone takes the wheel.
+  await $.ui.scroll({ component: 'Pane', requestId: 'margin', offset: 0, by: 10, bodyRows: 19, contentRows: 19, origin: { kind: 'person' }, pointer: { column: 0, row: 7 } })
+  await ui.redraw()
+  expect(await ui.find({ key: 'explorer:tbar:0' })).toBeUndefined()
+})
+
+test('a table that fits the pane draws no bar', async ($, on) => {
+  const ui = await explorer($, on, { path: '/repo/a.md' }, '| a | b |\n|---|---|\n| 1 | 2 |')
+  expect(await ui.find({ key: 'explorer:tbar:0' })).toBeUndefined()
+})
+
+test('a reload puts a table bar back to its start', async ($, on) => {
+  hostOk(on)
+  const ui = await explorer($, on, { path: '/repo/a.md' }, wide)
+  await tableWheel($, 1)
+  await ui.redraw()
+  disk.set('/repo/a.md', { text: wide.replace('| 1 |', '| 2 |'), mtimeMs: 2 })
+  await $.tool.call({ tool: 'Bash', command: 'sed -i s/1/2/ a.md' } as any)
+  await ui.redraw()
+  expect((await ui.find({ key: 'explorer:tbar:0' }))?.props.props.top).toBe(0)
+})
+
+test('two tables keep separate offsets', async ($, on) => {
+  const ui = await explorer($, on, { path: '/repo/a.md' }, wide + '\n\n' + wide)
+  await tableWheel($, 1)
+  await ui.redraw()
+  expect((await ui.find({ key: 'explorer:tbar:0' }))?.props.props.top).toBe(4)
+  expect((await ui.find({ key: 'explorer:tbar:4' }))?.props.props.top).toBe(0)
+})
