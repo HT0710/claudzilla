@@ -159,7 +159,7 @@ gif() {
   for step in 1 2 4; do
     rate=$(python3 -I -c "print(2 * $speed / $step)")
     ffmpeg -v error -y -framerate "$rate" -pattern_type glob -i "$dir/*.png" -loop 0 \
-      -vf "select='not(mod(n\,$step))',setpts=N/($rate*TB),crop=$c,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=none" \
+      -vf "select='not(mod(n\,$step))',setpts=N/($rate*TB),crop=$c,split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=none" \
       -r "$rate" "$out" || return 1
     [ "$(wc -c < "$out")" -le "$GIF_MAX" ] && return 0
   done
