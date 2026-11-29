@@ -1457,7 +1457,7 @@ export const register: Register = (on, options) => {
   // A divider, dragged or clicked: the render clamps a divider to keep 1 row on either side.
   on('ui.message', async ($, e, next) => {
     // A press in a Client or scroll bar is a press in the pane: an empty field closes, the act still runs.
-    if (e.requestId === PANE && typeof e.element === 'string' && (e.element === 'explorer:gutter' || e.element === 'explorer:vbar' || e.element === 'explorer:hbar' || (e.element.startsWith('row:') && (e.data as { press?: boolean } | undefined)?.press))) {
+    if (e.requestId === PANE && typeof e.element === 'string' && (e.element === 'explorer:gutter' || e.element === 'explorer:vbar' || e.element === 'explorer:hbar' || e.element.startsWith('explorer:tbar:') || (e.element.startsWith('row:') && (e.data as { press?: boolean } | undefined)?.press))) {
       await closeEmptyField($, e).catch(() => undefined)
       await unpinMenu($).catch(() => undefined)
     }
