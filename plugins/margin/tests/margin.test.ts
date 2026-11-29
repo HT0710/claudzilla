@@ -3717,6 +3717,21 @@ test('TOPICS reads a prompt that starts with a path, not a command', async ($, o
   expect(asks[0]!.prompt).not.toContain('/compact')
 })
 
+test('TOPICS reads a slash command that carries an ask, and re-reads on its submit', async ($, on) => {
+  const { ui, clock, asks } = await overviewPane($, on, undefined, ['/blueprint add CSV export', '/compact'])
+  await ui.press({ key: 'Overview' })
+  await clock.settle()
+  expect(asks[0]!.prompt).toContain('- /blueprint add CSV export')
+  expect(asks[0]!.prompt).not.toContain('/compact')
+  await $.prompt.submit({ text: '/blueprint add a dark theme', wait: false, origin: { kind: 'composer' }, command: { name: 'blueprint', args: 'add a dark theme' } } as any)
+  await clock.settle()
+  expect(asks).toHaveLength(2)
+  // /resume moves to another chat: a read on its submit would find the old one.
+  await $.prompt.submit({ text: '/resume other', wait: false, origin: { kind: 'composer' }, command: { name: 'resume', args: 'other' } } as any)
+  await clock.settle()
+  expect(asks).toHaveLength(2)
+})
+
 // A mod's prompt sent as the user (primer's handoff) lands in the chat file only, not in the history file.
 test('TOPICS reads a prompt a mod sent as the user from the chat file', async ($, on) => {
   const handoff = `# Handoff from chat-0\n\nWritten 2026-11-16. Its transcript: ${'x'.repeat(300)}\n\n## Where we were\n\nWatch CI on PR #321\n\n${'y'.repeat(4000)}\n\n## User's ask\n\nadd a dark theme`
