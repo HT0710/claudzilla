@@ -43,7 +43,7 @@ const GATE = ["deny", "remind", "off"];
 const HOLD = ["ask", ...GATE];
 const LEVELS = {
   pushVerify: GATE, prSkill: GATE, forcePush: HOLD, discard: HOLD, mainCommit: GATE,
-  commitSubject: GATE, sessionLink: GATE, envStaged: GATE, worktreePath: GATE,
+  commitSubject: GATE, sessionLink: GATE, envStaged: GATE, worktreePath: GATE, quoteGlob: GATE,
   debugTrigger: ["remind", "off"], reviewTrigger: ["remind", "off"], debugGate: ["remind", "off"], commitBody: ["remind", "off"], releaseSync: ["off", "remind"],
   specExclude: ["on", "off"],
   doneClaim: ["now", "flag", "off"], tldr: ["flag", "off"], nextLabel: ["flag", "off"], emoji: ["flag", "off"], brInTable: ["flag", "off"], boxAlign: ["flag", "off"], tableWidth: ["flag", "off"],
@@ -414,6 +414,7 @@ const WHY = {
   sessionLink: "No Claude session link (git.md:63).",
   envStaged: "`.env` staged; unstage it (git.md:21).",
   worktreePath: "Worktree goes at ../<repo>-<slug> (git.md:27).",
+  quoteGlob: "zsh expands * before grep runs and stops with \"no matches found\". Quote it: --include='*.ts'",
   releaseSync: "If this merge lands on main, rebase the open release branch onto main and push it with --force-with-lease, after the user's ok.",
 };
 // The permission prompt's first line at level ask; what the command loses follows.
@@ -816,8 +817,26 @@ function readOnly(t, cwd) {
   const { sub, a } = gitParse(t, cwd);
   return READ_GIT.has(sub) || (sub === "stash" && ["list", "show"].includes(a[0]));
 }
+// zsh stops on an unmatched glob in `--include=*.ts`; bash passes it through. Returns the first such unquoted word.
+function zshGlobFlag(cmd) {
+  if (!/zsh$/.test(process.env.CLAUDE_CODE_SHELL || process.env.SHELL || "")) return;
+  const text = cmd.replace(new RegExp(HEREDOC_RE.source, "g"), "<<$1$2");
+  let q = null, word = "", glob = false;
+  const end = () => { const w = word, g = glob; word = ""; glob = false; return g && /^--(?:include|exclude|exclude-dir)=/.test(w) ? w : undefined; };
+  for (let i = 0; i <= text.length; i++) {
+    const c = text[i];
+    if (c === undefined || (!q && /[\s;&|()<>]/.test(c))) { const w = end(); if (w) return w; continue; }
+    word += c;
+    if (q) { if (c === q) q = null; else if (c === "\\" && q === '"') word += text[++i] ?? ""; }
+    else if (c === "'" || c === '"') q = c;
+    else if (c === "\\") word += text[++i] ?? "";
+    else if (c === "*" || c === "?") glob = true;
+  }
+}
 function checkBash(cmd, cwd, s) {
   const hits = [], branches = new Map(), was = s.checked;
+  const globFlag = zshGlobFlag(cmd);
+  if (globFlag) hitter(loadConfig(cwd).cfg, hits)("quoteGlob", WHY.quoteGlob.replace(/Quote it:.*/, `Quote it: ${globFlag.replace(/=(.*)$/, "='$1'")}`));
   let stale = false;
   for (const t of expand(cmd)) {
     if (t[0] === "cd" && t[1]) { cwd = resolve(cwd, home(t[1])); continue; }
