@@ -1076,36 +1076,80 @@ Instead, a hook fills in a name when Claude forgets.
 
 #### v1.10, Ink on Every Paw
 
-The rumour came true: your own words now sit to the right. Prompts looked like every other line, so scrolling back made it hard to find where a turn began.
+The print shop on claudzilla's back went quiet after steward woke. Then the tamer climbed down the ladder with one request.
 
-folio now sets each prompt as a card, with its send time under it.
+"Finish the Explorer," the tamer said. "I want to read the work and mark it in one place."
 
-An edit's diff opened in a box in the chat, out of context. folio dropped the box. A click on the edited file opens the margin's Explorer at the edit, and the new lines flash there.
+folio spoke first, because folio always did. "Before we mark anything, look at the chat. I can't tell where one of your turns begins."
 
-Explorer learned git's marks too. A changed file shows its change inline, and removed lines are drawn faint, so they never read as live code.
+So folio set the season's first ink on the tamer's own words. Each prompt became a card on the right, the way a letter stands apart from its answer.
 
-`.md` scrolls showed only their raw source. Explorer borrowed the Git tab's renderer instead of building its own, and a switch still shows the source.
+Its corner tied into folio's rail: one thread from the question to the work it started.
 
-Tables came next: a grid when they fit, and a list that keeps each column name when they do not.
+The diff boxes were harder. Every edit Claude made opened a box of changed lines in the middle of the chat, torn out of the file it came from, like scraps nailed to a wall.
 
-herald learned to carry a cry between sessions. When one session finishes or waits on the tamer, every other open session hears it, with its name and branch.
+"I'll build a rail beside the chat," folio said. "A row for each diff. One press, and it opens."
 
-A line pinned under the prompt was turned down, because it did not scale to many sessions. Later, each kind of toast got its own time, and `0` silences it.
+margin said nothing, which was its way of saying wait and see.
 
-API-key logins saw empty `5h` and `wk` meters. The status line now shows what was spent here, today and this month, with a 24-hour chart.
+folio built the rail and tried it. A press closed the right diff 15 times in 15. Then folio scrolled right after a press, and the whole chat went blank. Out of 5 tries, the page vanished twice.
 
-On OpenRouter, Claude Code's own estimate once ran 51% over the bill in a 10-minute window, so today and month now come from the bill. The rest stays local, because OpenRouter keeps no count per session.
+"A page that goes blank under the tamer's eyes," margin said at last, "is worse than a page full of scraps."
 
-A status line once said v1.9 while margin still ran v1.8, and nothing told the tamer. The doctor arrived. It reads every part with no model call, and speaks at start only when something is wrong.
+folio tore the rail down. "Then where do the diffs go?"
 
-The doctor never writes config, and `doctor fix` waits for the tamer's yes. At the gate it also learned to hide whole paths from problem reports.
+"Home," said margin. "To the file they came from."
 
-Commit bodies got their gentle growl. An audit of 100 commits found 40 with a body line over 72 columns. The new rule reminds and never blocks.
+Now a click on an edited file opens the Explorer at the edit, and the new lines flash there once, like fresh ink catching the light.
 
-The v1.9 gate missed 8 stale pictures, because nothing tied a picture to the code it draws. Now a map ties 19 pictures to their sources, and a script lists what changed since each one was taken.
+margin had been learning git's marks all along: a letter on each changed file, a mark on each changed line, and removed lines drawn faint, so no one mistakes them for live code.
 
-Two wild ones were caught, and both sleep until woken. Chancery designs each job with `blueprint` and files its papers in one folder.
+A second diff view had been planned. margin never built it, because it would show the same lines twice. For `.md` scrolls, it borrowed the Markdown skill it already used for pull requests in the Git tab.
 
-Baton, once only tracks near long sessions, now offers to hand a long job to a fresh session.
+By midseason, all this ink made the page heavy. A long chat dragged under the wheel.
 
-The handoff note grew for it: a git block for each worktree touched, the files written, the last reply in full when it is short, and a chain of the sessions before it.
+Every reply row worked out its file links again on each redraw, and margin redrew everything about 18 times in a single turn of the wheel.
+
+folio learned to remember. Each row now keeps its links, and redraws in 0.16 ms instead of 22.9 ms.
+
+margin learned the harder lesson, which was to keep still. It draws in full only once the wheel stops, and its scroll work fell from 20.2 s to 3.7 s. The page was light again.
+
+Out on the beast's back, herald had troubles of its own. The tamer kept several sessions open, each on its own branch, and could watch only one.
+
+Behind the others, a session would finish its turn or stop at a permission, and wait with nobody to hear it.
+
+"Let me ride to each one and knock," herald said. "A message, straight into the session."
+
+The tamer shook their head. "A knock wakes an idle session, and a woken session starts a turn I pay for."
+
+So herald cries into a shared scroll that every open session reads on its own, and it never knocks on a door. When one session finishes or waits, the others hear its name, its branch and the reason.
+
+A board pinned under every prompt was turned down too, because a board for two sessions becomes a wall for ten.
+
+Even the status line learned to count coin. For a claudzilla ridden with an API key, its empty meters now show what was spent, read from the bill on OpenRouter, where the estimate once ran 51% high.
+
+The strangest trouble came quietly. The status line said v1.9 while margin still ran v1.8, and nothing on the beast's back was built to notice.
+
+So the doctor came. It walks the whole beast without a single model call and speaks at session start only when something is wrong. Its cure, `doctor fix`, waits for the tamer's yes.
+
+Two wild ones were caught that season, and both sleep until woken. chancery keeps each job's papers in one folder.
+
+baton came because long sessions so rarely let go. In v1.9, only 1 of 24 sessions past 250k tokens offered to pass its work on.
+
+"What will I lose?" the tamer asked baton the first time. baton told them. It always does, before the tamer says go.
+
+Then came the gate, where every chapter is read once more before it is bound.
+
+folio's rail would not hold. The thread from a prompt card to its tool rows kept snapping.
+
+A cancelled prompt broke it. A prompt that arrived with a background task's news broke it again, and left a card with a broken corner where a clean one should be.
+
+Each snap was found, tested and tied back. herald's scroll of cries was locked, so only the tamer's own account can read it.
+
+The guide's pictures were checked against the code they draw, because the last gate had missed 8 stale ones.
+
+When the last thread held, the tamer walked through the shop one more time. There was ink on folio's paws from the cards and ink on margin's from the marks. Even herald's were grey from the scroll of cries.
+
+"Good," said the tamer, and the chapter was bound.
+
+Rumours already ride ahead of the next one: a room for settings, and a margin tab where the tamer can keep notes of their own.
