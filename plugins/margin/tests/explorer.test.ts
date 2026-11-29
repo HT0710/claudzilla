@@ -3213,6 +3213,15 @@ test('a Recent row shows its icon, name, folder in faint text, git letter or bla
   expect(a.props.props.right[0].color).toBe(STATUS.M)
 })
 
+test('Recent opened on the root folder page still shows git letters', async ($, on) => {
+  const ui = await recentRoot($, on, ' M a.ts\0')
+  open({ path: '/repo', kind: 'folder' })
+  await ui.redraw()
+  await recentOpen(ui)
+  const a = (await recentClients(ui)).find((r: any) => r.props.props.left.some((p: any) => p.text === 'a.ts'))
+  expect(a.props.props.right[0].text).toBe('M')
+})
+
 test('a Recent row for a file in a subfolder shows the folder relative to the working directory, in faint text', async ($, on) => {
   const ui = await recentRoot($, on)
   disk.set('/repo/sub/c.ts', { text: 'c\n', mtimeMs: 1 })

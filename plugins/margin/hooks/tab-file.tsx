@@ -1037,7 +1037,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     folders.begin()
     const now = await $.clock.now()
     const { today, earlier } = recentSplit(viewedList(), now, state.recent.text)
-    const inRoot = !!state.root && place.path.startsWith(`${state.root}/`)
+    const inRoot = !!state.root && (place.path === state.root || place.path.startsWith(`${state.root}/`))
     const marks = inRoot ? await statusFor($, state.root!) : undefined
     const open = current(state.nav).path
     rowHover.acts = {}
