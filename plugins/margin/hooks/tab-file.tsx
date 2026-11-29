@@ -1367,6 +1367,8 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     )
   }
   const target = () => relOf(place.path)
+  // An opened notice names the working folder as the path bar does; a copy notice keeps `.`, the text copied.
+  const opened = () => (target() === '.' ? place.path.replace(/\/+$/, '').split('/').pop() || '/' : target())
   // The card is 10 rows at top 2; a shorter body lifts it beside the menu button and drops the divider.
   const short = rows < 12
   const churn = churnText(state.diff).split(' ')
@@ -1445,15 +1447,15 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
         })}
         {item('open-editor', 'Open in editor', async () => {
           const launched = await $.process.run(['sh', '-c', OPEN_EDITOR_SH, 'sh', place.path]).catch(() => undefined)
-          if (launched?.exitCode === 0) notify($, 'opened', target())
-          else notify($, 'failed to open', target())
+          if (launched?.exitCode === 0) notify($, 'opened', opened())
+          else notify($, 'failed to open', opened())
         })}
         {item('show-folder', 'Show in folder', async () => {
           const abs = place.path.replace(/(.)\/$/, '$1')
           const uri = `file://${abs.split('/').map(encodeURIComponent).join('/')}`
           const launched = await $.process.run(['sh', '-c', SHOW_IN_FOLDER_SH, 'sh', abs, uri]).catch(() => undefined)
-          if (launched?.exitCode === 0) notify($, 'opened', target())
-          else notify($, 'failed to open', target())
+          if (launched?.exitCode === 0) notify($, 'opened', opened())
+          else notify($, 'failed to open', opened())
         })}
         {!short && (
           <Box marginX={-1}>
