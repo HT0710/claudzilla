@@ -4458,6 +4458,16 @@ test("a group of margin's hidden intent and one failed call draws the failed row
   expect(await ui.find({ type: 'Text', text: '… +1 lines' })).toBeDefined()
 })
 
+test("a failed call drawn on its own, then regrouped with margin's hidden intent, keeps its failed row", async ($, on) => {
+  native(on)
+  const denied = 'Permission to use Bash has been denied because Claude Code is running in don\'t ask mode.\nIMPORTANT: stop.'
+  const b1 = call('b1', 'Bash', { command: 'cat x' }, { isErrored: true, output: denied })
+  await useRow($, b1)
+  const ui = await group($, [call('i1', 'mcp__margin__intent', {}, { output: 'ok' }), b1])
+  expect((await ui.find({ type: 'Text', text: /failed$/ }))?.text).toBe('● Bash (cat x)  failed')
+  expect(await ui.find({ type: 'Text', text: "don't ask mode." })).toBeDefined()
+})
+
 test('a group with one failed call among others still folds with its count', async ($, on) => {
   native(on)
   expect(await groupOf($, [call('r1', 'Read', { file_path: '/p/a.txt' }), call('b1', 'Bash', { command: 'false' }, { isErrored: true, output: { stderr: 'x' } })]))

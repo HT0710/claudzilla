@@ -1171,6 +1171,9 @@ export const register: Register = on => {
         return foldCalls(elements, e.requestId, columns, root, seg.calls, isLive) ?? native
       }
     }
+    const shown = shownCalls(calls)
+    const one = shown.length === 1 && !shown[0]!.isRunning ? shown[0]! : undefined
+    if (one && failedOf(one.tool_use_id!, one.tool, one.output, one.isErrored, one.isInterrupted)) return failedRow(elements, e.requestId, one, columns, root)
     const isLive = isActive || calls.some(isGoing)
     if (isLive) {
       blinking.add(e.requestId)
