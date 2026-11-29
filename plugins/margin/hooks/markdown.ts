@@ -1,8 +1,9 @@
 // Markdown as one-row pieces any capped or scrolled list can hold: rows of styled spans, and fence lines for the
-// engine's `Code`. Draws headings, lists, bold, italic, code spans, links, fences and tables; anything else as text.
+// engine's `Code`. Draws headings, lists, bold, italic, strikethrough, code spans, links, backslash escapes, fences
+// and tables; anything else as text.
 // shortcut: widths count characters, not cells; CJK and emoji take two. Upgrade: string-width.
 
-type Style = { bold?: boolean; italic?: boolean; code?: boolean; href?: string }
+type Style = { bold?: boolean; italic?: boolean; strike?: boolean; code?: boolean; href?: string }
 export type MdSpan = Style & { text: string }
 export type MdRow = { indent: number; spans: MdSpan[] } | { code: string; language?: string }
 
@@ -14,7 +15,8 @@ const closes = (open: string, line: string) => {
   return !!m && m[1]![0] === open[0] && m[1]!.length >= open.length && !m[2]
 }
 const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/
-const same = (a: Style, b: Style) => a.bold === b.bold && a.italic === b.italic && a.code === b.code && a.href === b.href
+const same = (a: Style, b: Style) =>
+  a.bold === b.bold && a.italic === b.italic && a.strike === b.strike && a.code === b.code && a.href === b.href
 
 // A body can link anywhere: only http(s), and within the engine's 2048 characters, as a longer link refuses the pane.
 const linkable = (href: string) => {
@@ -25,8 +27,10 @@ const linkable = (href: string) => {
   }
 }
 
-// A code span opens and closes on backtick runs of one length.
-const MARK = /(`+)(.+?)\1(?!`)|\*\*(.+?)\*\*|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w*])\*(?!\s)([^*]+?)\*(?![\w*])/g
+// A backslash before ASCII punctuation draws that character as text, as in CommonMark. A code span opens and
+// closes on backtick runs of one length, and keeps its backslashes.
+const MARK =
+  /\\([!-/:-@[-`{-~])|(`+)(.+?)\2(?!`)|\*\*\*(.+?)\*\*\*|\*\*(.+?)\*\*|~~(.+?)~~|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w*])\*(?!\s)([^*]+?)\*(?![\w*])/g
 
 // Words with their style; `glue`: no space before it, as in "(`a.ts`)".
 const words = (text: string, base: Style) => {
@@ -41,10 +45,13 @@ const words = (text: string, base: Style) => {
   let at = 0
   for (const m of text.matchAll(MARK)) {
     push(text.slice(at, m.index), {})
-    if (m[1] !== undefined) push(m[2]!, { code: true })
-    else if (m[3] !== undefined) push(m[3], { bold: true })
-    else if (m[4] !== undefined) push(m[4], linkable(m[5]!) ? { href: m[5] } : {})
-    else push(m[6]!, { italic: true })
+    if (m[1] !== undefined) push(m[1], {})
+    else if (m[2] !== undefined) push(m[3]!, { code: true })
+    else if (m[4] !== undefined) push(m[4], { bold: true, italic: true })
+    else if (m[5] !== undefined) push(m[5], { bold: true })
+    else if (m[6] !== undefined) push(m[6], { strike: true })
+    else if (m[7] !== undefined) push(m[7], linkable(m[8]!) ? { href: m[8] } : {})
+    else push(m[9]!, { italic: true })
     at = m.index! + m[0].length
   }
   push(text.slice(at), {})
