@@ -43,6 +43,13 @@ test('a .md file opens drawn, and the switch flips to source and back', async ($
   expect(await md(ui)).toBe(true)
 })
 
+test('Markdown wraps to the full width, with no line-number column', async ($, on) => {
+  // 44 columns less the 4-column rail, a pad cell each side, the scroll bar and the lead space.
+  const ui = await explorer($, on, { path: '/repo/a.md' }, 'x'.repeat(100))
+  expect(await ui.find({ type: 'Text', text: 'x'.repeat(36) })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'x'.repeat(37) })).toBeUndefined()
+})
+
 test('an unreadable .md shows the note and no switch', async ($, on) => {
   const ui = await explorer($, on, { path: '/repo/a.md' }, 'ab\0cd')
   expect(await ui.find({ type: 'Text', text: "Can't show this file" })).toBeDefined()
