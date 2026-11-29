@@ -103,7 +103,7 @@ Claude Code's [best practices](https://code.claude.com/docs/en/best-practices) c
 claudzilla's rules shape every reply so you can scan it instead of reading it all. A reply that needs a choice looks like this:
 
 ```md
-**TL;DR** — the token check uses `<`; it should use `<=`.
+**TL;DR:** the token check uses `<`; it should use `<=`.
 
 ### Decision — fix
 
