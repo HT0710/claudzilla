@@ -68,6 +68,8 @@ print(*hit)' "$1" "${2:-100000}"
 
 # row TEXT: 0-based row of TEXT's last match on screen.
 row() { tm capture-pane -t "$SHOT" -p | grep -nF -- "$1" | tail -1 | cut -d: -f1 | awk '{ print $1 - 1 }'; }
+# card TEXT: 0-based row of the top border of the prompt card that holds TEXT (folio draws a sent prompt as a card).
+card() { local r; r=$(row "│ $1") && [ -n "$r" ] && [ "$r" -gt 0 ] && echo $((r - 1)); }
 
 # grab FILE [START [END]]: pane with colors, rows START..END (0 = top).
 grab() { tm capture-pane -t "$SHOT" -e -N -p ${2:+-S "$2"} ${3:+-E "$3"} > "$1"; }
