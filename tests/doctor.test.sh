@@ -263,4 +263,9 @@ fixture; git -C "$CL" worktree add -q "$TMP/wt2"
 find "$CFG" -type l | while read -r l; do t=$(readlink "$l"); ln -sfn "$TMP/wt2${t#"$CL"}" "$l"; done
 check "worktree links: links into a worktree fail and name the main clone" row "$(DD="$TMP/wt2/claude/hooks/doctor.mjs" run --json)" 'x.check=="links"&&!x.ok&&!("fix" in x)&&x.text.includes("worktree")&&x.why.includes("main clone")'
 
+# A bare repo has no main clone, so its worktree is the install.
+fixture; git clone -q --bare "$CL" "$TMP/bare.git" && git -C "$TMP/bare.git" worktree add -q "$TMP/bwt"
+find "$CFG" -type l | while read -r l; do t=$(readlink "$l"); ln -sfn "$TMP/bwt${t#"$CL"}" "$l"; done
+check "worktree links: a bare repo's worktree passes" row "$(DD="$TMP/bwt/claude/hooks/doctor.mjs" run --json)" 'x.check=="links"&&x.ok'
+
 summary doctor
