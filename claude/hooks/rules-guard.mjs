@@ -25,6 +25,7 @@ const nudge = (k, post = COND[k][1]) => `${COND[k][0]} ${MSG[k]} ${post}`;
 const FLAG = {
   doneClaim: "claimed done without verification-before-completion: no check ran after the last edit",
   tldr: "missing TL;DR",
+  tldrExtra: "TL;DR label on a reply that needs none",
   emoji: "decorative emoji",
   brInTable: "<br> in table cell",
   boxAlign: "diagram box edge misaligned",
@@ -378,7 +379,8 @@ function firedRules(text) {
   const prev = text.match(/Previous reply broke: (.*)\. Apply from this reply on\./);
   for (const f of prev ? prev[1].split("; ") : []) {
     const id = Object.keys(FLAG).find((k) => f.startsWith(FLAG[k]));
-    if (id) ids.add(id);
+    // tldrExtra is the tldr rule's second message, not a rule of its own.
+    if (id) ids.add(id === "tldrExtra" ? "tldr" : id);
   }
   return [...ids];
 }
@@ -937,7 +939,11 @@ function formatFlags(msg, cfg, cols = 0) {
   const prose = proseOf(msg);
   const f = [];
   const lines = msg.replace(/```[\s\S]*?```/g, "").split("\n").filter((l) => l.trim()).length;
-  if (on("tldr") && lines > cfg.tldrMinLines && /^(?:#{2,6} |\s*\||---\s*$)/m.test(prose) && !/^\*\*TL;DR/m.test(prose)) f.push(["tldr", FLAG.tldr]);
+  const struct = /^(?:#{2,6} |\s*\||---\s*$)/m.test(prose);
+  const needs = lines > cfg.tldrMinLines && struct;
+  const has = /^\*\*TL;DR(?::|\*\*)/m.test(prose);
+  if (on("tldr") && needs && !has) f.push(["tldr", FLAG.tldr]);
+  if (on("tldr") && !needs && has) f.push(["tldr", `${FLAG.tldrExtra} (${lines} lines${struct ? "" : ", no table, heading or ---"})`]);
   if (on("emoji") && /\p{Emoji_Presentation}/u.test(prose)) f.push(["emoji", FLAG.emoji]);
   if (on("brInTable") && /^\|.*<br\s*\/?>/im.test(prose)) f.push(["brInTable", FLAG.brInTable]);
   const line = on("boxAlign") ? boxError(msg) : 0;
