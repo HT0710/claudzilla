@@ -4,6 +4,7 @@
 # "minimal" draws one row: place and model left, meters right.
 use strict; use warnings;
 use Fcntl qw(:flock O_RDWR O_WRONLY O_CREAT O_TRUNC);
+use Digest::SHA ();
 # stdin, files and `git` output are UTF-8 bytes: dec() decodes them, so non-ASCII paths aren't encoded twice.
 # Invalid bytes (a branch name git allows) become U+FFFD, quietly: a statusline has no stderr reader.
 binmode STDOUT, ':utf8';
@@ -122,11 +123,15 @@ sub api_host {
     return length $u ? $u : undef;
 }
 # "2h5m" / "3d4h" until a reset given as seconds, milliseconds, a numeric string or a date; undef when past
-sub reset_in {
+sub reset_sec {
     my $v = shift; my $sec;
     if (is_num($v)) { $sec = abs($v) < 1e12 ? $v : $v / 1000 }
     elsif (defined $v && !ref $v && $v =~ /^\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*\z/) { my $n = $1 + 0; $sec = abs($n) < 1e12 ? $n : $n / 1000 }
     else { $sec = iso_epoch($v) }
+    return $sec;
+}
+sub reset_in {
+    my $sec = reset_sec(shift);
     return undef unless defined $sec;
     my $left = int(($sec - $T) / 60); $left-- if ($sec - $T) / 60 < $left;
     return undef unless $left > 0;
@@ -340,6 +345,8 @@ sub gather {
         # Claude Code drops a window after resets_at; dropped = fresh window, 0% used
         $out{$key} = $v // (truthy(dig($rl, 'five_hour')) || truthy(dig($rl, 'seven_day')) ? 0 : undef);
         $out{"${key}_note"} = reset_in(dig($lim, 'resets_at')) if defined $v;
+        my $rs = defined $v ? reset_sec(dig($lim, 'resets_at')) : undef;
+        $out{"${key}_reset"} = int $rs if defined $rs;
     }
     my $cdir = length $ENV{CLAUDE_CONFIG_DIR} ? $ENV{CLAUDE_CONFIG_DIR} : undef;
     my $cf = cache_file($sid);
@@ -348,12 +355,20 @@ sub gather {
     my $acct_api = 0;
     my $ap = defined $cdir ? "$cdir/.claude.json" : "$ENV{HOME}/.claude.json";
     my ($ak, $ar) = file_key($ap);
-    if (defined $ak && ($c->{acct_key} // '') eq $ak && exists $c->{acct_api}) { $out{profile} = $c->{profile} if length($c->{profile} // ''); $acct_api = $c->{acct_api} }
+    if (defined $ak && ($c->{acct_key} // '') eq $ak && exists $c->{acct_api} && exists $c->{acct}) {
+        $out{profile} = $c->{profile} if length($c->{profile} // ''); $acct_api = $c->{acct_api};
+        $out{acct} = $c->{acct} if length($c->{acct} // ''); $out{tier} = $c->{tier} if length($c->{tier} // '');
+    }
     else {
         # first + last char of the local part only: tells accounts apart without showing the address on screen
         my $acct = slurp($ap);
         # a file that names oauthAccount (object or null) is subscription: skip the slow pure-Perl parse
         my $parsed = defined $acct && $acct !~ /"oauthAccount"\s*:/ ? json_parse($acct) : undef;
+        my $oa = defined $acct && $acct =~ /"oauthAccount"\s*:\s*(\{(?:[^{}"]++|"(?:[^"\\]|\\.)*"|(?1))*\})/s ? json_parse($1) : undef;
+        my $uuid = str(dig($oa, 'accountUuid'));
+        if (length($uuid // '')) { utf8::encode($uuid); $out{acct} = substr(Digest::SHA::sha256_hex($uuid), 0, 8) }
+        my $tier = str(dig($oa, 'organizationRateLimitTier'));
+        $out{tier} = $tier if length($tier // '');
         $acct_api = ref $parsed eq 'HASH' && !exists $parsed->{oauthAccount} ? 1 : 0;
         # shortcut: a nested object or a brace in an earlier oauthAccount field defeats this match, parse the oauthAccount object with json_parse if Claude Code ever nests fields there
         if (defined $acct && $acct =~ /"oauthAccount"\s*:\s*\{[^{}]*?"emailAddress"\s*:\s*"((?:[^"\\]|\\.)*)"/s) {
@@ -361,12 +376,12 @@ sub gather {
             $e =~ s/^(.).+(.)@/$1\x{2026}$2@/; $e =~ s/^(.).?@/$1\x{2026}@/;
             $out{profile} = $e;
         }
-        @cw{qw(acct_key profile acct_api)} = ($ak, $out{profile} // '', $acct_api) if defined $ak && !$ar;
+        @cw{qw(acct_key profile acct_api acct tier)} = ($ak, $out{profile} // '', $acct_api, $out{acct} // '', $out{tier} // '') if defined $ak && !$ar;
     }
     my $api = length($ENV{ANTHROPIC_API_KEY} // '') || length($ENV{ANTHROPIC_AUTH_TOKEN} // '') || ($acct_api && ref(dig($d, 'cost')) eq 'HASH');
     # rate_limits only come with subscription billing, whatever the environment says
     $api = 0 if truthy(dig($d, 'rate_limits'));
-    if ($api) { delete @out{qw(profile 5h 5h_note wk wk_note)}; $out{login} = api_host($ENV{ANTHROPIC_BASE_URL} // '') // 'api key' }
+    if ($api) { delete @out{qw(profile 5h 5h_note wk wk_note acct tier 5h_reset wk_reset)}; $out{login} = api_host($ENV{ANTHROPIC_BASE_URL} // '') // 'api key' }
     if (defined $out{login}) {
         my $cost = count(dig($d, 'cost', 'total_cost_usd'));
         my $sdir = defined $cdir ? $cdir : "$ENV{HOME}/.claude";
@@ -931,11 +946,35 @@ eval {
     my $sf = "$dir/hud-" . (length $sid ? $sid : 'nosession');
     my %was;
     if (open my $fh, '<:utf8', $sf) { %was = map { /^([^\t]+)\t(.*)$/ ? ($1, $2) : () } split /\n/, do { local $/; <$fh> // '' }; close $fh; }
+    delete @was{qw(acct tier 5h_reset wk_reset)};
     my @chg = grep { ($now{$_} // '') ne ($was{$_} // '') } keys %{{ %now, %was }};
+    my %book = map { defined $f{$_} && length $f{$_} ? ($_ => $f{$_}) : () } qw(acct tier 5h_reset wk_reset);
     if (@chg) {
-        if (open my $fh, '>:utf8', $sf) { print $fh map { "$_\t$now{$_}\n" } sort keys %now; close $fh; }
+        my $tmp = "$sf.$$.tmp";
+        if (open my $fh, '>:utf8', $tmp) { my %w = (%now, %book); print $fh map { "$_\t$w{$_}\n" } sort keys %w; close $fh and rename $tmp, $sf or unlink $tmp }
         require(($0 =~ m{^(.*)/} ? $1 : '.') . '/../hooks/trace.pl');
-        trace_write({ session => $sid, part => 'hud', event => 'hud.change',
+        trace_write({ session => $sid, part => 'hud', event => 'hud.change', (exists $book{acct} ? (acct => $book{acct}) : ()),
                       data => { changed => { map { $_ => $now{$_} // '' } @chg }, prev => { map { $_ => $was{$_} } grep { exists $was{$_} } @chg } } });
+    }
+    if (exists $book{acct}) {
+        my $af = "$dir/hud-acct-$book{acct}";
+        my %old;
+        if (open my $fh, '<:utf8', $af) { %old = map { /^([^\t]+)\t(.*)$/ ? ($1, $2) : () } split /\n/, do { local $/; <$fh> // '' }; close $fh }
+        my %rec = %old;
+        for my $w ('5h', 'wk') {
+            my ($v, $r) = ($f{$w}, $f{"${w}_reset"});
+            next unless defined $v;
+            my $max = defined $old{$w} && $old{$w} > $v ? $old{$w} : $v;
+            if (defined $r && defined $old{"${w}_reset"} && $old{"${w}_reset"} == $r) { $rec{$w} = $max }
+            elsif (defined $r) { @rec{$w, "${w}_reset"} = ($v, $r) }
+            elsif ($v == 0) { if (!defined $old{"${w}_reset"} || $old{"${w}_reset"} <= $T) { $rec{$w} = 0; delete $rec{"${w}_reset"} } }
+            else { $rec{$w} = $max }
+        }
+        $rec{tier} = $book{tier} if exists $book{tier};
+        # shortcut: two sessions writing the same account file in one instant can drop the higher value, when to upgrade: when a stale high shows in practice
+        if (join("\n", map { "$_=$rec{$_}" } sort keys %rec) ne join("\n", map { "$_=$old{$_}" } sort keys %old)) {
+            my $tmp = "$af.$$.tmp";
+            if (open my $fh, '>:utf8', $tmp) { print $fh map { "$_\t$rec{$_}\n" } sort keys %rec; close $fh and rename $tmp, $af or unlink $tmp }
+        }
     }
 };
