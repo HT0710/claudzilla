@@ -1209,4 +1209,23 @@ git branch -D -q release/1.9 release/1.10
 check "release sync: no release branch, no reminder" silent sh_ 'gh pr merge 5 --rebase'
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
+# --- quoteGlob: zsh stops on an unquoted glob in a grep flag ---
+W=$(repo); cd "$W"; new_session; hook UserPromptSubmit prompt=grep >/dev/null
+zs() { SHELL=/bin/zsh CLAUDE_CODE_SHELL= sh_ "$1"; }
+check "quoteGlob: zsh --include=* denied" denied "$(zs 'grep -rn x --include=*.ts .')"
+check "quoteGlob: zsh --exclude-dir=* denied" denied "$(zs 'grep -rn x --exclude-dir=node_* .')"
+check "quoteGlob: reason quotes the flag" has "$(zs 'grep -rn x --include=*.js .')" "--include='*.js'"
+check "quoteGlob: single quotes allowed" silent zs "grep -rn x --include='*.ts' ."
+check "quoteGlob: escaped allowed" silent zs 'grep -rn x --include=\*.ts .'
+check "quoteGlob: double quotes allowed" silent zs 'grep -rn x --include="*.ts" .'
+check "quoteGlob: heredoc body allowed" silent zs $'cat <<EOF\ngrep --include=*.ts\nEOF'
+check "quoteGlob: quoted string allowed" silent zs 'echo "--include=*.ts"'
+bs() { SHELL=/bin/bash CLAUDE_CODE_SHELL= sh_ "$1"; }
+check "quoteGlob: bash passes the glob" silent bs 'grep -rn x --include=*.ts .'
+mcfg '{"rulesGuard":{"rules":{"quoteGlob":"off"}}}'
+check "quoteGlob: off allows" silent zs 'grep -rn x --include=*.ts .'
+mcfg '{"rulesGuard":{"rules":{"quoteGlob":"remind"}}}'
+check "quoteGlob: remind reminds" reminded "$(zs 'grep -rn x --include=*.ts .')"
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
+
 summary hooks
