@@ -51,7 +51,7 @@ Shape:
 - `code-reviewer.md` reviews (`requesting-code-review`, SDD final review) → fill its template prompt, dispatch to `caveman:cavecrew-reviewer` on opus; template Output Format wins, wording terse. `cavecrew-reviewer` not in agent list → `general-purpose` on opus.
   - Paste `git show <base>:REVIEW.md` into the prompt as extra checks, so a PR can't edit its own rules. `<base>` = branch the work merges into (PR base; release gate: `main`), never `BASE_SHA`. Ref missing → fetch first; only `does not exist` counts as none. Base has none → paste the reviewed tip's copy and say so in the prompt. Neither → skip.
   - Add a `### Complexity` section before Assessment: over-engineering only, one line each with `ponytail-review` tags (`delete:` `stdlib:` `native:` `yagni:` `shrink:`), ending `net: -<N> lines possible` or `Lean already.` User types `/ponytail-review` → run that skill as-is.
-- Code search with an unknown location → up to 2 searches inline; still not found → `atlas` (haiku, low), not `Explore` or inline grep/Read loops. Call paths or uses across modules → `atlas` from the first call; a file the trace reaches is a trace step, not a known file. Known file → inline. Repo has `.codegraph/` → CodeGraph first. Not in agent list → `Explore`.
+- One place, location unknown → up to 2 searches inline; still not found → `atlas` (haiku, low), not `Explore` or inline grep/Read loops. Call paths, or every use, caller or mention across files → `atlas` from the first call; a file the trace reaches is a trace step, not a known file. Known file → inline. Repo has `.codegraph/` → CodeGraph first. Not in agent list → `Explore`.
 
 ## Order — sequence, not trigger
 
