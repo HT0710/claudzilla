@@ -4287,6 +4287,45 @@ test('a prompt queued after the turn joined its rail takes ╭ for the rows belo
   expect(await ruleOf(q)).toBe('╭')
 })
 
+test('a prompt sent after a cancelled one takes ╭ when its first step lands before its row', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
+  on('turn.complete', () => ({ text: '' }))
+  const step = mainSteps($, on)
+  await $.prompt.submit({ text: 'hi' } as any)
+  await prompt($, 'hi')
+  await step()
+  // Esc before any reply: the cancelled card keeps no row below it.
+  await $.turn.complete({ answer: '', durationMs: 0, isAborted: true, turnId: 't1', reason: 'aborted' } as any)
+  await $.prompt.submit({ text: 'oke' } as any)
+  await step()
+  const card = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'p2',
+    props: { text: 'oke', origin: { kind: 'composer' } }, viewport: VIEW })
+  await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  expect(await ruleOf(card)).toBe('╭')
+})
+
+test("a prompt queued with the text of the turn's re-keyed prompt still waits: its card keeps ╌", async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
+  const step = mainSteps($, on)
+  const mount = (requestId: string) => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId,
+    props: { text: 'go', origin: { kind: 'composer' } }, viewport: VIEW })
+  // The engine draws a placeholder before the first prompt's submit, then re-keys it to the real row.
+  await mount('placeholder')
+  await $.prompt.submit({ text: 'go' } as any)
+  await step()
+  const card = await mount('p1')
+  await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  await $.prompt.submit({ text: 'go', turnId: 't1' } as any)
+  const q = await mount('q1')
+  await mountRow($, 'Read', 'y', {}, '/p/b.txt', 'r2')
+  expect(await ruleOf(card)).toBe('╭')
+  expect(await ruleOf(q)).toBe('╌')
+})
+
 test('a group that swallows a lone ToolSearch row keeps the join: the card gives ╭', async ($, on) => {
   native(on)
   nativePrompt(on)
