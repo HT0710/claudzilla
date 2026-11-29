@@ -722,4 +722,66 @@ hud_guarded() {
 }
 check "state hud: a planted or open state dir is never used" hud_guarded
 
+# --- account id, account file, change times ---
+UU=0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9
+AUD="$TMP/accfg"; AUT="$TMP/actmp"; mkdir -p "$AUD" "$AUT"
+printf '{"oauthAccount":{"emailAddress":"a@b.test","accountUuid":"%s","organizationRateLimitTier":"default_claude_max_5x"}}' "$UU" > "$AUD/.claude.json"
+AH=$(perl -MDigest::SHA=sha256_hex -e 'print substr(sha256_hex($ARGV[0]),0,8)' "$UU")
+adump=$(CLAUDE_CONFIG_DIR="$AUD" TMPDIR="$AUT" HUD_DUMP=1 perl "$HUD/hud.pl" <<<"$full")
+check_eq "acct: id is the 8-hex hash of the accountUuid" "$AH" "$(key acct "$adump")"
+check_eq "acct: tier read from oauthAccount" default_claude_max_5x "$(key tier "$adump")"
+AND="$TMP/accfg-nest"; mkdir -p "$AND"
+printf '{"oauthAccount":{"ccOnboardingFlags":{"a":true},"accountUuid":"%s","emailAddress":"a@b.test","ccOnboardingFlags2":{"b":"}"},"organizationRateLimitTier":"default_claude_max_5x"}}' "$UU" > "$AND/.claude.json"
+ndump=$(CLAUDE_CONFIG_DIR="$AND" TMPDIR="$AUT" HUD_DUMP=1 perl "$HUD/hud.pl" <<<"$full")
+check_eq "acct: id read past a nested object in oauthAccount" "$AH" "$(key acct "$ndump")"
+check_eq "acct: tier read past a nested object in oauthAccount" default_claude_max_5x "$(key tier "$ndump")"
+check "acct: the UUID is nowhere in the dump" bash -c '! grep -q "$1" <<<"$2"' _ "$UU" "$adump"
+check_eq "acct: 5h_reset in epoch seconds" "$((now + 7200 + 30))" "$(key 5h_reset "$adump")"
+check_eq "acct: wk_reset from milliseconds" "$((now + 200000))" "$(key wk_reset "$adump")"
+apid=$(ANTHROPIC_API_KEY=x CLAUDE_CONFIG_DIR="$AUD" TMPDIR="$AUT" HUD_DUMP=1 perl "$HUD/hud.pl" <<<'{"session_id":"apik1","model":{"display_name":"Opus"}}')
+check "acct: API key login -> no acct, no tier" bash -c '! grep -qE "^(acct|tier)	" <<<"$1"' _ "$apid"
+AD="$AUT/claudzilla-rules-$(id -u)"
+arun() { # arun <sid> <5h used> [5h resets_at]; seven_day fixed
+  local five="{\"used_percentage\":$2${3:+,\"resets_at\":$3}}"
+  printf '{"session_id":"%s","workspace":{"current_dir":"%s"},"model":{"display_name":"Opus"},"rate_limits":{"five_hour":%s,"seven_day":{"used_percentage":10,"resets_at":2000900000}}}' "$1" "$TR" "$five" |
+    CLAUDE_CONFIG_DIR="$AUD" TMPDIR="$AUT" COLUMNS=120 HUD_DUMP=1 perl "$HUD/hud.pl" | CLAUDE_CONFIG_DIR="$AUD" TMPDIR="$AUT" COLUMNS=120 HUD_KV=1 perl "$HUD/hud.pl" >/dev/null
+}
+afile() { awk -F'\t' -v k="$1" '$1==k{print $2}' "$AD/hud-acct-$AH" 2>/dev/null; }
+AF="$AUD/claudzilla-trace/as1.hud.jsonl"
+R1=2000000000; R2=2000018000
+arun as1 62 $R1; arun as1 62 $R1
+check_eq "acct trace: identical tick adds no hud.change row" 1 "$(grep -c '"event":"hud.change"' "$AF")"
+arun as1 62 $((R1 + 60))
+check_eq "acct trace: a resets_at-only change adds no row" 1 "$(grep -c '"event":"hud.change"' "$AF")"
+check "acct trace: row has top-level acct" bash -c "head -1 '$AF' | node -e 'const o=JSON.parse(require(\"fs\").readFileSync(0,\"utf8\"));process.exit(o.acct===process.argv[1]?0:1)' $AH"
+check "acct trace: changed holds no bookkeeping key" bash -c "head -1 '$AF' | node -e 'const c=JSON.parse(require(\"fs\").readFileSync(0,\"utf8\")).data.changed;process.exit([\"acct\",\"tier\",\"5h_reset\",\"wk_reset\"].some(k=>k in c)?1:0)'"
+check "acct trace: the UUID is not in the trace" bash -c '! grep -q "$1" "$2"' _ "$UU" "$AF"
+check "acct state: hud-<sid> carries acct" grep -q "^acct	$AH\$" "$AD/hud-as1"
+arun as1 62 $R1
+check_eq "acct file: 5h" 62 "$(afile 5h)"
+check_eq "acct file: 5h_reset" $R1 "$(afile 5h_reset)"
+check_eq "acct file: tier" default_claude_max_5x "$(afile tier)"
+arun as2 40 $R1
+check_eq "acct file: lower use in the same window keeps the max" 62 "$(afile 5h)"
+arun as1 5 $R2
+check_eq "acct file: new window takes the new value" 5 "$(afile 5h)"
+check_eq "acct file: new window takes the new reset" $R2 "$(afile 5h_reset)"
+arun as1 0
+check_eq "acct file: stale zero keeps a live window's value" 5 "$(afile 5h)"
+check_eq "acct file: stale zero keeps a live window's reset" $R2 "$(afile 5h_reset)"
+arun as1 3 $((now - 100)); arun as1 0
+check_eq "acct file: used 0, no resets_at -> 0" 0 "$(afile 5h)"
+check_eq "acct file: used 0, no resets_at -> no 5h_reset" "" "$(afile 5h_reset)"
+check "acct: no .tmp file left in the state dir" bash -c '[ -z "$(find "$1" -name "*.tmp")" ]' _ "$AD"
+# cache reuse: an API-key .claude.json is opened once across two ticks
+cat > "$PL/OpenLog.pm" <<'EOF'
+package OpenLog;
+BEGIN { *CORE::GLOBAL::open = sub (*;$@) { if (@_ >= 3 && defined $_[2] && $ENV{OPEN_LOG} && $_[2] =~ /\.claude\.json$/) { if (open my $l, '>>', $ENV{OPEN_LOG}) { print $l "$_[2]\n" } } no strict 'refs'; return @_ == 2 ? CORE::open($_[0], $_[1]) : @_ == 3 ? CORE::open($_[0], $_[1], $_[2]) : CORE::open($_[0], $_[1], $_[2], @_[3..$#_]) } }
+1;
+EOF
+KD="$TMP/apikcfg"; KT="$TMP/apiktmp"; mkdir -p "$KD" "$KT"; echo '{"numStartups":1}' > "$KD/.claude.json"; sleep 1
+for _ in 1 2; do printf '{"session_id":"apik2","model":{"display_name":"Opus"}}' | OPEN_LOG="$TMP/open.log" PERL5LIB="$PL" CLAUDE_CONFIG_DIR="$KD" TMPDIR="$KT" HUD_DUMP=1 perl -MOpenLog "$HUD/hud.pl" >/dev/null; done
+check_eq "acct cache: .claude.json opened once across two ticks" 1 "$(grep -c 'claude.json' "$TMP/open.log" 2>/dev/null || echo 0)"
+check "acct cache: acct cached as empty after tick 1" grep -qP '^acct\t$' "$KT/claudzilla-rules-$(id -u)/hud-apik2.cache"
+
 summary hud
