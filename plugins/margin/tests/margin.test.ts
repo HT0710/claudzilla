@@ -3531,12 +3531,13 @@ const overviewHosts = (on: Parameters<TestBody>[1], reply: (n: number) => unknow
   const chat = { id: 'chat-1' }
   on('session.id', () => ({ value: chat.id }))
   on('fs.read', () => ({ value: '' }))
-  const lines = typed.map((display, i) => JSON.stringify({ display, timestamp: i + 1, sessionId: 'chat-1' }))
+  // Read per call, so a test can push a prompt between reads.
+  const lines = () => typed.map((display, i) => JSON.stringify({ display, timestamp: i + 1, sessionId: 'chat-1' }))
   const chatFile = '/home/me/.claude/projects/-proj/chat-1.jsonl'
   // projects/ as a link, as a second config dir sharing one has it: find without -H skips it.
   const found = (argv: readonly string[]) => (argv.includes('-H') ? `${chatFile}\n` : '')
   on('process.run', (_, e) =>
-    ran(isHistoryGrep(e.argv) ? lines.join('\n') : e.argv[0] === 'find' ? found(e.argv) : e.argv.at(-1) === chatFile && e.argv.includes('"asUser":true') && e.argv.includes('"kind":"peer"') ? sent.join('\n') : ''),
+    ran(isHistoryGrep(e.argv) ? lines().join('\n') : e.argv[0] === 'find' ? found(e.argv) : e.argv.at(-1) === chatFile && e.argv.includes('"asUser":true') && e.argv.includes('"kind":"peer"') ? sent.join('\n') : ''),
   )
   const pane = { isOpen: true }
   on('ui.panes', () => ({ value: pane.isOpen ? [{ id: 'margin', isPlaced }] : [] }) as any)
@@ -3975,15 +3976,42 @@ test('SESSION: the summary from the TOPICS read draws in its own section above T
   expect(await ui.find({ key: 'o:topics:all' })).toBeDefined()
 })
 
-test('SESSION keeps its wording: later reads send the current summary back', async ($, on) => {
+test('SESSION keeps its wording: later reads send the current summary back, unless the last read added a topic', async ($, on) => {
   const { ui, clock, asks } = await overviewPane($, on, () => ({ isAnswered: true, text: SUMMED, usage: {} }))
   await ui.press({ key: 'Overview' })
   await clock.settle()
+  expect(asks[0]!.prompt).toContain('the one goal all its topics serve')
   expect(asks[0]!.prompt).not.toContain('Current session line')
+  // The first read added both topics, so the next writes the line fresh.
   await send($, 'next thing')
   await clock.settle()
-  expect(asks[1]!.prompt).toContain('Current session line')
-  expect(asks[1]!.prompt).toContain('> Built the intent tab, then shipped it.')
+  expect(asks[1]!.prompt).not.toContain('Current session line')
+  await send($, 'another thing')
+  await clock.settle()
+  expect(asks[2]!.prompt).toContain('Current session line')
+  expect(asks[2]!.prompt).toContain('> Built the intent tab, then shipped it.')
+})
+
+test('SESSION is written fresh once the prompt count passes 4, 8, 16, 32 or 64', async ($, on) => {
+  const typed = ['add an intent tab', 'ship it']
+  const { ui, clock, asks } = await overviewPane($, on, () => ({ isAnswered: true, text: SUMMED, usage: {} }), typed)
+  await ui.press({ key: 'Overview' })
+  await clock.settle()
+  await send($, 'next thing')
+  await clock.settle()
+  typed.push('third')
+  await send($, 'third')
+  await clock.settle()
+  expect(asks[2]!.prompt).toContain('Current session line')
+  // 3 to 5 prompts passes 4.
+  typed.push('fourth', 'fifth')
+  await send($, 'fifth')
+  await clock.settle()
+  expect(asks[3]!.prompt).not.toContain('Current session line')
+  typed.push('sixth')
+  await send($, 'sixth')
+  await clock.settle()
+  expect(asks[4]!.prompt).toContain('Current session line')
 })
 
 test('a read with no summary line keeps the last summary; no summary yet, no SESSION', async ($, on) => {
