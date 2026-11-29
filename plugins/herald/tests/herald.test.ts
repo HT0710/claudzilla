@@ -1174,6 +1174,19 @@ test('the file is trimmed once at start, only past 400 lines, to 200', async ($,
   expect(trims[0]!.slice(-3)).toEqual(['/home/u/.cache/claudzilla/waiting.events', '400', '200'])
 })
 
+test('the waiting file stays owner-only through append and trim', async ($, on) => {
+  const w = waitSession(on, {}, { wait: [sentinel] })
+  await $.session.start(start)
+  await until(() => w.seen.toasts.length > 0)
+  await done($)
+  await until(() => appended(w.seen).length > 0)
+  // The trim takes the path third from the end, the append second.
+  const script = (at: number) => w.seen.runs.find(a => a[0] === 'sh' && a.at(at) === '/home/u/.cache/claudzilla/waiting.events')![2]
+  expect(script(-3)).toMatch(/^umask 077; /)
+  expect(script(-2)).toMatch(/^umask 077; /)
+  expect(script(-2)).toContain('chmod 600 "$1"')
+})
+
 test('herald.waiting false starts no waiting tail', async ($, on) => {
   const w = waitSession(on, { '/cfg/claudzilla.json': '{"herald":{"waiting":false}}' }, { wait: [sentinel], pieces: [{ stream: 'stdout', text: END }] })
   await $.session.start(start)
