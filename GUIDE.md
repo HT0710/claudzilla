@@ -804,6 +804,7 @@ Headline features of recent versions. Restart Claude after an update to use them
 
 #### v1.10.0
 
+- **Faster scrolling:** long chats scroll much more smoothly. folio remembers each reply's file links, so a reply row redraws in 0.16 ms instead of 22.9 ms. margin redraws in full once a scroll settles, instead of about 18 times per wheel burst, which cut its work in a test scroll from 20.2 s to 3.7 s.
 - **Edits open in Explorer:** click a file in an edit's row, and the margin's Explorer opens at the edit, instead of a diff box in the chat. Explorer also shows git's letters and each change inline (`/claudzilla margin`).
 - **Markdown in Explorer:** a `.md` file opens drawn as Markdown, and its tables draw as a grid when they fit. A switch shows the source (`/claudzilla margin`).
 - **Prompt cards:** each prompt you type shows as a card at the right edge, with its send time, so you find where each turn began (`/claudzilla replies`).
