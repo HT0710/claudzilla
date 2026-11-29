@@ -82,6 +82,138 @@ test('a table with no data rows draws its header and rule', () => {
   expect(texts('| a | b |\n|---|---|', 80)).toEqual(['a │ b', '──┼──'])
 })
 
+test('a long cell wraps inside the grid while a short column stays unwrapped', () => {
+  const md = '| # | item | note |\n|---|---|---|\n| 1 | alpha beta gamma delta epsilon zeta eta theta | short |\n| 2 | x | ok |'
+  expect(texts(md, 40)).toEqual([
+    '# │ item' + ' '.repeat(27) + 'note ',
+    '─'.repeat(2) + '┼' + '─'.repeat(37),
+    '1 │ alpha beta gamma delta' + ' '.repeat(9) + 'short',
+    '  │ epsilon zeta eta theta' + ' '.repeat(14),
+    '  │ ' + ' '.repeat(36),
+    '2 │ x' + ' '.repeat(30) + 'ok   ',
+  ])
+  expect(mdLayout(md, 40).lines).toEqual([0, 1, 2, 2, 2, 3])
+})
+
+test('column widths share the room by text length, and a long word breaks at its column width', () => {
+  const md = '| a | b |\n|---|---|\n| ' + 'x'.repeat(40) + ' | ' + 'y'.repeat(80) + ' |'
+  expect(texts(md, 80)).toEqual([
+    'a' + ' '.repeat(28) + ' │ ' + 'b' + ' '.repeat(47),
+    '─'.repeat(30) + '┼' + '─'.repeat(49),
+    'x'.repeat(29) + ' │ ' + 'y'.repeat(48),
+    'x'.repeat(11) + ' '.repeat(18) + ' │ ' + 'y'.repeat(32) + ' '.repeat(16),
+  ])
+})
+
+test('a long column clamps at 48, and room no other long column takes stays unused', () => {
+  const md = '| a | b |\n|---|---|\n| ' + 'x'.repeat(100) + ' | b |'
+  expect(texts(md, 80)).toEqual([
+    'a' + ' '.repeat(47) + ' │ b',
+    '─'.repeat(49) + '┼' + '─'.repeat(2),
+    'x'.repeat(48) + ' │ b',
+    'x'.repeat(48) + ' │  ',
+    'x'.repeat(4) + ' '.repeat(44) + ' │  ',
+  ])
+})
+
+test('an aligned column aligns each wrapped line of its cell', () => {
+  const md = '| a | n |\n|---|--:|\n| x | ' + 'y'.repeat(40) + ' |'
+  expect(texts(md, 40)).toEqual([
+    'a │ ' + ' '.repeat(35) + 'n',
+    '─'.repeat(2) + '┼' + '─'.repeat(37),
+    'x │ ' + 'y'.repeat(36),
+    '  │ ' + ' '.repeat(32) + 'y'.repeat(4),
+  ])
+})
+
+test('a wrapped row with an empty cell keeps a blank line in that column', () => {
+  const md = '| a | b |\n|---|---|\n| ' + 'x'.repeat(40) + ' |  |'
+  expect(texts(md, 40)).toEqual([
+    'a' + ' '.repeat(35) + ' │ b',
+    '─'.repeat(37) + '┼' + '─'.repeat(2),
+    'x'.repeat(36) + ' │  ',
+    'x'.repeat(4) + ' '.repeat(32) + ' │  ',
+  ])
+})
+
+test('a body row that wraps gets a blank row after it, and a table of one-line rows does not', () => {
+  const wrapping = '| a | b |\n|---|---|\n| ' + 'x'.repeat(40) + ' | 1 |\n| 2 | 3 |'
+  expect(texts(wrapping, 40)).toEqual([
+    'a' + ' '.repeat(35) + ' │ b',
+    '─'.repeat(37) + '┼' + '─'.repeat(2),
+    'x'.repeat(36) + ' │ 1',
+    'x'.repeat(4) + ' '.repeat(32) + ' │  ',
+    ' '.repeat(36) + ' │  ',
+    '2' + ' '.repeat(35) + ' │ 3',
+  ])
+  expect(texts('| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |', 80)).toEqual(['a │ b', '──┼──', '1 │ 2', '3 │ 4'])
+})
+
+test('a header wraps inside its column, stays bold, and has its rule under its last line', () => {
+  const md = '| alpha beta gamma delta epsilon zeta | b |\n|---|---|\n| x | y |'
+  expect(texts(md, 36)).toEqual([
+    'alpha beta gamma delta epsilon' + ' '.repeat(2) + ' │ b',
+    'zeta' + ' '.repeat(28) + ' │  ',
+    '─'.repeat(33) + '┼' + '─'.repeat(2),
+    'x' + ' '.repeat(31) + ' │ y',
+  ])
+  expect(mdRows(md, 36)[0].spans.filter(s => s.bold).map(s => s.text)).toEqual(['alpha beta gamma delta epsilon', 'b'])
+  expect(mdRows(md, 36)[1].spans.filter(s => s.bold).map(s => s.text)).toEqual(['zeta'])
+})
+
+test('two long columns share the room at the fit width, and the fit layout draws with no bar', () => {
+  const md = '| # | a | b |\n|---|---|---|\n| 1 | ' + 'x'.repeat(60) + ' | ' + 'y'.repeat(60) + ' |'
+  expect(texts(md, 60)).toEqual([
+    '# │ ' + 'a' + ' '.repeat(28) + 'b' + ' '.repeat(26),
+    '─'.repeat(2) + '┼' + '─'.repeat(57),
+    '1 │ ' + 'x'.repeat(27) + '  ' + 'y'.repeat(27),
+    '  │ ' + 'x'.repeat(27) + '  ' + 'y'.repeat(27),
+    '  │ ' + 'x'.repeat(6) + ' '.repeat(21) + '  ' + 'y'.repeat(6) + ' '.repeat(21),
+  ])
+  expect(mdLayout(md, 60).lines).toEqual([0, 1, 2, 2, 2])
+})
+
+test('the spec example at 50 columns draws its fit layout: three rows for scribe, a blank row, and docket', () => {
+  const md = '| name | for | where |\n|---|---|---|\n| scribe | lean haiku plan writer agent for settled specs | Soon #55, Later #86 |\n| docket | session panel plugin | Later #30 |'
+  expect(texts(md, 50)).toEqual([
+    'name' + ' '.repeat(2) + ' │ for' + ' '.repeat(19) + 'where' + ' '.repeat(14),
+    '─'.repeat(7) + '┼' + '─'.repeat(42),
+    'scribe │ lean haiku plan' + ' '.repeat(7) + 'Soon #55, Later #86',
+    ' '.repeat(6) + ' │ writer agent for' + ' '.repeat(25),
+    ' '.repeat(6) + ' │ settled specs' + ' '.repeat(28),
+    ' '.repeat(6) + ' │ ' + ' '.repeat(41),
+    'docket │ session panel plugin' + '  ' + 'Later #30' + ' '.repeat(10),
+  ])
+  expect(mdLayout(md, 50).lines).toEqual([0, 1, 2, 2, 2, 2, 3])
+})
+
+test('a table 4 rows taller than its scroll layout draws the list with scroll off', () => {
+  const md = '| a | b |\n|---|---|\n| x | ' + 'x'.repeat(200) + ' |'
+  expect(texts(md, 20)).toEqual(['x — b:', ...Array.from({ length: 10 }, () => 'x'.repeat(20))])
+})
+
+test('a long column that would fall below FLOOR draws the list with scroll off', () => {
+  const md = '| a | b |\n|---|---|\n| x | ' + 'x'.repeat(56) + ' |'
+  expect(texts(md, 18)).toEqual(['x — b:', 'x'.repeat(18), 'x'.repeat(18), 'x'.repeat(18), 'x'.repeat(2)])
+})
+
+test('a one-column table too wide draws its fit layout, with a header and a rule', () => {
+  const md = '| name |\n|---|\n| ' + 'x'.repeat(40) + ' |'
+  expect(texts(md, 20)).toEqual(['name' + ' '.repeat(16), '─'.repeat(20), 'x'.repeat(20), 'x'.repeat(20)])
+  expect(mdLayout(md, 20).lines).toEqual([0, 1, 2, 2])
+})
+
+test('a long column at exactly FLOOR keeps its fit layout, with no bar', () => {
+  const md = '| a | b |\n|---|---|\n| x | ' + 'x'.repeat(30) + ' |'
+  expect(texts(md, 20)).toEqual([
+    'a │ b' + ' '.repeat(15),
+    '──┼' + '─'.repeat(17),
+    'x │ ' + 'x'.repeat(16),
+    '  │ ' + 'x'.repeat(14) + '  ',
+  ])
+  expect(mdLayout(md, 20).lines).toEqual([0, 1, 2, 2])
+})
+
 test('a body row of only dashes stays a data row', () => {
   expect(texts('| k | v |\n|---|---|\n| a | 1 |\n| - | - |\n| b | 2 |', 80)).toEqual(['k │ v', '──┼──', 'a │ 1', '- │ -', 'b │ 2'])
 })

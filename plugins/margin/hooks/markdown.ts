@@ -105,46 +105,130 @@ const tableAt = (lines: string[], i: number) => lines[i]!.includes('|') && i + 1
 
 const drawn = (spans: MdSpan[]) => spans.reduce((n, s) => n + s.text.length, 0)
 
+const MIN = 28
+const MAX = 48
+const FLOOR = 16
+const EXTRA = 3
+
+// Long columns (natural > MIN) share the room the short ones leave, by text length `len`; cap is min(natural, MAX).
+const longCols = (natural: number[]) => natural.flatMap((n, c) => (n > MIN ? [c] : []))
+const roomFor = (natural: number[], width: number) =>
+  width - (natural.length > 1 ? 2 * natural.length - 1 : 0) - natural.reduce((n, w) => n + (w > MIN ? 0 : w), 0)
+// Hands out `spare` among long columns under their cap, by text length, until a round adds nothing.
+const spread = (w: number[], natural: number[], len: number[], spare: number) => {
+  while (spare > 0) {
+    const open = longCols(natural).filter(c => w[c]! < Math.min(natural[c]!, MAX))
+    const total = open.reduce((n, c) => n + len[c]!, 0)
+    let given = 0
+    for (const c of open) {
+      const add = Math.min(Math.min(natural[c]!, MAX) - w[c]!, Math.floor((spare * len[c]!) / total))
+      w[c] = w[c]! + add
+      given += add
+    }
+    if (!given) return w
+    spare -= given
+  }
+  return w
+}
+
+// Step 5 widths: short columns unwrapped, long ones clamped to MIN..cap. They may overflow the room.
+const scrollWidths = (natural: number[], len: number[], width: number): number[] => {
+  const long = longCols(natural)
+  const room = roomFor(natural, width)
+  const total = long.reduce((n, c) => n + len[c]!, 0)
+  const w = natural.map((n, c) =>
+    long.includes(c) ? Math.min(Math.min(n, MAX), Math.max(MIN, Math.floor((room * len[c]!) / total))) : n,
+  )
+  return spread(w, natural, len, room - long.reduce((n, c) => n + w[c]!, 0))
+}
+
+// Step 7 widths: long columns share the room, none under FLOOR. Undefined when there is none, or the room is too small.
+const fitWidths = (natural: number[], len: number[], width: number): number[] | undefined => {
+  const long = longCols(natural)
+  const room = roomFor(natural, width)
+  if (!long.length || room < FLOOR * long.length) return undefined
+  const w = [...natural]
+  const fixed = new Set<number>()
+  for (;;) {
+    const pool = long.filter(c => !fixed.has(c))
+    const total = pool.reduce((n, c) => n + len[c]!, 0)
+    const share = (c: number) => Math.floor(((room - FLOOR * fixed.size) * len[c]!) / total)
+    const low = pool.filter(c => share(c) < FLOOR)
+    if (!low.length) {
+      for (const c of pool) w[c] = Math.min(share(c), Math.min(natural[c]!, MAX))
+      break
+    }
+    for (const c of low) fixed.add(c)
+  }
+  for (const c of fixed) w[c] = FLOOR
+  return spread(w, natural, len, room - long.reduce((n, c) => n + w[c]!, 0))
+}
+
 // A table that fits `width` draws as a grid: bold header, a rule under it, the first column split off by a bar.
+// A long cell wraps inside its column; a table too wide even then draws as a list.
 const tableRows = (lines: string[], at: number[], width: number): [MdRow, number][] => {
   const head = cells(lines[0]!)
   const body = lines.slice(2).map(cells)
   const draw = (row: string[], base: Style) => head.map((_, i) => wrap(row[i] ?? '', base, Infinity)[0] ?? [])
-  const grid = [draw(head, { bold: true }), ...body.map(r => draw(r, {}))]
-  const widths = head.map((_, c) => grid.reduce((m, r) => Math.max(m, drawn(r[c]!)), 0))
-  const full = head.length > 1 ? widths.reduce((n, w) => n + w, 0) + 2 * (head.length - 1) + 1 : widths[0]!
+  const cellsGrid = [draw(head, { bold: true }), ...body.map(r => draw(r, {}))]
+  const natural = head.map((_, c) => cellsGrid.reduce((m, r) => Math.max(m, drawn(r[c]!)), 0))
+  const len = head.map((_, c) => cellsGrid.reduce((n, r) => n + drawn(r[c]!), 0))
+  const seps = head.length > 1 ? 2 * head.length - 1 : 0
   const line = (spans: MdSpan[], n: number): [MdRow, number] => [{ indent: 0, spans }, n]
-  if (full > width) {
-    // Marks don't nest: a cell with its own keeps them, unbolded.
-    const bold = (c: string) => (c && c.search(MARK) < 0 ? `**${c}**` : c)
-    // A table that does not fit reads as one entry per data row: the first cell bold, the rest as `name: value`.
-    const texts: [string, number][] = body.length
-      ? body.map((r, k) => {
-          const rest = head.flatMap((name, i) => (i && r[i] ? [name ? `${name}: ${r[i]}` : r[i]!] : []))
-          return [bold(r[0] ?? '') + (rest.length ? ` — ${rest.join(' · ')}` : ''), at[k + 2]!]
-        })
-      : [[head.filter(Boolean).map(bold).join(' · '), at[0]!]]
-    return texts.flatMap(([text, n]) => wrap(text, {}, Math.max(1, width)).map(spans => line(spans, n)))
-  }
   const marks = cells(lines[1]!)
-  const row = (cols: MdSpan[][], n: number) =>
-    line(
-      cols.flatMap((spans, c) => {
-        const pad = widths[c]! - drawn(spans)
-        const m = marks[c] ?? ''
-        // An odd centering gap puts the extra space on the right.
-        const before = m.endsWith(':') ? (m.startsWith(':') ? pad >> 1 : pad) : 0
-        return [
-          ...(c ? [{ text: c === 1 ? ' │ ' : '  ' }] : []),
-          ...(before ? [{ text: ' '.repeat(before) }] : []),
-          ...spans,
-          ...(pad > before ? [{ text: ' '.repeat(pad - before) }] : []),
-        ]
-      }),
-      n,
-    )
-  const rule = head.length > 1 ? '─'.repeat(widths[0]! + 1) + '┼' + '─'.repeat(full - widths[0]! - 2) : '─'.repeat(full)
-  return [row(grid[0]!, at[0]!), line([{ text: rule }], at[1]!), ...grid.slice(1).map((r, k) => row(r, at[k + 2]!))]
+  const sum = (w: number[]) => w.reduce((n, x) => n + x, 0) + seps
+  const grid = (widths: number[]): [MdRow, number][] => {
+    const row = (cols: MdSpan[][], n: number) =>
+      line(
+        cols.flatMap((spans, c) => {
+          const pad = widths[c]! - drawn(spans)
+          const m = marks[c] ?? ''
+          // An odd centering gap puts the extra space on the right.
+          const before = m.endsWith(':') ? (m.startsWith(':') ? pad >> 1 : pad) : 0
+          return [
+            ...(c ? [{ text: c === 1 ? ' │ ' : '  ' }] : []),
+            ...(before ? [{ text: ' '.repeat(before) }] : []),
+            ...spans,
+            ...(pad > before ? [{ text: ' '.repeat(pad - before) }] : []),
+          ]
+        }),
+        n,
+      )
+    // A row is as tall as its tallest cell; the rest pad with blank lines.
+    const lined = (r: string[], base: Style, n: number) => {
+      const wrapped = head.map((_, c) => {
+        const w = wrap(r[c] ?? '', base, widths[c]!)
+        return w.length ? w : [[]]
+      })
+      const tall = Math.max(...wrapped.map(w => w.length))
+      return Array.from({ length: tall }, (_, i) => row(wrapped.map(w => w[i] ?? []), n))
+    }
+    const total = sum(widths)
+    const rule = head.length > 1 ? '─'.repeat(widths[0]! + 1) + '┼' + '─'.repeat(total - widths[0]! - 2) : '─'.repeat(total)
+    const rows = body.map((r, k) => lined(r, {}, at[k + 2]!))
+    // A body row that wraps leaves a blank row after it, so rows stay apart.
+    const apart = rows.some(r => r.length > 1)
+    return [
+      ...lined(head, { bold: true }, at[0]!),
+      line([{ text: rule }], at[1]!),
+      ...rows.flatMap((r, k) => (apart && k ? [row(head.map(() => []), at[k + 1]!), ...r] : r)),
+    ]
+  }
+  if (sum(natural) <= width) return grid(natural)
+  const scroll = scrollWidths(natural, len, width)
+  if (sum(scroll) <= width) return grid(scroll)
+  const fit = fitWidths(natural, len, width)
+  if (fit && (head.length === 1 || grid(fit).length - (grid(scroll).length + 1) <= EXTRA)) return grid(fit)
+  // Marks don't nest: a cell with its own keeps them, unbolded.
+  const bold = (c: string) => (c && c.search(MARK) < 0 ? `**${c}**` : c)
+  // A table that does not fit reads as one entry per data row: the first cell bold, the rest as `name: value`.
+  const texts: [string, number][] = body.length
+    ? body.map((r, k) => {
+        const rest = head.flatMap((name, i) => (i && r[i] ? [name ? `${name}: ${r[i]}` : r[i]!] : []))
+        return [bold(r[0] ?? '') + (rest.length ? ` — ${rest.join(' · ')}` : ''), at[k + 2]!]
+      })
+    : [[head.filter(Boolean).map(bold).join(' · '), at[0]!]]
+  return texts.flatMap(([text, n]) => wrap(text, {}, Math.max(1, width)).map(spans => line(spans, n)))
 }
 
 // One block's rows, each with the source line it starts at: a fence's lines as code; else headings, list items and paragraphs, each wrapped.
