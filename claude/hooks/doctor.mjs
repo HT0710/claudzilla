@@ -235,11 +235,14 @@ function version(clone) {
   return run("sh", [join(clone, ".github/next-version.sh"), last], log).out || last;
 }
 
+// Quotes a path with a space or shell character; checks() already drops a fix whose path holds a quote.
+const sh = (p) => (/^[\w@%+=:,./~-]+$/.test(p) ? p : `'${p}'`);
+
 const FIX = {
-  install: (f) => `cd ${f.cwd} && bash install.sh`,
+  install: (f) => `cd ${sh(f.cwd)} && bash install.sh`,
   "update-plugin": (f) => `claude plugin update ${f.id}`,
-  "uninstall-project": (f) => `cd ${f.cwd} && claude plugin uninstall ${f.id} --scope project`,
-  "basic-glyphs": (f) => `cd ${f.cwd} && CLAUDZILLA_FONT=no bash install.sh`,
+  "uninstall-project": (f) => `cd ${sh(f.cwd)} && claude plugin uninstall ${f.id} --scope project`,
+  "basic-glyphs": (f) => `cd ${sh(f.cwd)} && CLAUDZILLA_FONT=no bash install.sh`,
   restart: () => "restart, or ignore if you ran /reload-plugins",
 };
 
