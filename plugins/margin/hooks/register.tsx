@@ -338,8 +338,9 @@ const INTENT_SPEC = {
   },
 } as const
 const PROMPTS_ARE = 'These are the prompts a user sent in one coding-assistant chat, oldest first.'
+// Told to cover all topics, the line listed them; told the one goal they serve, it named one (replayed over past chats).
 const SESSION_LINE =
-  'Reply with one line starting "> ": what the whole session is about, high level, in one short sentence of at most 15 words, with no file names, branches, PR numbers or step details,'
+  'Reply with one line starting "> ": what the whole session is about: the one goal all its topics serve (the current ones and any new last one), in one short sentence of at most 15 words, never a list of them, with no file names, branches, PR numbers or step details,'
 const IN_LANGUAGE = 'Write them in the language the user writes in.'
 // Told only what a topic is not, the model made topics of asks about how to run the chat:
 // 6 of 43 first-read topics over 6 past chats, 0 of 29 with this (replayed once each).
@@ -373,6 +374,9 @@ const OVERVIEW_KEEP = [
 // Written fresh, the summary was reworded every read; sent back, it held until the work changed (replayed over past chats).
 const SESSION_KEEP =
   'Current session line, shown to the user: keep it word for word unless the newest prompts change what the whole session is about; then write a new one:'
+// Always sent back, the line changed on 7 of 183 replayed reads and kept naming old work. Written fresh after
+// a read that added a topic or once the prompts pass one of these counts, it changed on 83 of 185.
+const SESSION_REFRESH = [4, 8, 16, 32, 64]
 // Bounds the reply on a long chat; replays merged cleanly at 10 and 20.
 const OVERVIEW_CAP = 30
 // Below the cap, so a merge always shrinks the list: asked for at most 30, Opus sent 30 back unmerged.
@@ -424,11 +428,12 @@ const readOverview = async ($: EngineInterface, retries = 0, fromPeer = false) =
   }
   await update($, overview, now => ({ ...now, running: true }))
   try {
-    const { topics: shown, summary: was } = await read($, overview)
+    const { topics: shown, summary: was, prompts: before = 0, grew } = await read($, overview)
     const merging = shown.length >= OVERVIEW_CAP
+    const refresh = grew || SESSION_REFRESH.some(mark => before < mark && mark <= prompts.length)
     // The first read and a merge get the whole list back; any other read only the last topic or two.
     const latest = shown.length > 0 && !merging
-    const keep = (was ? `\n${SESSION_KEEP}\n> ${was}` : '') + (shown.length ? `\n${merging ? overviewMerge(shown.length) : OVERVIEW_KEEP}\n${shown.map(topic => `- ${topic}`).join('\n')}` : '')
+    const keep = (was && !refresh ? `\n${SESSION_KEEP}\n> ${was}` : '') + (shown.length ? `\n${merging ? overviewMerge(shown.length) : OVERVIEW_KEEP}\n${shown.map(topic => `- ${topic}`).join('\n')}` : '')
     const prompt = `${latest ? LATEST_ASK : OVERVIEW_ASK}${keep}\n\nPrompts:\n${prompts.map(one => `- ${flat(one.display).slice(0, 'sent' in one ? SENT_CAP : 300)}`).join('\n')}`
     const ask = () => $.model.complete({ model: 'opus', prompt, effort: 'low', maxTokens: OVERVIEW_TOKENS, timeoutMs: 20_000 })
     let reply = await ask()
@@ -456,7 +461,7 @@ const readOverview = async ($: EngineInterface, retries = 0, fromPeer = false) =
             ? undefined
             : 'dropped topics'
     t.event('overview.read', { prompts: prompts.length, topics: topics.length, failed })
-    await update($, overview, now => (failed ? { ...now, running: false, failed } : { topics, summary: summary ?? now.summary, running: false }))
+    await update($, overview, now => (failed ? { ...now, running: false, failed } : { topics, summary: summary ?? now.summary, running: false, prompts: prompts.length, grew: topics.length > shown.length }))
   } catch (err) {
     t.error('overview.read', err)
     // complete rejects on a request the engine refuses to send (a blocked model).
