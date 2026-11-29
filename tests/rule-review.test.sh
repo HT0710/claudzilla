@@ -19,6 +19,7 @@ check_eq "firedRules: body reason" '["commitBody"]' "$(js 'm.firedRules("Reminde
 check_eq "firedRules: prompt trigger" '["debugTrigger"]' "$(js 'm.firedRules(m.MSG.debugTrigger)')"
 check_eq "firedRules: conditional nudge" '["doneClaim"]' "$(js 'm.firedRules(m.nudge("doneClaim"))')"
 check_eq "firedRules: previous-reply flags" '["tldr","boxAlign"]' "$(js 'm.firedRules("Previous reply broke: missing TL;DR; diagram box edge misaligned at line 3. Apply from this reply on.")')"
+check_eq "firedRules: TL;DR label flag counts as tldr" '["tldr"]' "$(js 'm.firedRules("Previous reply broke: TL;DR label on a reply that needs none (5 lines, no table, heading or ---). Apply from this reply on.")')"
 check_eq "firedRules: unrelated text" '[]' "$(js 'm.firedRules("CAVEMAN MODE ACTIVE")')"
 check_eq "formatFlags: emoji" '["emoji"]' "$(js 'm.formatFlags("Shipped 🚀", {rules: m.DEFAULTS.rules, tldrMinLines: 15}).map(f => f[0])')"
 check_eq "gitParse: -C and sub" '"push"' "$(js 'm.gitParse(["git","-C","x","push","-f"], "/r").sub')"

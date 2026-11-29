@@ -616,6 +616,12 @@ new_session; hook UserPromptSubmit prompt=q >/dev/null; stop $'## A\nx\n```text\
 check_eq "stop: code block lines not counted" 0 "$(state .flags.length)"
 new_session; hook UserPromptSubmit prompt=q >/dev/null; stop "$(printf 'x\n%.0s' {1..20})" >/dev/null
 check_eq "stop: long reply with no table, heading or divider ok" 0 "$(state .flags.length)"
+new_session; hook UserPromptSubmit prompt=q >/dev/null; stop $'**TL;DR:** Fix done, not committed.\n\n- a\n- b\n\n**Next:** go\n' >/dev/null
+check "stop: TL;DR on a short reply flagged" has "$(state .flags)" "TL;DR label on a reply that needs none"
+new_session; hook UserPromptSubmit prompt=q >/dev/null; stop $'**TL;DR** x\n'"$(printf 'x\n%.0s' {1..12})" >/dev/null
+check "stop: TL;DR on a long reply with no table or heading flagged" has "$(state .flags)" "TL;DR label on a reply that needs none"
+new_session; hook UserPromptSubmit prompt=q >/dev/null; stop $'Answer.\n\n**TL;DR rule** changed.\n' >/dev/null
+check_eq "stop: bold text starting with TL;DR is no label" 0 "$(state .flags.length)"
 new_session; hook UserPromptSubmit prompt=q >/dev/null; stop "Shipped 🚀" >/dev/null
 check "stop: emoji flagged" has "$(state .flags)" "emoji"
 new_session; hook UserPromptSubmit prompt=q >/dev/null; stop '| a | b<br>c |' >/dev/null
