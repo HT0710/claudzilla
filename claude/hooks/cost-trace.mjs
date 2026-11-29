@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isOn } from "./experimental.mjs";
+import { TRACE_DIR } from "./trace.mjs";
 
 // USD per million tokens, read 2026-11-12 from the claude-api skill model table (cached 2026-11-03).
 // Keys are exact model ids; update when prices change. Unlisted ids stay unpriced.
@@ -350,11 +351,11 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sameKey = (a, b) => !!a && ["sessionId", "run", "model", "tokens", "usd"].every((f) => same(a[f] ?? null, b[f] ?? null));
 
 export function index({ root, log }) {
-  let changed = 0, rows = 0;
+  let changed = 0, rows = 0, L = { ids: new Map(), agents: new Map() };
   try {
     const tree = walk(root);
-    if (!tree.length) return { changed, rows };
-    const L = readLog(log);
+    if (!tree.length) return { changed, rows, ids: L.ids, agents: L.agents };
+    L = readLog(log);
     const seen = new Map();
     for (const s of L.sessions.values()) for (const f of s.files || []) seen.set(s.project + "/" + f.name, f.mtime);
     const isChanged = (m) => m.mtime !== seen.get(m.project + "/" + m.name) || m.agents.some((a) => a.mtime !== L.agents.get(a.agentId)?.mtime);
@@ -439,7 +440,68 @@ export function index({ root, log }) {
     }
   } catch {}
   compact(log);
-  return { changed, rows };
+  return { changed, rows, ids: L.ids, agents: L.agents };
+}
+
+export function readHud(traceDir) {
+  const tagged = new Map(), traced = new Set(), steps = [];
+  let names = [];
+  try { names = readdirSync(traceDir).filter((n) => /\.hud(\.1)?\.jsonl$/.test(n)).sort(); } catch {}
+  for (const n of names) {
+    const text = readText(join(traceDir, n));
+    if (text === null) continue;
+    for (const raw of text.split("\n")) {
+      let o;
+      try { o = JSON.parse(raw); } catch { continue; }
+      if (!o || o.event !== "hud.change" || typeof o.session !== "string") continue;
+      traced.add(o.session);
+      if (typeof o.acct !== "string") continue;
+      (tagged.get(o.session) ?? tagged.set(o.session, new Set()).get(o.session)).add(o.acct);
+      const ts = Date.parse(o.ts);
+      for (const window of ["5h", "wk"]) {
+        const v = o.data?.changed?.[window];
+        if (typeof v !== "string" || v === "" || !Number.isFinite(Number(v))) continue;
+        steps.push({ session: o.session, acct: o.acct, window, ts, value: Number(v) });
+      }
+    }
+  }
+  return { tagged, traced, steps };
+}
+
+export function refreshFit({ configDir, traceDir, ids, agents }) {
+  try {
+    const { tagged, traced, steps } = readHud(traceDir);
+    const accts = new Set([...tagged.values()].flatMap((s) => [...s]));
+    if (!accts.size) return;
+    const rows = [];
+    for (const r of ids.values()) if (r.type === "request") rows.push({ session: r.sessionId, t0: r.ts, t1: r.ts, usd: r.usd });
+    for (const a of agents.values()) rows.push({ session: a.session, t0: a.start, t1: a.mtime, usd: a.usd });
+    const num = (x) => typeof x === "number" && Number.isFinite(x);
+    const unknown = [];
+    for (const r of rows) if ((!traced.has(r.session) || tagged.get(r.session)?.size > 1) && num(r.t0) && num(r.t1)) unknown.push({ t0: r.t0, t1: r.t1 });
+    const file = join(configDir, "claudzilla-fit.json");
+    let fit = {};
+    try {
+      fit = JSON.parse(readFileSync(file, "utf8")) ?? {};
+    } catch (e) {
+      if (e?.code !== "ENOENT" && e?.name !== "SyntaxError") return;
+    }
+    if (typeof fit !== "object" || Array.isArray(fit)) fit = {};
+    for (const acct of accts) {
+      const own = (r) => { const t = tagged.get(r.session); return t?.size === 1 && t.has(acct); };
+      const spend = rows.filter((r) => own(r) && num(r.t0) && num(r.t1) && num(r.usd));
+      const res = fitRatios({ steps: steps.filter((x) => x.acct === acct), spend, unknown });
+      const old = fit[acct] ?? {};
+      fit[acct] = { "5h": res["5h"] ?? old["5h"] ?? null, wk: res.wk ?? old.wk ?? null, at: Date.now() };
+    }
+    const tmp = `${file}.${process.pid}.tmp`;
+    try {
+      writeFileSync(tmp, JSON.stringify(fit));
+      renameSync(tmp, file);
+    } catch {
+      try { unlinkSync(tmp); } catch {}
+    }
+  } catch {}
 }
 
 // Superseded rows pile up in the append-only log; rewrite it with only what readLog keeps once it holds more than twice that.
@@ -574,7 +636,9 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
       const ci = a.indexOf("--cwd");
       console.log(report(a, { log: logPath(process.env), root: join(dir, "projects"), cwd: ci >= 0 ? a[ci + 1] : process.cwd() }));
     } else if (isOn("steward")) {
-      index({ root: join(dir, "projects"), log: logPath(process.env) });
+      const r = index({ root: join(dir, "projects"), log: logPath(process.env) });
+      // shortcut: fit stops refreshing while Steward is off, when to upgrade: when a steward-off user needs a fresh fit
+      refreshFit({ configDir: dir, traceDir: TRACE_DIR, ids: r.ids, agents: r.agents });
     }
   } catch (e) {
     if (process.argv[2] === "report") console.log(`cost report failed: ${e?.message ?? e}`);
