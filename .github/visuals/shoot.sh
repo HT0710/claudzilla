@@ -91,9 +91,13 @@ statusline_still() {
   [ "$ok" = 0 ] && { [ "$2" = minimal ] || has "$d" 'systematic-debugging'; } || return 1
   [ "$(sed 's/\x1b\[[0-9;:]*m//g' "$d/0001.ansi" | grep -o 'ctx.*' )" != \
     "$(sed 's/\x1b\[[0-9;:]*m//g' "$(ls "$d"/*.ansi | tail -1)" | grep -o 'ctx.*')" ] || return 1
-  local pick
-  pick=$(grep -lF 'systematic-debugging' "$d"/*.ansi | tail -1)
-  still "${pick:-$(ls "$d"/*.ansi | tail -1)}" "$A/$1.png"
+  # The ballot card draws once the reply ends: the still is the last frame before it. Minimal draws no skill.
+  local pick x
+  pick=$(for x in "$d"/*.ansi; do
+    sed 's/\x1b\[[0-9;:]*m//g' "$x" | grep -qE '↓ [0-9]+ more|│ *[0-9]+: ' && continue
+    { [ "$2" = minimal ] || grep -qF 'systematic-debugging' "$x"; } && echo "$x"
+  done | tail -1)
+  [ -n "$pick" ] && still "$pick" "$A/$1.png"
 }
 shot_statusline() { statusline_still statusline full 17; }
 # 3 rows shorter: the same rows above it, 3 rows lower.
@@ -138,11 +142,11 @@ shot_margin() {
   local fr plain top end c
   fr=$(for x in "$d"/*.ansi; do
     plain=$(sed 's/\x1b\[[0-9;:]*m//g' "$x")
-    grep -qF '❯ make isValid' <<< "$plain" && grep -qE 'done +[a-z]+(-[a-z]+)+ \(' <<< "$plain" && echo "$x"
+    grep -qF '│ make isValid' <<< "$plain" && grep -qE 'done +[a-z]+(-[a-z]+)+ \(' <<< "$plain" && echo "$x"
   done | tail -1)
   [ -n "$fr" ] || return 1
   plain=$(sed 's/\x1b\[[0-9;:]*m//g' "$fr")
-  top=$(grep -nF '❯ make isValid' <<< "$plain" | head -1 | cut -d: -f1)
+  top=$(($(grep -nF '│ make isValid' <<< "$plain" | head -1 | cut -d: -f1) - 1))
   end=$(($(grep -n '^─\{20,\}' <<< "$plain" | head -1 | cut -d: -f1) - 2))
   c=$(dock_col)
   [ -n "$c" ] && [ "$end" -gt "$top" ] && sed -n "${top},${end}p" "$fr" > "$WORK/fold.ansi" &&
@@ -183,10 +187,9 @@ shot_edits() {
   ask "add a one-line comment at the top of auth/token.js and auth/token.test.js saying what each file holds. edit only, run nothing" 200 || return 1
   at=$(locate 'Edited (2 files)') || return 1
   click $at && wait_for '└' 8 && sleep 1 || return 1
-  # The folded row and its open tree only: the reply under it can run past the screen.
-  top=$(row 'Edited (2 files)'); end=$(row '└ Updated (auth/')
+  # The prompt card down to the open tree: the reply under it can run past the screen.
+  top=$(card 'add a one-line'); end=$(row '└ Updated (auth/')
   [ -n "$top" ] && [ -n "$end" ] || return 1
-  top=$((top - 2))
   grab "$WORK/edits.ansi" "$top" "$end" && still "$WORK/edits.ansi" "$A/edits.png"
 }
 
@@ -251,8 +254,9 @@ shot_run() {
     git -C "$DEMO" -c user.name=demo -c user.email=demo@example.com commit -q --amend --no-edit || return 1
   ask "show me how to run the tests and the package.json script behind it, as code blocks. don't run it" 120 &&
     wait_for '▶ Run' 10 && wait_for '─ json ' 2 || return 1
-  # Prompt row down to just above the prompt box's top rule: no banner, no status line.
-  top=$(row '❯ show me'); end=$(($(tm capture-pane -t "$SHOT" -p | grep -n '^─\{20,\}' | head -1 | cut -d: -f1) - 2))
+  # Prompt card down to just above the prompt box's top rule: no banner, no status line.
+  top=$(card 'show me'); end=$(($(tm capture-pane -t "$SHOT" -p | grep -n '^─\{20,\}' | head -1 | cut -d: -f1) - 2))
+  [ -n "$top" ] && [ "$end" -gt "$top" ] || return 1
   sleep 2
   frames "$d" 60 "$top" "$end" & f=$!
   sleep 1.5; click $(locate '▶ Run')
@@ -270,7 +274,7 @@ shot_fix() {
   start "$DEMO" 110 90 && margin_want off || return 1
   # Asks for options: with one sane fix the rules write no Decision.
   ask "why does the auth test fail? weigh the fix options" 200 && wait_for 'Recommend' 5 && sleep 2 || return 1
-  top=$(row '❯ why does the auth test fail? weigh the fix options')
+  top=$(card 'why does the auth test fail? weigh the fix options')
   dec=$(tm capture-pane -t "$SHOT" -p | grep -n 'Decision' | head -1 | cut -d: -f1)
   # Down to just above the turn's done line: no ballot card under it.
   end=$(($(row ' · done ') - 1))
@@ -278,9 +282,10 @@ shot_fix() {
   # The answer stops above the divider that opens the Decision.
   grab "$WORK/answer.ansi" "$top" $((dec - 4)) && grab "$WORK/decision.ansi" $((dec - 1)) "$end" || return 1
   ask "go" 240 && sleep 2 || return 1
-  top=$(row '❯ go'); end=$(($(tm capture-pane -t "$SHOT" -p | grep -n '^─\{20,\}' | head -1 | cut -d: -f1) - 2))
-  [ -n "$top" ] || return 1
-  grab "$WORK/fix.ansi" $((top + 2)) "$end" &&
+  # Down to the turn's done line: the usage banner under it stays out.
+  top=$(card 'go'); end=$(row ' · done ')
+  [ -n "$top" ] && [ -n "$end" ] && [ "$end" -gt "$top" ] || return 1
+  grab "$WORK/fix.ansi" "$top" "$end" &&
     still "$WORK/answer.ansi" "$A/answer.png" && still "$WORK/decision.ansi" "$A/decision.png" && still "$WORK/fix.ansi" "$A/fix.png"
 }
 
@@ -290,7 +295,7 @@ turn_still() {
   local top end
   start "$DEMO" 110 90 && margin_want off || return 1
   ask "$2" 240 && sleep 2 || return 1
-  top=$(row "❯ ${2:0:30}"); end=$(($(row ' · done ') - 1))
+  top=$(card "${2:0:30}"); end=$(($(row ' · done ') - 1))
   [ -n "$top" ] && [ "$end" -gt "$top" ] || return 1
   rm -rf "$WORK/$1"; mkdir -p "$WORK/$1"
   grab "$WORK/$1/$1.ansi" "$top" "$end" && has "$WORK/$1" "$3" && still "$WORK/$1/$1.ansi" "$A/$1.png"
