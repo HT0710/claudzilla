@@ -374,8 +374,8 @@ async function watchWaiting($: EngineInterface): Promise<void> {
     const path = await waitPath($)
     if (!path) return
     // shortcut: a line appended during the trim is lost, a few lines at most, only at session start; upgrade to a lock if it shows up
-    // umask 077: the copy that replaces the file is owner-only.
-    await $.process.run(['sh', '-c', 'umask 077; [ "$(wc -l < "$1")" -gt "$2" ] && tail -n "$3" "$1" > "$1.$$" && mv "$1.$$" "$1"', 'sh', path, '400', '200']).catch(() => undefined)
+    // Owner-only at every start, so a folder or file an older herald made readable is fixed; umask 077 covers the trimmed copy.
+    await $.process.run(['sh', '-c', 'umask 077; chmod 700 "${1%/*}" 2>/dev/null; chmod 600 "$1" 2>/dev/null; [ "$(wc -l < "$1")" -gt "$2" ] && tail -n "$3" "$1" > "$1.$$" && mv "$1.$$" "$1"', 'sh', path, '400', '200']).catch(() => undefined)
     let rest = ''
     for await (const { stream, text } of $.process.spawn({ argv: ['tail', '-n', '0', '-F', path] })) {
       if (stream !== 'stdout') continue
