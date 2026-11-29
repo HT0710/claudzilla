@@ -1153,3 +1153,21 @@ When the last thread held, the tamer walked through the shop one more time. Ther
 "Good," said the tamer, and the chapter was bound.
 
 Rumours already ride ahead of the next one: a room for settings, and a tab that counts what each session spends.
+
+#### v1.11, The Measure of the Beast *(coming soon, title not final)*
+
+This chapter is not yet written. Only rumours drift back from the fog, and some of these tracks may lead nowhere.
+
+Word is that margin may open a tab for counting. What a session spends in coin, tokens and time, and how much is left in the 5-hour and weekly wells, might sit there side by side.
+
+Claude itself may learn to feel the weight. Each prompt could carry one short line about its context and both wells, so the cost gate speaks up before a run that will not fit.
+
+A court officer, perhaps called chamberlain, has been seen with a ring of keys. Some say it will keep a room where every claudzilla setting can be turned, each one marked with the file it came from.
+
+folio's thread may grow longer and run beside Claude's whole reply, so a turn reads as one line from the question to the last tool row. Long prompts, such as a handoff note, might fold away until pressed.
+
+A newcomer's first night may get a lantern: one toast in the first session, pointing at the guide and at a tour.
+
+Out on the road, two new scouts are rumoured, one to check the live terminal and one to write plans. The beast's own colours may take its name.
+
+And chancery, asleep since v1.10, may wake for good, if its trials show it designs as well as the old way.
