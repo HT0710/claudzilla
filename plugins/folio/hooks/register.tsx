@@ -719,8 +719,11 @@ export const register: Register = on => {
   // A queued prompt is in the turn once a main request goes out after its submit; until then its row waits below the chat.
   let steps = 0
   let running = false
+  // A prompt sent while idle starts its own turn, whose first step can land before its row draws.
+  let idle: string | undefined
   on('prompt.submit', async ($, e, next) => {
     if (e.turnId) queued.set(e.text, steps)
+    else idle = e.text
     t.turn()
     void t.flush(traceIo($))
     return next(e)
@@ -737,6 +740,7 @@ export const register: Register = on => {
     transcriptPath = ''
     for (const rows of [runs, done, placed, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queued, queuedRows, displaced, rowBefore, callIds, seeking]) rows.clear()
     running = false
+    idle = undefined
     redrawAll = () => {}
     corners.clear()
     section = { open: false, n: 0 }
@@ -1362,10 +1366,12 @@ export const register: Register = on => {
       prompts.set(e.requestId, e.props.text)
       if (queuedRows.has(lastRow)) { queuedRows.add(e.requestId); displaced.set(e.requestId, displaced.get(lastRow)) }
       lastRow = e.requestId
+      idle = undefined
       return
     }
     // A row drawn over a running turn is a queued prompt even before its submit lands in `queued`.
-    const isQueued = origin?.kind === 'composer' && (running || queued.has(e.props.text))
+    const isQueued = origin?.kind === 'composer' && e.props.text !== idle && (running || queued.has(e.props.text))
+    if (origin?.kind === 'composer') idle = undefined
     // A queued prompt drawn once the turn's prompt has its join starts the rail again below it, so its card takes the join.
     if (isQueued && !(lastRow && prompts.has(lastRow) && !queuedRows.has(lastRow))) { prompts.set(e.requestId, e.props.text); queuedRows.add(e.requestId); displaced.set(e.requestId, lastRow); lastRow = e.requestId }
     if (!isQueued && (e.component === 'AssistantMessage' || origin?.kind === 'composer' || (origin?.kind === 'plugin' && origin.asUser))) {
