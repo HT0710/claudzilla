@@ -92,7 +92,7 @@ Answer first, evidence cited, one fix proposed, nothing edited until you say go,
 ### Code that stays small
 - **Lazy by default:** the smallest change that fully works ([ponytail](https://github.com/DietrichGebert/ponytail)).
 
-  <img src=".github/assets/fix.png" alt="A one-line fix shown as one row, Updated auth/token.js +1 −1, then Claude reports the test now passes" width="720">
+  <img src=".github/assets/fix.png" alt="After go, Claude applies the picked fix, shown as one row of tool calls with its line counts, then reports the test now passes" width="720">
 
 - **Disciplined workflow:** debugging, TDD, plans and reviews via [superpowers](https://github.com/obra/superpowers).
 - **Steward:** Claude decides for each task whether to hand parts of it to subagents, and on which model and effort. On by default; `/claudzilla experimental steward off` turns it off.
@@ -105,7 +105,7 @@ Answer first, evidence cited, one fix proposed, nothing edited until you say go,
 
 - **Verify before push:** push and PR wait until verification ran; "done" claims with no check run after the last edit get sent back.
 
-  <img src=".github/assets/verify.png" alt="The stop hook sends a done claim back; Claude reruns the checks, including one that proves the test fails if the code is broken again" width="720">
+  <img src=".github/assets/verify.png" alt="Told not to run anything, Claude calls its edit untested; the stop hook still checks the reply for a done claim, and Claude answers no claim" width="720">
 
 - **Clean history:** Conventional Commits enforced, Claude session links and the "Generated with Claude Code" line stripped from commits and PRs ([details](plugins/byline/README.md)).
 - **Two sessions, one file:** before Claude edits a file another session edited in the last 30 minutes, it pauses once and the other session is told ([details](plugins/ledger/README.md)).
