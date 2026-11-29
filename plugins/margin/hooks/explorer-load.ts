@@ -63,6 +63,27 @@ export const OPEN_EDITOR_SH = [
   'fi',
 ].join('\n')
 
+// Run as `sh -c SCRIPT sh <path> <file URI>`: a folder opens itself, a file opens its folder with it selected where the OS can.
+// explorer.exe exits 1 even when it opens, so it is detached and its status ignored. dbus-send splits on commas, so the URI comes encoded.
+// With no display, a detached xdg-open opens nothing yet exits 0, so the script fails first; D-Bus can still reach a desktop then.
+export const SHOW_IN_FOLDER_SH = [
+  'case $1 in -*) set -- "./$1" "$2";; esac',
+  'detach() { if command -v setsid >/dev/null 2>&1; then setsid -f "$@" </dev/null >/dev/null 2>&1; else nohup "$@" </dev/null >/dev/null 2>&1 & fi; }',
+  'if [ "$(uname)" = Darwin ]; then',
+  '  if [ -d "$1" ]; then exec open "$1"; else exec open -R "$1"; fi',
+  'fi',
+  'if grep -qi microsoft /proc/version 2>/dev/null && command -v explorer.exe >/dev/null 2>&1; then',
+  '  w=$(wslpath -w "$1") || exit 1',
+  '  if [ -d "$1" ]; then detach explorer.exe "$w"; else detach explorer.exe "/select,$w"; fi',
+  '  exit 0',
+  'fi',
+  'if [ ! -d "$1" ] && command -v dbus-send >/dev/null 2>&1 && dbus-send --session --print-reply --reply-timeout=5000 --dest=org.freedesktop.FileManager1 /org/freedesktop/FileManager1 org.freedesktop.FileManager1.ShowItems array:string:"$2" string:"" >/dev/null 2>&1; then exit 0; fi',
+  'if [ -d "$1" ]; then f=$1; else f=$(dirname "$1"); fi',
+  'command -v xdg-open >/dev/null 2>&1 || exit 127',
+  '[ -n "$DISPLAY$WAYLAND_DISPLAY" ] || exit 1',
+  'detach xdg-open "$f"',
+].join('\n')
+
 /** Counter so a slow load that finished late can tell it was overtaken. */
 export function latestOf(): { begin(): number; isLatest(n: number): boolean } {
   let n = 0

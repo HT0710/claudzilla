@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
-import { CUT, OPEN_EDITOR_SH, cleanLine, gitArgs, gitDiff, gitStatus, latestOf, listDir, listNames, loadFile, projectRoot, statOf } from '../hooks/explorer-load'
+import { CUT, OPEN_EDITOR_SH, SHOW_IN_FOLDER_SH, cleanLine, gitArgs, gitDiff, gitStatus, latestOf, listDir, listNames, loadFile, projectRoot, statOf } from '../hooks/explorer-load'
 import { markCells } from '../hooks/explorer-find'
 import { cellsOf, codeRow, expandTabs, fileWindow, layoutFor, layoutOf, lineAt, rowAt, sliceTokens, thumbOf, toneRows } from '../hooks/explorer-layout'
 import { MAX_HISTORY, back, current, forward, navStart, remember, visit } from '../hooks/explorer-nav'
@@ -781,7 +781,7 @@ test('a tab body too short for the card opens it at the top, left of the menu bu
   await setup($, on)
   disk.set('/repo/src/a.ts', { text: lines(3), mtimeMs: 1 })
   open({ path: '/repo/src/a.ts' })
-  // 8 pane rows less the rule leave the tab 7. The card is 9 rows, and at top 2 it needs 11.
+  // 8 pane rows less the rule leave the tab 7. The card is 10 rows, and at top 2 it needs 12.
   const short = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: 8 } }, requestId: 'margin' })
   await short.press({ key: 'menu' })
   await short.redraw()
@@ -790,6 +790,19 @@ test('a tab body too short for the card opens it at the top, left of the menu bu
   expect(textOf(box)).not.toContain('─')
   expect(textOf(box)).toContain('Wrap lines')
 })
+
+// The card is 10 rows at top 2, so a 12-row pane (a tab of 11) is the tallest that draws it short.
+for (const [bodyRows, top] of [[12, 0], [13, 1]]) {
+  test(`a ${bodyRows}-row pane draws the card at top ${top}`, async ($, on) => {
+    await setup($, on)
+    disk.set('/repo/src/a.ts', { text: lines(3), mtimeMs: 1 })
+    open({ path: '/repo/src/a.ts' })
+    const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows } }, requestId: 'margin' })
+    await ui.press({ key: 'menu' })
+    await ui.redraw()
+    expect((await ui.find({ key: 'explorer:menu-card' }))?.props.top).toBe(top)
+  })
+}
 
 test('a tall tab body keeps the card below the header, with its divider', async ($, on) => {
   const ui = await explorer($, on, { path: '/repo/src/a.ts' }, lines(3))
@@ -997,6 +1010,26 @@ test('Open in editor says it failed when the launch fails', async ($, on) => {
   launch.exit = 1
   await ui.press({ key: 'menu' })
   await ui.press({ key: 'open-editor' })
+  await ui.redraw()
+  expect(await pathText(ui)).toBe('failed to open src/a.ts')
+})
+
+test('Show in folder runs the reveal script with the path and its encoded file URI, and says opened', async ($, on) => {
+  const ui = await explorer($, on, { path: '/repo/src/a b,c.ts' }, lines(3))
+  runs.length = 0
+  await ui.press({ key: 'menu' })
+  await ui.press({ key: 'show-folder' })
+  await ui.redraw()
+  const detached = runs.find(a => a[0] === 'sh' && a.includes(SHOW_IN_FOLDER_SH))
+  expect(detached).toEqual(['sh', '-c', SHOW_IN_FOLDER_SH, 'sh', '/repo/src/a b,c.ts', 'file:///repo/src/a%20b%2Cc.ts'])
+  expect(await pathText(ui)).toBe('opened src/a b,c.ts')
+})
+
+test('Show in folder says it failed when the launch fails', async ($, on) => {
+  const ui = await explorer($, on, { path: '/repo/src/a.ts' }, lines(3))
+  launch.exit = 1
+  await ui.press({ key: 'menu' })
+  await ui.press({ key: 'show-folder' })
   await ui.redraw()
   expect(await pathText(ui)).toBe('failed to open src/a.ts')
 })
@@ -1213,7 +1246,7 @@ test('the menu divider is plain rule cells over the padding, between the card bo
   expect(await ui.find({ type: 'Box', marginX: -1 })).toBeDefined()
   // one more rule cell over the covered border column, at the divider's row
   const card = JSON.stringify(await nodeOf(ui, 'explorer:menu-card'))
-  expect(card).toMatch(/"top":5,"right":0[^]*?"─"/)
+  expect(card).toMatch(/"top":6,"right":0[^]*?"─"/)
 })
 
 test('the rail joins the card bottom rows with a ┤ shown by the hovered scope', async ($, on) => {

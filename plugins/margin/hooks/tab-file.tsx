@@ -12,7 +12,7 @@ import { MIXED, treeMarks, wordOf } from './explorer-status'
 import type { TreeMarks } from './explorer-status'
 import { ageOf } from './explorer-ages'
 import type { Scan } from './explorer-ages'
-import { OPEN_EDITOR_SH, cleanLine, gitDiff, gitStatus, listDir, listNames, loadFile, latestOf, projectRoot, scanAges, statOf } from './explorer-load'
+import { OPEN_EDITOR_SH, SHOW_IN_FOLDER_SH, cleanLine, gitDiff, gitStatus, listDir, listNames, loadFile, latestOf, projectRoot, scanAges, statOf } from './explorer-load'
 import type { Loaded } from './explorer-load'
 import { back, current, forward, navStart, remember, setView, visit } from './explorer-nav'
 import type { Nav } from './explorer-nav'
@@ -701,7 +701,7 @@ export async function goForward($: EngineInterface): Promise<void> {
 // Width of a menu label column; the mark column adds 1.
 const LABEL = 18
 // The menu's rows above its divider.
-const MENU_ITEMS = 4
+const MENU_ITEMS = 5
 
 // The path as the header shows it: from the project root's name, else from ~, else whole; cut from the start to fit.
 function headOf(path: string, root: string, home: string | undefined, room: number): string {
@@ -1367,8 +1367,8 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     )
   }
   const target = () => relOf(place.path)
-  // The card is 9 rows at top 2; a shorter body lifts it beside the menu button and drops the divider.
-  const short = rows < 11
+  // The card is 10 rows at top 2; a shorter body lifts it beside the menu button and drops the divider.
+  const short = rows < 12
   const churn = churnText(state.diff).split(' ')
   const editedMs = editedAt(place.path)
   const infoRow = (k: string, value: JSX.Element[]) => (
@@ -1445,6 +1445,13 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
         })}
         {item('open-editor', 'Open in editor', async () => {
           const launched = await $.process.run(['sh', '-c', OPEN_EDITOR_SH, 'sh', place.path]).catch(() => undefined)
+          if (launched?.exitCode === 0) notify($, 'opened', target())
+          else notify($, 'failed to open', target())
+        })}
+        {item('show-folder', 'Show in folder', async () => {
+          const abs = place.path.replace(/(.)\/$/, '$1')
+          const uri = `file://${abs.split('/').map(encodeURIComponent).join('/')}`
+          const launched = await $.process.run(['sh', '-c', SHOW_IN_FOLDER_SH, 'sh', abs, uri]).catch(() => undefined)
           if (launched?.exitCode === 0) notify($, 'opened', target())
           else notify($, 'failed to open', target())
         })}
