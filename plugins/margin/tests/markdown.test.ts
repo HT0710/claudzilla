@@ -23,6 +23,13 @@ test('inline marks become styles; text glued to a mark keeps no space', () => {
   ])
 })
 
+test('~~ strikes, *** draws bold italic, a backslash escape draws its character as text', () => {
+  expect(mdRows('~~old~~ new', 80)).toEqual([{ indent: 0, spans: [{ text: 'old', strike: true }, { text: ' new' }] }])
+  expect(mdRows('***both***', 80)).toEqual([{ indent: 0, spans: [{ text: 'both', bold: true, italic: true }] }])
+  expect(mdRows('\\*x\\* \\~~y\\~~ \\\\ C:\\Users', 80)).toEqual([{ indent: 0, spans: [{ text: '*x* ~~y~~ \\ C:\\Users' }] }])
+  expect(mdRows('`a\\*b`', 80)).toEqual([{ indent: 0, spans: [{ text: 'a\\*b', code: true }] }])
+})
+
 test('paragraphs wrap at the width with words whole, a long word broken, a blank row between blocks', () => {
   expect(texts('aaa bbb ccc\nddd\n\nabcdefghij', 8)).toEqual(['aaa bbb', 'ccc ddd', '', 'abcdefgh', 'ij'])
 })

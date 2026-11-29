@@ -307,7 +307,7 @@ export function mdView(el: Els, rows: MdRow[]): JSX.Element[] {
           ) : sp.code ? (
             <Text color="permission">{sp.text}</Text>
           ) : (
-            <Text bold={sp.bold} italic={sp.italic}>
+            <Text bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>
               {counted(el, sp.text)}
             </Text>
           ),
