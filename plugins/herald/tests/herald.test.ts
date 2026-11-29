@@ -1182,7 +1182,7 @@ test('the waiting file stays owner-only through append and trim', async ($, on) 
   await until(() => appended(w.seen).length > 0)
   // The trim takes the path third from the end, the append second.
   const script = (at: number) => w.seen.runs.find(a => a[0] === 'sh' && a.at(at) === '/home/u/.cache/claudzilla/waiting.events')![2]
-  expect(script(-3)).toMatch(/^umask 077; /)
+  expect(script(-3)).toMatch(/^umask 077; chmod 700 "\$\{1%\/\*\}" 2>\/dev\/null; chmod 600 "\$1" 2>\/dev\/null; /)
   expect(script(-2)).toMatch(/^umask 077; /)
   expect(script(-2)).toContain('chmod 600 "$1"')
 })
