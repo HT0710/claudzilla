@@ -255,4 +255,9 @@ check "shape: hooks event not an array gives settings row" row "$out" 'x.check==
 fixture; mkdir -p "$TMP/home/it's"; proj_entry "$TMP/home/it's"; stale_margin
 check "quote: a project path with ' gets no fix" row "$(CWD="$TMP/home/it's" run --json)" 'x.check=="project"&&!("fix" in x)&&x.why.includes("quote")'
 
+# install.sh run in a worktree: every link and the doctor itself resolve into it.
+fixture; git -C "$CL" worktree add -q "$TMP/wt2"
+find "$CFG" -type l | while read -r l; do t=$(readlink "$l"); ln -sfn "$TMP/wt2${t#"$CL"}" "$l"; done
+check "worktree links: links into a worktree fail and name the main clone" row "$(DD="$TMP/wt2/claude/hooks/doctor.mjs" run --json)" 'x.check=="links"&&!x.ok&&!("fix" in x)&&x.text.includes("worktree")&&x.why.includes("main clone")'
+
 summary doctor
