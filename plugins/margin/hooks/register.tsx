@@ -409,13 +409,13 @@ const readOverview = async ($: EngineInterface, retries = 0, fromPeer = false) =
   let seq = fromPeer ? -1 : ++overviewSeq
   // Newest first from history and the chat file; a paste can be long, its head says enough.
   const [typed, sent] = await Promise.all([pastPrompts($), sentPrompts($)])
-  const own = [...typed, ...sent.filter(one => 'sent' in one)].filter(prompt => !isCommand(prompt))
+  const own = [...typed, ...sent.filter(one => 'sent' in one)].filter(prompt => !isBareCommand(prompt))
   if (fromPeer) {
     // With prompts of its own, a session's peer messages are reports back, not its work.
     if (own.length) return
     seq = ++overviewSeq
   }
-  const prompts = (own.length ? own : sent.filter(prompt => !isCommand(prompt))).sort((a, b) => b.timestamp - a.timestamp).slice(0, MAX_PROMPTS).reverse()
+  const prompts = (own.length ? own : sent.filter(prompt => !isBareCommand(prompt))).sort((a, b) => b.timestamp - a.timestamp).slice(0, MAX_PROMPTS).reverse()
   if (!prompts.length) {
     overviewStale = true
     // Checked when it fires: a newer read or /clear in the wait ends this chain.
@@ -467,6 +467,8 @@ const readOverview = async ($: EngineInterface, retries = 0, fromPeer = false) =
 const PASTE = /\[Pasted text #(\d+)(?: \+\d+ lines)?\]/g
 // A pasted "/x" is sent as a prompt; only a typed one runs. A path ("/home/…") is a prompt too.
 const isCommand = (prompt: Prompt) => /^\/[\w:-]+(\s|$)/.test(prompt.typed ?? prompt.display)
+// A command's args can carry the ask ("/blueprint add CSV export"); a bare one says nothing of the work.
+const isBareCommand = (prompt: Prompt) => /^\/[\w:-]+\s*$/.test(prompt.typed ?? prompt.display)
 // A ! shell command is "!cmd" in history, wrapped in bash-input tags in the chat.
 const shell = (text: string) => text.replace(/^<bash-input>([\s\S]*)<\/bash-input>$/, '!$1')
 
@@ -490,6 +492,9 @@ const unpaste = async ($: EngineInterface, dir: string, row: any): Promise<strin
 // grep takes only this chat's lines, as the history of every chat outgrows what $.fs.read takes
 // (4 MiB); read whole where no process runs (desktop).
 // -a: a crash can leave NUL bytes, and grep then takes the file for binary and prints no line.
+// /quit, /exit, /resume and /clear only leave this chat, /rewind only opens its picker, /margin
+// only toggles this pane.
+const LEAVES = /^\/(quit|exit|resume|clear|rewind|margin)\b/
 const pastPrompts = async ($: EngineInterface): Promise<Prompt[]> => {
   const [dir, sessionId] = await Promise.all([configDir($), $.session.id()])
   const path = `${dir}/history.jsonl`
@@ -507,9 +512,7 @@ const pastPrompts = async ($: EngineInterface): Promise<Prompt[]> => {
   for (const line of text.split('\n')) {
     try {
       const row = JSON.parse(line)
-      // /quit, /exit, /resume and /clear only leave this chat, /rewind only opens its picker, /margin
-      // only toggles this pane.
-      if (row.sessionId === sessionId && typeof row.display === 'string' && !/^\/(quit|exit|resume|clear|rewind|margin)\b/.test(row.display)) {
+      if (row.sessionId === sessionId && typeof row.display === 'string' && !LEAVES.test(row.display)) {
         const display = await unpaste($, dir, row)
         const typed = display === row.display ? {} : { typed: row.display }
         prompts.push({ display, timestamp: Number(row.timestamp), ...typed })
@@ -1267,7 +1270,7 @@ export const register: Register = (on, options) => {
     await update($, stepsFollow, () => true)
     resetStepsHeld()
     await update($, submitted, n => n + 1)
-    // A skill's turn counts from its own submit too, though it stays out of TOPICS below.
+    // A skill's turn counts from its own submit too; TOPICS reads it only when it carries args.
     if (!e.turnId && e.origin.kind !== 'task-notification' && !e.isMeta) {
       const started = await $.clock.now()
       await update($, turnStart, () => started)
@@ -1292,6 +1295,8 @@ export const register: Register = (on, options) => {
     } else if (e.origin.kind === 'peer') {
       // Another session's message comes in as meta, but it is this session's task.
       $.clock.after(0, () => readOverview($, 10, true))
+    } else if (e.command?.args?.trim() && !e.isMeta && !LEAVES.test(e.text)) {
+      $.clock.after(0, () => readOverview($, 10))
     }
 
     return result
