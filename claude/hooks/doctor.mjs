@@ -168,8 +168,9 @@ export function checks(ctx, showPath = String) {
   const gd = run("git", ["-C", ctx.clone, "rev-parse", "--absolute-git-dir"]).out;
   const common = resolve(ctx.clone, run("git", ["-C", ctx.clone, "rev-parse", "--git-common-dir"]).out || ".");
   const worktree = gd && real(gd) !== real(common);
-  // Links that resolve inside a worktree pass the check above, because the doctor then runs from that worktree too.
-  const inside = worktree && links.length && results.find((r) => r.check === "links" && r.ok);
+  // Links that resolve inside a worktree pass the check above, because the doctor then runs from that worktree too. A bare repo has no main clone to point to.
+  const bare = worktree && run("git", ["--git-dir", common, "rev-parse", "--is-bare-repository"]).out === "true";
+  const inside = worktree && !bare && links.length && results.find((r) => r.check === "links" && r.ok);
   if (inside) Object.assign(inside, { ok: false, text: "linked into a git worktree", why: "run install.sh in the main clone" });
   for (const r of results) {
     if ((r.fix?.kind === "install" || r.fix?.kind === "basic-glyphs") && worktree) { delete r.fix; r.why = "this is a git worktree; run install.sh in the main clone"; }
