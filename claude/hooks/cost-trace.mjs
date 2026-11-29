@@ -317,6 +317,35 @@ export function readLog(file, text = readText(file)) {
   return { sessions, agents, ids };
 }
 
+export function fitRatios({ steps, spend, unknown }) {
+  const res = {};
+  for (const w of ["5h", "wk"]) {
+    const seen = new Set(), pool = [];
+    for (const x of steps.filter((x) => x.window === w).sort((a, b) => a.ts - b.ts)) {
+      if (!seen.has(x.session)) { seen.add(x.session); continue; }
+      pool.push(x);
+    }
+    const kept = [];
+    for (const x of pool) if (!kept.length || x.value !== kept[kept.length - 1].value) kept.push(x);
+    let pct = 0, usd = 0;
+    for (let i = 1; i < kept.length; i++) {
+      const a = kept[i - 1], b = kept[i];
+      if (b.value <= a.value) continue;
+      if (unknown.some((u) => u.t0 <= b.ts && u.t1 > a.ts)) continue;
+      pct += b.value - a.value;
+      for (const s of spend) {
+        if (s.t0 === s.t1) { if (s.t0 > a.ts && s.t0 <= b.ts) usd += s.usd; continue; }
+        const ov = Math.min(s.t1, b.ts) - Math.max(s.t0, a.ts);
+        // shortcut: agent spend spread evenly over start..mtime, when to upgrade: when agent rows keep per-request times
+        if (ov > 0) usd += s.usd * ov / (s.t1 - s.t0);
+      }
+    }
+    // shortcut: 10 points minimum, raise when real fits look noisy
+    res[w] = pct < 10 || usd === 0 ? null : usd / pct;
+  }
+  return res;
+}
+
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sameKey = (a, b) => !!a && ["sessionId", "run", "model", "tokens", "usd"].every((f) => same(a[f] ?? null, b[f] ?? null));
 
