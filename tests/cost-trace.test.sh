@@ -208,4 +208,15 @@ gate '{"experimental":{"steward":false}}'; CLAUDE_CONFIG_DIR="$GDIR" node "$SCRI
 check_eq "settings: own entry at index 1, async" '[ undefined, true, true ]' "$(node -p 'const e=require(process.argv[1]).hooks.SessionStart;[e[1].matcher, e[1].hooks[0].command.includes("cost-trace.mjs"), e[1].hooks[0].async]' "$REPO/settings.base.json")"
 check_eq "settings: trace entry unchanged" true "$(node -p 'require(process.argv[1]).hooks.SessionStart[0].hooks[0].command.includes("--session-start")' "$REPO/settings.base.json")"
 
+fit() { js "const s = (n, ts, v, w = '5h') => ({ session: n, window: w, ts, value: v }); const p = (t, usd) => ({ t0: t, t1: t, usd }); const r = m.fitRatios($1); out({ '5h': r['5h'] === null ? null : +r['5h'].toFixed(4), wk: r.wk })"; }
+BASE="s('a', 0, 10), s('a', 100, 20), s('a', 200, 32)"
+check_eq "fitRatios: base" '{"5h":0.4,"wk":null}' "$(fit "{ steps: [$BASE], spend: [p(150, 4.8)], unknown: [] }")"
+check_eq "fitRatios: input order does not matter" '{"5h":0.4,"wk":null}' "$(fit "{ steps: [s('a', 200, 32), s('a', 100, 20), s('a', 0, 10)], spend: [p(150, 4.8)], unknown: [] }")"
+check_eq "fitRatios: agent interval counts" '{"5h":0.4,"wk":null}' "$(fit "{ steps: [$BASE], spend: [p(150, 1.8), { t0: 120, t1: 180, usd: 3.0 }], unknown: [] }")"
+check_eq "fitRatios: one step from two sessions counts once" '{"5h":0.4,"wk":null}' "$(fit "{ steps: [$BASE, s('b', 0, 10), s('b', 105, 20)], spend: [p(102, 1.0), p(150, 3.8)], unknown: [] }")"
+check_eq "fitRatios: reset pair and its spend dropped" '{"5h":0.4,"wk":null}' "$(fit "{ steps: [s('a', 0, 10), s('a', 100, 90), s('a', 200, 5), s('a', 300, 30)], spend: [p(150, 99), p(250, 10)], unknown: [] }")"
+check_eq "fitRatios: unknown spend skips the pair" '{"5h":0.4,"wk":null}' "$(fit "{ steps: [$BASE, s('a', 300, 44)], spend: [p(150, 4.8), p(250, 9.6)], unknown: [{ t0: 250, t1: 250 }] }")"
+check_eq "fitRatios: under 10 points is null" '{"5h":null,"wk":null}' "$(fit "{ steps: [s('a', 0, 10), s('a', 100, 20), s('a', 200, 29)], spend: [p(150, 4)], unknown: [] }")"
+check_eq "fitRatios: no spend is null" '{"5h":null,"wk":null}' "$(fit "{ steps: [$BASE], spend: [], unknown: [] }")"
+
 summary cost-trace
