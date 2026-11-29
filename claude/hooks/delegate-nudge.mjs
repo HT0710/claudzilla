@@ -11,7 +11,7 @@ const PREFIX = /^(\s*(do|then|else|!|\{|xargs(\s+-\S+)*|\w+=\S*)\s)*\s*(\S*\/)?/
 const SCAN_START = new RegExp(PREFIX.source + /(sed|awk|tree|git\s+ls-files)(\s|$)/.source);
 // Delegating a 1-2 search lookup cost the same and took twice as long (routing eval, 2026-11-10).
 const FREE = 2;
-const MSG = "Third search this turn with no Agent call. Delegate the lookup: Agent(subagent_type: atlas, model: haiku, effort: low) with the question and file:line quotes asked. Rewriting it as cat | grep, sed, awk, ls or git ls-files counts too. Never skip the lookup instead: delegate it. If you still skip it, say in the reply that it was not checked. Read of a known path, and grep inside one known file, stay allowed. When it answers, check hits by reading the cited file:line; never re-run its search. Empty or weak result: retry the agent on sonnet. When atlas is not in the agent list, use Explore instead.";
+const MSG = "Third search this turn with no Agent call. Delegate the lookup: Agent(subagent_type: atlas, model: haiku, effort: low) with the question and file:line quotes asked. Rewriting it as cat | grep, sed, awk, ls or git ls-files counts too. Never skip the lookup instead: delegate it. If you still skip it, say in the reply that it was not checked. Read of a known path, and grep inside one known file, stay allowed. When it answers, check hits by reading the cited file:line; never re-run its search. Empty or weak result: retry the agent on sonnet. A lookup for every use, caller or mention across files starts with atlas from the first search. When atlas is not in the agent list, use Explore instead.";
 
 // Same-length blanking keeps every index in `bare` pointing at the same character in `cmd`.
 const blank = (m) => m.replace(/[^\n]/g, "_");
