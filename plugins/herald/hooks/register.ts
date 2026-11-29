@@ -374,7 +374,8 @@ async function watchWaiting($: EngineInterface): Promise<void> {
     const path = await waitPath($)
     if (!path) return
     // shortcut: a line appended during the trim is lost, a few lines at most, only at session start; upgrade to a lock if it shows up
-    await $.process.run(['sh', '-c', '[ "$(wc -l < "$1")" -gt "$2" ] && tail -n "$3" "$1" > "$1.$$" && mv "$1.$$" "$1"', 'sh', path, '400', '200']).catch(() => undefined)
+    // umask 077: the copy that replaces the file is owner-only.
+    await $.process.run(['sh', '-c', 'umask 077; [ "$(wc -l < "$1")" -gt "$2" ] && tail -n "$3" "$1" > "$1.$$" && mv "$1.$$" "$1"', 'sh', path, '400', '200']).catch(() => undefined)
     let rest = ''
     for await (const { stream, text } of $.process.spawn({ argv: ['tail', '-n', '0', '-F', path] })) {
       if (stream !== 'stdout') continue
@@ -423,8 +424,8 @@ async function announce($: EngineInterface, c: WaitCtx, kind: Wait['kind'], deta
   const git = await $.process.run(['git', '-C', await $.session.cwd(), 'branch', '--show-current']).catch(() => undefined)
   const branch = git?.exitCode === 0 ? git.stdout.trim() : ''
   const at = Math.floor((await $.clock.now()) / 1000)
-  // Path and line ride as arguments, never in the script text.
-  const r = await $.process.run(['sh', '-c', 'mkdir -p "${1%/*}" && printf \'%s\\n\' "$2" >> "$1"', 'sh', path, formatWait({ at, session: id, kind, name, branch, detail })])
+  // Path and line ride as arguments, never in the script text. Owner-only: lines name sessions and branches, and chmod fixes a file made before.
+  const r = await $.process.run(['sh', '-c', 'umask 077; mkdir -p "${1%/*}" && printf \'%s\\n\' "$2" >> "$1" && chmod 600 "$1"', 'sh', path, formatWait({ at, session: id, kind, name, branch, detail })])
   if (r.exitCode !== 0) throw new Error(`append exited ${r.exitCode}: ${r.stderr.trim()}`)
 }
 
