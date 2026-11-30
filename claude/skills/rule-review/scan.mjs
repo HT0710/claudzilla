@@ -12,9 +12,9 @@ import {
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 // Bump when counting changes, so the nudge refreshes instead of showing old counts.
-const SCHEMA = 4;
+const SCHEMA = 5;
 const RULES = Object.keys(DEFAULTS.rules);
-const FORMAT = ["tldr", "emoji", "brInTable", "boxAlign"];
+const FORMAT = ["tldr", "nextLabel", "emoji", "brInTable", "boxAlign"];
 const EDITS = new Set(["Edit", "Write", "NotebookEdit"]);
 // Local-command echoes, interrupts and compaction resumes are not the user asking for something.
 const NOT_ASKED = /^(?:<(?:local-command-|bash-)|\[Request interrupted|This session is being continued)/;
