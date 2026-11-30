@@ -220,6 +220,12 @@ test('parse: Next needs "say go" or "say <word> and I\'ll X"', () => {
   expect(parse('plain reply')).toBeNull()
 })
 
+test('parse: a plain Next or Picks label reads like the bold one; unpaired bold is no label', () => {
+  expect(parse("Next: say go and I'll write the spec.")?.go).toBe('write the spec')
+  expect(parse('Picks: 1A, 2A')?.go).toBe('1A, 2A')
+  expect(parse('**Next: say go.')).toBeNull()
+})
+
 test('parse: a lone Decision table asks on its own, as a skill gate ends with its own question', () => {
   const gate = LONE.replace('**Picks:** 2', '**Next:** review the plan and pick 1, 2 or 3.')
   expect(parse(gate)?.rows.filter(r => r.picked).map(r => r.id)).toEqual(['2'])
@@ -543,14 +549,16 @@ test('a reply with only a Compact line suggests its command, over the engine gue
   expect(shown).toEqual(['/claudzilla compact', '/claudzilla compact', '2: push + PR', 'run the tests'])
 })
 
-test('a Compact line under a Next that asks nothing leaves the engine guess alone', async ($, on) => {
+test('a Compact line under a Next that asks nothing leaves the engine guess alone, bold label or plain', async ($, on) => {
   const shown: string[] = []
   engine(on)
   on('prompt.suggest', (_: any, e: any) => { shown.push(e.text); return { isShown: true } })
   on('session.messages', () => ({ value: [] }) as any)
-  await $.turn.complete(done('Done.\n\n' + CLINE + '\n\n**Next:** run the tests.'))
-  await $.prompt.suggest({ text: 'run the tests', origin: { kind: 'suggestion' } } as any)
-  expect(shown).toEqual(['run the tests'])
+  for (const label of ['**Next:**', 'Next:']) {
+    await $.turn.complete(done('Done.\n\n' + CLINE + `\n\n${label} run the tests.`))
+    await $.prompt.suggest({ text: 'run the tests', origin: { kind: 'suggestion' } } as any)
+  }
+  expect(shown).toEqual(['run the tests', 'run the tests'])
 })
 
 test('a palette muted colours "go ahead, except…"', async ($, on) => {
@@ -570,6 +578,7 @@ const NEXT = (ask: string) => `Done.\n\n**Next:** run \`/claudzilla handoff ${as
 
 test('handoffSpan: verbatim span from the Next line, ". " and ", or" inside', () => {
   expect(handoffSpan(NEXT(ASK))).toBe(`/claudzilla handoff ${ASK}`)
+  expect(handoffSpan(NEXT(ASK).replace('**Next:**', 'Next:'))).toBe(`/claudzilla handoff ${ASK}`)
 })
 
 test('handoffSpan: ignores a span inside a fence', () => {
