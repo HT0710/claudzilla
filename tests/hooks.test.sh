@@ -32,7 +32,7 @@ jesc() {
   [[ $J != *[[:cntrl:]]* ]]
 }
 # hook <event> [key=value ...]: build the event JSON (dotted keys nest, one level) and run rules-guard in $PWD
-hook() {
+hook_raw() {
   local ev=$1 p k v g= sep= seen= o J; shift
   jesc "$SID" && o='{"session_id":"'$J'"' && jesc "$ev" && o=$o',"hook_event_name":"'$J'"' && jesc "$(pwd -P)" && o=$o',"cwd":"'$J'"' || { hook_node "$ev" "$@"; return; }
   for p in "$@"; do
@@ -52,6 +52,19 @@ hook() {
   done
   [ -n "$g" ] && o=$o'}'
   printf '%s}\n' "$o" | node "$RG"
+}
+# hook: hook_raw without the Usage line, so checks on other lines and on silence ignore it
+hook() {
+  [ "$1" = UserPromptSubmit ] || { hook_raw "$@"; return; }
+  hook_raw "$@" | node -e '
+const s = require("fs").readFileSync(0, "utf8");
+if (!s.trim()) process.exit();
+const o = JSON.parse(s), h = o.hookSpecificOutput, a = h.additionalContext.split("\n");
+const k = a.filter((l) => !l.startsWith("Usage: "));
+if (k.length === a.length) { process.stdout.write(s); process.exit(); }
+if (!k.length) process.exit();
+h.additionalContext = k.join("\n");
+console.log(JSON.stringify(o));'
 }
 new_session() { SID="s$((++n))"; }
 denied() { has "$1" '"permissionDecision":"deny"'; }
@@ -408,7 +421,7 @@ out=$(sh_ 'git commit -F msg.txt')
 check "body: -F file subject is read" has "$out" "over 72 columns"
 check "body: -F file subject not denied" not denied "$out"
 rm msg.txt
-mkfifo p.fifo; export RG; export -f hook hook_node jesc sh_
+mkfifo p.fifo; export RG; export -f hook hook_raw hook_node jesc sh_
 check "body: fifo -F returns" perl -e 'alarm 5; exec @ARGV' bash -c 'sh_ "git commit -F p.fifo"'
 rm p.fifo
 touch b1 b2 b3; git add b1 b2
@@ -641,6 +654,45 @@ new_session; out=$(COLUMNS=100 hook UserPromptSubmit prompt=q)
 check "prompt: terminal width told" has "$out" "Terminal 100 cols: keep each table within 96 cols"
 check "prompt: width told every prompt (survives /compact)" has "$(COLUMNS=100 hook UserPromptSubmit prompt=q)" "Terminal 100 cols"
 check "prompt: no COLUMNS, no width line" silent hook UserPromptSubmit prompt=q
+# --- usage line ---
+FUT=2000000000
+ul() { hook_raw UserPromptSubmit "$@" | node -e 'const s=require("fs").readFileSync(0,"utf8");const o=s.trim()?JSON.parse(s):null;console.log(((o?.hookSpecificOutput.additionalContext??"").split("\n").find((l)=>l.startsWith("Usage: "))??"(none)"))'; }
+# ust <acct|-> <hud-acct body, tab-separated lines>: fresh session, own hud-<sid>, account file
+ust() {
+  new_session; rm -f "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
+  if [ "$1" = - ]; then printf 'branch\tx\n' > "$STATE/hud-$SID"; else printf 'acct\t%s\n' "$1" > "$STATE/hud-$SID"; printf "$2" > "$STATE/hud-acct-$1"; fi
+}
+PRO="tier\tdefault_claude_ai\n"
+ust 1a2b3c4d "5h\t62\n5h_reset\t$FUT\nwk\t31\nwk_reset\t$FUT\n$PRO"; echo '{"1a2b3c4d":{"5h":0.35,"wk":2.2,"at":1}}' > "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
+check_eq "usage: fit, both windows" 'Usage: ctx ~0k · 5h 62% ($0.35 per 1%, ~$13 left) · week 31% ($2.2 per 1%, ~$152 left) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
+ust 1a2b3c4d "5h\t62\n5h_reset\t$FUT\n$PRO"
+check_eq "usage: pro plan est" 'Usage: ctx ~0k · 5h 62% ($0.35 per 1% plan est, ~$13 left) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
+ust 1a2b3c4d "5h\t62\n5h_reset\t$FUT\ntier\tdefault_claude_max_5x\n"
+check_eq "usage: max 5x plan est" 'Usage: ctx ~0k · 5h 62% ($1.75 per 1% plan est, ~$67 left) · notice ~$8.75, ask ~$26.25' "$(ul prompt=q)"
+ust 1a2b3c4d "5h\t62\n5h_reset\t$FUT\ntier\tteam\n"
+out=$(ul prompt=q)
+check_eq "usage: team tier, no ratio" 'Usage: ctx ~0k · 5h 62%' "$out"
+ust -; mkdir -p "$TMP/cfgacct"; printf '{"oauthAccount":{"accountUuid":"u"}}' > "$CLAUDE_CONFIG_DIR/.claude.json"
+check_eq "usage: no acct, .claude.json unread" 'Usage: ctx ~0k' "$(ul prompt=q)"
+rm -f "$CLAUDE_CONFIG_DIR/.claude.json"
+ust 1a2b3c4d "5h\t62\n5h_reset\t$FUT\n$PRO"; printf '5h\t90\n5h_reset\t%s\n' "$FUT" > "$STATE/hud-acct-deadbeef"
+check "usage: idle session reads the account file" has "$(ul prompt=q)" '5h 62%'
+check_eq "usage: other account not read" 0 "$(ul prompt=q | grep -c 90)"
+ust 1a2b3c4d "5h\t62\n5h_reset\t1\nwk\t31\nwk_reset\t$FUT\n$PRO"
+check_eq "usage: levels count a dropped window's ratio" 'Usage: ctx ~0k · week 31% ($2.2 per 1% plan est, ~$152 left) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
+ust 1a2b3c4d "5h\t62\n5h_reset\t1\n$PRO"
+check_eq "usage: dropped window hidden, levels kept" 'Usage: ctx ~0k · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
+ust 1a2b3c4d "5h\t0\ntier\tteam\n"
+check_eq "usage: zero with no reset stays" 'Usage: ctx ~0k · 5h 0%' "$(ul prompt=q)"
+ust 1a2b3c4d '{not json'; printf '{not json' > "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
+check_eq "usage: corrupt account and fit" 'Usage: ctx ~0k' "$(ul prompt=q)"
+printf '{not json' > "$STATE/hud-$SID"
+check_eq "usage: corrupt hud-sid" 'Usage: ctx ~0k' "$(ul prompt=q)"
+check "usage: Terminal line still arrives" has "$(COLUMNS=100 hook_raw UserPromptSubmit prompt=q)" "Terminal 100 cols"
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
+: > "$TX"; usage "$TX" 40000 5000; new_session
+check_eq "usage: ctx from transcript" 'Usage: ctx ~45k' "$(ul prompt=q "transcript_path=$TX")"
+new_session; check_eq "usage: machine prompt has none" '(none)' "$(ul 'prompt=[Cross-session idle notice] x')"
 IX="$TMP/intent.jsonl"
 new_session; printf '{"type":"user","message":{"content":"why is mcp__margin__intent stale"}}\n' > "$IX"
 check "prompt: no intent call yet, no panel reminder" silent hook UserPromptSubmit prompt=q "transcript_path=$IX"
