@@ -1023,6 +1023,10 @@ test('handoffNote: how to dig says only the Git block was checked', () => {
   expect(note(typed('hi'))).toContain('The Git block was checked when this note was written. Everything else is the old session\'s claim: re-check it before acting on it.')
 })
 
+test('handoffNote: how to dig says to reply in the user\'s language', () => {
+  expect(note(typed('hi'))).toContain('Reply in the language the user writes in: their `- User:` lines and their ask. This note is English only because a script wrote it.')
+})
+
 test('handoffNote: how to dig names grep, haiku and compact summaries', () => {
   const n = note(typed('hi'))
   for (const s of ['If this note is your whole prompt: when the old session stopped mid-step on its own, continue that step; when the user stopped it, say which step and wait. When its last reply ended on an offer, end yours with that offer as your `Next:` line, unchanged, and wait. Otherwise say in one line what you loaded, then wait for the user\'s ask.', 'Text after this note, with or without a `## User\'s ask` heading, is the user\'s ask: work on it instead of waiting.', 'Check git before saying what is pending. Don\'t restate the last reply.', 'grep -n', 'isCompactSummary', 'Never Read it whole', 'Read with `offset` and `limit`', 'the old transcript yourself, by line number']) expect(n).toContain(s)
