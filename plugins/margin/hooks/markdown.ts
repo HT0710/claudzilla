@@ -5,12 +5,7 @@
 
 type Style = { bold?: boolean; italic?: boolean; strike?: boolean; code?: boolean; href?: string }
 export type MdSpan = Style & { text: string }
-export type MdCut = { table: number; spans: MdSpan[]; total: number; shown: number }
-export type MdBar = { table: number; fixed: number; total: number; shown: number }
-export type MdRow =
-  | { indent: number; spans: MdSpan[]; cut?: MdCut }
-  | { code: string; language?: string }
-  | { indent: 0; spans: MdSpan[]; tb: MdBar }
+export type MdRow = { indent: number; spans: MdSpan[] } | { code: string; language?: string }
 
 // No backtick after the opening ``` : "```foo``` bar" is inline code, not a fence.
 const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})\s*(\S*)/
@@ -171,7 +166,7 @@ const fitWidths = (natural: number[], len: number[], width: number): number[] | 
 
 // A table that fits `width` draws as a grid: bold header, a rule under it, the first column split off by a bar.
 // A long cell wraps inside its column; a table too wide even then draws as a list.
-const tableRows = (lines: string[], at: number[], width: number, scrolls = false): [MdRow, number][] => {
+const tableRows = (lines: string[], at: number[], width: number): [MdRow, number][] => {
   const head = cells(lines[0]!)
   const body = lines.slice(2).map(cells)
   const draw = (row: string[], base: Style) => head.map((_, i) => wrap(row[i] ?? '', base, Infinity)[0] ?? [])
@@ -224,22 +219,6 @@ const tableRows = (lines: string[], at: number[], width: number, scrolls = false
   if (sum(scroll) <= width) return grid(scroll)
   const fit = fitWidths(natural, len, width)
   if (fit && (head.length === 1 || grid(fit).length - (grid(scroll).length + 1) <= EXTRA)) return grid(fit)
-  if (scrolls && head.length > 1) {
-    const all = grid(scroll)
-    const room = width - scroll[0]! - 3
-    const fixed = room < MIN ? 0 : scroll[0]! + 3
-    const parts = all.map(([r]) => {
-      const spans = (r as { spans: MdSpan[] }).spans
-      return [sliceSpans(spans, 0, fixed), sliceSpans(spans, fixed, Infinity)] as const
-    })
-    const total = drawn(parts[0]![1])
-    const shown = Math.max(1, width - fixed)
-    const table = at[0]!
-    return [
-      ...all.map(([, n], i): [MdRow, number] => [{ indent: 0, spans: parts[i]![0], cut: { table, spans: parts[i]![1], total, shown } }, n]),
-      [{ indent: 0, spans: [], tb: { table, fixed, total, shown } }, all.at(-1)![1]],
-    ]
-  }
   // Marks don't nest: a cell with its own keeps them, unbolded.
   const bold = (c: string) => (c && c.search(MARK) < 0 ? `**${c}**` : c)
   // A table that does not fit reads as one entry per data row: the first cell bold, the rest as `name: value`.
@@ -253,17 +232,17 @@ const tableRows = (lines: string[], at: number[], width: number, scrolls = false
 }
 
 // One block's rows, each with the source line it starts at: a fence's lines as code; else headings, list items and paragraphs, each wrapped.
-const blockRows = (lines: string[], at: number[], width: number, scroll = false): [MdRow, number][] => {
+const blockRows = (lines: string[], at: number[], width: number): [MdRow, number][] => {
   const fence = FENCE.exec(lines[0]!)
   if (fence) {
     const body = lines.slice(1)
     if (body.length && closes(fence[1]!, body.at(-1)!)) body.pop()
     return body.map((code, i) => [{ code, ...(fence[2] ? { language: fence[2] } : {}) }, at[i + 1]!])
   }
-  if (tableAt(lines, 0)) return tableRows(lines, at, width, scroll)
+  if (tableAt(lines, 0)) return tableRows(lines, at, width)
   // A table may start mid-block, right under a paragraph.
   const start = lines.findIndex((_, i) => i > 0 && tableAt(lines, i))
-  if (start > 0) return [...blockRows(lines.slice(0, start), at.slice(0, start), width, scroll), ...blockRows(lines.slice(start), at.slice(start), width, scroll)]
+  if (start > 0) return [...blockRows(lines.slice(0, start), at.slice(0, start), width), ...blockRows(lines.slice(start), at.slice(start), width)]
   const items: { lead: number; marker: string; text: string; style: Style; line: number }[] = []
   lines.forEach((raw, k) => {
     const line = raw.replace(/^\s*>\s?/, '')
@@ -286,7 +265,7 @@ const blockRows = (lines: string[], at: number[], width: number, scroll = false)
 // Rows of `md` at `width`: blocks split at blank lines, never inside a fence, a blank row between those that draw.
 // An HTML comment reads as blank, as GitHub hides it. Only one that opens a line: mid-line it stays text.
 // `lines[i]` is row i's source line index; a blank row between blocks takes the row above's.
-export function mdLayout(md: string, width: number, opts: { scroll?: boolean } = {}): { rows: MdRow[]; lines: number[] } {
+export function mdLayout(md: string, width: number): { rows: MdRow[]; lines: number[] } {
   const blocks: { lines: string[]; at: number[] }[] = []
   let cur: string[] = []
   let at: number[] = []
@@ -319,7 +298,7 @@ export function mdLayout(md: string, width: number, opts: { scroll?: boolean } =
   const rows: MdRow[] = []
   const lines: number[] = []
   for (const block of blocks) {
-    const got = blockRows(block.lines, block.at, width, opts.scroll)
+    const got = blockRows(block.lines, block.at, width)
     if (!got.length) continue
     if (rows.length) rows.push({ indent: 0, spans: [] }), lines.push(lines.at(-1)!)
     for (const [row, line] of got) rows.push(row), lines.push(line)
@@ -335,17 +314,3 @@ export function mdTopFor(lines: readonly number[], line: number): number {
   for (let i = 0; i < lines.length && lines[i]! <= line; i++) if (lines[i] !== lines[top]) top = i
   return top
 }
-
-// The characters [from, from + width) of `spans`, each keeping its style. A hard cut.
-export function sliceSpans(spans: MdSpan[], from: number, width: number): MdSpan[] {
-  const out: MdSpan[] = []
-  let at = 0
-  for (const s of spans) {
-    const text = s.text.slice(Math.max(0, from - at), Math.max(0, from + width - at))
-    at += s.text.length
-    if (text) out.push({ ...s, text })
-  }
-  return out
-}
-
-export const cutTop = (top: number, cut: Pick<MdCut, 'total' | 'shown'>): number => Math.max(0, Math.min(top, cut.total - cut.shown))
