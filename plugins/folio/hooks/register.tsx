@@ -720,6 +720,9 @@ export const register: Register = on => {
   let steps = 0
   // Each queued prompt whose chat row drew: that row, and the steps count at its submit.
   const delivered = new Map<string, { at: number; row: string }>()
+  // Rows drawn as previews of a queued prompt, with the last row then: a turn aborted before any reply hands the prompt
+  // to the next turn, whose chat row draws before the abort and the next step reach folio. Only the transcript holds it.
+  const unsure = new Map<string, { text: string; at: number; last: string | undefined }>()
   let running = false
   // A prompt sent while idle starts its own turn, whose first step can land before its row draws.
   let idle: string | undefined
@@ -743,7 +746,7 @@ export const register: Register = on => {
     // A /clear or resume goes on under a new session id, which needs its own cols file.
     wroteColumns = 0
     transcriptPath = ''
-    for (const rows of [runs, done, placed, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queued, delivered, queuedRows, displaced, rowBefore, callIds, seeking]) rows.clear()
+    for (const rows of [runs, done, placed, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queued, delivered, unsure, queuedRows, displaced, rowBefore, callIds, seeking]) rows.clear()
     running = false
     idle = undefined
     redrawAll = () => {}
@@ -775,6 +778,21 @@ export const register: Register = on => {
   const displaced = new Map<string, string | undefined>()
   // shortcut: a prompt pulled back into the composer counts as sent at the next request; needs a queue-removal event to drop it.
   const waiting = (id: string) => queuedRows.has(id) && queued.get(prompts.get(id)!) === steps && delivered.get(prompts.get(id)!)?.row !== id
+  // A row the transcript holds is the chat row: it takes the join, unless a row drew below it first. Its turn may have
+  // ended by now, so `queued` no longer has its text.
+  const confirm = (id: string) => {
+    const row = unsure.get(id)
+    if (!row) return
+    unsure.delete(id)
+    const late = lastRow !== row.last
+    joinNote('sent', id, { row: id, ...(late && { late: lastRow }) })
+    if (late || delivered.get(row.text)?.at === row.at) return
+    delivered.set(row.text, { at: row.at, row: id })
+    prompts.set(id, row.text)
+    queuedRows.add(id)
+    displaced.set(id, lastRow)
+    lastRow = id
+  }
   const promptBefore = new Map<string, string>()
   // Only composer prompts expand images and attachments; plugin prompts may quote them.
   const promptImages = new Map<string, number>()
@@ -1373,7 +1391,10 @@ export const register: Register = on => {
     const queuedAt = origin?.kind === 'composer' && e.props.text !== idle ? queued.get(e.props.text) : undefined
     if (queuedAt !== undefined) {
       // shortcut: of two prompts with one text delivered in one batch, only the first row is a card; needs the engine's queue id.
-      if (queuedAt === steps || delivered.get(e.props.text)?.at === queuedAt) return
+      if (queuedAt === steps || delivered.get(e.props.text)?.at === queuedAt) {
+        if (queuedAt === steps && delivered.get(e.props.text)?.at !== queuedAt) unsure.set(e.requestId, { text: e.props.text, at: queuedAt, last: lastRow })
+        return
+      }
       delivered.set(e.props.text, { at: queuedAt, row: e.requestId })
     }
     // A row with the text of the prompt in the last row is that prompt drawn again under a new key: it takes the old one's place.
@@ -1486,12 +1507,13 @@ export const register: Register = on => {
       let scan = scans.get(path)
       if (!scan) scans.set(path, scan = newScan())
       const ms = scan.times.get(key)
-      if (ms !== undefined) time = stamp(ms)
+      if (ms !== undefined) { time = stamp(ms); confirm(id) }
       // The newest prompt reads on until its reply starts, because its attachment rows can land after its own row.
       if (ms === undefined || scan.last === key) {
         const s = scan
         const read: ReadText = (f, offset, length) => $.fs.read(f, { offset, length }) as Promise<string>
         void sentAt(read, path, s, id).then(v => {
+          if (v !== undefined) confirm(id)
           if ((ms === undefined && v !== undefined) || promptHeight(id, columns) !== height) $.ui.invalidate('ui.render')
         }, () => {})
       }
