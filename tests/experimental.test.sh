@@ -138,18 +138,57 @@ fi
 fresh; node "$SCRIPT" --set alpha on
 check "set then hook" grep -qF 'Alpha body.' <(node "$SCRIPT" | ctx)
 
+bursar() { printf '# Bursar\n\nCost rule.\n\nBursar body.\n' >"$FEAT/bursar.md"; }
+BURSAR=$(printf '# Bursar\n\nCost rule.\n\nBursar body.')
+sub() { node "$SCRIPT" --subagent "$1"; }
+evt() { node -e 'process.stdout.write(JSON.parse(process.argv[1]).hookSpecificOutput.hookEventName)' "$1"; }
+
+fresh; bursar; conf '{"experimental":{"alpha":true,"bursar":true}}'
+out=$(sub SubagentStart)
+check_eq "subagent: SubagentStart prints bursar text alone" "SubagentStart|$BURSAR" "$(evt "$out")|$(ctx <<<"$out")"
+
+fresh; bursar; conf '{"experimental":{"alpha":true,"bursar":true}}'
+out=$(sub SessionStart)
+check_eq "subagent: SessionStart arg prints bursar text alone" "SessionStart|$BURSAR" "$(evt "$out")|$(ctx <<<"$out")"
+
+fresh; bursar; conf '{"experimental":{"bursar":true}}'
+out=$(sub Stop); rc=$?
+check "subagent: unknown event prints nothing" [ -z "$out" -a $rc -eq 0 ]
+
+fresh; bursar
+check "subagent: bursar off prints nothing, both events" [ -z "$(sub SubagentStart)$(sub SessionStart)" ]
+
+fresh; bursar; printf '# Routed\n\nDefault-on feature.\n\nRouted body.\n' >"$FEAT/steward.md"
+check "subagent: steward on prints nothing" [ -z "$(sub SubagentStart)" ]
+
+fresh; bursar; conf '{'
+out=$(sub SubagentStart); rc=$?
+check "subagent: invalid JSON prints nothing" [ -z "$out" -a $rc -eq 0 ]
+
+fresh; conf '{"experimental":{"bursar":true}}'
+out=$(sub SubagentStart); rc=$?
+check "subagent: missing bursar.md prints nothing" [ -z "$out" -a $rc -eq 0 ]
+
+fresh; bursar; conf '{"experimental":{"alpha":true,"bursar":true}}'
+check "session: main run leaves bursar out" not has "$(node "$SCRIPT")" 'Bursar body.'
+
+fresh; bursar; conf '{"experimental":{"alpha":true}}'
+check "session: bursar off prints no bursar text" not has "$(node "$SCRIPT")" 'Bursar body.'
+
 # Hook additionalContext is capped at 10000 characters per string (code.claude.com/docs/en/hooks.md, "Output cap").
 LIMIT=10000
 RF="$REPO/claude/experimental"
 fresh; rm -rf "$TMP/rcfg"; mkdir -p "$TMP/rcfg"
 check_eq "repo: steward listed and on by default" y "$(has "$(CLAUDE_CONFIG_DIR="$TMP/rcfg" node "$REPO/claude/hooks/experimental.mjs" --list)" '{"id":"steward","description":"Picks, per task, whether to delegate to a subagent and at which model and effort.","on":true}')"
 check_eq "repo: baton listed and off by default" y "$(has "$(CLAUDE_CONFIG_DIR="$TMP/rcfg" node "$REPO/claude/hooks/experimental.mjs" --list)" '{"id":"baton","description":"Offers a fresh session with a handoff note at a finished step once context passes compactNudge.","on":false}')"
-all_under_limit() {
-  local d="$TMP/allcfg" ids
+each_under_limit() {
+  local d="$TMP/allcfg" ids main sub
   rm -rf "$d"; mkdir -p "$d"
   ids=$(CLAUDE_CONFIG_DIR="$d" node "$REPO/claude/hooks/experimental.mjs" --list | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(JSON.stringify({experimental:Object.fromEntries(l.map(f=>[f.id,true]))}))')
   printf '%s' "$ids" >"$d/claudzilla.json"
-  CLAUDE_CONFIG_DIR="$d" node "$REPO/claude/hooks/experimental.mjs" | LIMIT=$LIMIT node -e 'const n=JSON.parse(require("fs").readFileSync(0,"utf8")).hookSpecificOutput.additionalContext.length;process.exit(n>0&&n<=Number(process.env.LIMIT)?0:1)'
+  main=$(CLAUDE_CONFIG_DIR="$d" node "$REPO/claude/hooks/experimental.mjs" | ctx) || return 1
+  sub=$(CLAUDE_CONFIG_DIR="$d" node "$REPO/claude/hooks/experimental.mjs" --subagent SessionStart | ctx) || return 1
+  [ ${#main} -gt 0 ] && [ ${#main} -le $LIMIT ] && [ ${#sub} -le $LIMIT ] && [[ "$main" != *'Estimate counts the main chat'* ]] && [[ "$sub" == *'Estimate counts the main chat'* ]]
 }
 titled() { local f n=0; for f in "$RF"/*.md; do [ -f "$f" ] || return 1; [[ "$(head -n 1 "$f")" == "# "* ]] || return 1; n=1; done; [ $n -eq 1 ]; }
 valid_names() { [ -d "$RF" ] && [ -n "$(ls "$RF")" ] && [ -z "$(ls "$RF" | grep -Ev '^[a-z][A-Za-z0-9]*\.md$')" ]; }
@@ -157,7 +196,13 @@ AR="$RF/steward.md"
 no_machine_parts() { [ -f "$AR" ] && ! grep -Eq 'effort-eval-results|\$[0-9]|20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]|nested|1 or 2 searches' "$AR"; }
 names_fallback() { grep -qF '`atlas`' "$AR" && grep -qF 'Explore' "$AR"; }
 has_authority() { grep -qF 'counts as the user asking' "$AR" && grep -qF 'authorize setting `effort`' "$AR"; }
-check "repo: all features together under the size limit" all_under_limit
+check "size: each SessionStart string under 10,000" each_under_limit
+sget() { node -e 'const s=require(process.argv[1]).hooks;process.stdout.write(JSON.stringify(eval(process.argv[2])))' "$REPO/settings.base.json" "$1" 2>/dev/null; }
+jq1() { node -e 'process.stdout.write(JSON.stringify(process.argv[1]))' "$1"; }
+CMD='node "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/experimental.mjs" --subagent'
+check_eq "settings: SubagentStart runs --subagent SubagentStart" "[1,null,$(jq1 "$CMD SubagentStart"),5]" "$(sget 'const g=s.SubagentStart;[g.length,g[0].matcher??null,g[0].hooks[0].command,g[0].hooks[0].timeout]')"
+check_eq "settings: own SessionStart entry runs --subagent SessionStart" "[\"startup|clear|compact\",$(jq1 "$CMD SessionStart"),5]" "$(sget 'const g=s.SessionStart.find(g=>g.hooks.some(h=>h.command.endsWith("--subagent SessionStart")));[g.matcher,g.hooks[0].command,g.hooks[0].timeout]')"
+check "repo: bursar listed and off by default" [ "$(CLAUDE_CONFIG_DIR="$TMP/rcfg" node "$REPO/claude/hooks/experimental.mjs" --list | node -e 'const f=JSON.parse(require("fs").readFileSync(0,"utf8")).find(f=>f.id==="bursar");process.stdout.write(String(f&&f.on===false))')" = true ]
 check "repo: every feature starts with a title line" titled
 check "repo: every feature file name is a valid id" valid_names
 check "steward feature: no machine-only parts" no_machine_parts
