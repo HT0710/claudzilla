@@ -145,13 +145,14 @@ export function parse(answer: string): Offer | null {
       if (w) current.why = w[1]!.replace(/\*\*|`/g, '')
       current.afterRecommend = r ? true : current.afterRecommend && line.trim() !== ''
     }
-    const m = line.replace(JOIN, '$1 and $2').match(/^\*\*(Picks|Next):\*\*\s*(.+)$/)
-    if (m?.[1] === 'Picks') picks = m[2]!
-    else if (m && SAY.test(m[2]!)) [next, other] = [m[2]!, null]
+    // A plain `Next:` label is drift from the bold one; `\1` keeps the ** paired.
+    const m = line.replace(JOIN, '$1 and $2').match(/^(\*\*)?(Picks|Next):\1\s*(.+)$/)
+    if (m?.[2] === 'Picks') picks = m[3]!
+    else if (m && SAY.test(m[3]!)) [next, other] = [m[3]!, null]
     else if (m) {
       // A later Next that asks nothing leaves the earlier ask whole.
-      const act = asked(m[2]!)
-      if (act) [next, other] = [m[2]!, act]
+      const act = asked(m[3]!)
+      if (act) [next, other] = [m[3]!, act]
     }
   }
   const lone = decisions.length === 1 && decisions[0]!.rows?.length ? decisions[0]! : null
@@ -235,7 +236,7 @@ export function handoffSpan(answer: string): string | null {
       fence = fence ? '' : mark
       continue
     }
-    if (!fence) found = line.match(/^\s*\*\*Next:\*\* run `(\/claudzilla handoff [^`\s][^`]*)`/)?.[1] ?? found
+    if (!fence) found = line.match(/^\s*(\*\*)?Next:\1 run `(\/claudzilla handoff [^`\s][^`]*)`/)?.[2] ?? found
   }
   return found
 }
@@ -252,7 +253,7 @@ export const register: Register = on => {
       const parsed = parse(e.answer)
       offer = parsed ?? await carried($)
       // A Next that asks nothing still names the next step: the engine's guess of it stays.
-      compact = offer || /^\*\*Next:\*\*/m.test(e.answer) ? null : compactCommand(e.answer)
+      compact = offer || /^(\*\*)?Next:\1/m.test(e.answer) ? null : compactCommand(e.answer)
       handoff = handoffSpan(e.answer)
       const last = offer || compact || handoff ? await $.session.messages({ last: 1 }).catch(() => null) : null
       shownAt = last && !('deny' in last) ? last.at(-1)?.uuid : undefined
