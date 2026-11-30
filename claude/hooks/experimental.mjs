@@ -2,6 +2,7 @@
 // Experimental features: claude/experimental/<id>.md, off until claudzilla.json sets experimental.<id> to true;
 // a DEFAULT_ON feature is on until it is set to false.
 //   node experimental.mjs          SessionStart hook: print enabled feature text
+//   node experimental.mjs --subagent <SubagentStart|SessionStart>   print the SUBAGENT-set features in their own string
 //   node experimental.mjs --list   print [{id, description, on}] as JSON
 //   node experimental.mjs --set <id> on|off   write experimental.<id> to claudzilla.json
 import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -13,6 +14,8 @@ const HERE = dirname(realpathSync(fileURLToPath(import.meta.url)));
 const DIR = join(HERE, "..", "experimental");
 const ID = /^[a-z][A-Za-z0-9]*$/;
 const DEFAULT_ON = new Set(["steward"]);
+// Subagents pay for every spawn, so only these reach them; each gets its own SessionStart string, under the 10,000-char cap.
+const SUBAGENT = new Set(["bursar"]);
 
 export function enabled() {
   try {
@@ -79,9 +82,17 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     const [, , , id, state, extra] = process.argv;
     if (!id || !["on", "off"].includes(state) || extra !== undefined) fail(4, "Use: --set <id> on|off");
     setFeature(id, state);
+  } else if (process.argv[2] === "--subagent") {
+    try {
+      const event = process.argv[3];
+      const text = ["SubagentStart", "SessionStart"].includes(event)
+        ? features().filter((f) => SUBAGENT.has(f.id) && f.on && f.text).map((f) => f.text).join("\n\n")
+        : "";
+      if (text) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } }));
+    } catch { /* never fail a spawn */ }
   } else {
     try {
-      const text = features().filter((f) => f.on && f.text).map((f) => f.text).join("\n\n");
+      const text = features().filter((f) => !SUBAGENT.has(f.id) && f.on && f.text).map((f) => f.text).join("\n\n");
       if (text) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: text } }));
     } catch { /* never fail a session */ }
   }
