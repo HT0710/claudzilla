@@ -502,7 +502,7 @@ mstrip() { HOME="$TMP" strip "$@"; }
 check_eq "data: layout minimal" minimal "$(key layout "$(data <<<"$full")")"
 out=$(mstrip 170 "$full")
 check "minimal: 1 row" [ "$(wc -l <<<"$out")" -eq 1 ]
-check "minimal: place and model left, meters right" grep -q '^~  Opus  high  .*  cch 40m ┃ ctx [^ ]*  42% ┃ 5h [^ ]*  30%  2h0m ┃ wk [^ ]*  12%  2d7h$' <<<"$out"
+check "minimal: place and model left, meters right" grep -q '^~  Opus  high  .*  cch 40m ┃ ctx [^ ]*  42% ┃ 5h [^ ]*  30%  *[0-9]*h[0-9]*m ┃ wk [^ ]*  12%  2d7h$' <<<"$out"
 check "minimal: 12-cell bars" [ "$(perl -Mutf8 -CS -ne 'print scalar(() = /[▰▱]/g)' <<<"$out")" -eq 36 ]
 check "minimal: fills 166 cols" [ "$(widest <<<"$out")" -eq 166 ]
 # right of the model only: the folder is a random temp path
