@@ -70,7 +70,7 @@ An example; some values are not the defaults. Defaults: `subjectMax` 50, `commit
 | `releaseSync` | `off` `remind` |
 | `doneClaim` | `now` `flag` `off` |
 | `specExclude` | `on` `off` |
-| format: `tldr` `emoji` `brInTable` `boxAlign` `tableWidth` | `flag` `off` |
+| format: `tldr` `nextLabel` `emoji` `brInTable` `boxAlign` `tableWidth` | `flag` `off` |
 
 `ask` (the default for holds): the command waits for your Yes or No in a permission prompt that lists what it would lose: the changed files, the files `git clean` removes, the stash entry, or the remote commits a force push drops, as of the last fetch. When an earlier command in the same line could change that, such as `git stash && git stash drop`, it says `could not check` instead. A `claude -p` run has nobody to answer, so the command is refused.
 
@@ -87,6 +87,8 @@ An example; some values are not the defaults. Defaults: `subjectMax` 50, `commit
 `tableWidth`: each prompt tells Claude the terminal width (`COLUMNS`, which Claude Code passes to hooks), and a reply whose table renders wider gets flagged.
 
 `tldr`: a reply over `tldrMinLines` with a table, heading or `---` but no `**TL;DR**` label gets flagged, and so does a label on any other reply.
+
+`nextLabel`: a reply with a plain `Next:` or `Picks:` line, outside code blocks, gets flagged, because the Baton offer check reads only the bold `**Next:**` label.
 
 `compactNudge` (tokens, `0` = off): past it, a reply that finishes a task or subtask (at 4×, any reply not mid-task) whose next step won't need the older context ends with one **Compact** line pointing to `/claudzilla compact` (drafts a `/compact` line into the prompt box), `/claudzilla handoff` (when the next step needs only recent turns) or `/clear`; wording strengthens at 2× and 4×. It never shows on two replies in a row. Herald reminds at 1×, 2×, 4× and every 30 min; after 30 idle min the reminder stays under the prompt until the next message.
 

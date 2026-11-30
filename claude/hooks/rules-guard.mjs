@@ -26,6 +26,7 @@ const FLAG = {
   doneClaim: "claimed done without verification-before-completion: no check ran after the last edit",
   tldr: "missing TL;DR",
   tldrExtra: "TL;DR label on a reply that needs none",
+  nextLabel: "plain Next: or Picks: label, not bold",
   emoji: "decorative emoji",
   brInTable: "<br> in table cell",
   boxAlign: "diagram box edge misaligned",
@@ -45,7 +46,7 @@ const LEVELS = {
   commitSubject: GATE, sessionLink: GATE, envStaged: GATE, worktreePath: GATE,
   debugTrigger: ["remind", "off"], reviewTrigger: ["remind", "off"], debugGate: ["remind", "off"], commitBody: ["remind", "off"], releaseSync: ["off", "remind"],
   specExclude: ["on", "off"],
-  doneClaim: ["now", "flag", "off"], tldr: ["flag", "off"], emoji: ["flag", "off"], brInTable: ["flag", "off"], boxAlign: ["flag", "off"], tableWidth: ["flag", "off"],
+  doneClaim: ["now", "flag", "off"], tldr: ["flag", "off"], nextLabel: ["flag", "off"], emoji: ["flag", "off"], brInTable: ["flag", "off"], boxAlign: ["flag", "off"], tableWidth: ["flag", "off"],
 };
 const DEFAULTS = {
   rules: Object.fromEntries(Object.entries(LEVELS).map(([id, l]) => [id, l[0]])),
@@ -996,6 +997,8 @@ function formatFlags(msg, cfg, cols = 0) {
   const has = /^\*\*TL;DR(?::|\*\*)/m.test(prose);
   if (on("tldr") && needs && !has) f.push(["tldr", FLAG.tldr]);
   if (on("tldr") && !needs && has) f.push(["tldr", `${FLAG.tldrExtra} (${lines} lines${struct ? "" : ", no table, heading or ---"})`]);
+  // The bold label is the contract: the Baton check reads only it.
+  if (on("nextLabel") && /^(?:Next|Picks):/m.test(prose)) f.push(["nextLabel", FLAG.nextLabel]);
   if (on("emoji") && /\p{Emoji_Presentation}/u.test(prose)) f.push(["emoji", FLAG.emoji]);
   if (on("brInTable") && /^\|.*<br\s*\/?>/im.test(prose)) f.push(["brInTable", FLAG.brInTable]);
   const line = on("boxAlign") ? boxError(msg) : 0;
