@@ -476,6 +476,9 @@ Every request to Claude uses *tokens*: the text it reads, writes and thinks. On 
 - Run `/usage` to see your plan limits and when they reset.
 - If you installed the status line, its `5h` and `wk` meters show the same, with the time to each reset. See *The status line* (`/claudzilla hud`).
 - If you installed the `herald` part, a toast shows when the 5-hour or weekly limit passes 50%, 75% and 90%, such as `5-hour usage 77% · resets in 2h10m`. Each point shows once per limit window, even across sessions.
+- Each prompt you type gets a `Usage:` line for Claude, such as `Usage: ctx ~45k · 5h 62% ($0.35 per 1%, ~$13 left) · week 31% ($2.2 per 1%, ~$152 left)`. Claude uses it to warn or ask first before a costly job. The percentages and dollars need the status line, so without it the line shows only `ctx`.
+- The dollars per 1% are fitted from your own use. Until a fit exists, they start from your plan tier and show `plan est`.
+- A ratio set by hand in `CLAUDE.local.md` is only the fallback, for when neither a fit nor a plan tier gives one.
 - Run `/claudzilla cost` to see what this session cost. `/claudzilla cost <session-id>` reports one session.
 - Run `/claudzilla cost all --since <date>` for totals and per-group lines of the sessions started since that date, split by Steward (agent routing) on and off.
 - The `all` report covers the current project by default. Add `--project all` for every project.
@@ -801,6 +804,10 @@ It asks first, then removes claudzilla's links, settings entries, keys and plugi
 <!-- topic: news -->
 
 Headline features of recent versions. Restart Claude after an update to use them.
+
+#### v1.11
+
+- **Usage headroom:** each prompt carries a `Usage:` line with your 5-hour and weekly use, fitted dollars per 1%, and the dollars left, so Claude asks before a job that would not fit (`/claudzilla limits`).
 
 #### v1.10.0
 
