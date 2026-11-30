@@ -144,7 +144,9 @@ export function checks(ctx, showPath = String) {
   results.push(badLinks.length ? { check: "links", label: "links", ok: false, text: `missing or outside the clone: ${badLinks.join(", ")}`, fix: install } : { check: "links", label: "links", ok: true, text: `${links.length}/${links.length}` });
 
   const want = [...on].flatMap((p) => parts[p]?.plugins ?? []);
-  const off = want.filter((id) => !(Array.isArray(installed[id]) && installed[id].some((e) => e?.scope === "user")) || settings.enabledPlugins?.[id] !== true);
+  const has = (id) => Array.isArray(installed[id]) && installed[id].some((e) => e?.scope === "user") && settings.enabledPlugins?.[id] === true;
+  // A local copy of a third-party plugin counts: a proxy can block its own marketplace.
+  const off = want.filter((id) => !has(id) && (id.endsWith("@claudzilla") || !Object.keys(installed).some((k) => k.split("@")[0] === id.split("@")[0] && has(k))));
   results.push(off.length ? { check: "plugins", label: "plugins", ok: false, text: `not installed or not enabled: ${off.join(", ")}`, fix: install } : { check: "plugins", label: "plugins", ok: true, text: `${want.length}/${want.length} installed and enabled` });
 
   results.push(markets.claudzilla ? { check: "marketplace", label: "marketplace", ok: true, text: "claudzilla registered" } : { check: "marketplace", label: "marketplace", ok: false, text: "claudzilla marketplace is not registered", fix: install });
