@@ -782,6 +782,6 @@ EOF
 KD="$TMP/apikcfg"; KT="$TMP/apiktmp"; mkdir -p "$KD" "$KT"; echo '{"numStartups":1}' > "$KD/.claude.json"; sleep 1
 for _ in 1 2; do printf '{"session_id":"apik2","model":{"display_name":"Opus"}}' | OPEN_LOG="$TMP/open.log" PERL5LIB="$PL" CLAUDE_CONFIG_DIR="$KD" TMPDIR="$KT" HUD_DUMP=1 perl -MOpenLog "$HUD/hud.pl" >/dev/null; done
 check_eq "acct cache: .claude.json opened once across two ticks" 1 "$(grep -c 'claude.json' "$TMP/open.log" 2>/dev/null || echo 0)"
-check "acct cache: acct cached as empty after tick 1" grep -qP '^acct\t$' "$KT/claudzilla-rules-$(id -u)/hud-apik2.cache"
+check "acct cache: acct cached as empty after tick 1" grep -qx "$(printf 'acct\t')" "$KT/claudzilla-rules-$(id -u)/hud-apik2.cache"
 
 summary hud
