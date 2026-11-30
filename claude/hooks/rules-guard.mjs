@@ -254,6 +254,52 @@ function contextTokens(path) {
   return 0;
 }
 
+// $ per 1% of each window by plan tier; the account's own fit wins.
+const PLAN = { default_claude_ai: { "5h": 0.35, wk: 2.2 }, default_claude_max_5x: { "5h": 1.75, wk: 11 }, default_claude_max_20x: { "5h": 7, wk: 44 } };
+// hud.pl writes these as key<TAB>value lines.
+function readKv(path) {
+  const o = {};
+  for (const l of readFileSync(path, "utf8").split("\n")) { const i = l.indexOf("\t"); if (i > 0) o[l.slice(0, i)] = l.slice(i + 1); }
+  return o;
+}
+function sessionAcct(sid) {
+  try {
+    const a = readKv(join(stateDir(), `hud-${String(sid ?? "").replace(/[^\w-]/g, "") || "nosession"}`)).acct;
+    return /^[0-9a-f]{8}$/.test(a) ? a : null;
+  } catch { return null; }
+}
+function accountRecord(acct) {
+  try {
+    const kv = readKv(join(stateDir(), `hud-acct-${acct}`)), rec = {};
+    for (const k of ["5h", "5h_reset", "wk", "wk_reset"]) { const v = kv[k] === undefined || kv[k] === "" ? NaN : Number(kv[k]); if (Number.isFinite(v)) rec[k] = v; }
+    if (typeof kv.tier === "string" && kv.tier) rec.tier = kv.tier;
+    return rec;
+  } catch { return {}; }
+}
+// A window past its reset has dropped; a value with no reset stays.
+function windowValue(rec, w, nowSec) {
+  const v = rec[w];
+  if (v === undefined) return null;
+  const r = rec[w + "_reset"];
+  return r !== undefined && nowSec >= r ? null : v;
+}
+function readFit() {
+  try { const f = JSON.parse(readFileSync(join(CONFIG_DIR, "claudzilla-fit.json"), "utf8")); return f && typeof f === "object" ? f : {}; } catch { return {}; }
+}
+function usageLine(ctx, acct, rec, fit) {
+  const parts = [`ctx ~${Math.round(ctx / 1000)}k`], rs = [], num = (n) => String(Number(n.toFixed(2)));
+  const nowSec = Date.now() / 1000;
+  if (acct) for (const [w, name] of [["5h", "5h"], ["wk", "week"]]) {
+    const v = windowValue(rec, w, nowSec);
+    const fitted = fit[acct]?.[w], r = fitted ?? PLAN[rec.tier]?.[w], has = typeof r === "number" && Number.isFinite(r);
+    if (has) rs.push(r);
+    if (v === null) continue;
+    parts.push(has ? `${name} ${v}% ($${num(r)} per 1%${fitted == null ? " plan est" : ""}, ~$${Math.round((100 - v) * r)} left)` : `${name} ${v}%`);
+  }
+  const line = parts.join(" · ");
+  return `Usage: ${line}${rs.length ? ` · notice ~$${num(5 * Math.min(...rs))}, ask ~$${num(15 * Math.min(...rs))}` : ""}`;
+}
+
 // Baton offers count only in the reply's own text blocks, not in a tool input that quotes them.
 function batonMarked(l) {
   if (!l.includes("/claudzilla handoff") && !l.includes("→ ~40k")) return false;
@@ -312,8 +358,14 @@ function onPrompt(d) {
   const { cfg, warnings } = loadConfig(d.cwd ?? process.cwd());
   const lines = warnings.map((w) => `claudzilla config: ${w}`);
   if (prev.flags.length) lines.push(`Previous reply broke: ${prev.flags.join("; ")}. Apply from this reply on.`);
-  const compact = !MACHINE_PROMPT.test(p) && compactMsg(contextTokens(d.transcript_path), cfg.compactNudge, d.transcript_path, isOn("baton"));
+  const machine = MACHINE_PROMPT.test(p);
+  const ctx = machine ? 0 : contextTokens(d.transcript_path);
+  const compact = !machine && compactMsg(ctx, cfg.compactNudge, d.transcript_path, isOn("baton"));
   if (compact) lines.push(compact);
+  if (!machine) {
+    const acct = sessionAcct(d.session_id);
+    lines.push(usageLine(ctx, acct, acct ? accountRecord(acct) : {}, readFit()));
+  }
   // Every prompt: a one-time line would not survive /compact, and resizes need no tracking.
   const cols = termCols();
   if (cfg.rules.tableWidth !== "off" && cols)
