@@ -157,7 +157,7 @@ test('a GUIDE.md with no topics shows the GitHub URL', async ($, on) => {
 test('header shows the version', async ($, on) => {
   const seen = host(on)
   const ui = await open($)
-  expect(seen.opened[0].title).toBe('Guide')
+  expect(seen.opened[0].title).toBe('Primer')
   expect((await ui.findAll({ type: 'Text' })).slice(0, 2).map(t => t.text)).toEqual(['claudzilla', 'v1.4.0'])
   expect((await ui.findAll({ type: 'Text' })).slice(0, 2).map(t => t.props.color)).toEqual(['#a396d2', '#a396d2'])
 })
@@ -165,7 +165,7 @@ test('header shows the version', async ($, on) => {
 test('no tag, no version', async ($, on) => {
   const seen = host(on, { stdout: '/repo\n\n' })
   const ui = await open($)
-  expect(seen.opened[0].title).toBe('Guide')
+  expect(seen.opened[0].title).toBe('Primer')
   expect((await ui.findAll({ type: 'Text' })).slice(0, 2).map(t => t.text)).toEqual(['claudzilla', expect.stringMatching(/^─+$/)])
 })
 
@@ -1413,7 +1413,7 @@ test('/claudzilla handoff anchors the draft and intent greps on the tool_use cal
   expect(seen.argvs.some(a => a.includes('"isCompactSummary":true'))).toBe(true)
 })
 
-test('openSlug: a topic wins; no topic keeps an open Guide and starts a closed one on start', () => {
+test('openSlug: a topic wins; no topic keeps an open Primer and starts a closed one on start', () => {
   expect(openSlug('lore', true, 'picks')).toBe('lore')
   expect(openSlug(' Lore ', false, 'picks')).toBe('lore')
   expect(openSlug(undefined, true, 'picks')).toBe('picks')
@@ -1432,7 +1432,7 @@ test('registers /claudzilla-guide and /claudzilla-worlds', async ($, on) => {
   expect(seen.registered).toContainEqual(expect.objectContaining({ name: 'claudzilla-worlds' }))
 })
 
-test('/claudzilla-worlds opens on lore and never closes the Guide', async ($, on) => {
+test('/claudzilla-worlds opens on lore and never closes Primer', async ($, on) => {
   const seen = host(on, { guide: LORE })
   await $.session.start(start)
   await quick($, 'claudzilla-worlds')

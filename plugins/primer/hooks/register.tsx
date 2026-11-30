@@ -660,7 +660,7 @@ async function snapshot($: EngineInterface, columns: number | undefined) {
   }
 }
 
-// The topic `$.primer.open` shows: a given topic wins; without one an open Guide keeps its own.
+// The topic `$.primer.open` shows: a given topic wins; without one an open Primer keeps its own.
 export const openSlug = (topic: string | undefined, wasOpen: boolean, shown: string) =>
   topic?.trim().toLowerCase() || (wasOpen ? shown : 'start')
 
@@ -669,7 +669,7 @@ export const register: Register = on => {
   on('engine.create', async (_$, e, next) => {
     const built = await next(e)
     // Calls on `built` only: it is refused as an argument. Closed, it opens as a bare /claudzilla; open, it keeps its topic. A topic opens on it either way.
-    // A tab the person picked keeps `focus` from bringing Guide forward, and no API picks a tab, so a toast says where it is.
+    // A tab the person picked keeps `focus` from bringing Primer forward, and no API picks a tab, so a toast says where it is.
     const open = async (opts?: { topic?: string }) => {
       const topic = opts?.topic
       const wasOpen = (await built.ui.panes()).some(pane => pane.id === PANE)
@@ -681,11 +681,11 @@ export const register: Register = on => {
         await built.state.set({ plugin: 'primer', key: 'bodyTop' } as const, 0)
         reveal = true
       }
-      const opened = await built.ui.open({ id: PANE, title: 'Guide', focus: true, closeOnEscape: true })
-      // The open result has no isShown: only the pane list says whether Guide is in front.
+      const opened = await built.ui.open({ id: PANE, title: 'Primer', focus: true, closeOnEscape: true })
+      // The open result has no isShown: only the pane list says whether Primer is in front.
       const shown = (await built.ui.panes()).find(pane => pane.id === PANE)?.isShown
-      if (!opened.isPlaced) built.ui.toast('Guide waits: terminal too narrow.')
-      else if (!shown) built.ui.toast('Guide is open: click its tab above.')
+      if (!opened.isPlaced) built.ui.toast('Primer waits: terminal too narrow.')
+      else if (!shown) built.ui.toast('Primer is open: click its tab above.')
       built.ui.invalidate('ui.render')
     }
 
@@ -755,15 +755,15 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: ['claudzilla', 'claudzilla-handoff', 'claudzilla-guide', 'claudzilla-worlds'] }, async ($, e) => {
-    // The quick commands only open the Guide: their words are a topic, never report, compact or handoff.
+    // The quick commands only open Primer: their words are a topic, never report, compact or handoff.
     const plain = e.command === 'claudzilla-guide' || e.command === 'claudzilla-worlds'
     const ask = plain ? undefined : e.command === 'claudzilla-handoff' ? e.args : /^handoff(\s|$)/i.test(e.args.trim()) ? e.args.trim().slice(7) : undefined
     // The ask is sent as the user's own prompt, so only a person may give one.
     if (ask !== undefined) return coldHandoff($, ['composer', 'bridge', 'sdk'].includes(e.origin?.kind) ? ask.trim() : '')
     const topic = e.command === 'claudzilla-worlds' ? 'lore' : e.args
-    // Bare /claudzilla-guide on an open Guide keeps its place, as the rail's Guide button does.
+    // Bare /claudzilla-guide on an open Primer keeps its place, as the rail's Primer button does.
     if (plain && !topic.trim() && (await $.ui.panes()).some(pane => pane.id === PANE)) {
-      await $.ui.open({ id: PANE, title: 'Guide', focus: true, closeOnEscape: true })
+      await $.ui.open({ id: PANE, title: 'Primer', focus: true, closeOnEscape: true })
 
       return {}
     }
@@ -836,8 +836,8 @@ export const register: Register = on => {
     note = labNote ?? hit.note
     if (hit.section) await update($, bodyTop, () => 0)
     reveal = true
-    const opened = await $.ui.open({ id: PANE, title: 'Guide', focus: true, closeOnEscape: true })
-    if (!opened.isPlaced) $.ui.toast('Guide waits: terminal too narrow.')
+    const opened = await $.ui.open({ id: PANE, title: 'Primer', focus: true, closeOnEscape: true })
+    if (!opened.isPlaced) $.ui.toast('Primer waits: terminal too narrow.')
     $.ui.invalidate('ui.render')
 
     return {}
