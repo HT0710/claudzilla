@@ -21,7 +21,7 @@ import type { Token } from './explorer-tokens'
 import { guideFolders, iconOf, itemsText, langOf, rowScopeOf, scopeOf, treeRows } from './explorer-tree'
 import type { Listing } from './explorer-tree'
 import { fileKey, printable } from './git-data'
-import { cutTop, mdLayout, mdTopFor, sliceSpans } from './markdown'
+import { mdLayout, mdTopFor } from './markdown'
 import type { MdRow } from './markdown'
 import { CARD, DIMMED, FLASH, HUD, LIT, PAD, PILL_BG, STATUS, TYPES, basicGlyphs, clock, emptyNote, mdView, mixHex, readTheme, rowHovers, themeHex, toPieces } from './kit'
 import type { TabCtx, TabDraw } from './kit'
@@ -65,8 +65,6 @@ type State = {
   layout?: Cached
   // The Markdown rows of the loaded file, kept while the file and width stay the same.
   mdCache?: { of: Loaded; width: number; rows: MdRow[]; lines: number[] }
-  // Sideways offset of each scroll table, by its header line; a new file starts every table at 0.
-  tableTops?: { of: Loaded; tops: Map<number, number> }
   // The top source line index the Markdown switch keeps; the next draw turns it into that view's top.
   keepLine?: number
   // Change cells of the bar, kept while the layout, marks, Show git diff and cell count stay the same.
@@ -806,11 +804,6 @@ async function copyLines($: EngineInterface, first: number, last: number, surfac
 
 export async function explorerPost($: EngineInterface, e: { element: string; data: unknown; surface?: RenderSurface }): Promise<void> {
   const d = e.data as { first?: unknown; last?: unknown; top?: unknown } | undefined
-  if (e.element.startsWith('explorer:tbar:') && typeof d?.top === 'number' && state.tableTops) {
-    state.tableTops.tops.set(Number(e.element.slice(14)), d.top)
-    await update($, file, () => placeOf())
-    return
-  }
   if ((e.element === 'explorer:vbar' || e.element === 'explorer:hbar') && typeof d?.top === 'number') {
     // The next draw clamps the spot to the file.
     if (e.element === 'explorer:vbar') {
@@ -1085,43 +1078,19 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   } else if (loaded?.unreadable) {
     body = [emptyNote(ctx.el, codeRows, "Can't show this file", <Text color={HUD.faint}>{loaded.missing ? 'It no longer exists.' : 'It is binary, unreadable or over 4 MiB.'}</Text>)]
   } else if (loaded && viewMd) {
-    if (state.mdCache?.of !== loaded || state.mdCache.width !== C + G) state.mdCache = { of: loaded, width: C + G, ...mdLayout(lines.join('\n'), C + G - 1, { scroll: !!Client }) }
+    if (state.mdCache?.of !== loaded || state.mdCache.width !== C + G) state.mdCache = { of: loaded, width: C + G, ...mdLayout(lines.join('\n'), C + G - 1) }
     const mdr = state.mdCache.rows
     state.remapTop = false
     if (state.keepLine !== undefined) state.top = mdTopFor(state.mdCache.lines, state.keepLine)
     state.keepLine = undefined
     const win = fileWindow(mdr.length, state.top ?? 0, codeRows)
     state.top = win.top
-    if (state.tableTops?.of !== loaded) state.tableTops = { of: loaded, tops: new Map() }
-    const tops = state.tableTops.tops
-    const barZones: TabDraw['zones'] = []
-    const { Box } = ctx.el
-    const view = mdr.slice(win.top, win.last).map((r, i) => {
-      if ('tb' in r) {
-        const { tb } = r
-        const off = cutTop(tops.get(tb.table) ?? 0, tb)
-        tops.set(tb.table, off)
-        barZones.push({ tab: 'Explorer', kind: 'list', from: 2 + i, to: 3 + i, offset: 0, wheel: by => (tops.set(tb.table, cutTop((tops.get(tb.table) ?? 0) + 4 * by, tb)), update($, file, () => placeOf())) })
-        return (
-          <Box key={`tbar:${tb.table}`}>
-            <Box width={1 + tb.fixed} flexShrink={0} />
-            {Client && <Client key={`explorer:tbar:${tb.table}`} module="./explorer-bar.tsx" width={tb.shown} height={1} props={bar('h', tb.shown, tb.total, off)} />}
-          </Box>
-        )
-      }
-      if ('cut' in r && r.cut) {
-        const off = cutTop(tops.get(r.cut.table) ?? 0, r.cut)
-        return mdView(ctx.el, [{ indent: r.indent, spans: [...r.spans, ...sliceSpans(r.cut.spans, off, r.cut.shown)] }])[0]
-      }
-      return mdView(ctx.el, [r])[0]
-    })
     body.push(
       <Box key="view">
-        <Box flexDirection="column" width={C + G} flexShrink={0} height={codeRows}>{view}</Box>
+        <Box flexDirection="column" width={C + G} flexShrink={0} height={codeRows}>{mdView(ctx.el, mdr.slice(win.top, win.last))}</Box>
         {Client && <Client key="explorer:vbar" module="./explorer-bar.tsx" width={1} height={codeRows} props={bar('v', codeRows, mdr.length, win.top)} />}
       </Box>,
     )
-    zones.push(...barZones)
     zones.push({
       tab: 'Explorer',
       kind: 'list',
