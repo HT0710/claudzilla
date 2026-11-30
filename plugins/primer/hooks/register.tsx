@@ -423,6 +423,7 @@ export function handoffNote(input: HandoffInput): string {
   add('How to dig', [
     'If this note is your whole prompt: when the old session stopped mid-step on its own, continue that step; when the user stopped it, say which step and wait. When its last reply ended on an offer, end yours with that offer as your `Next:` line, unchanged, and wait. Otherwise say in one line what you loaded, then wait for the user\'s ask.',
     'Text after this note, with or without a `## User\'s ask` heading, is the user\'s ask: work on it instead of waiting.',
+    'Reply in the language the user writes in: their `- User:` lines and their ask. This note is English only because a script wrote it.',
     'Check git before saying what is pending. Don\'t restate the last reply.',
     'The Git block was checked when this note was written. Everything else is the old session\'s claim: re-check it before acting on it.',
     'Use this note as is when your ask needs nothing more.',
