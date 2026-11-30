@@ -192,7 +192,7 @@ test('a table 4 rows taller than its scroll layout draws the list', () => {
   expect(texts(md, 20)).toEqual(['x — b:', ...Array.from({ length: 10 }, () => 'x'.repeat(20))])
 })
 
-// 140 x at 20 cols: fit width 16 wraps to 9 lines, scroll width 28 to 5, so 11 - (7 + bar) = 3 = EXTRA.
+// 140 x at 20 cols: fit width 16 wraps to 9 lines, scroll width 28 to 5, so 11 - (7 + 1) = 3 = EXTRA.
 test('a table exactly EXTRA rows taller than its scroll layout keeps its fit layout', () => {
   const md = '| a | b |\n|---|---|\n| x | ' + 'x'.repeat(140) + ' |'
   const fit = texts(md, 20)
