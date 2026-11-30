@@ -803,6 +803,9 @@ export const register: Register = on => {
   const joinRow = new Map<string, string>()
   // Prompt id to the reply text drawn right after it.
   const promptReply = new Map<string, string>()
+  // Placed AssistantMessage rows, and each reply's row count `of` by id and width.
+  const replies = new Set<string>()
+  const replyOf = new Map<string, number>()
   // Which row joins each prompt card to the rail, and the corner the card drew, so a card left unjoined can be traced back.
   const joinTraced = new Set<string>()
   const joinNote = (step: string, prompt: string, data: { row?: string; joinRow?: string } & Record<string, unknown>) => {
@@ -1349,6 +1352,10 @@ export const register: Register = on => {
       return
     }
     placed.add(e.requestId)
+    if (e.component === 'AssistantMessage') {
+      if (replies.size > 500) replies.clear()
+      replies.add(e.requestId)
+    }
     redrawAll = redraw
     // A message whose text came after rows drawn below it sits above them: it is no row's neighbour.
     if (!(e.component === 'AssistantMessage' && late.get(e.requestId)?.rows.length)) {
@@ -1613,7 +1620,23 @@ export const register: Register = on => {
         }
       })
     }
-    const hooked = await next(e)
+    let hooked = await next(e)
+    // The rail needs the reply's own row count for this width: onScreen is null while it is off screen.
+    const isReply = e.component === 'AssistantMessage' && e.surface === 'terminal' && !!e.viewport?.isFullscreen && !e.props.isSummary && !!e.props.isFirstOfReply
+    const prompt = e.component === 'AssistantMessage' && e.surface === 'terminal' && e.viewport?.isFullscreen ? [...promptReply].find(([, r]) => r === e.requestId)?.[0] : undefined
+    if (isReply && e.props.onScreen && typeof e.props.onScreen === 'object') {
+      if (replyOf.size > 500) replyOf.clear()
+      replyOf.set(`${e.requestId}:${e.viewport?.columns}`, e.props.onScreen.of)
+    }
+    if (isReply && replyOf.has(`${e.requestId}:${e.viewport?.columns}`)) {
+      const prev = rowBefore.get(e.requestId)
+      const isOpen = !!prev && (!!frameOf(prev)?.open || !!callIds.get(prev)?.some(id => frameOf(id)?.open))
+      if ((prompt && !/^\/[\w:-]+(\s|$)/.test(prompts.get(prompt) ?? '')) || isOpen || (!!prev && replies.has(prev))) {
+        const { Box, Text } = $.ui.resolve(e)
+        // Height and margin cancel, so the overlay adds no row and `of` stays the same.
+        hooked = <Box flexDirection="column"><Box width={1} height={1} marginBottom={-1}><Text color="promptBorder">│</Text></Box>{hooked}</Box>
+      }
+    }
     const above = hookRowsAbove(e, (f, offset, length) => $.fs.read(f, { offset, length }) as Promise<string>, () => $.ui.invalidate('ui.render'))
     let out = hooked
     if (above) {
@@ -1621,7 +1644,6 @@ export const register: Register = on => {
       out = <Box flexDirection="column" marginTop={-above}>{Array.from({ length: above }, () => <Text color="promptBorder">│</Text>)}{hooked}</Box>
     }
     // The reply right after an image prompt reaches up over the engine's image rows, as the first framed row does.
-    const prompt = e.component === 'AssistantMessage' && e.surface === 'terminal' && e.viewport?.isFullscreen ? [...promptReply].find(([, r]) => r === e.requestId)?.[0] : undefined
     const imgs = prompt ? promptHeight(prompt, e.viewport?.columns ?? 80) : 0
     if (!imgs) return out
     joinNote('reply', prompt!, { row: e.requestId, imgs })
