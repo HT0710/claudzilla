@@ -4258,6 +4258,59 @@ for (const [name, text, top, bars] of [
   })
 }
 
+const onScreenReply = ($: any, id: string) => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: id,
+  props: { text: 'done', isFirstOfReply: true, onScreen: { first: 0, last: 1, of: 2 } }, viewport: VIEW })
+const barsIn = async (ui: any, w?: number) => {
+  const boxes = await ui.findAll({ type: 'Box' })
+  return boxes.filter((b: any) => w === undefined || b.props.width === w)
+    .reduce((n: number, b: any) => n + b.children.filter((k: any) => k.type === 'Text' && flat(k) === '│').length, 0)
+}
+for (const [name, want, setup] of [
+  ['a card above', 1, async ($: any) => { await prompt($, 'hi') }],
+  ['an open tool row above', 1, async ($: any) => { await prompt($, 'hi'); await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1') }],
+  ['a reply above', 1, async ($: any) => { await said($, 'a1') }],
+  ['nothing above', 0, async () => {}],
+  ['a slash command above', 0, async ($: any) => { await prompt($, '/foo') }],
+] as const) {
+  test(`the gap row above a reply draws │ for ${name}: ${want}`, async ($, on) => {
+    native(on)
+    nativePrompt(on)
+    on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+    await setup($, on)
+    const ui = await onScreenReply($, name === 'a reply above' ? 'a2' : 'm1')
+    expect(await barsIn(ui, 1)).toBe(want)
+  })
+}
+
+test('the gap row above a reply draws │ for a finish row above: 1', async ($, on) => {
+  finished(on)
+  nativePrompt(on)
+  on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 's1', command: 'sleep 1', run_in_background: true } as any)
+  await prompt($, 'hi')
+  await finishRow($, 's1', { status: 'completed', durationMs: 1000 })
+  expect(await barsIn(await onScreenReply($, 'm1'), 1)).toBe(1)
+})
+
+test('a reply with no known row count draws no gap rail', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  await prompt($, 'hi')
+  expect(await barsIn(await said($, 'a1'))).toBe(0)
+})
+
+test('an image prompt reply holds the reach bar and the gap bar', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  await prompt($, 'look [Image #2]')
+  const ui = await onScreenReply($, 'a1')
+  expect(await barsIn(ui)).toBe(2)
+  expect(await barsIn(ui, 1)).toBe(1)
+})
+
 test('an image prompt card draws no rail line under its rule', async ($, on) => {
   native(on)
   nativePrompt(on)
