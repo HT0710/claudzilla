@@ -635,6 +635,14 @@ new_session; hook UserPromptSubmit prompt=q >/dev/null; stop $'**TL;DR** x\n'"$(
 check "stop: TL;DR on a long reply with no table or heading flagged" has "$(state .flags)" "TL;DR label on a reply that needs none"
 new_session; hook UserPromptSubmit prompt=q >/dev/null; stop $'Answer.\n\n**TL;DR rule** changed.\n' >/dev/null
 check_eq "stop: bold text starting with TL;DR is no label" 0 "$(state .flags.length)"
+new_session; hook UserPromptSubmit prompt=q >/dev/null; stop $'Done.\n\nNext: say "go" and I\'ll push.' >/dev/null
+check "stop: plain Next label flagged" has "$(state .flags)" "plain Next: or Picks: label"
+new_session; hook UserPromptSubmit prompt=q >/dev/null; stop $'Done.\n\nPicks: 1B\n\n**Next:** say go.' >/dev/null
+check "stop: plain Picks label flagged" has "$(state .flags)" "plain Next: or Picks: label"
+new_session; hook UserPromptSubmit prompt=q >/dev/null; stop $'Done.\n\n**Picks:** 1B\n\n**Next:** say go.' >/dev/null
+check_eq "stop: bold Next and Picks labels ok" 0 "$(state .flags.length)"
+new_session; hook UserPromptSubmit prompt=q >/dev/null; stop $'```md\nNext: x\n```\nDone.' >/dev/null
+check_eq "stop: plain Next inside a fence ok" 0 "$(state .flags.length)"
 new_session; hook UserPromptSubmit prompt=q >/dev/null; stop "Shipped 🚀" >/dev/null
 check "stop: emoji flagged" has "$(state .flags)" "emoji"
 new_session; hook UserPromptSubmit prompt=q >/dev/null; stop '| a | b<br>c |' >/dev/null
