@@ -102,6 +102,13 @@ check "settings: statusLine differs gives install" row "$(run --json)" 'x.check=
 fixture; edit "$CFG/settings.json" "j.enabledPlugins['margin@claudzilla']=false"
 check "plugins: disabled picked plugin gives install" row "$(run --json)" 'x.check=="plugins"&&!x.ok&&x.fix.kind=="install"'
 
+# reid <from> <to>: the plugin is installed and enabled under another marketplace instead.
+reid() { F="$1" T="$2" edit "$(IP)" "const {F,T}=process.env;j.plugins[T]=j.plugins[F];delete j.plugins[F]"; F="$1" T="$2" edit "$CFG/settings.json" "const {F,T}=process.env;j.enabledPlugins[T]=true;delete j.enabledPlugins[F]"; }
+fixture; reid superpowers@claude-plugins-official superpowers@superpowers-dev
+check "plugins: third-party plugin from a local marketplace is ok" row "$(run --json)" 'x.check=="plugins"&&x.ok'
+fixture; reid margin@claudzilla margin@fork
+check "plugins: claudzilla plugin from another marketplace gives install" row "$(run --json)" 'x.check=="plugins"&&!x.ok&&x.text.includes("margin@claudzilla")'
+
 fixture; printf '{}' >"$CFG/plugins/known_marketplaces.json"
 check "marketplace: missing gives install" row "$(run --json)" 'x.check=="marketplace"&&!x.ok&&x.fix.kind=="install"'
 
