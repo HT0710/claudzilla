@@ -1520,7 +1520,7 @@ export const register: Register = on => {
       }
     }
     const tag = sent && time ? `${sent} · ${time}` : sent ?? time
-    const corner = framedAfter.has(id) || (e.viewport?.isFullscreen && height && promptReply.has(id)) ? '╭' : '╌'
+    const corner = framedAfter.has(id) || (e.viewport?.isFullscreen && promptReply.has(id)) ? '╭' : '╌'
     joinNote('card', id, { row: id, corner })
     return (
       <Box flexDirection="column" width="100%" marginTop={2} marginBottom={tag ? -1 : 0}>
