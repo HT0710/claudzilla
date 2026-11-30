@@ -54,7 +54,7 @@ curl -fsSL https://raw.githubusercontent.com/HT0710/claudzilla/main/install.sh |
 | `byline` | commit credit |
 | `ledger` | pause an edit to a file another session edited |
 
-`core` is not in the menu; `--add` and `--remove` accept it. The updater and `primer` always ship; `primer` carries the guide pane, `/claudzilla report` and `/claudzilla compact`. Your choice is saved, see [How install works](CONFIGURATION.md#how-install-works).
+`core` is not in the menu; `--add` and `--remove` accept it. The updater and `primer` always ship; `primer` carries the Primer pane, `/claudzilla report` and `/claudzilla compact`. Your choice is saved, see [How install works](CONFIGURATION.md#how-install-works).
 
 Safe to re-run. Anything replaced is backed up to `~/.claude/.claudzilla-backup/`.
 

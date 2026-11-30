@@ -226,7 +226,7 @@ open(path, 'w').write('\n'.join(out))
 EOF
 }
 
-# The guide pane alone, wide enough for its topics beside the text: Get started, then Worlds.
+# The Primer pane alone, wide enough for its topics beside the text: Get started, then Worlds.
 shot_primer() {
   local ok at end
   start "$DEMO" 200 42 && margin_want off || return 1
