@@ -3790,7 +3790,6 @@ test('a prompt followed by exactly one framed row gives ╭ above its ╰─', a
 
 for (const [name, draw] of [
   ["margin's intent group", ($: any) => mountGroup($, 'g0', [call('i1', 'mcp__margin__intent', {})])],
-  ["Claude's text", ($: any) => said($, 'a1')],
   ['a native row', ($: any) => mountRow($, 'Read', 'x', { isExpanded: true }, '/p/a.txt', 'r1')],
 ] as const) {
   test(`${name} after a prompt keeps ─`, async ($, on) => {
@@ -3802,6 +3801,15 @@ for (const [name, draw] of [
     expect(await ruleOf(card)).toBe('╌')
   })
 }
+
+test("Claude's text after a prompt gives ╭", async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  const card = await prompt($, 'hi')
+  await said($, 'a1')
+  expect(await ruleOf(card)).toBe('╭')
+})
 
 test('hideEditDiff off keeps ─', async ($, on) => {
   native(on)
@@ -4044,13 +4052,13 @@ test('a second framed row after an image prompt is unchanged', async ($, on) => 
   expect(await gaps(second)).toEqual({ marginTop: undefined, gaps: 0 })
 })
 
-test('a plain prompt followed only by reply text keeps ─', async ($, on) => {
+test('a plain prompt followed by reply text gives ╭', async ($, on) => {
   native(on)
   nativePrompt(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
   const card = await prompt($, 'hi')
   await said($, 'a1')
-  expect(await ruleOf(card)).toBe('╌')
+  expect(await ruleOf(card)).toBe('╭')
 })
 
 test('an image prompt followed by reply text corners down', async ($, on) => {
@@ -4607,14 +4615,14 @@ test('a prompt keeps ─ outside fullscreen', async ($, on) => {
   expect(await ruleOf(card)).toBe('╌')
 })
 
-test("Claude's text then a tool row keeps ─", async ($, on) => {
+test("Claude's text then a tool row gives ╭", async ($, on) => {
   native(on)
   nativePrompt(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
   const card = await prompt($, 'hi')
   await said($, 'a1')
   await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
-  expect(await ruleOf(card)).toBe('╌')
+  expect(await ruleOf(card)).toBe('╭')
 })
 
 test('a reply whose text comes after its tool row takes the join back: ─', async ($, on) => {
