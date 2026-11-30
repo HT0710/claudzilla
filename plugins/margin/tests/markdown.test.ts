@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { type MdCut, type MdSpan, cutTop, mdLayout, mdRows, mdTopFor, sliceSpans } from '../hooks/markdown'
+import { mdLayout, mdRows, mdTopFor } from '../hooks/markdown'
 
 const texts = (md: string, width: number) => mdRows(md, width).map(r => ('code' in r ? `code:${r.code}` : ' '.repeat(r.indent) + r.spans.map(s => s.text).join('')))
 
@@ -187,22 +187,20 @@ test('the spec example at 50 columns draws its fit layout: three rows for scribe
   expect(mdLayout(md, 50).lines).toEqual([0, 1, 2, 2, 2, 2, 3])
 })
 
-test('a table 4 rows taller than its scroll layout draws the list with scroll off', () => {
+test('a table 4 rows taller than its scroll layout draws the list', () => {
   const md = '| a | b |\n|---|---|\n| x | ' + 'x'.repeat(200) + ' |'
   expect(texts(md, 20)).toEqual(['x — b:', ...Array.from({ length: 10 }, () => 'x'.repeat(20))])
 })
 
 // 140 x at 20 cols: fit width 16 wraps to 9 lines, scroll width 28 to 5, so 11 - (7 + bar) = 3 = EXTRA.
-test('a table exactly EXTRA rows taller than its scroll layout keeps its fit layout, with no bar', () => {
+test('a table exactly EXTRA rows taller than its scroll layout keeps its fit layout', () => {
   const md = '| a | b |\n|---|---|\n| x | ' + 'x'.repeat(140) + ' |'
   const fit = texts(md, 20)
   expect(fit).toHaveLength(11)
   expect(fit[2]).toBe('x │ ' + 'x'.repeat(16))
-  expect(mdLayout(md, 20, { scroll: true }).rows.some(r => 'tb' in r || 'cut' in r)).toBe(false)
-  expect(mdLayout(md, 20, { scroll: true }).rows).toEqual(mdLayout(md, 20).rows)
 })
 
-test('a long column that would fall below FLOOR draws the list with scroll off', () => {
+test('a long column that would fall below FLOOR draws the list', () => {
   const md = '| a | b |\n|---|---|\n| x | ' + 'x'.repeat(56) + ' |'
   expect(texts(md, 18)).toEqual(['x — b:', 'x'.repeat(18), 'x'.repeat(18), 'x'.repeat(18), 'x'.repeat(2)])
 })
@@ -321,66 +319,4 @@ test('a list keeps its source lines: every wrapped piece of an entry, and the he
 
 test('each column aligns to its separator marker: left by default, center for :-:, right for --:', () => {
   expect(texts('| abc | b | r | d |\n|:--|:-:|--:|---|\n| 1 | 222 | 33 | 4 |', 80)).toEqual(['abc │  b    r  d', '────┼───────────', '1   │ 222  33  4'])
-})
-
-test('a table 4 rows taller than its scroll layout draws the scroll layout with a bar row when scroll is on', () => {
-  const md = '| a | b |\n|---|---|\n| x | ' + 'x'.repeat(200) + ' |'
-  const laid = mdLayout(md, 20, { scroll: true })
-  expect(laid.lines).toEqual([0, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2])
-  const cutOf = (i: number) => laid.rows[i] as { spans: MdSpan[]; cut: MdCut }
-  const cutText = (i: number) => cutOf(i).cut.spans.map(s => s.text).join('')
-  expect(cutOf(0).spans).toEqual([])
-  expect(cutText(0)).toBe('a │ b' + ' '.repeat(27))
-  expect(cutOf(0).cut.total).toBe(32)
-  expect(cutOf(0).cut.shown).toBe(20)
-  expect(cutText(1)).toBe('──┼' + '─'.repeat(29))
-  expect(cutText(2)).toBe('x │ ' + 'x'.repeat(28))
-  expect(cutText(3)).toBe('  │ ' + 'x'.repeat(28))
-  expect(cutText(9)).toBe('  │ ' + 'x'.repeat(4) + ' '.repeat(24))
-  expect(laid.rows[10]).toEqual({ indent: 0, spans: [], tb: { table: 0, fixed: 0, total: 32, shown: 20 } })
-  expect(mdRows(md, 20).some(r => 'tb' in r || 'cut' in r)).toBe(false)
-})
-
-test('a long column that would fall below FLOOR draws the scroll layout with a bar row when scroll is on', () => {
-  const md = '| a | b |\n|---|---|\n| x | ' + 'x'.repeat(56) + ' |'
-  const laid = mdLayout(md, 18, { scroll: true })
-  expect(laid.lines).toEqual([0, 1, 2, 2, 2])
-  const cutOf = (i: number) => laid.rows[i] as { spans: MdSpan[]; cut: MdCut }
-  const cutText = (i: number) => cutOf(i).cut.spans.map(s => s.text).join('')
-  expect(cutOf(0).spans).toEqual([])
-  expect(cutText(0)).toBe('a │ b' + ' '.repeat(27))
-  expect(cutOf(0).cut.total).toBe(32)
-  expect(cutOf(0).cut.shown).toBe(18)
-  expect(cutText(1)).toBe('──┼' + '─'.repeat(29))
-  expect(cutText(2)).toBe('x │ ' + 'x'.repeat(28))
-  expect(cutText(3)).toBe('  │ ' + 'x'.repeat(28))
-  expect(laid.rows[4]).toEqual({ indent: 0, spans: [], tb: { table: 0, fixed: 0, total: 32, shown: 18 } })
-})
-
-test('the spec example at 50 columns draws its fit layout with scroll on, and no bar row', () => {
-  const md = '| name | for | where |\n|---|---|---|\n| scribe | lean haiku plan writer agent for settled specs | Soon #55, Later #86 |\n| docket | session panel plugin | Later #30 |'
-  const laid = mdLayout(md, 50, { scroll: true })
-  expect(laid.lines).toEqual([0, 1, 2, 2, 2, 2, 3])
-  expect(laid.rows.some(r => 'tb' in r || 'cut' in r)).toBe(false)
-})
-
-test('a too-wide table of short columns draws a bar row when the first column leaves 28 columns', () => {
-  const md = '| # | item | status |\n|---|---|---|\n| 1 | ' + 'a'.repeat(21) + ' | failed |\n| 2 | b | ok |'
-  const at32 = mdLayout(md, 32, { scroll: true })
-  expect(at32.lines).toEqual([0, 1, 2, 3, 3])
-  expect(at32.rows[4]).toEqual({ indent: 0, spans: [], tb: { table: 0, fixed: 4, total: 29, shown: 28 } })
-  expect(mdLayout(md, 31, { scroll: true }).rows[4]).toEqual({ indent: 0, spans: [], tb: { table: 0, fixed: 0, total: 33, shown: 31 } })
-  expect(mdLayout(md, 0, { scroll: true }).rows[4]).toEqual({ indent: 0, spans: [], tb: { table: 0, fixed: 0, total: 33, shown: 1 } })
-})
-
-test('sliceSpans cuts by character column and keeps each span style', () => {
-  expect(sliceSpans([{ text: 'ab', bold: true }, { text: 'cd' }], 1, 2)).toEqual([{ text: 'b', bold: true }, { text: 'c' }])
-  expect(sliceSpans([{ text: 'ab', href: 'https://x.io' }], 1, 9)).toEqual([{ text: 'b', href: 'https://x.io' }])
-  expect(sliceSpans([{ text: 'abc' }], 3, 5)).toEqual([])
-})
-
-test('cutTop clamps an offset to 0 through total minus shown', () => {
-  expect(cutTop(30, { total: 58, shown: 32 })).toBe(26)
-  expect(cutTop(-3, { total: 58, shown: 32 })).toBe(0)
-  expect(cutTop(5, { total: 20, shown: 32 })).toBe(0)
 })
