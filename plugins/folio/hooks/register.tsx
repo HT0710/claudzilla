@@ -746,7 +746,7 @@ export const register: Register = on => {
     // A /clear or resume goes on under a new session id, which needs its own cols file.
     wroteColumns = 0
     transcriptPath = ''
-    for (const rows of [runs, done, placed, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queued, delivered, unsure, queuedRows, displaced, rowBefore, callIds, seeking]) rows.clear()
+    for (const rows of [runs, done, placed, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queued, delivered, unsure, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf]) rows.clear()
     running = false
     idle = undefined
     redrawAll = () => {}
@@ -923,17 +923,19 @@ export const register: Register = on => {
   }
   // Agent rows drawn as their section's last row, which turns into a fork once another folio row joins it.
   const corners = new Set<string>()
+  // Agent rows with a reply right below them: the rail runs on through that reply's gap row, so they fork.
+  const forked = new Set<string>()
   // The last folio row each section drew: a row is the section's corner while it holds this.
   const tails = new Map<number, string>()
   // Messages first drawn empty, with the section's last row then and the rows placed since: their text may come later.
-  const late = new Map<string, { n: number; rows: string[]; before?: string }>()
+  const late = new Map<string, { n: number; rows: string[]; before?: string; prev?: string }>()
   // A forked skill draws as an agent row, under its own glyph and name.
   const agentRow = (elements: Elements['terminal'], id: string, columns: number, state: State, agent: AgentRow | undefined, desc: string, isBackground: boolean, ms?: number, skill?: string) => {
     const { Text } = elements
     const color = stateColour(state)
     const isLive = state === 'running' || state === 'working' || state === 'remote'
     const frame = frameOf(id)
-    const isLast = !!frame && tails.get(frame.n) === id
+    const isLast = !!frame && tails.get(frame.n) === id && !forked.has(id)
     if (isLast && frame?.open) corners.add(id)
     else corners.delete(id)
     const model = /opus|sonnet|haiku|fable/.exec(agent?.model ?? '')?.[0]
@@ -1348,11 +1350,11 @@ export const register: Register = on => {
     if (isHidden || e.surface !== 'terminal' || placed.has(e.requestId)) return
     // An empty message between tool calls is no text: it must not cut their run. Left unplaced, so a later draw with text still places it.
     if (e.component === 'AssistantMessage' && !e.props.text?.trim()) {
-      if (!late.has(e.requestId)) late.set(e.requestId, { n: section.n, rows: [], before: tails.get(section.n) })
+      if (!late.has(e.requestId)) late.set(e.requestId, { n: section.n, rows: [], before: tails.get(section.n), prev: prevRow })
       return
     }
     placed.add(e.requestId)
-    if (e.component === 'AssistantMessage') {
+    if (e.component === 'AssistantMessage' && !e.props.isSummary) {
       if (replies.size > 500) replies.clear()
       replies.add(e.requestId)
     }
@@ -1361,6 +1363,15 @@ export const register: Register = on => {
     if (!(e.component === 'AssistantMessage' && late.get(e.requestId)?.rows.length)) {
       if (prevRow) rowBefore.set(e.requestId, prevRow)
       prevRow = e.requestId
+    } else if (late.get(e.requestId)?.prev) {
+      // It still sits below the row drawn before its first, empty draw: the rail's gap row reads that row.
+      rowBefore.set(e.requestId, late.get(e.requestId)!.prev!)
+    }
+    const above = rowBefore.get(e.requestId)
+    if (e.component === 'AssistantMessage' && e.props.isFirstOfReply && !e.props.isSummary && above) {
+      if (forked.size > 500) forked.clear()
+      forked.add(above)
+      if (corners.has(above)) redraw()
     }
     if (e.component === 'ToolUse') callIds.set(e.requestId, [e.requestId])
     const ids = memberIds(e)
@@ -1438,8 +1449,11 @@ export const register: Register = on => {
     const n = section.n - 1
     if (early?.n === n) {
       let moved = 0
-      for (const id of early.rows) { const f = frameOf(id); if (f?.n === n) { f.n = section.n; moved++; if (promptBefore.has(id)) joinNote('drop', promptBefore.get(id)!, { row: id }); framedAfter.delete(promptBefore.get(id) ?? ''); joinRow.delete(promptBefore.get(id) ?? ''); promptBefore.delete(id) } }
+      let dropped: string | undefined
+      for (const id of early.rows) { const f = frameOf(id); if (f?.n === n) { f.n = section.n; moved++; if (promptBefore.has(id)) { dropped = promptBefore.get(id)!; joinNote('drop', dropped, { row: id }) } framedAfter.delete(promptBefore.get(id) ?? ''); joinRow.delete(promptBefore.get(id) ?? ''); promptBefore.delete(id) } }
       if (moved) {
+        // The join dropped above goes to this reply, which now sits right below that prompt, as on the path above.
+        if (dropped && e.viewport?.isFullscreen && !promptReply.has(dropped)) promptReply.set(dropped, e.requestId)
         for (const rest of late.values()) if (rest.n === n) rest.n = section.n
         const last = tails.get(n)
         if (last) tails.set(section.n, last)
@@ -1628,23 +1642,35 @@ export const register: Register = on => {
       if (replyOf.size > 500) replyOf.clear()
       replyOf.set(`${e.requestId}:${e.viewport?.columns}`, e.props.onScreen.of)
     }
-    if (isReply && replyOf.has(`${e.requestId}:${e.viewport?.columns}`)) {
+    const above = hookRowsAbove(e, (f, offset, length) => $.fs.read(f, { offset, length }) as Promise<string>, () => $.ui.invalidate('ui.render'))
+    // The reply right after an image prompt reaches up over the engine's image rows, as the first framed row does.
+    const imgs = prompt ? promptHeight(prompt, e.viewport?.columns ?? 80) : 0
+    const known = replyOf.get(`${e.requestId}:${e.viewport?.columns}`)
+    if (isReply && known !== undefined) {
       const prev = rowBefore.get(e.requestId)
       const isOpen = !!prev && (!!frameOf(prev)?.open || !!callIds.get(prev)?.some(id => frameOf(id)?.open))
-      if ((prompt && !/^\/[\w:-]+(\s|$)/.test(prompts.get(prompt) ?? '')) || isOpen || (!!prev && replies.has(prev))) {
+      const hasGap = (prompt && !/^\/[\w:-]+(\s|$)/.test(prompts.get(prompt) ?? '')) || isOpen || (!!prev && replies.has(prev))
+      const parts = split(e.props.text)
+      const lead = Math.max(0, parts.findIndex(x => !('rule' in x)))
+      // The engine's ● paints over the rail's row, so one top anchor fits views with and without the blank row above it.
+      // `of` is the reply's own rows; reach rows sit outside it.
+      const top = hasGap ? 0 : 2 * lead + 1
+      const n = known - top
+      if (n >= 1) {
         const { Box, Text } = $.ui.resolve(e)
-        // Height and margin cancel, so the overlay adds no row and `of` stays the same.
-        hooked = <Box flexDirection="column"><Box width={1} height={1} marginBottom={-1}><Text color="promptBorder">│</Text></Box>{hooked}</Box>
+        hooked = (
+          <Box flexDirection="column">
+            <Box flexDirection="column" width={1} height={n} marginTop={top} marginBottom={-(top + n)}>{Array.from({ length: n }, () => <Text color="promptBorder">│</Text>)}</Box>
+            {hooked}
+          </Box>
+        )
       }
     }
-    const above = hookRowsAbove(e, (f, offset, length) => $.fs.read(f, { offset, length }) as Promise<string>, () => $.ui.invalidate('ui.render'))
     let out = hooked
     if (above) {
       const { Box, Text } = $.ui.resolve(e)
       out = <Box flexDirection="column" marginTop={-above}>{Array.from({ length: above }, () => <Text color="promptBorder">│</Text>)}{hooked}</Box>
     }
-    // The reply right after an image prompt reaches up over the engine's image rows, as the first framed row does.
-    const imgs = prompt ? promptHeight(prompt, e.viewport?.columns ?? 80) : 0
     if (!imgs) return out
     joinNote('reply', prompt!, { row: e.requestId, imgs })
     const { Box, Text } = $.ui.resolve(e)

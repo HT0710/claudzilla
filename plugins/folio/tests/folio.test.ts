@@ -3413,7 +3413,18 @@ test('a background launch forks with ┄, and its finish row takes the corner fr
   expect(await rail(launch, /^├┄$/)).toBe(1)
 })
 
-test("a reply whose text comes after its tool rows still starts their section: the launch before it keeps its corner", async ($, on) => {
+test("an agent row with a reply right below it forks into the reply's rail, and the turn's last agent row keeps its corner", async ($, on) => {
+  finished(on)
+  on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  await said($, 'm1')
+  const first = await mountRow($, 'Agent', launched, { input: { description: 'One', prompt: 'p' } }, '/p/a.txt', 'a1')
+  await said($, 'm2', 'Agent 1 is running.')
+  const last = await mountRow($, 'Agent', launched, { input: { description: 'Two', prompt: 'p' } }, '/p/a.txt', 'a2')
+  expect(await rail(first, /^├┄$/)).toBe(1)
+  expect(await rail(last, /^╰┄$/)).toBe(1)
+})
+
+test("a reply whose text comes after its tool rows still starts their section: the launch above it forks into the reply", async ($, on) => {
   finished(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
   await said($, 'm1')
@@ -3423,12 +3434,12 @@ test("a reply whose text comes after its tool rows still starts their section: t
   const next = await mountRow($, 'Agent', launched, { input: { description: 'Next task', prompt: 'p' } }, '/p/a.txt', 'a2')
   await empty.unmount()
   await said($, 'm2', 'Agent 3 is running.')
-  expect(await rail(launch, /^╰┄$/)).toBe(1)
+  expect(await rail(launch, /^├┄$/)).toBe(1)
   expect(await rail(next, /^╰┄$/)).toBe(1)
   expect(await rail(ran, GAP)).toBe(1)
 })
 
-test('two replies drawn empty before either has text: each launch keeps its corner', async ($, on) => {
+test('two replies drawn empty before either has text: each launch above one forks, the last keeps its corner', async ($, on) => {
   finished(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
   await said($, 'm1')
@@ -3443,8 +3454,8 @@ test('two replies drawn empty before either has text: each launch keeps its corn
   await said($, 'm2', 'One is running.')
   await empty3.unmount()
   await said($, 'm3', 'Two is running.')
-  expect(await rail(first, /^╰┄$/)).toBe(1)
-  expect(await rail(second, /^╰┄$/)).toBe(1)
+  expect(await rail(first, /^├┄$/)).toBe(1)
+  expect(await rail(second, /^├┄$/)).toBe(1)
   expect(await rail(third, /^╰┄$/)).toBe(1)
 })
 
@@ -3458,7 +3469,7 @@ test('a group the engine re-keys keeps its rail', async ($, on) => {
   expect(await rail(final, OWN)).toBe(1)
 })
 
-test('an agent launch row stays the section corner when a later section holds its finish row', async ($, on) => {
+test('an agent launch row with a reply below it stays forked when a later section holds its finish row', async ($, on) => {
   finished(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
   await said($, 'm1')
@@ -3468,7 +3479,7 @@ test('an agent launch row stays the section corner when a later section holds it
     props: { text: 'n', origin: { kind: 'task-notification' }, isExpanded: false, task: { toolUseId: 'a1', status: 'completed', durationMs: 12_000 } }, viewport: VIEW })
   await launch.unmount()
   const again = await mountRow($, 'Agent', launched, { input: { description: 'Slow task', prompt: 'p' } }, '/p/a.txt', 'a1')
-  expect(await rail(again, /^╰┄$/)).toBe(1)
+  expect(await rail(again, /^├┄$/)).toBe(1)
   expect(await rail(again, GAP)).toBe(1)
 })
 
@@ -4260,6 +4271,16 @@ for (const [name, text, top, bars] of [
 
 const onScreenReply = ($: any, id: string) => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: id,
   props: { text: 'done', isFirstOfReply: true, onScreen: { first: 0, last: 1, of: 2 } }, viewport: VIEW })
+// The rail is one width-1 Box that nets 0 rows: height n, marginTop top, marginBottom -(top + n).
+const railBox = async (ui: any) => {
+  const b = (await ui.findAll({ type: 'Box' })).find((x: any) => x.props.width === 1 && x.props.marginTop !== undefined)
+  if (!b) return undefined
+  const { height, marginTop: top, marginBottom, flexDirection } = b.props
+  expect(flexDirection).toBe('column')
+  expect(marginBottom).toBe(-(top + height))
+  expect(b.children.filter((k: any) => k.type === 'Text' && flat(k) === '│').length).toBe(height)
+  return { n: height as number, top: top as number }
+}
 const barsIn = async (ui: any, w?: number) => {
   const boxes = await ui.findAll({ type: 'Box' })
   return boxes.filter((b: any) => w === undefined || b.props.width === w)
@@ -4278,7 +4299,7 @@ for (const [name, want, setup] of [
     on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
     await setup($, on)
     const ui = await onScreenReply($, name === 'a reply above' ? 'a2' : 'm1')
-    expect(await barsIn(ui, 1)).toBe(want)
+    expect((await railBox(ui))?.top).toBe(want ? 0 : 1)
   })
 }
 
@@ -4290,7 +4311,7 @@ test('the gap row above a reply draws │ for a finish row above: 1', async ($, 
   await $.tool.call({ tool: 'Bash', tool_use_id: 's1', command: 'sleep 1', run_in_background: true } as any)
   await prompt($, 'hi')
   await finishRow($, 's1', { status: 'completed', durationMs: 1000 })
-  expect(await barsIn(await onScreenReply($, 'm1'), 1)).toBe(1)
+  expect((await railBox(await onScreenReply($, 'm1')))?.top).toBe(0)
 })
 
 test('a reply with no known row count draws no gap rail', async ($, on) => {
@@ -4301,14 +4322,117 @@ test('a reply with no known row count draws no gap rail', async ($, on) => {
   expect(await barsIn(await said($, 'a1'))).toBe(0)
 })
 
-test('an image prompt reply holds the reach bar and the gap bar', async ($, on) => {
+const replyAt = ($: any, id: string, onScreen: any, columns = 80, props: any = {}) => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: id,
+  props: { text: 'done', isFirstOfReply: true, onScreen, ...props }, viewport: { ...VIEW, columns } })
+const below = async (ui: any) => (await railBox(ui))?.n ?? 0
+const onScr = (of: number) => ({ first: 0, last: of - 1, of })
+const railSetup = (on: any) => {
+  native(on)
+  nativePrompt(on)
+  on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
+}
+
+test('with no gap the rail starts under ●: of 4 gives 3 from row 1', async ($, on) => {
+  railSetup(on)
+  expect(await railBox(await replyAt($, 'a1', onScr(4)))).toEqual({ n: 3, top: 1 })
+})
+
+test("a reply framed by rules, with a gap, anchors the rail at row 0 and runs to the reply's last row", async ($, on) => {
+  railSetup(on)
+  await prompt($, 'hi')
+  const ui = await replyAt($, 'a1', onScr(10), 80, { text: '━━━━\n\nbody\n\n━━━━' })
+  expect(await railBox(ui)).toEqual({ n: 10, top: 0 })
+})
+
+test('a reply with a leading rule and no gap starts the rail at row 2 * lead + 1', async ($, on) => {
+  railSetup(on)
+  const ui = await replyAt($, 'a1', onScr(10), 80, { text: '━━━━\n\nbody' })
+  expect(await railBox(ui)).toEqual({ n: 7, top: 3 })
+})
+
+test('a reply after a summary row gets no gap', async ($, on) => {
+  railSetup(on)
+  await replyAt($, 'a0', onScr(4), 80, { isSummary: true })
+  expect(await railBox(await replyAt($, 'a1', onScr(4)))).toEqual({ n: 3, top: 1 })
+})
+
+test('the rail Box is the first child of its wrapper, before the reply tree', async ($, on) => {
+  railSetup(on)
+  const ui = await replyAt($, 'a1', onScr(4))
+  const wrap = await ui.find({ type: 'Box', props: { flexDirection: 'column' } })
+  expect(wrap.children[0].props.width).toBe(1)
+  expect(wrap.children[0].props.marginTop).toBe(1)
+})
+
+test('a reply drawn with onScreen null reads its row count from the cache', async ($, on) => {
+  railSetup(on)
+  await prompt($, 'hi')
+  const first = await replyAt($, 'a1', onScr(4))
+  expect(await below(first)).toBe(4)
+  await first.unmount()
+  const again = await replyAt($, 'a1', null)
+  expect(await railBox(again)).toEqual({ n: 4, top: 0 })
+})
+
+test('the row count is cached per width: a new width draws nothing until it is known', async ($, on) => {
+  railSetup(on)
+  await replyAt($, 'a1', onScr(4), 80).then((u: any) => u.unmount())
+  const blind = await replyAt($, 'a1', null, 44)
+  expect(await below(blind)).toBe(0)
+  await blind.unmount()
+  expect(await below(await replyAt($, 'a1', onScr(4), 44))).toBe(3)
+})
+
+test('a fresh onScreen overwrites the cached row count', async ($, on) => {
+  railSetup(on)
+  await replyAt($, 'a1', onScr(4)).then((u: any) => u.unmount())
+  expect(await below(await replyAt($, 'a1', onScr(6)))).toBe(5)
+})
+
+test('reach rows do not come off the rail: it is of long under hook rows', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
+  transcript(on, '/t/s.jsonl', [sentRow, ...hookSaid('r1', TWO)])
+  await prompt($, 'hi')
+  await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  const ui = await replyAt($, 'm1', onScr(6))
+  await ui.redraw()
+  expect(await below(ui)).toBe(6)
+})
+
+test('each reply keeps its own row count for its rail', async ($, on) => {
+  railSetup(on)
+  await prompt($, 'hi')
+  const a1 = await replyAt($, 'a1', onScr(4))
+  await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  const a2 = await replyAt($, 'a2', onScr(6))
+  expect(await below(a1)).toBe(4)
+  expect(await below(a2)).toBe(6)
+})
+
+for (const props of [{ isSummary: true }, { isFirstOfReply: false }]) {
+  test(`no rail beside text for ${JSON.stringify(props)}`, async ($, on) => {
+    railSetup(on)
+    expect(await below(await replyAt($, 'a1', onScr(4), 80, props))).toBe(0)
+  })
+}
+
+test('outside fullscreen the reply text has no rail', async ($, on) => {
+  railSetup(on)
+  const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: 'a1',
+    props: { text: 'done', isFirstOfReply: true, onScreen: onScr(4) }, viewport: { columns: 80, rows: 20, isFullscreen: false } })
+  expect(await below(ui)).toBe(0)
+})
+
+test('an image prompt reply holds the reach bar and a rail of its own rows', async ($, on) => {
   native(on)
   nativePrompt(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
   await prompt($, 'look [Image #2]')
   const ui = await onScreenReply($, 'a1')
-  expect(await barsIn(ui)).toBe(2)
-  expect(await barsIn(ui, 1)).toBe(1)
+  expect(await barsIn(ui)).toBe(3)
+  expect(await barsIn(ui, 1)).toBe(2)
 })
 
 test('an image prompt card draws no rail line under its rule', async ($, on) => {
@@ -4678,7 +4802,7 @@ test("Claude's text then a tool row gives ╭", async ($, on) => {
   expect(await ruleOf(card)).toBe('╭')
 })
 
-test('a reply whose text comes after its tool row takes the join back: ─', async ($, on) => {
+test('a reply whose text comes after its tool row takes the join: ╭ and │ on its gap row', async ($, on) => {
   native(on)
   nativePrompt(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
@@ -4687,8 +4811,41 @@ test('a reply whose text comes after its tool row takes the join back: ─', asy
   await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
   expect(await ruleOf(card)).toBe('╭')
   await empty.unmount()
+  const reply = await said($, 'm1', 'later')
+  expect(await ruleOf(card)).toBe('╭')
+  await reply.unmount()
+  expect((await railBox(await onScreenReply($, 'm1')))?.top).toBe(0)
+})
+
+test('a prompt redrawn under a new key after an empty reply still takes the late reply join: ╭', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
+  on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  const step = mainSteps($, on)
+  const mountPrompt = (requestId: string) => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId,
+    props: { text: 'go', origin: { kind: 'composer' } }, viewport: VIEW })
+  await mountPrompt('p0')
+  await $.prompt.submit({ text: 'go' } as any)
+  await step()
+  const empty = await said($, 'm1', '')
+  const card = await mountPrompt('p1')
+  await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  await empty.unmount()
   await said($, 'm1', 'later')
-  expect(await ruleOf(card)).toBe('╌')
+  expect(await ruleOf(card)).toBe('╭')
+})
+
+test('a reply whose text lands after the tool row below it draws │ on its gap row', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  await prompt($, 'hi')
+  await mountRow($, 'Write', 'x', {}, '/p/a.txt', 'r1')
+  const empty = await said($, 'm1', '')
+  await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r2')
+  await empty.unmount()
+  expect((await railBox(await onScreenReply($, 'm1')))?.top).toBe(0)
 })
 
 test("a group of margin's hidden intent and one failed call draws the failed row, not a fold", async ($, on) => {
