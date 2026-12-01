@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Fills a missing or taken Agent name so every subagent has one, and hands Claude random start letters for the next names; names used this session live in a per-session dir.
+// Fills a missing or taken Agent name so every subagent has one, and hands Claude random start letters and an easter egg field for the next names; names used this session live in a per-session dir.
 import { lstatSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -30,11 +30,14 @@ export function nameFrom(style, pick) {
 
 const rand = (l) => l[Math.floor(Math.random() * l.length)];
 const KINDS = Object.keys(STYLES);
+// Easter eggs otherwise cluster on a few icons (Gandalf, Lovelace, Curie) across sessions.
+const FIELDS = ["jazz", "cinema", "architecture", "exploration", "chess", "botany", "opera", "folklore", "astronomy", "poetry",
+  "painting", "mountaineering", "medicine", "cartoons", "dance", "cuisine", "invention", "mathematics", "sailing", "theatre"];
 // A random start letter per name breaks Claude's habit of giving the same task the same name; easy-start letters only.
 const seedLine = () => {
   const l = [..."bcdfghjklmnprstw"];
   for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; }
-  return `Start the next subagent names with these letters, in order: ${l.slice(0, 4).join(", ")}.`;
+  return `Start the next subagent names with these letters, in order: ${l.slice(0, 4).join(", ")}. An easter egg draws from: ${rand(FIELDS)}.`;
 };
 const say = (hookEventName, extra) => process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName, ...extra } }));
 // codename's pick is called once, so its number comes from nameFrom itself.
