@@ -1390,6 +1390,15 @@ for (const [name, text, extra, surface, columns] of [
   })
 }
 
+test('a peer message keeps its native row and opens a section: the row after it is railed', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  await prompt($, 'hi', 80, { origin: { kind: 'peer' } })
+  const fold = await twoReads($)
+  expect(await rail(fold, GAP)).toBe(1)
+  expect(await rail(fold, OWN)).toBe(1)
+})
+
 test('a prompt starting with a path still draws as a card', async ($, on) => {
   native(on)
   nativePrompt(on)
