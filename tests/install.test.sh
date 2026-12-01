@@ -73,14 +73,14 @@ check "content: no omc" bash -c "! grep -rqi omc '$REPO/claude' '$REPO/settings.
 
 # --- parts ---
 check "parts: every base key/hook/plugin claimed exactly once" node "$REPO/tests/parts-check.mjs" "$REPO"
-check_eq "parts: links == old LINKS set" "CLAUDE.md RTK.md agents/atlas.md hooks/agent-name.mjs hooks/claudzilla-update.sh hooks/cost-trace.mjs hooks/delegate-nudge.mjs hooks/doctor.mjs hooks/experimental.mjs hooks/md-display.pl hooks/rules-guard.mjs hooks/trace.mjs hooks/trace.pl hud rules skills/blueprint skills/claudzilla-compact skills/claudzilla-doctor skills/claudzilla-report skills/pr skills/rule-review themes" "$(node -p 'Object.values(require(process.argv[1])).flatMap(p=>p.links||[]).sort().join(" ")' "$REPO/parts.json")"
+check_eq "parts: links == old LINKS set" "CLAUDE.md RTK.md agents/atlas.md hooks/agent-name.mjs hooks/claudzilla-update.sh hooks/cost-trace.mjs hooks/delegate-nudge.mjs hooks/doctor.mjs hooks/experimental.mjs hooks/md-display.pl hooks/rules-guard.mjs hooks/trace.mjs hooks/trace.pl hud rules skills/blueprint skills/claudzilla-compact skills/claudzilla-doctor skills/claudzilla-report skills/pr skills/rule-review themes/claudzilla.json" "$(node -p 'Object.values(require(process.argv[1])).flatMap(p=>p.links||[]).sort().join(" ")' "$REPO/parts.json")"
 H=$(new_home); run_install "$H"; cp -a "$H/.claude" "$H/before"; run_install "$H"
 check "existing: re-run byte-identical" diff -r --exclude=.claudzilla-backup "$H/before" "$H/.claude"
 
 # --- fresh machine ---
 H=$(new_home); run_install "$H"; rc=$?
 check "fresh: exit 0" [ "$rc" -eq 0 ]
-for f in CLAUDE.md RTK.md rules themes hud agents/atlas.md hooks/claudzilla-update.sh hooks/cost-trace.mjs hooks/rules-guard.mjs hooks/experimental.mjs hooks/delegate-nudge.mjs hooks/agent-name.mjs hooks/trace.mjs hooks/trace.pl hooks/md-display.pl skills/pr skills/blueprint skills/rule-review skills/claudzilla-report skills/claudzilla-compact skills/claudzilla-doctor hooks/doctor.mjs; do
+for f in CLAUDE.md RTK.md rules themes/claudzilla.json hud agents/atlas.md hooks/claudzilla-update.sh hooks/cost-trace.mjs hooks/rules-guard.mjs hooks/experimental.mjs hooks/delegate-nudge.mjs hooks/agent-name.mjs hooks/trace.mjs hooks/trace.pl hooks/md-display.pl skills/pr skills/blueprint skills/rule-review skills/claudzilla-report skills/claudzilla-compact skills/claudzilla-doctor hooks/doctor.mjs; do
   check "fresh: $f linked" [ "$(readlink "$H/.claude/$f")" = "$REPO/claude/$f" ]
 done
 H2=$(new_home); mkdir -p "$H2/.claude/skills/mine"; echo x > "$H2/.claude/skills/mine/SKILL.md"; run_install "$H2"
@@ -92,6 +92,21 @@ check "skills: blueprint linked over own" [ "$(readlink "$HB/.claude/skills/blue
 HA=$(new_home); mkdir -p "$HA/.claude/agents"; echo x > "$HA/.claude/agents/mine.md"; run_install "$HA"
 check_eq "agents: own agent kept" x "$(cat "$HA/.claude/agents/mine.md")"
 check "agents: atlas linked beside own" [ "$(readlink "$HA/.claude/agents/atlas.md")" = "$REPO/claude/agents/atlas.md" ]
+HT=$(new_home); seedbase "$HT"; ln -s "$REPO/claude/themes" "$HT/.claude/themes"; printf '{"theme":"custom:mine"}' > "$HT/.claude/settings.json"; run_install "$HT"
+check "themes: old folder link becomes a real folder" bash -c "[ -d '$HT/.claude/themes' ] && [ ! -L '$HT/.claude/themes' ]"
+check "themes: claudzilla theme linked" [ "$(readlink "$HT/.claude/themes/claudzilla.json")" = "$REPO/claude/themes/claudzilla.json" ]
+check "themes: repo theme left in the repo" [ -f "$REPO/claude/themes/claudzilla.json" ]
+check_eq "themes: old theme setting replaced" '"custom:claudzilla"' "$(q "$HT/.claude/settings.json" .theme)"
+HT2=$(new_home); mkdir -p "$HT2/.claude/themes"; echo x > "$HT2/.claude/themes/own.json"; run_install "$HT2"
+check_eq "themes: own theme kept" x "$(cat "$HT2/.claude/themes/own.json")"
+check "themes: claudzilla linked beside own" [ "$(readlink "$HT2/.claude/themes/claudzilla.json")" = "$REPO/claude/themes/claudzilla.json" ]
+ln -s "$REPO" "$TMP/repo-alias"; HT3=$(new_home); mkdir -p "$HT3/.claude"; ln -s "$TMP/repo-alias/claude/themes" "$HT3/.claude/themes"; run_install "$HT3"
+check "themes: old link by another path, repo theme left a file" bash -c "[ -f '$REPO/claude/themes/claudzilla.json' ] && [ ! -L '$REPO/claude/themes/claudzilla.json' ]"
+check "themes: old link by another path, claudzilla linked" [ "$(readlink "$HT3/.claude/themes/claudzilla.json")" = "$REPO/claude/themes/claudzilla.json" ]
+HT4=$(new_home); mkdir -p "$HT4/.claude"; ln -s "$TMP/gone/claude/themes" "$HT4/.claude/themes"; run_install "$HT4"; rc=$?
+check "themes: dead old link, exit 0" [ "$rc" -eq 0 ]
+check "themes: dead old link, claudzilla linked" [ "$(readlink "$HT4/.claude/themes/claudzilla.json")" = "$REPO/claude/themes/claudzilla.json" ]
+check "themes: dead old link kept in backup" bash -c "ls -d '$HT4'/.claude/.claudzilla-backup/*/themes >/dev/null"
 check "fresh: CLAUDE.local.md created" [ -f "$H/.claude/CLAUDE.local.md" ]
 check "fresh: settings == base + ponytail seed" [ "$(node -p 'const j=require(process.argv[1]);delete j.pluginConfigs["ponytail@ponytail"];if(!Object.keys(j.pluginConfigs).length)delete j.pluginConfigs;JSON.stringify(j)' "$H/.claude/settings.json")" = "$(q "$REPO/settings.base.json" '')" ]
 check_eq "fresh: permissions ask by default" '"default"' "$(q "$H/.claude/settings.json" .permissions.defaultMode)"

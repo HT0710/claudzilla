@@ -7,7 +7,7 @@
     "rest": true
   },
   "hud": {
-    "links": ["hud", "themes"],
+    "links": ["hud", "themes/claudzilla.json"],
     "keys": ["statusLine", "theme", "env.COLORTERM", "env.CLAUDE_CODE_TMUX_TRUECOLOR"]
   },
   "rtk": { "hooks": ["rtk hook claude"] },

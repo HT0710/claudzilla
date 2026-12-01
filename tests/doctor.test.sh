@@ -115,7 +115,7 @@ check "marketplace: missing gives install" row "$(run --json)" 'x.check=="market
 fixture; edit "$(IP)" "j.plugins['panel@claudzilla']=j.plugins['margin@claudzilla']"
 check "oldid: panel@claudzilla installed gives install" row "$(run --json)" 'x.check=="oldid"&&!x.ok&&x.fix.kind=="install"&&x.text.includes("panel@claudzilla")'
 
-fixture; printf '{"install":{"skip":["hud","rtk"]}}' >"$CFG/claudzilla.json"; rm "$CFG/hud" "$CFG/themes"
+fixture; printf '{"install":{"skip":["hud","rtk"]}}' >"$CFG/claudzilla.json"; rm "$CFG/hud" "$CFG/themes/claudzilla.json"
 check "skip: a skipped part is not a row" js "$(run --json)" '!r.some(x=>x.check=="links"&&!x.ok)'
 
 fixture; mkdir -p "$TMP/bin"; ln -sf "$(command -v node)" "$TMP/bin/node"; ln -sf "$(command -v git)" "$TMP/bin/git"
