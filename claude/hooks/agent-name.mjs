@@ -30,14 +30,16 @@ export function nameFrom(style, pick) {
 
 const rand = (l) => l[Math.floor(Math.random() * l.length)];
 const KINDS = Object.keys(STYLES);
-// Easter eggs otherwise cluster on a few icons (Gandalf, Lovelace, Curie) across sessions.
+// Easter eggs otherwise cluster on a few icons (Tolkien, Lovelace, Curie) across sessions.
 const FIELDS = ["jazz", "cinema", "architecture", "exploration", "chess", "botany", "opera", "folklore", "astronomy", "poetry",
   "painting", "mountaineering", "medicine", "cartoons", "dance", "cuisine", "invention", "mathematics", "sailing", "theatre"];
+// The easter egg rule lives in Steward, so the field goes out only while Steward is on.
+let egg = false;
 // A random start letter per name breaks Claude's habit of giving the same task the same name; easy-start letters only.
 const seedLine = () => {
   const l = [..."bcdfghjklmnprstw"];
   for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; }
-  return `Start the next subagent names with these letters, in order: ${l.slice(0, 4).join(", ")}. An easter egg draws from: ${rand(FIELDS)}.`;
+  return `Start the next subagent names with these letters, in order: ${l.slice(0, 4).join(", ")}.${egg ? ` An easter egg draws from: ${rand(FIELDS)}.` : ""}`;
 };
 const say = (hookEventName, extra) => process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName, ...extra } }));
 // codename's pick is called once, so its number comes from nameFrom itself.
@@ -52,6 +54,7 @@ async function main() {
     const teams = process.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS;
     // With teams on, a named spawn becomes a teammate; touching the input could change that.
     if (!["PreToolUse", "SessionStart"].includes(d.hook_event_name) || (teams && teams !== "0") || d.agent_id || !d.session_id) process.exit(0);
+    egg = await import("./experimental.mjs").then((m) => m.isOn("steward")).catch(() => false);
     if (d.hook_event_name === "SessionStart") return say("SessionStart", { additionalContext: seedLine() });
     // Per user and private, because tmpdir is shared on Linux: another user's planted dir or symlink would get our writes.
     const uid = process.getuid?.();
