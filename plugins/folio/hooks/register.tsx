@@ -2,7 +2,7 @@ import type { Elements, EngineInterface, Register, RenderNode, Timer, ToolGroupC
 
 import { href, linked, mentions } from './mentions'
 import { DEFAULTS, readPalette } from './palette'
-import { callsSeen, cells as textCells, ID_PREFIX, newScan, rowLines, sentAt, stamp, tidy, widest, wrap } from './prompt'
+import { callsSeen, cells as textCells, foldLines, ID_PREFIX, newScan, rowLines, sentAt, splitAsk, stamp, tidy, widest, wrap } from './prompt'
 import type { ReadText, Scan } from './prompt'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
@@ -1519,7 +1519,8 @@ export const register: Register = on => {
     if (e.surface !== 'terminal' || (p.origin?.kind !== 'composer' && !sent) || p.isExpanded || /^\/[\w:-]+(\s|$)/.test(p.text)) return next(e)
     // The shared row hook below sees the row through next(e), so the prompt opens its rail section.
     const native = await next(e)
-    const { Box, Text } = $.ui.resolve(e)
+    const elements = $.ui.resolve(e)
+    const { Box, Text } = elements
     // The engine swaps this row for the real one, a frame apart: a card drawn here would vanish for that frame.
     if (e.requestId === 'placeholder') return <Box />
     const columns = e.viewport?.columns ?? 80
@@ -1527,8 +1528,6 @@ export const register: Register = on => {
     const text = tidy(p.text)
     if (!text.trim() || room < 2) return native
     const lines = wrap(text, room)
-    const w = widest(lines) + 2 + 2 * PAD
-    const off = Math.max(0, columns - w)
     let time: string | undefined
     const id = e.requestId
     void $.session.info().then(i => {
@@ -1556,16 +1555,62 @@ export const register: Register = on => {
     const tag = sent && time ? `${sent} · ${time}` : sent ?? time
     const corner = framedAfter.has(id) || (e.viewport?.isFullscreen && promptReply.has(id)) ? '╭' : '╌'
     joinNote('card', id, { row: id, corner })
+    const Client = 'Client' in elements ? elements.Client : undefined
+    let before = lines
+    let after: string[] = []
+    let fold: { n: number; rest: string[] } | undefined
+    if (Client && e.viewport?.isFullscreen) {
+      if (sent === 'handoff') {
+        const { note, ask } = splitAsk(p.text)
+        const [head, ...more] = tidy(note).split('\n')
+        const headRows = wrap(head, room)
+        const restRows = more.length ? wrap(more.join('\n'), room) : []
+        const askRows = tidy(ask).trim() ? wrap(tidy(ask), room) : []
+        const { shown, hidden } = foldLines(askRows, 10)
+        const n = restRows.length + hidden
+        if (n >= 1) {
+          before = headRows
+          after = lines.slice(headRows.length)
+          fold = { n, rest: askRows.length ? ['', "## User's ask", ...shown] : [] }
+        }
+      } else {
+        const { shown, hidden } = foldLines(lines, 10)
+        if (hidden) {
+          before = shown
+          after = lines.slice(10)
+          fold = { n: hidden, rest: [] }
+        }
+      }
+    }
+    const folded: Piece[] = !fold ? [] : [
+      { text: '▸ ', color: 'promptBorder' }, { text: String(fold.n), color: 'claude' },
+      { text: fold.n === 1 ? ' more line' : ' more lines', color: 'promptBorder' }]
+    const closed = folded.map((x) => x.text).join('')
+    const w = Math.min(Math.max(widest(lines), textCells(closed)), room) + 2 + 2 * PAD
+    const off = Math.max(0, columns - w)
+    const open = openGroups.has(id)
+    const row = (l: string) => (
+      <Box flexDirection="row" paddingLeft={off}>
+        <Text color="promptBorder">│</Text>
+        <Box width={w - 2} paddingX={PAD}><Text color={CARD}>{l}</Text></Box>
+        <Text color="promptBorder">│</Text>
+      </Box>
+    )
+    const pieces: Piece[] = open && fold ? [{ text: '▾ fold', color: 'promptBorder' }] : folded
     return (
       <Box flexDirection="column" width="100%" marginTop={2} marginBottom={tag ? -1 : 0}>
         <Box paddingLeft={off}><Text color="promptBorder">{'╭' + '─'.repeat(w - 2) + '╮'}</Text></Box>
-        {lines.map(l => (
+        {before.map(row)}
+        {Client && fold && (
           <Box flexDirection="row" paddingLeft={off}>
             <Text color="promptBorder">│</Text>
-            <Box width={w - 2} paddingX={PAD}><Text color={CARD}>{l}</Text></Box>
+            <Box width={w - 2} paddingX={PAD}>
+              <Client key={`fold:${id}`} module="./fold.tsx" width="100%" height={1} props={{ pieces, lit: LIT }} />
+            </Box>
             <Text color="promptBorder">│</Text>
           </Box>
-        ))}
+        )}
+        {(open ? after : fold?.rest ?? after).map(row)}
         <Text color="promptBorder">{corner + '╌'.repeat(off - 1) + '┴' + '─'.repeat(w - 2) + '╯'}</Text>
         {tag && <Box paddingLeft={Math.max(0, columns - 1 - textCells(tag))}><Text color={FAINT}>{tag}</Text></Box>}
       </Box>
