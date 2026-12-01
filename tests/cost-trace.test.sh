@@ -25,6 +25,7 @@ check_eq "costOf: Haiku over 100K prompt tokens" 0.1 "$(js "out(+m.costOf('$H', 
 check_eq "costOf: Haiku at exactly 100K is standard" 0.01 "$(js "out(+m.costOf('$H', {input_tokens: 1e5}).toFixed(4))")"
 check_eq "costOf: unknown model" '"undefined"' "$(js "out(m.costOf('claude-foo-1', {input_tokens: 1e6}) ?? 'undefined')")"
 check_eq "costOf: family name alone is not a price" '"undefined"' "$(js "out(m.costOf('claude-opus-9-9', {input_tokens: 1e6}) ?? 'undefined')")"
+check_eq "costOf: OpenRouter id gets the Anthropic price" 4 "$(js "out(m.costOf('anthropic/claude-opus-5.5', {input_tokens: 1e6}))")"
 check_eq "costOf: non-standard speed is unpriced" '"undefined"' "$(js "out(m.costOf('$O', {input_tokens: 1e6, speed: 'fast'}) ?? 'undefined')")"
 check_eq "costOf: missing speed is standard" 4 "$(js "out(m.costOf('$O', {input_tokens: 1e6}))")"
 check_eq "costOf: Opus 4.8 input price" 5 "$(js "out(m.costOf('claude-opus-4-8', {input_tokens: 1e6}))")"
