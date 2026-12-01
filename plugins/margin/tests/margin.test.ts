@@ -949,7 +949,7 @@ test('the rail group sits in the middle, 8 rows with the blank after each tab', 
   expect(railTop(3)).toBe(0)
 })
 
-test('the Primer and Worlds buttons sit above the rail bottom corner and are no tabs', async ($, on) => {
+test('the Guide and Worlds buttons sit above the rail bottom corner and are no tabs', async ($, on) => {
   noHistory(on)
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
   const last = props.scroll.bodyRows - 2
@@ -957,12 +957,12 @@ test('the Primer and Worlds buttons sit above the rail bottom corner and are no 
   expect((await textsUnder(ui, `rail:${last - 1}`)).map(t => t.text).join('')).toContain(ICON.Worlds)
   expect((await ui.find({ type: 'Text', text: ` ${ICON.Guide} ` }))?.props.inverse).toBeFalsy()
   expect((await ui.find({ type: 'Text', text: ` ${ICON.Worlds} ` }))?.props.inverse).toBeFalsy()
-  expect((await wideRows(ui)).rows.at(-3)).toContain('Primer')
+  expect((await wideRows(ui)).rows.at(-3)).toContain('Guide')
   expect((await wideRows(ui)).rows.at(-2)).toContain('Worlds')
 })
 
-// 12 body rows leave room under Git for one button: Primer stays, Worlds hides.
-test('a pane with room for one button draws Primer but not Worlds', async ($, on) => {
+// 12 body rows leave room under Git for one button: the Guide stays, Worlds hides.
+test('a pane with room for one button draws the Guide but not Worlds', async ($, on) => {
   noHistory(on)
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: 12 } }, requestId: 'margin' })
   expect(await ui.find({ key: 'guide' })).toBeDefined()
@@ -995,22 +995,22 @@ test('the rail and the widened rail end their last row with ├', async ($, on) 
 })
 
 // 9 body rows: Git sits on the row above the rail's last row, so no blank row would part them.
-test('a short pane with no blank row under Git draws no Primer button', async ($, on) => {
+test('a short pane with no blank row under Git draws no Guide button', async ($, on) => {
   noHistory(on)
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: 9 } }, requestId: 'margin' })
   expect(await ui.find({ key: 'guide' })).toBeUndefined()
   expect(await ui.find({ key: 'tab:Git' })).toBeDefined()
 })
 
-// 10 body rows: Git on row 6, the edge on row 8; Primer on row 7 would touch Git.
-test('a pane with one free row between Git and the edge draws no Primer button', async ($, on) => {
+// 10 body rows: Git on row 6, the edge on row 8; the Guide on row 7 would touch Git.
+test('a pane with one free row between Git and the edge draws no Guide button', async ($, on) => {
   noHistory(on)
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: 10 } }, requestId: 'margin' })
   expect(await ui.find({ key: 'guide' })).toBeUndefined()
   expect((await textsUnder(ui, 'rail:8')).map(t => t.text).join('')).toBe('├───')
 })
 
-test('basic glyphs draw i for the Primer button', async ($, on) => {
+test('basic glyphs draw i for the Guide button', async ($, on) => {
   noHistory(on)
   on('fs.exists', (_, e) => ({ value: String((e as any).path ?? '').endsWith('.claudzilla-basic-glyphs') }))
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
@@ -1041,7 +1041,7 @@ for (const key of ['Guide', 'wide:Guide'])
     const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
     await ui.press({ key })
     expect(ran).toEqual([])
-    expect(toasts).toEqual(['Could not open Primer: is it installed?'])
+    expect(toasts).toEqual(['Could not open the Guide: is primer installed?'])
     expect((await ui.find({ type: 'Text', text: ICON.Overview }))?.props.inverse).toBe(true)
   })
 

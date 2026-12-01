@@ -32,14 +32,14 @@ export const RAIL: RailTab[] = ['Overview', 'History', 'Explorer', 'Git']
 const TABS = RAIL
 // The tabs with an alt key: each runs /margin-<tab>.
 const KEYS: Record<RailTab, string> = { Overview: 'o', History: 'h', Explorer: 'e', Git: 'g' }
-// The Primer and Worlds buttons on the rail's bottom rows: primer's pane, not margin tabs.
+// The Guide and Worlds buttons on the rail's bottom rows: primer's pane, not margin tabs.
 const GUIDE = /^(wide:)?(Guide|Worlds)$/
 const openGuide = async ($: EngineInterface, topic?: string) => {
   try {
     await $.primer.open(topic ? { topic } : {})
   } catch (err) {
     // A missing noun throws TypeError; any other failure is primer's to report.
-    if (err instanceof TypeError) $.ui.toast('Could not open Primer: is it installed?')
+    if (err instanceof TypeError) $.ui.toast('Could not open the Guide: is primer installed?')
   }
 }
 // The border column and the 3 columns of a tab's cell.
@@ -1772,7 +1772,7 @@ export const register: Register = (on, options) => {
     const top = railTop(inner)
     // The rail's last row ends it with ├, unless a short pane puts a tab there.
     const cornerRow = inner >= top + SPAN ? inner - 1 : -1
-    // Hidden when a short pane leaves no blank row between the last tab and the Primer row; Worlds, under it, hides first.
+    // Hidden when a short pane leaves no blank row between the last tab and the Guide row; Worlds, under it, hides first.
     const both = inner > top + SPAN + 2
     const guideRow = both ? inner - 3 : inner > top + SPAN + 1 ? inner - 2 : -1
     const worldsRow = both ? inner - 2 : -1
@@ -1834,7 +1834,7 @@ export const register: Register = (on, options) => {
             <Box key="wide-row:guide" width={WIDE}>
               {border}
               <Button key="wide:Guide" plain onPress={() => openGuide($)}>
-                <Text color="claude">{[` ${basic ? 'i' : ICON.Guide} Pr`, <Text underline>i</Text>, 'mer'.padEnd(WIDE - 7)]}</Text>
+                <Text color="claude">{[` ${basic ? 'i' : ICON.Guide} Gu`, <Text underline>i</Text>, 'de'.padEnd(WIDE - 7)]}</Text>
               </Button>
             </Box>
           )
