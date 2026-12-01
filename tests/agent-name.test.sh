@@ -7,6 +7,8 @@ TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 . "$REPO/tests/lib.sh"
 H="$REPO/claude/hooks/agent-name.mjs"
 export TMPDIR="$TMP"
+# Steward gates the easter egg field; an empty config dir gives its default (on).
+export CLAUDE_CONFIG_DIR="$TMP/cfg"; mkdir -p "$CLAUDE_CONFIG_DIR"
 ST="$TMP/agent-name-$(id -u)"
 unset CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS
 # Empty SID leaves session_id out of the event. Variables, not literals: bash 3.2 keeps the backslash in "${1:-{\}}".
@@ -23,6 +25,7 @@ const kind = (n) => /^[a-z]+-\d+$/.test(n) ? "codename" : n.includes("-the-") ? 
   : ["fantasy", "animal"].find((k) => STYLES[k][0].includes(n.split("-")[0]) && STYLES[k][1].includes(n.split("-")[1]));
 console.log(new Set(s.split("\n").filter(Boolean).map(kind)).size)'; }
 empty() { [ -z "$1" ]; }
+lacks() { ! grep -qF -- "$2" <<<"$1"; }
 nonempty() { [ -n "$1" ]; }
 kebab24() { [[ "$1" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] && [ "${#1}" -le 24 ]; }
 reset() { rm -rf "$ST"; }
@@ -98,6 +101,10 @@ check "other event: state kept" nonempty "$(printf '%s' "$out" | field hookSpeci
 reset; out=$(ev SessionStart)
 check_eq "session start: event name" SessionStart "$(printf '%s' "$out" | field hookSpecificOutput.hookEventName)"
 check "session start: seed line" seed "$(ctx "$out")"
+printf '%s' '{"experimental":{"steward":false}}' >"$CLAUDE_CONFIG_DIR/claudzilla.json"
+check "steward off: letters only, no field" has "$(ctx "$(ev SessionStart)")" ", in order: "
+check "steward off: no easter egg field" lacks "$(ctx "$(ev SessionStart)")" "easter egg"
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 check_eq "session start: no updatedInput" undefined "$(printf '%s' "$out" | field hookSpecificOutput.updatedInput)"
 out=$(CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 ev SessionStart)
 check "session start, teams 1: no output" empty "$out"
