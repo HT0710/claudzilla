@@ -26,9 +26,9 @@ empty() { [ -z "$1" ]; }
 nonempty() { [ -n "$1" ]; }
 kebab24() { [[ "$1" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] && [ "${#1}" -le 24 ]; }
 reset() { rm -rf "$ST"; }
-SEED_RE='^Start the next subagent names with these letters, in order: ([bcdfghjklmnprstw]), ([bcdfghjklmnprstw]), ([bcdfghjklmnprstw]), ([bcdfghjklmnprstw])\.$'
-# A seed line: 4 distinct letters from the easy-start set.
-seed() { [[ "$1" =~ $SEED_RE ]] && [ "$(printf '%s\n' "${BASH_REMATCH[@]:1}" | sort -u | wc -l | tr -d ' ')" = 4 ]; }
+SEED_RE='^Start the next subagent names with these letters, in order: ([bcdfghjklmnprstw]), ([bcdfghjklmnprstw]), ([bcdfghjklmnprstw]), ([bcdfghjklmnprstw])\. An easter egg draws from: ([a-z]+)\.$'
+# A seed line: 4 distinct letters from the easy-start set, then one easter egg field.
+seed() { [[ "$1" =~ $SEED_RE ]] && [ "$(printf '%s\n' "${BASH_REMATCH[@]:1:4}" | sort -u | wc -l | tr -d ' ')" = 4 ]; }
 ctx() { printf '%s' "$1" | field hookSpecificOutput.additionalContext; }
 
 reset; out=$(CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 call); rc=$?
