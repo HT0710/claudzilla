@@ -1897,14 +1897,19 @@ for (const [name, tool, output, want] of [
 for (const [name, tool, output, want] of [
   ['a held edit', 'Edit', { ...patch('-a', '+b'), staged: true }, 'native'],
   ['a held new file', 'Write', { ...created('a\n'), staged: true }, 'native'],
-  ['a write that changed nothing', 'Write', { type: 'update', structuredPatch: [], originalFile: 'a' }, 'native'],
-  ['a write too large to diff', 'Write', { type: 'update', structuredPatch: [], originalFile: null }, 'native'],
+  ['a write with no content', 'Write', { type: 'update', structuredPatch: [], originalFile: 'a' }, 'native'],
+  ['a write too large to diff', 'Write', { type: 'update', structuredPatch: [], originalFile: null, content: 'a' }, 'native'],
 ] as const) {
   test(`${name} has no counts, so it keeps its native row`, async ($, on) => {
     native(on)
     expect(await drawn($, tool, output)).toBe(want)
   })
 }
+
+test('a write that changed nothing folds with no counts, so the rail runs past it', async ($, on) => {
+  native(on)
+  expect(await drawn($, 'Write', { type: 'update', structuredPatch: [], originalFile: 'a', content: 'a' })).toBe('◼ Wrote (1 file)')
+})
 
 const fetched = { bytes: 577, code: 200, codeText: 'OK', result: 'x', durationMs: 5, url: 'https://example.com/' }
 const searched = { query: 'example domain', results: [], durationSeconds: 5, searchCount: 1 }
