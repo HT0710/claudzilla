@@ -212,6 +212,23 @@ gatefit '{"experimental":{"steward":false}}'; check "gate: both off: no index, n
 check_eq "settings: own entry at index 1, async" '[ undefined, true, true ]' "$(node -p 'const e=require(process.argv[1]).hooks.SessionStart;[e[1].matcher, e[1].hooks[0].command.includes("cost-trace.mjs"), e[1].hooks[0].async]' "$REPO/settings.base.json")"
 check_eq "settings: trace entry unchanged" true "$(node -p 'require(process.argv[1]).hooks.SessionStart[0].hooks[0].command.includes("--session-start")' "$REPO/settings.base.json")"
 
+# --- tokens: this session since its last typed prompt ---
+TK="$TMP/tk"; mkdir -p "$TK/projects/-p/sid-1/subagents" "$TK/projects/-q"
+tkl() { node -e "const [k, h, a, b] = process.argv.slice(1); const ts = '2026-11-12T' + h + ':00.000Z'; console.log(JSON.stringify('pq'.includes(k) ? { type: 'user', uuid: a, timestamp: ts, turnOrigin: 'human', ...(k === 'q' ? { promptSource: 'queued' } : {}), message: { content: b } } : { type: 'assistant', uuid: 'u' + a, timestamp: ts, message: { id: a, model: b, stop_reason: k === 't' ? 'tool_use' : 'end_turn', usage: { input_tokens: 1e6 } } }))" "$@"; }
+{ tkl p 10:00 p1 first; tkl r 10:01 a1 "$O"; tkl p 10:10 p2 second; tkl r 10:11 a2 "$O"; tkl r 10:12 a3 claude-sonnet-5-5; tkl p 10:13 p3 '<command-name>/x</command-name>'; } >"$TK/projects/-p/sid-1.jsonl"
+{ tkl r 10:05 b1 "$H"; tkl r 10:15 b2 "$H"; tkl r 10:16 b3 claude-foo-1; } >"$TK/projects/-p/sid-1/subagents/agent-q.jsonl"
+tk() { CLAUDE_CONFIG_DIR="$TK" CLAUDE_CODE_SESSION_ID="$1" node "$SCRIPT" tokens; }
+check_eq "tokens: main and agents per model since the last typed prompt" "$(printf '%s\n' 'since 2026-11-12 10:10 UTC (last prompt)' "main $O 1000000tok list \$4.00" 'main claude-sonnet-5-5 1000000tok list $2.00' "agents claude-foo-1 1000000tok list n/a" "agents $H 1000000tok list \$0.50" 'total list n/a')" "$(tk sid-1)"
+cp "$TK/projects/-p/sid-1.jsonl" "$TK/projects/-q/sid-2.jsonl"
+check_eq "tokens: no subagents folder, totals priced" 'total list $6.00' "$(tk sid-2 | tail -1)"
+{ tkl p 10:00 p1 go; tkl t 10:01 a1 "$O"; tkl q 10:02 p2 queued; tkl r 10:03 a2 "$O"; } >"$TK/projects/-q/sid-3.jsonl"
+{ tkl p 10:00 p1 go; tkl r 10:01 a1 "$O"; tkl q 10:02 p2 queued; tkl r 10:03 a2 "$O"; } >"$TK/projects/-q/sid-4.jsonl"
+check_eq "tokens: a prompt queued mid-turn keeps the window, one queued after end_turn starts it" "$(printf '%s\n' 'since 2026-11-12 10:00 UTC (last prompt)' "main $O 2000000tok list \$8.00" 'since 2026-11-12 10:02 UTC (last prompt)' "main $O 1000000tok list \$4.00")" "$(for s in sid-3 sid-4; do tk $s | head -2; done)"
+{ tkl p 10:00 p1 go; tkl r 10:01 a1 "$O"; tkl p 10:02 p2 next; tkl q 10:03 p3 queued; tkl r 10:04 a2 "$O"; } >"$TK/projects/-q/sid-5.jsonl"
+check_eq "tokens: a prompt queued before the turn's first reply keeps the window" 'since 2026-11-12 10:02 UTC (last prompt)' "$(tk sid-5 | head -1)"
+check_eq "tokens: unknown session is one line" 'No transcript for session "nope".' "$(tk nope)"
+check_eq "tokens: no session id is one line" 'No session id: CLAUDE_CODE_SESSION_ID is not set.' "$(env -u CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR="$TK" node "$SCRIPT" tokens)"
+
 fit() { js "const s = (n, ts, v, w = '5h') => ({ session: n, window: w, ts, value: v }); const p = (t, usd) => ({ t0: t, t1: t, usd }); const r = m.fitRatios($1); out({ '5h': r['5h'] === null ? null : +r['5h'].toFixed(4), wk: r.wk })"; }
 BASE="s('a', 0, 10), s('a', 100, 20), s('a', 200, 32)"
 check_eq "fitRatios: base" '{"5h":0.4,"wk":null}' "$(fit "{ steps: [$BASE], spend: [p(150, 4.8)], unknown: [] }")"
