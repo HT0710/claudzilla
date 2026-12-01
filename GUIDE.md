@@ -476,7 +476,7 @@ Every request to Claude uses *tokens*: the text it reads, writes and thinks. On 
 - Run `/usage` to see your plan limits and when they reset.
 - If you installed the status line, its `5h` and `wk` meters show the same, with the time to each reset. See *The status line* (`/claudzilla hud`).
 - If you installed the `herald` part, a toast shows when the 5-hour or weekly limit passes 50%, 75% and 90%, such as `5-hour usage 77% · resets in 2h10m`. Each point shows once per limit window, even across sessions.
-- Each prompt you type gets a `Usage:` line for Claude, such as `Usage: ctx ~45k · 5h 62% ($0.35 per 1%, ~$13 left) · week 31% ($2.2 per 1%, ~$152 left)`. Claude uses it to warn or ask first before a costly job. The percentages and dollars need the status line, so without it the line shows only `ctx`.
+- With Bursar on, each prompt you type gets a `Usage:` line for Claude, such as `Usage: ctx ~45k · 5h 62% ($0.35 per 1%, ~$13 left) · week 31% ($2.2 per 1%, ~$152 left)`. Claude uses it to warn or ask first before a costly job. The percentages and dollars need the status line, so without it the line shows only `ctx`.
 - The dollars per 1% are fitted from your own use. Until a fit exists, they start from your plan tier and show `plan est`.
 - A ratio set by hand in `CLAUDE.local.md` is only the fallback, for when neither a fit nor a plan tier gives one.
 - Run `/claudzilla cost` to see what this session cost. `/claudzilla cost <session-id>` reports one session.
@@ -484,7 +484,7 @@ Every request to Claude uses *tokens*: the text it reads, writes and thinks. On 
 - The `all` report covers the current project by default. Add `--project all` for every project.
 - Every dollar amount is an API list price. A subscription is not billed per token, so your real bill differs.
 - The cost log keeps its rows after Claude Code deletes old transcripts.
-- The log fills automatically only while Steward is on. `/claudzilla cost` works for everyone and reads the transcripts it can find.
+- The log fills automatically only while Steward or Bursar is on. `/claudzilla cost` works for everyone and reads the transcripts it can find.
 
 #### What uses more
 
@@ -583,6 +583,10 @@ An experimental feature is new behaviour that may change or be removed. Most are
 - **Baton** (`baton`): off by default; run `/claudzilla experimental baton on` to turn it on.
   - **Offer:** once context passes the `compactNudge` threshold, Claude can offer to continue the same job in a fresh session after `/claudzilla handoff`.
   - **Suggestion:** if you installed the ballot plugin, it puts that command in your empty prompt box as a dim suggestion. Tab takes it, Enter sends it.
+- **Bursar** (`bursar`): off by default; run `/claudzilla experimental bursar on` to turn it on. Claude estimates what a job will cost before it starts, gives a one-line notice for a costly job, and asks with a Decision for a very costly one.
+  - **Usage line:** each prompt you type gets the `Usage:` line, so Claude knows how much of your limits is left.
+  - **Subagents:** every subagent gets the same cost rule at its start.
+  - **Off:** with Bursar off, none of this applies, and Claude has no cost gate.
 - **Steward** (`steward`, called `agentRouting` before v1.9): on by default from v1.9; run `/claudzilla experimental steward off` to turn it off. Claude decides for each task whether to hand the work to a subagent. It picks the cheapest model and effort that does the job. Tracing code across files, such as following calls or imports, goes to a search subagent from the first step.
   - **Search limit:** with the feature on, the third search in one turn without a subagent call is refused with a note to delegate. Reads of a known file and a grep inside one known file stay allowed. The limit starts or stops at the next tool call, while the rule text applies from the next session. Scripts that run without the Agent tool: set `EVAL_ROUTING=off`, or turn the feature off.
   - **Superpowers skills:** subagent-driven development and parallel agents use a fixed model and effort per role. Implementers run on Sonnet, and the final review and stuck fixes run on Opus.
@@ -807,7 +811,7 @@ Headline features of recent versions. Restart Claude after an update to use them
 
 #### v1.11
 
-- **Usage headroom:** each prompt carries a `Usage:` line with your 5-hour and weekly use, fitted dollars per 1%, and the dollars left, so Claude asks before a job that would not fit (`/claudzilla limits`).
+- **Usage headroom:** with Bursar on (off by default; run `/claudzilla experimental bursar on`), each prompt carries a `Usage:` line with your 5-hour and weekly use, fitted dollars per 1%, and the dollars left, so Claude asks before a job that would not fit (`/claudzilla limits`).
 
 #### v1.10.0
 
@@ -922,6 +926,10 @@ Every part of claudzilla is a creature with a name. Most come from the print sho
   - **Habit:** its offer comes as a Decision row or a **Next:** line holding `/claudzilla handoff`, and ballot holds the command out as a dim suggestion.
   - **Taming:** `/claudzilla experimental baton on` wakes it.
   - **First seen:** v1.10.
+- **bursar:** asleep by default. Awake, it guards the purse: before a costly job, Claude estimates the cost, gives a notice, or asks you first when the job is very costly.
+  - **Habit:** it gives each prompt a `Usage:` line and hands every subagent the same cost rule at its start.
+  - **Taming:** `/claudzilla experimental bursar on` wakes it.
+  - **First seen:** v1.11.
 - **chancery:** asleep by default. Awake, it designs every job with `blueprint` instead of `brainstorming`. Its full entry is under Summons.
   - **Taming:** `/claudzilla experimental chancery on` wakes it.
 - **steward:** a court officer who stands behind every task. It decides which parts to send off to subagents, and on which model. Tamed in v1.9, it now runs by default.
