@@ -78,7 +78,7 @@ try {
         if (/[*?]/.test(cmd.slice(a, b))) { anySearch = true; return false; }
         return true;
       }
-      if (/\s-i/.test(us)) return true;
+      if (/\s(-\w*i|--in-place)\b/.test(us)) return true;
       if (glob(a, b)) { anySearch = true; return false; }
       return true;
     }
