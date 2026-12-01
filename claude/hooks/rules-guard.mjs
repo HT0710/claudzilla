@@ -414,7 +414,7 @@ const WHY = {
   sessionLink: "No Claude session link (git.md:63).",
   envStaged: "`.env` staged; unstage it (git.md:21).",
   worktreePath: "Worktree goes at ../<repo>-<slug> (git.md:27).",
-  quoteGlob: "zsh expands * before grep runs and stops with \"no matches found\". Quote it: --include='*.ts'",
+  quoteGlob: "zsh expands * before grep runs and stops with \"no matches found\". Escape it: --include=\\*.ts",
   releaseSync: "If this merge lands on main, rebase the open release branch onto main and push it with --force-with-lease, after the user's ok.",
 };
 // The permission prompt's first line at level ask; what the command loses follows.
@@ -836,7 +836,7 @@ function zshGlobFlag(cmd) {
 function checkBash(cmd, cwd, s) {
   const hits = [], branches = new Map(), was = s.checked;
   const globFlag = zshGlobFlag(cmd);
-  if (globFlag) hitter(loadConfig(cwd).cfg, hits)("quoteGlob", WHY.quoteGlob.replace(/Quote it:.*/, `Quote it: ${globFlag.replace(/=(.*)$/, "='$1'")}`));
+  if (globFlag) hitter(loadConfig(cwd).cfg, hits)("quoteGlob", WHY.quoteGlob.replace(/Escape it:.*/, `Escape it: ${globFlag.replace(/[*?]/g, "\\$&")}`));
   let stale = false;
   for (const t of expand(cmd)) {
     if (t[0] === "cd" && t[1]) { cwd = resolve(cwd, home(t[1])); continue; }

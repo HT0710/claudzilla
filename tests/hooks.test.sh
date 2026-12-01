@@ -1214,7 +1214,9 @@ W=$(repo); cd "$W"; new_session; hook UserPromptSubmit prompt=grep >/dev/null
 zs() { SHELL=/bin/zsh CLAUDE_CODE_SHELL= sh_ "$1"; }
 check "quoteGlob: zsh --include=* denied" denied "$(zs 'grep -rn x --include=*.ts .')"
 check "quoteGlob: zsh --exclude-dir=* denied" denied "$(zs 'grep -rn x --exclude-dir=node_* .')"
-check "quoteGlob: reason quotes the flag" has "$(zs 'grep -rn x --include=*.js .')" "--include='*.js'"
+check "quoteGlob: reason escapes the glob" has "$(zs 'grep -rn x --include=*.js .')" '--include=\\*.js'
+# grep never expands braces, so quoting *.{ts,js} would match no file.
+check "quoteGlob: reason keeps braces unquoted" has "$(zs 'grep -rn x --include=*.{ts,js} .')" '--include=\\*.{ts,js}'
 check "quoteGlob: single quotes allowed" silent zs "grep -rn x --include='*.ts' ."
 check "quoteGlob: escaped allowed" silent zs 'grep -rn x --include=\*.ts .'
 check "quoteGlob: double quotes allowed" silent zs 'grep -rn x --include="*.ts" .'
