@@ -637,9 +637,9 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
       if (a[0] === "all") a = a.slice(1);
       const ci = a.indexOf("--cwd");
       console.log(report(a, { log: logPath(process.env), root: join(dir, "projects"), cwd: ci >= 0 ? a[ci + 1] : process.cwd() }));
-    } else if (isOn("steward")) {
+    } else if (isOn("steward") || isOn("bursar")) {
       const r = index({ root: join(dir, "projects"), log: logPath(process.env) });
-      // shortcut: fit stops refreshing while Steward is off, when to upgrade: when a steward-off user needs a fresh fit
+      // shortcut: fit stops refreshing while Steward and Bursar are both off, when to upgrade: when a user with both off needs a fresh fit
       refreshFit({ configDir: dir, traceDir: TRACE_DIR, ids: r.ids, agents: r.agents });
     }
   } catch (e) {

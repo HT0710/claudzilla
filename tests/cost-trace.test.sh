@@ -206,6 +206,9 @@ gate '{"experimental":{"steward":true}}'; check "gate on: indexes" [ "$GOUT|$(ls
 gate '{"experimental":{"steward":"false"}}'; check "gate off needs exact false: string" [ -e "$GLOG" ]
 gate '{"experimental":{"steward":0}}'; check "gate off needs exact false: number" [ -e "$GLOG" ]
 gate '{"experimental":{"steward":false}}'; CLAUDE_CONFIG_DIR="$GDIR" node "$SCRIPT" report all >/dev/null; check "report ignores the gate" [ -e "$GLOG" ]
+gatefit() { gate "$1"; rm -f "$GLOG" "$GDIR/claudzilla-fit.json"; mkdir -p "$GDIR/claudzilla-trace"; printf '%s\n' '{"session":"s1","ts":"1970-01-01T00:00:00.000Z","event":"hud.change","acct":"aaaa1111","data":{"changed":{"5h":"10"}}}' > "$GDIR/claudzilla-trace/s1.hud.jsonl"; CLAUDE_CONFIG_DIR="$GDIR" node "$SCRIPT" </dev/null; }
+gatefit '{"experimental":{"steward":false,"bursar":true}}'; check "gate: bursar on, steward off: index and fit written" [ -e "$GLOG" -a -e "$GDIR/claudzilla-fit.json" ]
+gatefit '{"experimental":{"steward":false}}'; check "gate: both off: no index, no fit" [ ! -e "$GLOG" -a ! -e "$GDIR/claudzilla-fit.json" ]
 check_eq "settings: own entry at index 1, async" '[ undefined, true, true ]' "$(node -p 'const e=require(process.argv[1]).hooks.SessionStart;[e[1].matcher, e[1].hooks[0].command.includes("cost-trace.mjs"), e[1].hooks[0].async]' "$REPO/settings.base.json")"
 check_eq "settings: trace entry unchanged" true "$(node -p 'require(process.argv[1]).hooks.SessionStart[0].hooks[0].command.includes("--session-start")' "$REPO/settings.base.json")"
 
