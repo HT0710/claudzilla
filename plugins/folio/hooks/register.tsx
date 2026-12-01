@@ -1411,7 +1411,8 @@ export const register: Register = on => {
     if (origin?.kind === 'composer') idle = undefined
     // A queued prompt drawn once the turn's prompt has its join starts the rail again below it, so its card takes the join.
     if (isQueued && !(lastRow && prompts.has(lastRow) && !queuedRows.has(lastRow))) { prompts.set(e.requestId, e.props.text); queuedRows.add(e.requestId); displaced.set(e.requestId, lastRow); lastRow = e.requestId }
-    if (!isQueued && (e.component === 'AssistantMessage' || origin?.kind === 'composer' || (origin?.kind === 'plugin' && origin.asUser))) {
+    // A peer message keeps the engine's row, with no card, but the rows after it are its turn.
+    if (!isQueued && (e.component === 'AssistantMessage' || origin?.kind === 'composer' || origin?.kind === 'peer' || (origin?.kind === 'plugin' && origin.asUser))) {
       section = { open: true, n: section.n + 1 }
       // Only the row drawn right after a prompt, in its section, joins its card to the rail.
       if (origin?.kind === 'composer' || (origin?.kind === 'plugin' && origin.asUser)) { prompts.set(e.requestId, e.props.text); lastRow = e.requestId }
