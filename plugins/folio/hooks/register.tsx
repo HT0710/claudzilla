@@ -54,6 +54,8 @@ function editSummary(tool: string, output: any, isErrored: boolean) {
   if (!(tool in EDIT) || isErrored) return undefined
   if (!output || typeof output !== 'object' || output.staged) return undefined
   if (output.type === 'create') return { add: newFileLines(output).length, del: 0, isNew: true }
+  // A write that changed nothing has no counts, but the engine's row for it shows nothing either and would break the rail.
+  if (tool === 'Write' && output.type === 'update' && typeof output.content === 'string' && output.content === output.originalFile) return { add: 0, del: 0, isNew: false }
   const lines: string[] = (output.structuredPatch ?? []).flatMap((hunk: { lines: string[] }) => hunk.lines)
   const add = lines.filter(line => line[0] === '+').length
   const del = lines.filter(line => line[0] === '-').length
