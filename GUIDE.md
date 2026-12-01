@@ -315,6 +315,7 @@ By default, the guard blocks these and tells Claude what to do instead:
 | put a Claude session link in a commit or PR | removes the link |
 | commit a staged `.env` file | unstages it |
 | add a worktree inside the repository | puts it at `../<repo>-<slug>` |
+| search with an unquoted glob in `--include=` or `--exclude=`, in zsh | escapes the glob, such as `--include=\*.ts` |
 
 On each commit, the guard also reminds Claude, without blocking, when the message body has a line over 72 characters, a `Verify:` line with no result, or more than 2 staged files with no `Why:` or `Impact:` line. Set `commitBody` to `off` to stop it.
 
@@ -588,7 +589,7 @@ An experimental feature is new behaviour that may change or be removed. Most are
   - **Subagents:** every subagent gets the same cost rule at its start.
   - **Off:** with Bursar off, none of this applies, and Claude has no cost gate.
 - **Steward** (`steward`, called `agentRouting` before v1.9): on by default from v1.9; run `/claudzilla experimental steward off` to turn it off. Claude decides for each task whether to hand the work to a subagent. It picks the cheapest model and effort that does the job. Tracing code across files, such as following calls or imports, goes to a search subagent from the first step.
-  - **Search limit:** with the feature on, the third search in one turn without a subagent call is refused with a note to delegate. Reads of a known file and a grep inside one known file stay allowed. Rewriting a search as `cat` piped to `grep`, `sed`, `awk`, `ls` or `git ls-files` counts too. The limit starts or stops at the next tool call, while the rule text applies from the next session. Scripts that run without the Agent tool: set `EVAL_ROUTING=off`, or turn the feature off.
+  - **Search limit:** with the feature on, the third search in one turn without a subagent call is refused with a note to delegate. Reads of a known file and a grep inside one known file stay allowed. Rewriting a search as `cat`, `head` or `tail` piped to `grep`, as `sed`, `awk`, `ls`, `git ls-files` or `tree`, counts too. The limit starts or stops at the next tool call, while the rule text applies from the next session. Scripts that run without the Agent tool: set `EVAL_ROUTING=off`, or turn the feature off.
   - **Superpowers skills:** subagent-driven development and parallel agents use a fixed model and effort per role. Implementers run on Sonnet, and the final review and stuck fixes run on Opus.
   - **Reviews:** each task gets a Haiku review at high effort, a second pass that hunts for a missed bug, and a Haiku spec checker that ties each requirement to a line. Re-reviews after a fix run on Haiku too, and their brief names any fix to shared code so the reviewer checks its other callers.
   - **Re-grade:** Claude re-checks each Important finding from these Haiku agents. A finding with no broken requirement and no shown wrong behavior becomes Minor and is noted, not fixed.
