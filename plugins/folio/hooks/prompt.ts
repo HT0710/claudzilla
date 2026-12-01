@@ -34,7 +34,7 @@ export const wrap = (text: string, room: number) => text.split('\n').flatMap(par
   return out
 })
 
-export const ASK_HEADING = "\n\n## User's ask\n\n"
+const ASK_HEADING = "\n\n## User's ask\n\n"
 
 export function splitAsk(text: string): { note: string; ask: string } {
   // The last heading is primer's join, so a note that quotes the heading keeps its text.
