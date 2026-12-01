@@ -1446,8 +1446,9 @@ export const register: Register = on => {
       section = { open: true, n: section.n + 1 }
       // Only the row drawn right after a prompt, in its section, joins its card to the rail.
       if (origin?.kind === 'composer' || (origin?.kind === 'plugin' && origin.asUser)) { prompts.set(e.requestId, e.props.text); lastRow = e.requestId }
-      else if (lastRow && prompts.has(lastRow)) {
-        if (e.component === 'AssistantMessage' && e.viewport?.isFullscreen && !promptReply.has(lastRow)) { promptReply.set(lastRow, e.requestId); redraw() }
+      // A peer message waiting in the queue draws a preview row too, so only Claude's text takes the join from the card.
+      else if (e.component === 'AssistantMessage' && lastRow && prompts.has(lastRow)) {
+        if (e.viewport?.isFullscreen && !promptReply.has(lastRow)) { promptReply.set(lastRow, e.requestId); redraw() }
         lastRow = undefined
       }
     }
