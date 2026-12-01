@@ -1287,6 +1287,128 @@ test('a handoff from primer draws as a card labelled handoff', async ($, on) => 
   expect(row?.props.paddingLeft).toBe(80 - 1 - cells(tag))
 })
 
+const numbered = (n: number) => Array.from({ length: n }, (_, i) => `line ${i + 1}`).join('\n')
+const HANDOFF = { origin: { kind: 'plugin', name: 'primer', asUser: true } }
+const NOTE = '# Handoff from s0\nn1\nn2\nn3'
+const ASK = "\n\n## User's ask\n\n"
+const texts = async (ui: any) => (await colored(ui, '#e0a878')).map((t: any) => t.text)
+const keys = async (ui: any) => (await ui.findAll({ type: 'Client' })).map((c: any) => c.key)
+const setup = (on: any) => { native(on); nativePrompt(on) }
+
+test('a 13-line card folds to its first 10 and a fold line', async ($, on) => {
+  setup(on)
+  const ui = await prompt($, numbered(13))
+  expect(await texts(ui)).toEqual(Array.from({ length: 10 }, (_, i) => `line ${i + 1}`))
+  expect(await textOf(ui, 'p1')).toBe('▸ 3 more lines')
+})
+
+test('a 12-line card draws whole, with no fold line', async ($, on) => {
+  setup(on)
+  const ui = await prompt($, numbered(12))
+  expect(await texts(ui)).toHaveLength(12)
+  expect(await keys(ui)).toEqual([])
+})
+
+test('a press opens a folded card, and a second press folds it', async ($, on) => {
+  setup(on)
+  const ui = await prompt($, numbered(13))
+  await click(ui, 'fold:p1')
+  expect(await texts(ui)).toHaveLength(13)
+  expect(await textOf(ui, 'p1')).toBe('▾ fold')
+  await click(ui, 'fold:p1')
+  expect(await texts(ui)).toHaveLength(10)
+  expect(await textOf(ui, 'p1')).toBe('▸ 3 more lines')
+})
+
+test('a card draws whole outside fullscreen', async ($, on) => {
+  setup(on)
+  const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'p1',
+    props: { text: numbered(13), origin: { kind: 'composer' } }, viewport: { columns: 80, rows: 20, isFullscreen: false } })
+  expect(await texts(ui)).toHaveLength(13)
+  expect(await keys(ui)).toEqual([])
+})
+
+test('a 13-line card folds with hideEditDiff off', async ($, on) => {
+  setup(on)
+  configured(on, { '/cfg/claudzilla.json': off })
+  await $.session.start(start)
+  expect(await textOf(await prompt($, numbered(13)), 'p1')).toBe('▸ 3 more lines')
+})
+
+test('a handoff without an ask folds to its header and a fold line', async ($, on) => {
+  setup(on)
+  const ui = await prompt($, NOTE, 80, HANDOFF)
+  expect(await texts(ui)).toEqual(['# Handoff from s0'])
+  expect(await textOf(ui, 'p1')).toBe('▸ 3 more lines')
+})
+
+test('a handoff shows its ask after the fold line', async ($, on) => {
+  setup(on)
+  const ui = await prompt($, NOTE + ASK + 'fix the test', 80, HANDOFF)
+  expect(await texts(ui)).toEqual(['# Handoff from s0', '', "## User's ask", 'fix the test'])
+  expect(await textOf(ui, 'p1')).toBe('▸ 3 more lines')
+})
+
+test('a handoff ask of 13 lines shows 10, and its hidden lines join N', async ($, on) => {
+  setup(on)
+  const ui = await prompt($, NOTE + ASK + numbered(13), 80, HANDOFF)
+  expect(await texts(ui)).toEqual(['# Handoff from s0', '', "## User's ask", ...Array.from({ length: 10 }, (_, i) => `line ${i + 1}`)])
+  expect(await textOf(ui, 'p1')).toBe('▸ 6 more lines')
+})
+
+test('a press on a handoff opens the whole note and ask', async ($, on) => {
+  setup(on)
+  const ui = await prompt($, NOTE + ASK + 'fix the test', 80, HANDOFF)
+  await click(ui, 'fold:p1')
+  expect(await texts(ui)).toEqual(['# Handoff from s0', 'n1', 'n2', 'n3', '', "## User's ask", '', 'fix the test'])
+  expect(await textOf(ui, 'p1')).toBe('▾ fold')
+})
+
+test('a handoff header wider than the card wraps whole', async ($, on) => {
+  setup(on)
+  const ui = await prompt($, '# Handoff from ' + 'a'.repeat(36) + '\nn1\nn2\nn3', 62, HANDOFF)
+  expect(await texts(ui)).toEqual(['# Handoff from', 'a'.repeat(36)])
+  expect(await textOf(ui, 'p1')).toBe('▸ 3 more lines')
+})
+
+test("a short card's fold line fits its border", async ($, on) => {
+  setup(on)
+  const ui = await prompt($, Array(13).fill('a').join('\n'))
+  expect((await ui.find({ type: 'Text', text: /^╭─*╮$/ }))?.text.length).toBe(cells('▸ 3 more lines') + 4)
+})
+
+test('a card folds only at the width that wraps it past 12 rows', async ($, on) => {
+  setup(on)
+  const text = Array(12).fill('x'.repeat(50)).join('\n')
+  const whole = await prompt($, text, 80)
+  expect(await keys(whole)).toEqual([])
+  await whole.unmount()
+  const ui = await prompt($, text, 62)
+  expect(await keys(ui)).toEqual(['fold:p1'])
+  expect(await textOf(ui, 'p1')).toBe('▸ 14 more lines')
+})
+
+test('a folded card on a narrow chat keeps its width', async ($, on) => {
+  setup(on)
+  const ui = await prompt($, numbered(13), 18)
+  expect((await ui.find({ type: 'Text', text: /^╭─*╮$/ }))?.text.length).toBe(14)
+  expect(await keys(ui)).toEqual(['fold:p1'])
+})
+
+test('a blank ask draws no ask block', async ($, on) => {
+  setup(on)
+  const ui = await prompt($, NOTE + ASK + '   ', 80, HANDOFF)
+  expect(await texts(ui)).toEqual(['# Handoff from s0'])
+  expect(await textOf(ui, 'p1')).toBe('▸ 3 more lines')
+})
+
+test('a header-only handoff with no ask draws whole', async ($, on) => {
+  setup(on)
+  const ui = await prompt($, '# Handoff from s0', 80, HANDOFF)
+  expect(await texts(ui)).toEqual(['# Handoff from s0'])
+  expect(await keys(ui)).toEqual([])
+})
+
 test('another plugin sent as the user is labelled sent, even before its time is read', async ($, on) => {
   native(on)
   nativePrompt(on)
