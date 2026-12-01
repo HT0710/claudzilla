@@ -9,7 +9,7 @@ import { isOn } from "./experimental.mjs";
 import { TRACE_DIR } from "./trace.mjs";
 
 // USD per million tokens, read 2026-11-12 from the claude-api skill model table (cached 2026-11-03).
-// Keys are exact model ids; update when prices change. Unlisted ids stay unpriced.
+// Keys are Anthropic model ids; update when prices change. Unlisted ids stay unpriced.
 const std = (input, output, cacheRead = input / 10) => ({ input, output, cacheRead });
 export const PRICES = {
   "claude-fable-5-2": std(8, 40, 0.2),
@@ -28,7 +28,9 @@ export const PRICES = {
 };
 
 export function costOf(model, usage) {
-  const p = Object.hasOwn(PRICES, model) ? PRICES[model] : undefined;
+  // OpenRouter writes `anthropic/claude-opus-5.5` for `claude-opus-5-5`.
+  const id = String(model).replace(/^anthropic\//, "").replaceAll(".", "-");
+  const p = Object.hasOwn(PRICES, id) ? PRICES[id] : undefined;
   if (!p || !usage) return undefined;
   if (usage.speed && usage.speed !== "standard") return undefined;
   const inp = usage.input_tokens || 0, out = usage.output_tokens || 0;
