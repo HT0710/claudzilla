@@ -62,7 +62,7 @@ function routingOf(o) {
 
 export function parseLines(text) {
   const reqs = new Map(), prompts = [], seenPrompt = new Set(), costStates = [], lines = [];
-  let routing = null, lastType = null;
+  let routing = null, lastType = null, lastStop = null;
   for (const raw of text.split("\n")) {
     if (!raw) continue;
     let o;
@@ -80,12 +80,15 @@ export function parseLines(text) {
       if (!m?.id || m.model === "<synthetic>" || Number.isNaN(ts)) continue;
       // An unfinished request (stop_reason null) is never billed in cost-state.
       if (m.stop_reason === null) { reqs.delete(m.id); continue; }
+      lastStop = m.stop_reason;
       reqs.set(m.id, { id: m.id, model: m.model, effort: o.effort ?? null, ts, usage: m.usage ?? {} });
     } else if (o.type === "user" && o.turnOrigin === "human" && o.uuid && !seenPrompt.has(o.uuid) && !Number.isNaN(ts)) {
       const t = textOf(o.message?.content);
       if (t.startsWith("<command-name>") || (t.includes("usage limit") && t.includes("reset"))) continue;
       seenPrompt.add(o.uuid);
-      prompts.push({ uuid: o.uuid, ts });
+      // A prompt queued while a tool call runs joins that turn instead of starting one.
+      prompts.push({ uuid: o.uuid, ts, midTurn: o.promptSource === "queued" && lastStop !== "end_turn" });
+      lastStop = null;
     }
   }
   return { requests: [...reqs.values()], prompts, costStates, lines, routing, lastType };
@@ -629,6 +632,36 @@ export function report(args, { log, root, cwd }) {
   return formatAll(sel, ag, unassigned, { since: opt.since, until: opt.until, project: base ?? "all" }).join("\n");
 }
 
+// Main chat and agent tokens per model since the session's last typed prompt. Reads the transcripts, because the log skips a running session's requests.
+export function tokens({ root, id }) {
+  if (!id) return "No session id: CLAUDE_CODE_SESSION_ID is not set.";
+  const dir = lsDir(root).filter((d) => d.isDirectory()).map((d) => join(root, d.name)).find((d) => mtimeOf(join(d, id + ".jsonl")) > 0);
+  if (!dir) return `No transcript for session "${String(id).slice(0, 40)}".`;
+  const main = parseLines(readText(join(dir, id + ".jsonl")) ?? "");
+  const since = maxOf(main.prompts.filter((p) => !p.midTurn).map((p) => p.ts));
+  const rows = new Map();
+  const add = (who, reqs) => {
+    for (const r of reqs) {
+      if (r.ts < since) continue;
+      const k = who + " " + r.model, row = rows.get(k) ?? rows.set(k, { tok: 0, usd: 0 }).get(k);
+      const c = costOf(r.model, r.usage);
+      row.tok += tokenSum(tokensOf(r.usage));
+      row.usd = c === undefined || row.usd === null ? null : row.usd + c;
+    }
+  };
+  add("main", main.requests);
+  const sub = join(dir, id, "subagents");
+  for (const a of lsDir(sub).filter((x) => x.isFile() && /^agent-.+\.jsonl$/.test(x.name))) add("agents", parseLines(readText(join(sub, a.name)) ?? "").requests);
+  const rank = (k) => (k.startsWith("main ") ? "0" : "1") + k;
+  const keys = [...rows.keys()].sort((a, b) => (rank(a) < rank(b) ? -1 : 1));
+  const total = keys.reduce((n, k) => (n === null || rows.get(k).usd === null ? null : n + rows.get(k).usd), 0);
+  return [
+    `since ${Number.isFinite(since) ? when(since) + " UTC (last prompt)" : "session start"}`,
+    ...keys.map((k) => `${k} ${rows.get(k).tok}tok ${listUsd("", rows.get(k).usd).trim()}`),
+    `total ${listUsd("", total).trim()}`,
+  ].join("\n");
+}
+
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const dir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
   try {
@@ -637,12 +670,14 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
       if (a[0] === "all") a = a.slice(1);
       const ci = a.indexOf("--cwd");
       console.log(report(a, { log: logPath(process.env), root: join(dir, "projects"), cwd: ci >= 0 ? a[ci + 1] : process.cwd() }));
+    } else if (process.argv[2] === "tokens") {
+      console.log(tokens({ root: join(dir, "projects"), id: process.env.CLAUDE_CODE_SESSION_ID }));
     } else if (isOn("steward") || isOn("bursar")) {
       const r = index({ root: join(dir, "projects"), log: logPath(process.env) });
       // shortcut: fit stops refreshing while Steward and Bursar are both off, when to upgrade: when a user with both off needs a fresh fit
       refreshFit({ configDir: dir, traceDir: TRACE_DIR, ids: r.ids, agents: r.agents });
     }
   } catch (e) {
-    if (process.argv[2] === "report") console.log(`cost report failed: ${e?.message ?? e}`);
+    if (["report", "tokens"].includes(process.argv[2])) console.log(`cost ${process.argv[2]} failed: ${e?.message ?? e}`);
   }
 }
