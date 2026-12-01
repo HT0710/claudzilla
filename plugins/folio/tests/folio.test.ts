@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { stamp, cells } from '../hooks/prompt'
+import { cells, foldLines, splitAsk, stamp } from '../hooks/prompt'
 import { agentLabel, cutPath, durationText, runText, split, writeTargets } from '../hooks/register'
 
 const text = '━━━━\n\n**TL;DR** x\n\n──\n\n## H\n\n┈┈\n\nmore\n\n```text\n━━━━\n```\n\n━━━━'
@@ -4930,4 +4930,19 @@ test('a denial that names the command shows only its reason', async ($, on) => {
 test('a wrapped refusal keeps the native row', async ($, on) => {
   native(on)
   expect(await drawn($, 'Edit', "<tool_use_error>The user doesn't want to proceed with this tool use.</tool_use_error>", { isErrored: true })).toBe('native')
+})
+
+test('splitAsk cuts at the last ask heading', () => {
+  expect(splitAsk("a\n\n## User's ask\n\nb\n\n## User's ask\n\nc")).toEqual({ note: "a\n\n## User's ask\n\nb", ask: 'c' })
+})
+test('splitAsk without a heading keeps the whole text as the note', () => {
+  expect(splitAsk('# Handoff from s0\nnote')).toEqual({ note: '# Handoff from s0\nnote', ask: '' })
+})
+test('foldLines leaves 12 lines whole', () => {
+  const lines = Array.from({ length: 12 }, (_, i) => `l${i}`)
+  expect(foldLines(lines, 10)).toEqual({ shown: lines, hidden: 0 })
+})
+test('foldLines keeps 10 of 13 and counts 3 hidden', () => {
+  const lines = Array.from({ length: 13 }, (_, i) => `l${i}`)
+  expect(foldLines(lines, 10)).toEqual({ shown: lines.slice(0, 10), hidden: 3 })
 })
