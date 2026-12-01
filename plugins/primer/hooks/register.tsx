@@ -761,7 +761,7 @@ export const register: Register = on => {
     // The ask is sent as the user's own prompt, so only a person may give one.
     if (ask !== undefined) return coldHandoff($, ['composer', 'bridge', 'sdk'].includes(e.origin?.kind) ? ask.trim() : '')
     const topic = e.command === 'claudzilla-worlds' ? 'lore' : e.args
-    // Bare /claudzilla-guide on an open Primer keeps its place, as the rail's Primer button does.
+    // Bare /claudzilla-guide on an open Primer keeps its place, as the rail's Guide button does.
     if (plain && !topic.trim() && (await $.ui.panes()).some(pane => pane.id === PANE)) {
       await $.ui.open({ id: PANE, title: 'Primer', focus: true, closeOnEscape: true })
 

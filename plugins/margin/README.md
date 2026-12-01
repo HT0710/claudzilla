@@ -1,6 +1,6 @@
 # margin
 
-A side pane that opens on its Overview tab, at session start as the last session left it (open the first time; under 144 columns it waits for room, 110 once you have opened it yourself; a tab key shows it at any width); the History tab lists this chat's prompts, newest first. A narrow rail of four icons runs down the pane's right edge: Overview, History, Explorer and Git. Hover it to widen it and show each tab's name. A Primer button at the foot of the rail opens primer's pane at its start, or keeps its place if it is already open. A Worlds button under it opens the pane on the `lore` topic and hides first when the pane is short. Without primer, both show a toast.
+A side pane that opens on its Overview tab, at session start as the last session left it (open the first time; under 144 columns it waits for room, 110 once you have opened it yourself; a tab key shows it at any width); the History tab lists this chat's prompts, newest first. A narrow rail of four icons runs down the pane's right edge: Overview, History, Explorer and Git. Hover it to widen it and show each tab's name. A Guide button at the foot of the rail opens primer's pane at its start, or keeps its place if it is already open. A Worlds button under it opens the pane on the `lore` topic and hides first when the pane is short. Without primer, both show a toast.
 
 <img src="../../.github/assets/overview.gif" alt="The Overview tab during a fix: sketching a route, then ASK, TAKE and steps that tick off one by one, a named subagent under one of them, until done" width="720">
 
@@ -31,7 +31,7 @@ claudzilla's `install.sh` installs it. Without claudzilla:
 
 ## Open it
 
-`/margin` toggles the pane. A tab key (alt+o Overview, alt+h History, alt+e Explorer, alt+g Git) opens it on that tab, switches to the tab when another shows, and closes it when that tab already shows. The rail's Primer and Worlds buttons have keys too: alt+i and alt+w, from primer. claudzilla's `install.sh` binds them unless you bound a key or gave its command another key. Without claudzilla, add this to `~/.claude/keybindings.json`:
+`/margin` toggles the pane. A tab key (alt+o Overview, alt+h History, alt+e Explorer, alt+g Git) opens it on that tab, switches to the tab when another shows, and closes it when that tab already shows. The rail's Guide and Worlds buttons have keys too: alt+i and alt+w, from primer. claudzilla's `install.sh` binds them unless you bound a key or gave its command another key. Without claudzilla, add this to `~/.claude/keybindings.json`:
 
 ```json
 {
