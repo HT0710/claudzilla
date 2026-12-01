@@ -4449,6 +4449,20 @@ test('the gap row above a reply draws │ for a finish row above: 1', async ($, 
   expect((await railBox(await onScreenReply($, 'm1')))?.top).toBe(0)
 })
 
+test('a placeholder row placed before a reply leaves its gap rail on the row above', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  await prompt($, 'hi')
+  await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  // After a reload the engine's stand-in row for the typed command can draw before the reply above it.
+  await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'placeholder',
+    props: { text: '/reload-plugins', origin: { kind: 'composer' } }, viewport: VIEW })
+  const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: 'm1',
+    props: { text: `${'━'.repeat(20)}\n\n**TL;DR:** done`, isFirstOfReply: true, onScreen: { first: 0, last: 5, of: 6 } }, viewport: VIEW })
+  expect((await railBox(ui))?.top).toBe(0)
+})
+
 test('a reply with no known row count draws no gap rail', async ($, on) => {
   native(on)
   nativePrompt(on)

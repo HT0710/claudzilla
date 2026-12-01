@@ -1359,7 +1359,8 @@ export const register: Register = on => {
   const place = (redraw: () => void, e: any) => {
     const isHidden = (e.component === 'ToolUse' && (e.props.tool === INTENT_TOOL || HIDDEN_TOOLS.has(e.props.tool)))
       || (e.component === 'ToolGroup' && e.props.calls.length > 0 && e.props.calls.every((c: ToolGroupCall) => c.tool === INTENT_TOOL || HIDDEN_TOOLS.has(c.tool)))
-    if (isHidden || e.surface !== 'terminal' || placed.has(e.requestId)) return
+    // The engine's stand-in row is swapped for the real one, which places itself: after a reload it can draw between two rows.
+    if (isHidden || e.surface !== 'terminal' || e.requestId === 'placeholder' || placed.has(e.requestId)) return
     // An empty message between tool calls is no text: it must not cut their run. Left unplaced, so a later draw with text still places it.
     if (e.component === 'AssistantMessage' && !e.props.text?.trim()) {
       if (!late.has(e.requestId)) late.set(e.requestId, { n: section.n, rows: [], before: tails.get(section.n), prev: prevRow })
