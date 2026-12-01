@@ -1449,6 +1449,14 @@ test('a row with no section open sits 2 columns in with no Text beside it', asyn
   expect((await fold.find({ type: 'Box' }))?.props.paddingLeft).toBe(2)
 })
 
+test('after a reload mid-session, the first row folio places sits inside the rail', async ($, on) => {
+  native(on)
+  // Rows drawn before the reload are gone from folio's record; the transcript still holds their messages.
+  on('session.messages', () => ({ value: [{ role: 'user', text: 'hi' }] }) as any)
+  const fold = await twoReads($)
+  expect(await rail(fold, OWN)).toBe(1)
+})
+
 test('a lone Read row sits inside the rail', async ($, on) => {
   native(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
