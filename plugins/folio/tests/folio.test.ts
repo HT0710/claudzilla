@@ -4536,6 +4536,26 @@ test("a prompt queued with the text of the turn's re-keyed prompt still waits: i
   expect(await ruleOf(q)).toBe('╌')
 })
 
+test("a peer message waiting before the first tool row leaves ╭ to the turn's prompt", async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
+  const step = mainSteps($, on)
+  await $.prompt.submit({ text: 'hi' } as any)
+  const card = await prompt($, 'hi')
+  await step()
+  // A waiting peer message draws a preview row before the turn's first row; its chat row draws once delivered.
+  await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'm1',
+    props: { text: 'ping', origin: { kind: 'peer' } }, viewport: VIEW })
+  await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  await step()
+  await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'm2',
+    props: { text: 'ping', origin: { kind: 'peer' } }, viewport: VIEW })
+  const fold = await twoReads($, 'r2', 'r3')
+  expect(await ruleOf(card)).toBe('╭')
+  expect(await rail(fold, OWN)).toBe(1)
+})
+
 test('a group that swallows a lone ToolSearch row keeps the join: the card gives ╭', async ($, on) => {
   native(on)
   nativePrompt(on)
