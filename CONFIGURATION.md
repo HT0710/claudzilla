@@ -76,7 +76,7 @@ An example; some values are not the defaults. Defaults: `subjectMax` 50, `commit
 
 `commitBody` (remind by default): on `git commit`, Claude is reminded when a body line runs past 72 columns, a `Verify:` line gives no result (a number, `pass`, `rc` or `not run`), or more than 2 staged files come with no `Why:` or `Impact:` line. It never blocks. A message from `-F <file>` is read when the file already exists; files staged in the same command are not counted.
 
-`quoteGlob` (deny by default): in zsh, a Bash command with an unquoted `*` or `?` in a `--include=`, `--exclude=` or `--exclude-dir=` word is refused, because zsh stops with `no matches found` before grep runs. The message shows the flag quoted, such as `--include='*.ts'`. Quoted or escaped globs, heredoc text and bash shells are never checked.
+`quoteGlob` (deny by default): in zsh, a Bash command with an unquoted `*` or `?` in a `--include=`, `--exclude=` or `--exclude-dir=` word is refused, because zsh stops with `no matches found` before grep runs. The message shows the glob escaped, such as `--include=\*.ts`, because grep never expands a brace list such as `'*.{ts,js}'` once it is quoted. Quoted or escaped globs, heredoc text and bash shells are never checked.
 
 `releaseSync` (off by default): for a release-branch flow, where features collect on `release/X.Y` before `main`. Set to `remind`, every `gh pr merge` in a repo with a `release/*` branch reminds Claude that a merge into `main` means rebasing the newest release branch onto it and pushing with `--force-with-lease`, after your ok.
 
