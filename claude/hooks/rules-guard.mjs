@@ -363,7 +363,7 @@ function onPrompt(d) {
   const ctx = machine ? 0 : contextTokens(d.transcript_path);
   const compact = !machine && compactMsg(ctx, cfg.compactNudge, d.transcript_path, isOn("baton"));
   if (compact) lines.push(compact);
-  if (!machine) {
+  if (!machine && isOn("bursar")) {
     const acct = sessionAcct(d.session_id);
     lines.push(usageLine(ctx, acct, acct ? accountRecord(acct) : {}, readFit()));
   }

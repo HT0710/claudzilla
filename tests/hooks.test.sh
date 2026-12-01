@@ -671,6 +671,7 @@ ust() {
   if [ "$1" = - ]; then printf 'branch\tx\n' > "$STATE/hud-$SID"; else printf 'acct\t%s\n' "$1" > "$STATE/hud-$SID"; printf "$2" > "$STATE/hud-acct-$1"; fi
 }
 PRO="tier\tdefault_claude_ai\n"
+printf '{"experimental":{"bursar":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 ust 1a2b3c4d "5h\t62\n5h_reset\t$FUT\nwk\t31\nwk_reset\t$FUT\n$PRO"; echo '{"1a2b3c4d":{"5h":0.35,"wk":2.2,"at":1}}' > "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
 check_eq "usage: fit, both windows" 'Usage: ctx ~0k · 5h 62% ($0.35 per 1%, ~$13 left) · week 31% ($2.2 per 1%, ~$152 left) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
 ust 1a2b3c4d "5h\t62\n5h_reset\t$FUT\n$PRO"
@@ -700,6 +701,9 @@ check "usage: Terminal line still arrives" has "$(COLUMNS=100 hook_raw UserPromp
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
 : > "$TX"; usage "$TX" 40000 5000; new_session
 check_eq "usage: ctx from transcript" 'Usage: ctx ~45k' "$(ul prompt=q "transcript_path=$TX")"
+printf '{"experimental":{"bursar":false}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+check_eq "usage: bursar off, no line" '(none)' "$(ul prompt=q "transcript_path=$TX")"
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 new_session; check_eq "usage: machine prompt has none" '(none)' "$(ul 'prompt=[Cross-session idle notice] x')"
 IX="$TMP/intent.jsonl"
 new_session; printf '{"type":"user","message":{"content":"why is mcp__margin__intent stale"}}\n' > "$IX"
