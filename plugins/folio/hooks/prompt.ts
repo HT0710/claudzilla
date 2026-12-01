@@ -34,6 +34,18 @@ export const wrap = (text: string, room: number) => text.split('\n').flatMap(par
   return out
 })
 
+export const ASK_HEADING = "\n\n## User's ask\n\n"
+
+export function splitAsk(text: string): { note: string; ask: string } {
+  // The last heading is primer's join, so a note that quotes the heading keeps its text.
+  const at = text.lastIndexOf(ASK_HEADING)
+  return at < 0 ? { note: text, ask: '' } : { note: text.slice(0, at), ask: text.slice(at + ASK_HEADING.length) }
+}
+
+export function foldLines(lines: string[], keep: number): { shown: string[]; hidden: number } {
+  return lines.length >= 13 ? { shown: lines.slice(0, keep), hidden: Math.max(0, lines.length - keep) } : { shown: lines, hidden: 0 }
+}
+
 // A reduce, because Math.max(...lines) throws on a very long list.
 export const widest = (lines: string[]) => lines.reduce((m, l) => Math.max(m, cells(l)), 0)
 
