@@ -32,6 +32,9 @@ save() {  # move $DEST/$1 into this run's backup dir
 link() {  # $DEST/$1 -> $REPO/claude/$1
   local src="$REPO/claude/$1" dst="$DEST/$1"
   [ "$(readlink "$dst" 2>/dev/null || true)" = "$src" ] && return 0
+  # a folder an older version linked whole: drop it, or the file inside would be saved out of the repo; a dead one is saved
+  local up="${dst%/*}"
+  case $1 in */*) if [ -L "$up" ]; then if [ "$up" -ef "${src%/*}" ]; then rm "$up"; elif [ ! -e "$up" ]; then save "${1%/*}"; fi; fi ;; esac
   mkdir -p "$(dirname "$dst")"
   if [ -e "$dst" ] || [ -L "$dst" ]; then save "$1"; fi
   ln -s "$src" "$dst"

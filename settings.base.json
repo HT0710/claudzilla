@@ -222,7 +222,7 @@
       "effortLevel": "high"
     }
   },
-  "theme": "custom:mine",
+  "theme": "custom:claudzilla",
   "editorMode": "normal",
   "verbose": false,
   "preferredNotifChannel": "auto",
