@@ -754,6 +754,7 @@ export const register: Register = on => {
     redrawAll = () => {}
     corners.clear()
     section = { open: false, n: 0 }
+    resumed = undefined
     lastRow = undefined
     prevRow = undefined
     current = undefined
@@ -771,6 +772,14 @@ export const register: Register = on => {
   type Frame = { open: boolean; n: number }
   const frames = new Map<string, Frame>()
   let section: Frame = { open: false, n: 0 }
+  // After a reload or resume folio holds no record of the rows above: a transcript with messages means a section was open.
+  let resumed: Promise<boolean> | undefined
+  const reopen = async (e: any, messages: () => Promise<unknown>) => {
+    if (section.open || section.n || e.surface !== 'terminal' || !e.viewport?.isFullscreen) return
+    const asked = resumed ??= Promise.resolve().then(messages).then(m => Array.isArray(m) && m.length > 0, () => false)
+    // A session that ended while the call ran keeps its answer out of the next one.
+    if (await asked && asked === resumed && !section.open && !section.n) section = { open: true, n: 0 }
+  }
   let lastRow: string | undefined
   // Composer prompts, the row each folio row follows when that is a prompt, and the prompts a framed row follows: their card joins the rail.
   const prompts = new Map<string, string>()
@@ -1166,6 +1175,7 @@ export const register: Register = on => {
   }
   // A group folds into a row of its own, like a run of edits; a click opens a tree of its calls.
   on('ui.render', { component: 'ToolGroup' }, async ($, e, next) => {
+    await reopen(e, () => $.session.messages({ last: 1 }))
     place(() => $.ui.invalidate('ui.render'), e)
     const native = await next(e)
     const { calls, isActive, isExpanded } = e.props
@@ -1618,6 +1628,7 @@ export const register: Register = on => {
       if (skills.size > 500) skills.clear()
       skills.set(e.requestId, String(e.props.input?.skill ?? ''))
     }
+    await reopen(e, () => $.session.messages({ last: 1 }))
     place(() => $.ui.invalidate('ui.render'), e)
     // A group grows as calls join it, so its calls are read on every draw.
     if (e.component === 'ToolGroup' && placed.has(e.requestId)) callIds.set(e.requestId, e.props.calls.map((c: ToolGroupCall) => c.tool_use_id).filter(Boolean))
