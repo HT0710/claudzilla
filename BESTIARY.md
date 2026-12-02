@@ -23,6 +23,7 @@ Each plugin installs as its own part, except `primer`, which always installs. Pi
 | name | what it does |
 |---|---|
 | `atlas` | A read-only code locator on haiku. It answers "where is X defined" or "what calls Y" with a `file:line` table and never suggests fixes. |
+| `taster` | A live checker on haiku. It runs a change in a throwaway place: a terminal app in tmux, a Claude Code plugin or the status line, a web page or an HTTP API. It reports pass or fail per item with screen evidence. It never edits project files. |
 
 ## Wild ones (experiments)
 

@@ -511,7 +511,7 @@ You change claudzilla through a few files of your own.
 #### Two rules first
 
 - **Which file wins.** For settings, `~/.claude/settings.overrides.json` wins over claudzilla's settings and over `~/.claude/settings.json`. The installer merges it, so run `~/claudzilla/install.sh` after you edit it. For the guard, a later file wins: `~/.claude/claudzilla.json` (this machine), then `<repo>/.claude/claudzilla.json` (shared, commit it), then `<repo>/.claude/claudzilla.local.json` (yours only). The guard reads them on each prompt. It skips a bad value and tells Claude about it on your next prompt.
-- **Never edit the linked files.** `~/.claude/CLAUDE.md`, `~/.claude/rules/`, the hooks, claudzilla's skills and `~/.claude/agents/atlas.md` are links into the clone at `~/claudzilla`. An edit there is an uncommitted change in the clone, so any release that changes the same part waits, and you get only a notice.
+- **Never edit the linked files.** `~/.claude/CLAUDE.md`, `~/.claude/rules/`, the hooks, claudzilla's skills, and the `atlas.md` and `taster.md` agents in `~/.claude/agents/`, are links into the clone at `~/claudzilla`. An edit there is an uncommitted change in the clone, so any release that changes the same part waits, and you get only a notice.
 
 #### What to change
 
@@ -813,6 +813,7 @@ Headline features of recent versions. Restart Claude after an update to use them
 
 #### v1.11
 
+- **taster:** a lean haiku scout checks a change live in a terminal app, a Claude Code plugin or the status line, a web page or an HTTP API, and starts on about 9.5K tokens instead of 30K (`/claudzilla bestiary`).
 - **Usage headroom:** with Bursar on (off by default; run `/claudzilla experimental bursar on`), each prompt carries a `Usage:` line with your 5-hour and weekly use, fitted dollars per 1%, and the dollars left, so Claude asks before a job that would not fit (`/claudzilla limits`).
 
 #### v1.10.0
@@ -921,6 +922,9 @@ Every part of claudzilla is a creature with a name. Most come from the print sho
 - **atlas:** a read-only scout on haiku who roams the code. Ask where X is defined, and it comes back with a `file:line` map. It never tells you how to fix what it finds.
   - **Habit:** it travels light. It skips `CLAUDE.md`, carries only Read, Grep, Glob and read-only Bash, and sends its searches out side by side.
   - **First seen:** v1.9.
+- **taster:** a haiku scout who tries a change where you would see it. It starts the terminal app, the plugin and status line, the web page or the HTTP call in a throwaway place, and comes back with pass or fail for each item and a screen capture. It never edits your files.
+  - **Habit:** it travels light too. It skips `CLAUDE.md` and carries only the `run` skill, so it starts on about 9.5K tokens, where a `general-purpose` agent starts on about 30K.
+  - **First seen:** v1.11.
 
 #### Wild ones (experiments)
 
@@ -1185,6 +1189,6 @@ folio's thread may grow longer and run beside Claude's whole reply, so a turn re
 
 A newcomer's first night may get a lantern: one toast in the first session, pointing at the guide and at a tour.
 
-Out on the road, two new scouts are rumoured, one to check the live terminal and one to write plans. The beast's own colours may take its name.
+Out on the road, one new scout is rumoured, one to write plans, and taster has arrived to check changes live. The beast's own colours may take its name.
 
 And chancery, asleep since v1.10, may wake for good, if its trials show it designs as well as the old way.
