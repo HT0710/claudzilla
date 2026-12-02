@@ -57,7 +57,7 @@ For verify, the report is this table, required even when the brief asks for a li
 | 1 | <item from the brief> | PASS, FAIL or NOT RUN | <quoted screen line or file path> |
 
 ```text
-reproduce:  REPRODUCED in N of M tries · steps · capture at the failing step
+reproduce:  REPRODUCED in N of M tries (M leaves out tries with wrong input) · steps · capture at the failing step
 look:       renders at each width or viewport · file paths · what each shows
 ```
 

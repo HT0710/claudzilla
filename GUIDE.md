@@ -813,7 +813,7 @@ Headline features of recent versions. Restart Claude after an update to use them
 
 #### v1.11
 
-- **taster:** a lean haiku scout checks a change live in a terminal app, a Claude Code plugin or the status line, a web page or an HTTP API, and starts on about 9.5K tokens instead of 30K (`/claudzilla bestiary`).
+- **taster:** a lean haiku scout checks a change live in a terminal app, a Claude Code plugin or the status line, a web page or an HTTP API, and starts on about 11K tokens instead of 30K (`/claudzilla bestiary`).
 - **Usage headroom:** with Bursar on (off by default; run `/claudzilla experimental bursar on`), each prompt carries a `Usage:` line with your 5-hour and weekly use, fitted dollars per 1%, and the dollars left, so Claude asks before a job that would not fit (`/claudzilla limits`).
 
 #### v1.10.0
@@ -923,7 +923,7 @@ Every part of claudzilla is a creature with a name. Most come from the print sho
   - **Habit:** it travels light. It skips `CLAUDE.md`, carries only Read, Grep, Glob and read-only Bash, and sends its searches out side by side.
   - **First seen:** v1.9.
 - **taster:** a haiku scout who tries a change where you would see it. It starts the terminal app, the plugin and status line, the web page or the HTTP call in a throwaway place, and comes back with pass or fail for each item and a screen capture. It never edits your files.
-  - **Habit:** it travels light too. It skips `CLAUDE.md` and carries only the `run` skill, so it starts on about 9.5K tokens, where a `general-purpose` agent starts on about 30K.
+  - **Habit:** it travels light too. It skips `CLAUDE.md` and carries only the `run` skill, so it starts on about 11K tokens, where a `general-purpose` agent starts on about 30K.
   - **First seen:** v1.11.
 
 #### Wild ones (experiments)
