@@ -12,7 +12,7 @@ When to delegate:
 - A trace, meaning following calls or imports across files, or a lookup for every use, caller or mention across files, goes to `atlas` from its first step. A file the trace reaches is not a known path, except one you will edit.
 - Delegate when the work reads much and returns little, splits into parallel parts, or is a bounded edit you can fully specify.
 - This section counts as the user asking, so the Agent tool's "do not spawn unless the user asks" does not apply here.
-- Delegate live UI trials, such as tmux sessions or repeated clicks, and work expected to dump screens or logs into context.
+- Send live UI checks, such as tmux sessions or repeated clicks, to `taster`, with no `model` or `effort` set, so its own Haiku at high holds. Delegate other work expected to dump screens or logs into context.
 - Break delegated work into separate tasks, one agent each. Keep parts in one agent only when they depend on each other or share context.
 - Launch independent agents in one message. Wait for one only when the next prompt needs its result.
 - Check what comes back by reading the cited `file:line`. Never re-run the agent's search yourself. An empty or weak result means retry one level up, such as haiku to sonnet.

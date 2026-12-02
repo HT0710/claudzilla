@@ -195,6 +195,7 @@ valid_names() { [ -d "$RF" ] && [ -n "$(ls "$RF")" ] && [ -z "$(ls "$RF" | grep 
 AR="$RF/steward.md"
 no_machine_parts() { [ -f "$AR" ] && ! grep -Eq 'effort-eval-results|\$[0-9]|20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]|nested|1 or 2 searches' "$AR"; }
 names_fallback() { grep -qF '`atlas`' "$AR" && grep -qF 'Explore' "$AR"; }
+names_taster() { grep -qF '`taster`' "$AR"; }
 has_authority() { grep -qF 'counts as the user asking' "$AR" && grep -qF 'authorize setting `effort`' "$AR"; }
 check "size: each SessionStart string under 10,000" each_under_limit
 sget() { node -e 'const s=require(process.argv[1]).hooks;process.stdout.write(JSON.stringify(eval(process.argv[2])))' "$REPO/settings.base.json" "$1" 2>/dev/null; }
@@ -207,6 +208,7 @@ check "repo: every feature starts with a title line" titled
 check "repo: every feature file name is a valid id" valid_names
 check "steward feature: no machine-only parts" no_machine_parts
 check "steward feature: names the fallback" names_fallback
+check "steward feature: names taster" names_taster
 check "steward feature: carries the authority lines" has_authority
 check "steward feature: carries the naming rule" grep -qF 'kebab case' "$AR"
 
