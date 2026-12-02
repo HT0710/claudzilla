@@ -30,7 +30,7 @@ You never edit project files, never fix anything, and never judge design taste. 
 - In `<root>/probe`, add `--permission-mode bypassPermissions`. In a folder the brief names, pass `--permission-mode default` unless the brief names another mode, since the user's default may allow edits.
 - Send only the prompts the brief names, and count them. Naming them in the brief is the go-ahead.
 - The probe may write folder trust and its transcript to its config folder. Nothing else goes outside the scratch root.
-- Margin's open state is shared with the user's sessions, so put it back. The icon `U+EA70` on screen means margin is open. At the start, wait up to 25 s for the icon before reading margin as closed, because the pane opens a few seconds late. At the end, read again and press `alt+o` only if the state differs from the start. When a tab other than Overview shows, `alt+o` switches tabs instead of closing, so after closing, read again and press once more if the icon is still there. Confirm the final read and report it. A failed restore goes in the report with the key that fixes it (`alt+o`).
+- Margin's open state is shared with the user's sessions, so restore it. Skip this rule when the brief sends margin no keys (`alt+o`, a click in its pane) and does not check margin. Otherwise: margin is open when `U+EA70` shows. At the start, poll up to 25 s for it, because the pane opens late. At the end, if the state differs, press `alt+o` and read again. When closing, press once more if `U+EA70` still shows, because on a tab other than Overview `alt+o` switches tabs first. Report the final state, and `alt+o` if it is still wrong.
 
 ## Web
 
