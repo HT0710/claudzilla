@@ -11,7 +11,7 @@ Unprefixed names below = `superpowers:<name>` in the Skill tool; others carry th
 | bug, test fail, unexpected behaviour | `systematic-debugging` — §3 analysis runs inside it; stop after Phase 3 (root cause + fix proposal), Phase 4 on go |
 | writing non-trivial code (branch, loop, parser, money/security) | `test-driven-development` — trivial one-liner exempt |
 | about to claim done / fixed / passing after code edits | `verification-before-completion` — skip when a check ran after the last edit or no code changed; push / PR: always, see git.md Before push + Order |
-| about to claim done after an app, CLI, server, UI or plugin change | `run` (built-in) — launch it and drive it to the changed part; passing tests alone don't count; can't launch → say so |
+| about to claim done after an app, CLI, server, UI or plugin change | `run` (built-in) — launch it and drive it to the changed part; passing tests alone don't count; can't launch → say so. Send the drive to `taster` for a terminal app, a plugin or status line, a web page or an HTTP API; not in the agent list → drive it inline. Leave the report format to `taster`: the brief says what to check, not how to report it. On `NEEDS_TOOL playwright` or `NEEDS_TOOL browser` ask the user once: install and re-run, or screenshot only; on install re-run `taster` with `install approved` in the brief; on screenshot only re-run it with `screenshot only` in the brief; the answer holds for the session |
 | review feedback received | `receiving-code-review` |
 | refactor, restructure or cleanup task | `caveman:safe-refactor` |
 | schema, data, API, config or dependency migration | `caveman:migration` |
