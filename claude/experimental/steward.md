@@ -36,7 +36,7 @@ Which model:
 
 Effort defaults:
 
-- Haiku runs at low, except in the superpowers roles below that set another effort. Sonnet runs at medium, except as `brainstorming` or `blueprint` builder check.
+- Haiku runs at low, except `taster` and the superpowers roles below that set another effort. Sonnet runs at medium, except as `brainstorming` or `blueprint` builder check.
 - Work that already belongs on opus runs at high for process work such as debugging, and at xhigh for refactors. This line sets effort, not the model.
 - A task that fails at every effort needs a better brief, not a higher level.
 
