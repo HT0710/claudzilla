@@ -63,10 +63,11 @@ export type ReadText = (path: string, offset: number, length: number) => Promise
 export type Scan = { offset: number; times: Map<string, number>; rows: Map<string, string[]>; calls: Map<string, string[]>; results: Set<string>; owner: Map<string, string>; last: string; run: Promise<unknown>; skipping: boolean }
 export const newScan = (): Scan => ({ offset: 0, times: new Map(), rows: new Map(), calls: new Map(), results: new Set(), owner: new Map(), last: '', run: Promise.resolve(), skipping: false })
 
-// Attachment types the engine's renderer draws as one `⎿` row; any other type renders null (Claude Code 2.1.332).
-const DRAWN = new Set(['file', 'directory', 'at_mention_reference', 'compact_file_reference', 'nested_memory', 'dynamic_skill', 'hook_system_message', 'skill_listing', 'hook_blocking_error'])
-const draws = (a: { type?: string; isInitial?: boolean; hookEvent?: string }) =>
+// Attachment types the engine's renderer draws as one `⎿` row; any other type renders null (Claude Code 2.1.335).
+const DRAWN = new Set(['file', 'directory', 'at_mention_reference', 'compact_file_reference', 'nested_memory', 'dynamic_skill', 'hook_system_message', 'skill_listing', 'agent_listing_delta', 'hook_blocking_error'])
+const draws = (a: { type?: string; isInitial?: boolean; hookEvent?: string; addedTypes?: string[]; builtInPluginTypes?: string[] }) =>
   a.type === 'skill_listing' ? !a.isInitial
+    : a.type === 'agent_listing_delta' ? !a.isInitial && (a.addedTypes ?? []).some(t => !(a.builtInPluginTypes ?? []).includes(t))
     : a.type === 'hook_blocking_error' ? a.hookEvent !== 'Stop' && a.hookEvent !== 'SubagentStop'
       : DRAWN.has(a.type ?? '')
 const ATTACHMENT = /"attachment":\{"type":"(\w+)"/
