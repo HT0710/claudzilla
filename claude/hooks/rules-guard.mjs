@@ -310,7 +310,7 @@ function batonMarked(l) {
   try { row = JSON.parse(l); } catch { return false; }
   const blocks = Array.isArray(row.message?.content) ? row.message.content : [];
   return blocks.some((b) => b?.type === "text" && typeof b.text === "string"
-    && (/(^|\n)\*\*Next:\*\* run `\/claudzilla handoff/.test(b.text) || /\|\s*[*`]*same job, fresh session after \/claudzilla handoff[*`]*\s*\|/.test(b.text) || /context ~\d+k → ~40k/.test(b.text)));
+    && (/(^|\n)\*\*Next:\*\*(?![^`\n]*\bsay\b)[^\n]*`\/claudzilla handoff [^`\s]/.test(b.text) || /\|\s*[*`]*same job, fresh session after \/claudzilla handoff[*`]*\s*\|/.test(b.text) || /context ~\d+k → ~40k/.test(b.text)));
 }
 
 // True when the last reply carried a Compact line. The current prompt may already be written, so prompts before any reply are skipped.

@@ -599,6 +599,10 @@ test('handoffSpan: verbatim span from the Next line, ". " and ", or" inside', ()
   expect(handoffSpan(NEXT(ASK).replace('**Next:**', 'Next:'))).toBe(`/claudzilla handoff ${ASK}`)
 })
 
+test('handoffSpan: a step before run on the Next line still gives the span', () => {
+  expect(handoffSpan(`**Next:** paste the brief into the Cloud PC session, then run \`/claudzilla handoff ${ASK}\``)).toBe(`/claudzilla handoff ${ASK}`)
+})
+
 test('handoffSpan: ignores a span inside a fence', () => {
   expect(handoffSpan('```md\n' + NEXT(ASK) + '\n```')).toBeNull()
 })
@@ -644,6 +648,13 @@ test('handoff span: over a picked row', async ($, on) => {
   await $.turn.complete(done(LONE.replace('**Picks:** 2', '**Picks:** 2\n\n**Next:** run `/claudzilla handoff go on`')))
   await $.prompt.suggest(GUESS)
   expect(shown).toEqual(['/claudzilla handoff go on', '/claudzilla handoff go on'])
+})
+
+test('handoff span: a say offer before the span keeps its word', async ($, on) => {
+  const shown = shownOf(on)
+  await $.turn.complete(done('Done.\n\n**Next:** say "go" and I\'ll fix 1A; or run `/claudzilla handoff x` for a fresh session.'))
+  await $.turn.complete(done('Done.\n\n**Next:** say `go` and I\'ll fix 1A; or run `/claudzilla handoff x` for a fresh session.'))
+  expect(shown).toEqual(Array(2).fill('fix 1A; or run /claudzilla handoff x for a fresh session'))
 })
 
 test('handoff span: cleared on a typed prompt', async ($, on) => {
