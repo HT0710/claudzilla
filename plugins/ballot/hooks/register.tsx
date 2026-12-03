@@ -10,6 +10,7 @@ export type Offer = { title: string; rows: Row[]; why: string; go: string }
 
 // Bare digits are the only hotkeys the band arms; one goes to the draft row.
 const MAX_ROWS = 8
+export const BTW_WAIT_MS = 200
 // The panel's secondary gray; dimColor barely shows in some terminals.
 let FAINT = DEFAULTS.shared.muted
 
@@ -279,6 +280,17 @@ export const register: Register = on => {
     const text = e.origin.kind === 'suggestion' ? (handoff ?? (offer ? suggestion(offer) : compact)) : null
     if (offer && e.origin.kind === 'suggestion') t.event('ballot.suggest', { replaced: !!text }, 'debug')
     return next(text ? { ...e, text } : e)
+  })
+
+  // Typing /btw empties the box, which drops the suggestion; the side answer leaves the ask open, and `next` resolves as it closes.
+  on('command.run', { command: 'btw' }, async ($, e, next) => {
+    const result = await next(e)
+    // shortcut: the closing panel holds the box a moment (isShown false at once, true 100 ms on, 2.1.335); drop the wait once a suggestion set then is kept, as the engine docs say.
+    $.clock.after(BTW_WAIT_MS, async () => {
+      const text = handoff ?? (offer ? suggestion(offer) : compact)
+      if (text) t.event('ballot.suggest', { after: 'btw', shown: (await $.prompt.suggest({ text })).isShown })
+    })
+    return result
   })
 
   // /rewind sends no prompt but puts the rewound one back in the box: the reply the band came from is gone.
