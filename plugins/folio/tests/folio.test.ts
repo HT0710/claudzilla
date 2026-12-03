@@ -4850,6 +4850,35 @@ test('a prompt queued before any reply takes ╭ when its chat row draws before 
   for (const preview of previews) expect(await ruleOf(preview)).toBe('╌')
 })
 
+test('a prompt queued before any reply takes ╭ when the transcript writes its row only after its card draws', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
+  on('turn.complete', () => ({ text: '' }))
+  const step = mainSteps($, on)
+  const clock = mock.clock(on, { now: 0 })
+  let file = JSON.stringify(sentRow) + '\n'
+  on('session.info', () => ({ value: { transcriptPath: '/t/s.jsonl' } }))
+  on('fs.read', (_: any, e: any) => ({ value: file.slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? file.length)) }))
+  await $.prompt.submit({ text: 'hi' } as any)
+  const card = await prompt($, 'hi')
+  await card.find({ type: 'Text', text: stamp(0) })
+  await step()
+  await queuedRow($, 'q1')
+  await $.prompt.submit({ text: 'oke', turnId: 't1' } as any)
+  await queuedRow($, 'q2')
+  const chat = await queuedRow($, 'd1')
+  await $.turn.complete({ answer: '', durationMs: 0, isAborted: true, turnId: 't1', reason: 'aborted' } as any)
+  // The card's own scan ran before the row reached the file, and nothing redraws the card before the next tool row.
+  file += JSON.stringify({ parentUuid: sentRow.uuid, type: 'user', uuid: 'd1', timestamp: sentRow.timestamp }) + '\n'
+  await clock.advance(200)
+  await chat.find({ type: 'Text', text: stamp(0) })
+  await step()
+  await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  expect(await ruleOf(chat)).toBe('╭')
+  expect(await ruleOf(card)).toBe('╌')
+})
+
 test('two previews drawn before their submits land keep ╌ when a notification is delivered with their prompts', async ($, on) => {
   finished(on)
   on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
