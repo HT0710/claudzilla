@@ -1326,9 +1326,10 @@ test('NAMES: 3 to 8 letters a to z, no repeats', () => {
   expect(NAMES.length).toBeGreaterThanOrEqual(150)
 })
 
-test('freeName: the first fallback name not taken, none when all are', () => {
-  expect(freeName('claudzilla', new Set())).toBe(`claudzilla-${NAMES[0]}`)
-  expect(freeName('claudzilla', new Set([`claudzilla-${NAMES[0]}`]))).toBe(`claudzilla-${NAMES[1]}`)
+test('freeName: a random fallback name not taken, none when all are', () => {
+  expect(freeName('claudzilla', new Set(), () => 0)).toBe(`claudzilla-${NAMES[0]}`)
+  expect(freeName('claudzilla', new Set(), () => 0.9999)).toBe(`claudzilla-${NAMES[NAMES.length - 1]}`)
+  expect(freeName('claudzilla', new Set([`claudzilla-${NAMES[0]}`]), () => 0)).toBe(`claudzilla-${NAMES[1]}`)
   expect(freeName('claudzilla', new Set(NAMES.map(name => `claudzilla-${name}`)))).toBeUndefined()
 })
 
@@ -1438,7 +1439,7 @@ test('one SKIP waits for the next turn', async ($, on) => {
   expect(w.renames).toEqual(['claudzilla-murphy'])
 })
 
-test('three SKIP answers take the first fallback name', async ($, on) => {
+test('three SKIP answers take a fallback name', async ($, on) => {
   const w = naming(on, { replies: ['SKIP', 'SKIP', 'SKIP'] })
   await $.session.start(start)
   for (let i = 0; i < 3; i++) {
@@ -1448,7 +1449,7 @@ test('three SKIP answers take the first fallback name', async ($, on) => {
   }
   await until(() => w.settled === 1)
   expect(w.prompts.length).toBe(3)
-  expect(w.renames).toEqual([`claudzilla-${NAMES[0]}`])
+  expect(w.renames.map(r => NAMES.includes(r.replace('claudzilla-', '')))).toEqual([true])
 })
 
 test('a clash asks once more, listing the taken name', async ($, on) => {
@@ -1461,12 +1462,13 @@ test('a clash asks once more, listing the taken name', async ($, on) => {
   expect(w.prompts[1]).toContain('claudzilla-juliet')
 })
 
-test('a second clash takes the first free fallback name', async ($, on) => {
+test('a second clash takes a free fallback name', async ($, on) => {
   const w = naming(on, { replies: ['Juliet', 'Juliet'], files: { ...SESS_DERIVED, '/cfg/sessions/s2.json': '{"sessionId":"s2","name":"claudzilla-juliet"}' } })
   await $.session.start(start)
   await done($)
   await until(() => w.settled === 1)
-  expect(w.renames).toEqual([`claudzilla-${NAMES[0]}`])
+  expect(w.renames.map(r => NAMES.includes(r.replace('claudzilla-', '')))).toEqual([true])
+  expect(w.renames).not.toContain('claudzilla-juliet')
   await $.session.end({ reason: 'other', sessionId: 's1', resume: false } as any)
   expect(w.trace().find(r => r.event === 'name.pick')?.data).toMatchObject({ source: 'fallback', why: 'clash' })
 })
@@ -1477,7 +1479,7 @@ test('a failed call takes the fallback name, with no retry', async ($, on) => {
   await done($)
   await until(() => w.settled === 1)
   expect(w.prompts.length).toBe(1)
-  expect(w.renames).toEqual([`claudzilla-${NAMES[0]}`])
+  expect(w.renames.map(r => NAMES.includes(r.replace('claudzilla-', '')))).toEqual([true])
   await $.session.end({ reason: 'other', sessionId: 's1', resume: false } as any)
   expect(w.trace().find(r => r.event === 'name.pick')?.data).toMatchObject({ source: 'fallback', why: 'call:api-error' })
 })
@@ -1497,7 +1499,7 @@ test('two replies that are not one word take the fallback name', async ($, on) =
   await done($)
   await until(() => w.settled === 1)
   expect(w.prompts.length).toBe(2)
-  expect(w.renames).toEqual([`claudzilla-${NAMES[0]}`])
+  expect(w.renames.map(r => NAMES.includes(r.replace('claudzilla-', '')))).toEqual([true])
   await $.session.end({ reason: 'other', sessionId: 's1', resume: false } as any)
   expect(w.trace().find(r => r.event === 'name.pick')?.data).toMatchObject({ source: 'fallback', why: 'reply:9' })
 })
@@ -1540,7 +1542,7 @@ test('names "task": no usable title takes the first-name fallback', async ($, on
   await $.session.start(start)
   await done($)
   await until(() => w.settled === 1)
-  expect(w.renames).toEqual([`claudzilla-${NAMES[0]}`])
+  expect(w.renames.map(r => NAMES.includes(r.replace('claudzilla-', '')))).toEqual([true])
 })
 
 test('a bad names value keeps nicknames', async ($, on) => {
