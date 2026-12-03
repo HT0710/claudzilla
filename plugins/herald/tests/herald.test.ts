@@ -4,6 +4,7 @@ import type { On } from 'claude-code'
 
 import { AUTO_MS, CHECK_MS, coldText, contextToast, crossed, due, EVERY_MS, FILL_MS, FIND, HOUR, formatWait, isOtherWait, parse, parseWait, toastTimes, ttlOf, waitRepeat, waitToast } from '../hooks/register'
 import type { Wait } from '../hooks/register'
+import { NAMES, freeName, isSkip, pickName, projectTag } from '../hooks/names'
 
 const S = 1_000_000
 const ran = (exitCode: number, stdout: string) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
@@ -1055,7 +1056,9 @@ test('the name comes from the matching sessions file, read once', async ($, on) 
   await perm($)
   await until(() => appended(w.seen).length > 1)
   expect(appended(w.seen)).toEqual([DONE, WAIT('Bash permission')])
-  expect(w.lists()).toBe(1)
+  // one read for the naming gate, one for nameOf; the permission line reads nothing
+  await until(() => w.lists() === 2)
+  expect(w.lists()).toBe(2)
 })
 
 test('no sessions file: the name is the id prefix', async ($, on) => {
@@ -1262,4 +1265,342 @@ test('toastTimes: waiting false is off and true is its built-in time', () => {
 
 test('toastTimes: a later file wins per key, and its bad value keeps the earlier one', () => {
   expect(toastTimes([{ usage: 20, update: 3 }, { usage: 0, update: 'x' }])).toEqual({ ...T, usage: 0, update: 3000 })
+})
+
+test('projectTag: the spec table', () => {
+  for (const [folder, tag] of [
+    ['claudzilla', 'claudzilla'],
+    ['claudzilla-taster-parked', 'claudzilla'],
+    ['folio-probe-cwd', 'folio'],
+    ['my_django_app', 'django'],
+    ['SteamLibrary', 'steamlibra'],
+    ['go-to-market-plan', 'market'],
+    ['my_app', 'my_app'],
+    ['a_b_c_d_e_f_g', 'a'],
+    ['internationalization', 'internatio'],
+  ] as const) expect(projectTag(`/home/u/${folder}`)).toBe(tag)
+  expect(projectTag('/')).toBe('')
+})
+
+test('pickName: a bare name, trimmed and lowercased', () => {
+  expect(pickName(' Juliet\n')).toBe('juliet')
+  expect(pickName('Murphy')).toBe('murphy')
+  expect(pickName('lingua')).toBe('lingua')
+  expect(pickName('Résumé')).toBe('résumé')
+  expect(pickName('Toastmaster')).toBe('toastmaster')
+  expect(pickName('a'.repeat(25))).toBeUndefined()
+  expect(pickName('Juliet.')).toBeUndefined()
+  expect(pickName('al')).toBeUndefined()
+  expect(pickName('mary jane')).toBeUndefined()
+  expect(pickName('')).toBeUndefined()
+})
+
+test('isSkip: SKIP alone, in any case', () => {
+  expect(isSkip(' SKIP\n')).toBe(true)
+  expect(isSkip('skip the greeting')).toBe(false)
+})
+
+test('NAMES: 3 to 8 letters a to z, no repeats', () => {
+  expect(new Set(NAMES).size).toBe(NAMES.length)
+  for (const name of NAMES) expect(name).toMatch(/^[a-z]{3,8}$/)
+  expect(NAMES.length).toBeGreaterThanOrEqual(150)
+})
+
+test('freeName: the first fallback name not taken, none when all are', () => {
+  expect(freeName('claudzilla', new Set())).toBe(`claudzilla-${NAMES[0]}`)
+  expect(freeName('claudzilla', new Set([`claudzilla-${NAMES[0]}`]))).toBe(`claudzilla-${NAMES[1]}`)
+  expect(freeName('claudzilla', new Set(NAMES.map(name => `claudzilla-${name}`)))).toBeUndefined()
+})
+
+// Naming: waitSession plus the model, the rename command and the transcript.
+const SESS_DERIVED = { '/cfg/sessions/s1.json': '{"sessionId":"s1","name":"claudzilla-b8","nameSource":"derived"}' }
+function naming(on: On, opts: { replies?: string[]; files?: Record<string, string>; probe?: string; root?: string; messages?: any[]; hold?: Promise<unknown>; holdRename?: Promise<unknown>; rejectRename?: boolean } = {}) {
+  const files = { ...(opts.files ?? SESS_DERIVED) }
+  const w = waitSession(on, files, { probe: opts.probe })
+  const out = { prompts: [] as string[], renames: [] as string[], origins: [] as unknown[], answers: 0, settled: 0 }
+  const written = new Map<string, string>()
+  on('session.end', () => ({ sessionId: 's1' }) as any)
+  on('fs.write', (_, e: any) => (written.set(e.path, e.text), { value: undefined }) as any)
+  on('session.messages', () => ({ value: opts.messages ?? [{ role: 'user', text: 'We need to rename sessions', toolUses: [] }, { role: 'assistant', text: 'Naming rules.', toolUses: [] }] }) as any)
+  on('session.root', () => ({ value: opts.root ?? '/home/u/claudzilla' }) as any)
+  const replies = [...(opts.replies ?? [])]
+  on('model.complete', async (_, e: any) => {
+    out.prompts.push(typeof e.prompt === 'string' ? e.prompt : JSON.stringify(e.prompt))
+    await opts.hold
+    const r = replies.shift()
+    out.answers++
+    return { value: r === 'error' ? { isAnswered: false, reason: 'api-error', usage: {} } : { isAnswered: true, text: r, usage: {} } } as any
+  })
+  on('command.run', async (_, e: any) => {
+    out.renames.push(e.args)
+    out.origins.push(e.origin)
+    await opts.holdRename
+    out.settled++
+    if (opts.rejectRename) throw new Error('rename refused')
+    if (e.command === 'rename') files['/cfg/sessions/s1.json'] = JSON.stringify({ sessionId: 's1', name: e.args, nameSource: 'user' })
+    return { value: {} } as any
+  })
+  const trace = (): any[] => (written.get('/cfg/claudzilla-trace/s1.herald.jsonl') ?? '').trim().split('\n').filter(Boolean).map(l => JSON.parse(l))
+  return Object.assign(out, w, { trace })
+}
+
+test('names the session after its first clear answer', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'] })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.settled === 1)
+  expect(w.renames).toEqual(['claudzilla-juliet'])
+  expect(w.prompts[0]).toContain('We need to rename sessions')
+  expect(w.prompts[0]).toMatch(/starts with the letter [bcdfghjklmnprstw],/)
+  expect(w.prompts[0]).not.toContain(NAMES.join(', '))
+})
+
+test('user text under 3 words counts as a SKIP, with no model call', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'], messages: [{ role: 'user', text: 'hi there', toolUses: [] }, { role: 'assistant', text: 'Hello! What are we working on today?', toolUses: [] }] })
+  await $.session.start(start)
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.prompts).toEqual([])
+  await $.session.end({ reason: 'other', sessionId: 's1', resume: false } as any)
+  expect(w.trace().find(r => r.event === 'name.skip')?.data).toMatchObject({ reason: 'short', skips: 1 })
+})
+
+test('a later done line carries the new name', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'] })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.settled === 1)
+  await done($)
+  await until(() => appended(w.seen).length > 1)
+  expect(appended(w.seen).at(-1)).toBe(`${S}\ts1\tdone\tclaudzilla-juliet\tmain\t`)
+})
+
+test('after herald\'s rename, a second main turn names nothing', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet', 'Murphy'] })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.settled === 1)
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.prompts.length).toBe(1)
+  expect(w.renames).toEqual(['claudzilla-juliet'])
+})
+
+test('a name the person set is kept: no model call', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'], files: { '/cfg/sessions/s1.json': '{"sessionId":"s1","name":"keepme","nameSource":"user"}' } })
+  await $.session.start(start)
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.prompts).toEqual([])
+  expect(w.renames).toEqual([])
+})
+
+test('no sessions file for this id: no model call', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'], files: { '/cfg/sessions/other.json': '{"sessionId":"s9","name":"x","nameSource":"derived"}' } })
+  await $.session.start(start)
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.prompts).toEqual([])
+})
+
+test('one SKIP waits for the next turn', async ($, on) => {
+  const w = naming(on, { replies: ['SKIP', 'Murphy'] })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.answers === 1)
+  // the attempt still holds its pending flag right after the answer
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.renames).toEqual([])
+  await done($)
+  await until(() => w.settled === 1)
+  expect(w.renames).toEqual(['claudzilla-murphy'])
+})
+
+test('three SKIP answers take the first fallback name', async ($, on) => {
+  const w = naming(on, { replies: ['SKIP', 'SKIP', 'SKIP'] })
+  await $.session.start(start)
+  for (let i = 0; i < 3; i++) {
+    await done($)
+    await until(() => w.answers === i + 1)
+    for (let j = 0; j < 5; j++) await tick()
+  }
+  await until(() => w.settled === 1)
+  expect(w.prompts.length).toBe(3)
+  expect(w.renames).toEqual([`claudzilla-${NAMES[0]}`])
+})
+
+test('a clash asks once more, listing the taken name', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet', 'Murphy'], files: { ...SESS_DERIVED, '/cfg/sessions/s2.json': '{"sessionId":"s2","name":"claudzilla-juliet"}' } })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.settled === 1)
+  expect(w.renames).toEqual(['claudzilla-murphy'])
+  expect(w.prompts.length).toBe(2)
+  expect(w.prompts[1]).toContain('claudzilla-juliet')
+})
+
+test('a second clash takes the first free fallback name', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet', 'Juliet'], files: { ...SESS_DERIVED, '/cfg/sessions/s2.json': '{"sessionId":"s2","name":"claudzilla-juliet"}' } })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.settled === 1)
+  expect(w.renames).toEqual([`claudzilla-${NAMES[0]}`])
+  await $.session.end({ reason: 'other', sessionId: 's1', resume: false } as any)
+  expect(w.trace().find(r => r.event === 'name.pick')?.data).toMatchObject({ source: 'fallback', why: 'clash' })
+})
+
+test('a failed call takes the fallback name, with no retry', async ($, on) => {
+  const w = naming(on, { replies: ['error'] })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.settled === 1)
+  expect(w.prompts.length).toBe(1)
+  expect(w.renames).toEqual([`claudzilla-${NAMES[0]}`])
+  await $.session.end({ reason: 'other', sessionId: 's1', resume: false } as any)
+  expect(w.trace().find(r => r.event === 'name.pick')?.data).toMatchObject({ source: 'fallback', why: 'call:api-error' })
+})
+
+test('a reply that is not one word asks once more', async ($, on) => {
+  const w = naming(on, { replies: ['Mary Jane', 'Murphy'] })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.settled === 1)
+  expect(w.prompts.length).toBe(2)
+  expect(w.renames).toEqual(['claudzilla-murphy'])
+})
+
+test('two replies that are not one word take the fallback name', async ($, on) => {
+  const w = naming(on, { replies: ['Mary Jane', 'Mary Jane'] })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.settled === 1)
+  expect(w.prompts.length).toBe(2)
+  expect(w.renames).toEqual([`claudzilla-${NAMES[0]}`])
+  await $.session.end({ reason: 'other', sessionId: 's1', resume: false } as any)
+  expect(w.trace().find(r => r.event === 'name.pick')?.data).toMatchObject({ source: 'fallback', why: 'reply:9' })
+})
+
+test('every fallback name taken: the default name stays, and naming stops', async ($, on) => {
+  const taken = Object.fromEntries([...NAMES, 'juliet'].map((n, i) => [`/cfg/sessions/f${i}.json`, JSON.stringify({ sessionId: `f${i}`, name: `claudzilla-${n}` })]))
+  const w = naming(on, { replies: ['Juliet', 'Juliet'], files: { ...SESS_DERIVED, ...taken } })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.answers === 2)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.renames).toEqual([])
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.prompts.length).toBe(2)
+})
+
+test('a second turn while the rename is pending starts no second attempt', async ($, on) => {
+  let release = () => {}
+  const hold = new Promise<void>(resolve => (release = resolve))
+  const w = naming(on, { replies: ['Juliet'], holdRename: hold })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.renames.length === 1)
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.prompts.length).toBe(1)
+  release()
+  await until(() => w.settled === 1)
+  expect(w.renames).toEqual(['claudzilla-juliet'])
+})
+
+test('a half-written sessions file is skipped', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'], files: { ...SESS_DERIVED, '/cfg/sessions/broken.json': '{"sessionId":', '/cfg/sessions/nameless.json': '{"sessionId":"s9"}' } })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.settled === 1)
+  expect(w.renames).toEqual(['claudzilla-juliet'])
+})
+
+test('a session root of / gets no name', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'], root: '/' })
+  await $.session.start(start)
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.prompts).toEqual([])
+  expect(w.renames).toEqual([])
+})
+
+test('a talk of tool calls only: no model call, no rename, no error', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'], messages: [{ role: 'assistant', text: '', toolUses: [{ name: 'Bash' }] }] })
+  await $.session.start(start)
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.prompts).toEqual([])
+  expect(w.renames).toEqual([])
+})
+
+test('the model sees the first 2,000 characters only', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'], messages: [{ role: 'user', text: 'a'.repeat(2500) + 'ZZZ', toolUses: [] }] })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.settled === 1)
+  expect(w.prompts[0]).not.toContain('ZZZ')
+})
+
+test('a probe session still names', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'], probe: '1' })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.settled === 1)
+  expect(w.renames).toEqual(['claudzilla-juliet'])
+})
+
+test('a rejected rename is traced, and naming stops for the session', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet', 'Murphy'], rejectRename: true })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.settled === 1)
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  await $.session.end({ reason: 'other', sessionId: 's1', resume: false } as any)
+  expect(w.prompts.length).toBe(1)
+  expect(w.trace().some(r => r.event === 'name.rename.failed')).toBe(true)
+})
+
+test("herald's own rename goes out with herald's plugin origin", async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'] })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.settled === 1)
+  expect(w.origins).toEqual([{ kind: 'plugin', name: 'herald' }])
+})
+
+const typed = { command: 'rename', args: 'keepme', origin: { kind: 'composer' as const }, presentation: { isFullscreen: false, columns: 80 } }
+
+test("a typed /rename during an attempt: herald's queued rename does not run", async ($, on) => {
+  let release = () => {}
+  const hold = new Promise<void>(resolve => (release = resolve))
+  const w = naming(on, { replies: ['Juliet'], hold })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.prompts.length === 1)
+  await $.command.run(typed)
+  release()
+  for (let i = 0; i < 10; i++) await tick()
+  expect(w.renames).toEqual(['keepme'])
+})
+
+test("after a person's /rename, a later turn names nothing", async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'] })
+  await $.session.start(start)
+  await $.command.run(typed)
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.prompts).toEqual([])
+})
+
+test("a done line after a person's /rename carries the person's name", async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'] })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.settled === 1)
+  await $.command.run(typed)
+  await done($)
+  await until(() => appended(w.seen).length > 1)
+  expect(appended(w.seen).at(-1)).toBe(`${S}\ts1\tdone\tkeepme\tmain\t`)
 })
