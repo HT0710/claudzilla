@@ -4,7 +4,7 @@ import type { On } from 'claude-code'
 
 import { AUTO_MS, CHECK_MS, coldText, contextToast, crossed, due, EVERY_MS, FILL_MS, FIND, HOUR, formatWait, isOtherWait, parse, parseWait, toastTimes, ttlOf, waitRepeat, waitToast } from '../hooks/register'
 import type { Wait } from '../hooks/register'
-import { NAMES, freeName, isSkip, pickName, projectTag } from '../hooks/names'
+import { NAMES, freeName, isSkip, numbered, pickName, pickTask, projectTag } from '../hooks/names'
 
 const S = 1_000_000
 const ran = (exitCode: number, stdout: string) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
@@ -1300,6 +1300,23 @@ test('isSkip: SKIP alone, in any case', () => {
   expect(isSkip('skip the greeting')).toBe(false)
 })
 
+test('pickTask: 2 to 4 hyphenated words, letters only, at most 32 characters', () => {
+  expect(pickTask(' Debug-Flaky-Test\n')).toBe('debug-flaky-test')
+  expect(pickTask('learn-basic-spanish')).toBe('learn-basic-spanish')
+  expect(pickTask('fix-the-rebase-mess')).toBe('fix-the-rebase-mess')
+  expect(pickTask('debug')).toBeUndefined()
+  expect(pickTask('one-two-three-four-five')).toBeUndefined()
+  expect(pickTask('upgrade-node-20')).toBeUndefined()
+  expect(pickTask('debug flaky test')).toBeUndefined()
+  expect(pickTask('debug--test')).toBeUndefined()
+  expect(pickTask(`${'a'.repeat(16)}-${'b'.repeat(16)}`)).toBeUndefined()
+})
+
+test('numbered: the first free -2, -3 suffix', () => {
+  expect(numbered('claudzilla-debug-test', new Set())).toBe('claudzilla-debug-test-2')
+  expect(numbered('claudzilla-debug-test', new Set(['claudzilla-debug-test-2', 'claudzilla-debug-test-3']))).toBe('claudzilla-debug-test-4')
+})
+
 test('NAMES: 3 to 8 letters a to z, no repeats', () => {
   expect(new Set(NAMES).size).toBe(NAMES.length)
   for (const name of NAMES) expect(name).toMatch(/^[a-z]{3,8}$/)
@@ -1478,6 +1495,56 @@ test('two replies that are not one word take the fallback name', async ($, on) =
   expect(w.renames).toEqual([`claudzilla-${NAMES[0]}`])
   await $.session.end({ reason: 'other', sessionId: 's1', resume: false } as any)
   expect(w.trace().find(r => r.event === 'name.pick')?.data).toMatchObject({ source: 'fallback', why: 'reply:9' })
+})
+
+const TASK = { ...SESS_DERIVED, '/cfg/claudzilla.json': '{"herald":{"names":"task"}}' }
+
+test('names "task": a task title, with no start letter', async ($, on) => {
+  const w = naming(on, { replies: ['Debug-Flaky-Test'], files: TASK })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.settled === 1)
+  expect(w.renames).toEqual(['claudzilla-debug-flaky-test'])
+  expect(w.prompts[0]).toContain('what its task is')
+  expect(w.prompts[0]).toContain('letters only and at most 32 characters')
+  expect(w.prompts[0]).not.toContain('starts with the letter')
+})
+
+test('names "task": a title that clashes twice gets the first free number', async ($, on) => {
+  const taken = { '/cfg/sessions/s2.json': '{"sessionId":"s2","name":"claudzilla-debug-flaky-test"}', '/cfg/sessions/s3.json': '{"sessionId":"s3","name":"claudzilla-debug-flaky-test-2"}' }
+  const w = naming(on, { replies: ['debug-flaky-test', 'debug-flaky-test'], files: { ...TASK, ...taken } })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.settled === 1)
+  expect(w.prompts[1]).toContain('claudzilla-debug-flaky-test')
+  expect(w.renames).toEqual(['claudzilla-debug-flaky-test-3'])
+  await $.session.end({ reason: 'other', sessionId: 's1', resume: false } as any)
+  expect(w.trace().find(r => r.event === 'name.pick')?.data).toMatchObject({ source: 'fallback', why: 'clash' })
+})
+
+test('names "task": a clashing title and an unusable second reply number the first title', async ($, on) => {
+  const w = naming(on, { replies: ['debug-flaky-test', 'debug'], files: { ...TASK, '/cfg/sessions/s2.json': '{"sessionId":"s2","name":"claudzilla-debug-flaky-test"}' } })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.settled === 1)
+  expect(w.renames).toEqual(['claudzilla-debug-flaky-test-2'])
+})
+
+test('names "task": no usable title takes the first-name fallback', async ($, on) => {
+  const w = naming(on, { replies: ['debug', 'debug'], files: TASK })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.settled === 1)
+  expect(w.renames).toEqual([`claudzilla-${NAMES[0]}`])
+})
+
+test('a bad names value keeps nicknames', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'], files: { ...SESS_DERIVED, '/cfg/claudzilla.json': '{"herald":{"names":"title"}}' } })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.settled === 1)
+  expect(w.renames).toEqual(['claudzilla-juliet'])
+  expect(w.prompts[0]).toContain('starts with the letter')
 })
 
 test('every fallback name taken: the default name stays, and naming stops', async ($, on) => {
