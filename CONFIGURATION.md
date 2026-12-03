@@ -112,7 +112,7 @@ And herald's toast times, under its own key:
 {"herald": {"default": 8, "cacheCold": 60, "usage": 0}}
 ```
 
-Each key is a toast kind, and its value is how many seconds the toast shows, up to 60; larger values count as 60. `0` turns that toast off. A kind without its own key takes `default`, and with no `default` its built-in time. A bad value is ignored without a message.
+Each key but `names` is a toast kind, and its value is how many seconds the toast shows, up to 60; larger values count as 60. `0` turns that toast off. A kind without its own key takes `default`, and with no `default` its built-in time. A bad value is ignored without a message.
 
 | key | toast | built-in |
 |---|---|---|
@@ -125,6 +125,8 @@ Each key is a toast kind, and its value is how many seconds the toast shows, up 
 `waiting`: when a session ends a turn, asks for a permission or asks a question, every other open session toasts it, such as `! claudzilla-35 waits on you · Bash permission · ⎇ main`. `0` stops this session from both sending and showing these toasts, also when it comes from `default`. `false` still works as `0`.
 
 `cacheCold` `0` hides only the toast: the prompt box still gets `/claudzilla compact`. `context` `0` also hides only the toast: the reminder under the prompt after 30 idle minutes still shows.
+
+`names` picks how herald names a session after its first clear answer. `"nickname"`, the default, gives a one-word nickname, such as `claudzilla-kickstand`. `"task"` gives 2 to 4 words that say the first task, such as `claudzilla-debug-flaky-test`. When another session already has that title, herald asks once more, and a title that still clashes ends in `-2`, `-3` and so on. A bad value is ignored without a message.
 
 ## Experimental features
 
