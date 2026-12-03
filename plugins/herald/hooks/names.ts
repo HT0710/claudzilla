@@ -11,6 +11,12 @@ export function pickName(reply: string): string | undefined {
   return /^\p{L}{3,24}$/u.test(name) ? name : undefined
 }
 
+// Letters only, so a trailing number is always herald's own clash suffix.
+export function pickTask(reply: string): string | undefined {
+  const title = reply.trim().toLowerCase()
+  return title.length <= 32 && /^\p{L}+(-\p{L}+){1,3}$/u.test(title) ? title : undefined
+}
+
 export function isSkip(reply: string): boolean {
   return reply.trim().toUpperCase() === 'SKIP'
 }
@@ -37,4 +43,11 @@ export const NAMES: readonly string[] = [
 export function freeName(tag: string, taken: ReadonlySet<string>): string | undefined {
   const name = NAMES.find((n) => !taken.has(`${tag}-${n}`))
   return name && `${tag}-${name}`
+}
+
+// taken holds lowercase full names.
+export function numbered(full: string, taken: ReadonlySet<string>): string {
+  let n = 2
+  while (taken.has(`${full}-${n}`)) n++
+  return `${full}-${n}`
 }

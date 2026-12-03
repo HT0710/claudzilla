@@ -2,7 +2,7 @@ import type { EngineInterface, Register, SessionRateLimit } from 'claude-code'
 
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
-import { freeName, isSkip, pickName, projectTag } from './names'
+import { freeName, isSkip, numbered, pickName, pickTask, projectTag } from './names'
 
 const t = tracer('herald')
 
@@ -184,16 +184,17 @@ export function toastTimes(heralds: unknown[]): Toasts {
   return Object.fromEntries(kinds.map(k => [k, (set[k] ?? set.default ?? TOASTS[k]) * 1000])) as Toasts
 }
 
-// rules-guard's compactNudge and coldCompact, and the herald toast times, from the same files in the same order (loadConfig in claude/hooks/rules-guard.mjs).
+// rules-guard's compactNudge and coldCompact, and the herald toast times and names, from the same files in the same order (loadConfig in claude/hooks/rules-guard.mjs).
 async function config($: EngineInterface, cwd: string): Promise<Config> {
   const dir = (await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)) || `${(await $.env.get('HOME').catch(() => undefined)) ?? ''}/.claude`
   const top = await $.process.run(['git', '-C', cwd, 'rev-parse', '--show-toplevel']).then(r => (r.exitCode === 0 ? r.stdout.trim() : ''), () => '')
-  const cfg: Config = { dir, base: DEFAULT_BASE, cold: DEFAULT_COLD, toasts: toastTimes([]) }
+  const cfg: Config = { dir, base: DEFAULT_BASE, cold: DEFAULT_COLD, toasts: toastTimes([]), task: false }
   const heralds: unknown[] = []
   for (const f of [`${dir}/claudzilla.json`, ...(top ? [`${top}/.claude/claudzilla.json`, `${top}/.claude/claudzilla.local.json`] : [])]) {
     const json: any = await $.fs.read(f).then(text => JSON.parse(text)).catch(() => undefined)
     const rg = json?.rulesGuard
     heralds.push(json?.herald)
+    if (json?.herald?.names === 'nickname' || json?.herald?.names === 'task') cfg.task = json.herald.names === 'task'
     if (Number.isInteger(rg?.compactNudge) && rg.compactNudge >= 0) cfg.base = rg.compactNudge
     if (typeof rg?.coldCompact === 'number' && rg.coldCompact >= 0) cfg.cold = rg.coldCompact
   }
@@ -209,7 +210,7 @@ export const AUTO_MS = HOUR - 5 * 60_000
 const DEFAULT_COLD = 2
 const FILL = '/claudzilla compact'
 export const HANDOFF = '/claudzilla handoff'
-type Config = { dir: string; base: number; cold: number; toasts: Toasts }
+type Config = { dir: string; base: number; cold: number; toasts: Toasts; task: boolean }
 
 // The TTL the newest main-chat cache write chose, as hud.pl reads it; a pure cache read keeps it.
 export function ttlOf(tail: string): number | undefined {
@@ -421,8 +422,9 @@ type NameCtx = { cfg: Promise<Config>; names: Map<string, string>; stateOf: (id:
 
 // A random start letter breaks Haiku's habit of giving the same topic the same name, which would clash.
 const LETTERS = 'bcdfghjklmnprstw'
-const namePrompt = (talk: string, tag: string, taken: string[] = []) =>
-  `Give this session a short, catchy one-word nickname that starts with the letter ${LETTERS[Math.floor(Math.random() * LETTERS.length)]}, whose sound or meaning nods to its topic. A made-up word is fine. Reply with the name only. Reply SKIP only when there is no topic yet, such as a bare greeting; any real question or task has a topic.${taken.length ? ` Already used, pick another: ${taken.join(', ')}.` : ''}\nProject: ${tag}\n\n${talk}`
+// A task title has no start letter: one would bend the task words.
+const namePrompt = (talk: string, tag: string, taken: string[] = [], task = false) =>
+  `${task ? 'Give this session a short title that says what its task is: 2 to 4 lowercase words joined by hyphens, letters only and at most 32 characters, such as fix-flaky-test. Reply with the title only.' : `Give this session a short, catchy one-word nickname that starts with the letter ${LETTERS[Math.floor(Math.random() * LETTERS.length)]}, whose sound or meaning nods to its topic. A made-up word is fine. Reply with the name only.`} Reply SKIP only when there is no topic yet, such as a bare greeting; any real question or task has a topic.${taken.length ? ` Already used, pick another: ${taken.join(', ')}.` : ''}\nProject: ${tag}\n\n${talk}`
 
 // Appends one line to the shared file every session tails; $.fs.write would replace the whole file.
 async function announce($: EngineInterface, c: WaitCtx, kind: Wait['kind'], detail: string): Promise<void> {
@@ -451,7 +453,8 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
   if (st.pending || st.stopped || st.byHand) return
   st.pending = true
   try {
-    const { dir } = await cfg
+    const { dir, task } = await cfg
+    const pick = task ? pickTask : pickName
     // Read fresh each time: only a derived name is herald's to replace, and a rename by anyone changes it.
     const own = (await sessionFiles($, dir)).find(f => f.sessionId === id && typeof f.name === 'string')
     if (own?.nameSource !== 'derived') {
@@ -467,7 +470,7 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
     let callWhy: string | undefined
     const ask = async (taken: string[] = []): Promise<string | undefined> => {
       callWhy = undefined
-      const r = await $.model.complete({ model: 'haiku', prompt: namePrompt(talk, tag, taken), effort: 'low', maxTokens: 32, timeoutMs: 15_000 }).catch(() => undefined)
+      const r = await $.model.complete({ model: 'haiku', prompt: namePrompt(talk, tag, taken, task), effort: 'low', maxTokens: 32, timeoutMs: 15_000 }).catch(() => undefined)
       if (!r) callWhy = 'call:threw'
       else if (!r.isAnswered) callWhy = `call:${r.reason}`
       return r?.isAnswered ? r.text : undefined
@@ -484,21 +487,24 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
       t.event('name.skip', { reason: short ? 'short' : 'unclear', skips: st.skips })
       return
     }
-    const first = reply !== undefined && !isSkip(reply) ? pickName(reply) : undefined
+    const first = reply !== undefined && !isSkip(reply) ? pick(reply) : undefined
     let taken = await takenSet()
+    let second: string | undefined
     if (first && !taken.has(`${tag}-${first}`)) full = `${tag}-${first}`
     else if (!first && (reply === undefined || isSkip(reply))) why = rejected(reply)
-    // A clash or a reply that is not one word gets one more ask, with a new start letter.
+    // A clash or an unusable reply gets one more ask; a nickname gets a new start letter.
     else {
       const again = await ask([...taken].filter(n => n.startsWith(`${tag}-`)))
       taken = await takenSet()
-      const second = again !== undefined && !isSkip(again) ? pickName(again) : undefined
+      second = again !== undefined && !isSkip(again) ? pick(again) : undefined
       if (second && !taken.has(`${tag}-${second}`)) full = `${tag}-${second}`
       else why = second ? 'clash' : rejected(again)
     }
     if (!full) {
       source = 'fallback'
-      full = freeName(tag, taken)
+      // Two sessions on the same task ask the same title: a number keeps the task in it.
+      const title = task ? (second ?? first) : undefined
+      full = title ? numbered(`${tag}-${title}`, taken) : freeName(tag, taken)
     }
     if (!full) {
       st.stopped = true
@@ -523,7 +529,7 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
 export const register: Register = on => {
   let note: string | undefined
   let interactive = false
-  let cfg: Promise<Config> = Promise.resolve({ dir: '', base: 0, cold: 0, toasts: toastTimes([]) })
+  let cfg: Promise<Config> = Promise.resolve({ dir: '', base: 0, cold: 0, toasts: toastTimes([]), task: false })
   // Session id to the name in its sessions file; found names only, so a file written later is still found.
   const names = new Map<string, string>()
   const naming = new Map<string, Naming>()
