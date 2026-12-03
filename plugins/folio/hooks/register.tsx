@@ -1367,7 +1367,7 @@ export const register: Register = on => {
       return
     }
     placed.add(e.requestId)
-    if (e.component === 'AssistantMessage' && !e.props.isSummary) {
+    if (e.component === 'AssistantMessage') {
       if (replies.size > 500) replies.clear()
       replies.add(e.requestId)
     }
@@ -1381,7 +1381,7 @@ export const register: Register = on => {
       rowBefore.set(e.requestId, late.get(e.requestId)!.prev!)
     }
     const above = rowBefore.get(e.requestId)
-    if (e.component === 'AssistantMessage' && e.props.isFirstOfReply && !e.props.isSummary && above) {
+    if (e.component === 'AssistantMessage' && e.props.isFirstOfReply && above) {
       if (forked.size > 500) forked.clear()
       forked.add(above)
       if (corners.has(above)) redraw()
@@ -1696,7 +1696,7 @@ export const register: Register = on => {
     }
     let hooked = await next(e)
     // The rail needs the reply's own row count for this width: onScreen is null while it is off screen.
-    const isReply = e.component === 'AssistantMessage' && e.surface === 'terminal' && !!e.viewport?.isFullscreen && !e.props.isSummary && !!e.props.isFirstOfReply
+    const isReply = e.component === 'AssistantMessage' && e.surface === 'terminal' && !!e.viewport?.isFullscreen && !!e.props.isFirstOfReply
     const prompt = e.component === 'AssistantMessage' && e.surface === 'terminal' && e.viewport?.isFullscreen ? [...promptReply].find(([, r]) => r === e.requestId)?.[0] : undefined
     if (isReply && e.props.onScreen && typeof e.props.onScreen === 'object') {
       if (replyOf.size > 500) replyOf.clear()

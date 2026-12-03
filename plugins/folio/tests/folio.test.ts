@@ -3559,6 +3559,15 @@ test("an agent row with a reply right below it forks into the reply's rail, and 
   expect(await rail(last, /^╰┄$/)).toBe(1)
 })
 
+test('an agent row with a summary block right below it forks into its rail', async ($, on) => {
+  finished(on)
+  on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  await said($, 'm1')
+  const launch = await mountRow($, 'Agent', launched, { input: { description: 'One', prompt: 'p' } }, '/p/a.txt', 'a1')
+  await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: 'm2', props: { text: 'Agent 1 is running.', isFirstOfReply: true, isSummary: true }, viewport: VIEW })
+  expect(await rail(launch, /^├┄$/)).toBe(1)
+})
+
 test("a reply whose text comes after its tool rows still starts their section: the launch above it forks into the reply", async ($, on) => {
   finished(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
@@ -4499,10 +4508,10 @@ test('a reply with a leading rule and no gap starts the rail at row 2 * lead + 1
   expect(await railBox(ui)).toEqual({ n: 7, top: 3 })
 })
 
-test('a reply after a summary row gets no gap', async ($, on) => {
+test('a reply after a summary row gets a gap', async ($, on) => {
   railSetup(on)
   await replyAt($, 'a0', onScr(4), 80, { isSummary: true })
-  expect(await railBox(await replyAt($, 'a1', onScr(4)))).toEqual({ n: 3, top: 1 })
+  expect(await railBox(await replyAt($, 'a1', onScr(4)))).toEqual({ n: 4, top: 0 })
 })
 
 test('the rail Box is the first child of its wrapper, before the reply tree', async ($, on) => {
@@ -4560,12 +4569,15 @@ test('each reply keeps its own row count for its rail', async ($, on) => {
   expect(await below(a2)).toBe(6)
 })
 
-for (const props of [{ isSummary: true }, { isFirstOfReply: false }]) {
-  test(`no rail beside text for ${JSON.stringify(props)}`, async ($, on) => {
-    railSetup(on)
-    expect(await below(await replyAt($, 'a1', onScr(4), 80, props))).toBe(0)
-  })
-}
+test('no rail beside text for {"isFirstOfReply":false}', async ($, on) => {
+  railSetup(on)
+  expect(await below(await replyAt($, 'a1', onScr(4), 80, { isFirstOfReply: false }))).toBe(0)
+})
+
+test('a summary block gets the rail beside its text', async ($, on) => {
+  railSetup(on)
+  expect(await railBox(await replyAt($, 'a1', onScr(4), 80, { isSummary: true }))).toEqual({ n: 3, top: 1 })
+})
 
 test('outside fullscreen the reply text has no rail', async ($, on) => {
   railSetup(on)
