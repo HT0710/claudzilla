@@ -11,10 +11,10 @@ export function pickName(reply: string): string | undefined {
   return /^\p{L}{3,24}$/u.test(name) ? name : undefined
 }
 
-// Letters only, so a trailing number is always herald's own clash suffix.
+// Digits allowed after the first word: a task number such as goal-3 outweighs telling it from herald's clash suffix.
 export function pickTask(reply: string): string | undefined {
   const title = reply.trim().toLowerCase()
-  return title.length <= 32 && /^\p{L}+(-\p{L}+){1,3}$/u.test(title) ? title : undefined
+  return title.length <= 32 && /^\p{L}+(-[\p{L}\d]+){1,3}$/u.test(title) ? title : undefined
 }
 
 export function isSkip(reply: string): boolean {

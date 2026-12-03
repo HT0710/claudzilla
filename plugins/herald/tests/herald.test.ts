@@ -1300,13 +1300,16 @@ test('isSkip: SKIP alone, in any case', () => {
   expect(isSkip('skip the greeting')).toBe(false)
 })
 
-test('pickTask: 2 to 4 hyphenated words, letters only, at most 32 characters', () => {
+test('pickTask: 2 to 4 hyphenated words, digits only after the first word, at most 32 characters', () => {
   expect(pickTask(' Debug-Flaky-Test\n')).toBe('debug-flaky-test')
   expect(pickTask('learn-basic-spanish')).toBe('learn-basic-spanish')
   expect(pickTask('fix-the-rebase-mess')).toBe('fix-the-rebase-mess')
+  expect(pickTask('check-goal-3-blockers')).toBe('check-goal-3-blockers')
+  expect(pickTask('upgrade-node-20')).toBe('upgrade-node-20')
+  expect(pickTask('3-blockers')).toBeUndefined()
+  expect(pickTask('fix-pr-#359')).toBeUndefined()
   expect(pickTask('debug')).toBeUndefined()
   expect(pickTask('one-two-three-four-five')).toBeUndefined()
-  expect(pickTask('upgrade-node-20')).toBeUndefined()
   expect(pickTask('debug flaky test')).toBeUndefined()
   expect(pickTask('debug--test')).toBeUndefined()
   expect(pickTask(`${'a'.repeat(16)}-${'b'.repeat(16)}`)).toBeUndefined()
@@ -1506,7 +1509,7 @@ test('names "task": a task title, with no start letter', async ($, on) => {
   await until(() => w.settled === 1)
   expect(w.renames).toEqual(['claudzilla-debug-flaky-test'])
   expect(w.prompts[0]).toContain('what its task is')
-  expect(w.prompts[0]).toContain('letters only and at most 32 characters')
+  expect(w.prompts[0]).toContain('letters and digits only and at most 32 characters')
   expect(w.prompts[0]).not.toContain('starts with the letter')
 })
 
