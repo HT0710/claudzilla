@@ -40,8 +40,10 @@ export const NAMES: readonly string[] = [
 ]
 
 // taken holds lowercase full names.
-export function freeName(tag: string, taken: ReadonlySet<string>): string | undefined {
-  const name = NAMES.find((n) => !taken.has(`${tag}-${n}`))
+export function freeName(tag: string, taken: ReadonlySet<string>, rand = Math.random): string | undefined {
+  // Random, not list order: taken holds live sessions only, so the first free name repeats.
+  const free = NAMES.filter((n) => !taken.has(`${tag}-${n}`))
+  const name = free[Math.floor(rand() * free.length)]
   return name && `${tag}-${name}`
 }
 
