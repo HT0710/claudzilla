@@ -625,6 +625,9 @@ const files = new Set<string>()
 // Paths found missing, by when: a burst of redraws asks once, and a file made later links on a later draw.
 const misses = new Map<string, number>()
 const MISS_MS = 5_000
+// A card in `unsure` reads the transcript again this often, for up to 2 s; a preview's row never appears.
+const RESCAN_MS = 100
+const RESCANS = 20
 // Each chunk's links by text, so a redraw asks the engine nothing; a chunk with a missed span drops out after MISS_MS to ask again.
 const linksOf = new Map<string, Map<string, Link>>()
 // Repo root, else the start cwd: relative spans fall back to it once a `cd` moved the session cwd.
@@ -725,6 +728,8 @@ export const register: Register = on => {
   // Rows drawn as previews of a queued prompt, with the last row then: a turn aborted before any reply hands the prompt
   // to the next turn, whose chat row draws before the abort and the next step reach folio. Only the transcript holds it.
   const unsure = new Map<string, { text: string; at: number; last: string | undefined }>()
+  // Cards in `unsure` that already started looking for their transcript row on a timer.
+  const rescans = new Set<string>()
   let running = false
   // A prompt sent while idle starts its own turn, whose first step can land before its row draws.
   let idle: string | undefined
@@ -748,7 +753,7 @@ export const register: Register = on => {
     // A /clear or resume goes on under a new session id, which needs its own cols file.
     wroteColumns = 0
     transcriptPath = ''
-    for (const rows of [runs, done, placed, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queued, delivered, unsure, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf]) rows.clear()
+    for (const rows of [runs, done, placed, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queued, delivered, unsure, rescans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf]) rows.clear()
     running = false
     idle = undefined
     redrawAll = () => {}
@@ -1547,10 +1552,13 @@ export const register: Register = on => {
       if (ms === undefined || scan.last === key) {
         const s = scan
         const read: ReadText = (f, offset, length) => $.fs.read(f, { offset, length }) as Promise<string>
-        void sentAt(read, path, s, id).then(v => {
+        const look = (tries: number) => void sentAt(read, path, s, id).then(v => {
           if (v !== undefined) confirm(id)
           if ((ms === undefined && v !== undefined) || promptHeight(id, columns) !== height) $.ui.invalidate('ui.render')
+          // The engine can write the row a moment after the card draws, and the next redraw may come only after a tool row took the join.
+          if (v === undefined && tries > 0 && unsure.has(id)) void $.clock.after(RESCAN_MS, () => look(tries - 1))
         }, () => {})
+        look(rescans.has(id) ? 0 : (rescans.add(id), RESCANS))
       }
     }
     const tag = sent && time ? `${sent} · ${time}` : sent ?? time
