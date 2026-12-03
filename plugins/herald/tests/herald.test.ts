@@ -1357,7 +1357,9 @@ function naming(on: On, opts: { replies?: string[]; files?: Record<string, strin
     await opts.holdRename
     out.settled++
     if (opts.rejectRename) throw new Error('rename refused')
-    if (e.command === 'rename') files['/cfg/sessions/s1.json'] = JSON.stringify({ sessionId: 's1', name: e.args, nameSource: 'user' })
+    if (e.command === 'rename') files['/cfg/sessions/s1.json'] = JSON.stringify({ sessionId: w.seen.id, name: e.args, nameSource: 'user' })
+    // /clear keeps the process and its name, under a new session id.
+    if (e.command === 'clear') files['/cfg/sessions/s1.json'] = JSON.stringify({ ...JSON.parse(files['/cfg/sessions/s1.json']), sessionId: (w.seen.id = 's2') })
     return { value: {} } as any
   })
   const trace = (): any[] => (written.get('/cfg/claudzilla-trace/s1.herald.jsonl') ?? '').trim().split('\n').filter(Boolean).map(l => JSON.parse(l))
@@ -1641,6 +1643,57 @@ test("herald's own rename goes out with herald's plugin origin", async ($, on) =
 })
 
 const typed = { command: 'rename', args: 'keepme', origin: { kind: 'composer' as const }, presentation: { isFullscreen: false, columns: 80 } }
+const clear = (origin: object) => ({ command: 'clear', args: '', origin, presentation: { isFullscreen: false, columns: 80 } })
+
+test("after a typed /clear, herald's old name is replaced", async ($, on) => {
+  const w = naming(on, { replies: ['Juliet', 'Murphy'] })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.settled === 1)
+  await $.command.run(clear({ kind: 'composer' }))
+  await done($)
+  await until(() => w.settled === 3)
+  expect(w.renames).toEqual(['claudzilla-juliet', '', 'claudzilla-murphy'])
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.prompts.length).toBe(2)
+})
+
+test("a person's /rename to herald's own name keeps it after /clear", async ($, on) => {
+  const w = naming(on, { replies: ['Juliet', 'Murphy'] })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.settled === 1)
+  await $.command.run({ ...typed, args: 'claudzilla-juliet' })
+  await $.command.run(clear({ kind: 'composer' }))
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.prompts.length).toBe(1)
+})
+
+test("after a plugin's /clear (handoff), herald's old name is replaced", async ($, on) => {
+  const w = naming(on, { replies: ['Juliet', 'Murphy'] })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.settled === 1)
+  await $.command.run(clear({ kind: 'plugin', name: 'primer' }))
+  await done($)
+  await until(() => w.settled === 3)
+  expect(w.renames).toEqual(['claudzilla-juliet', '', 'claudzilla-murphy'])
+})
+
+test("after a person's /rename and a /clear, the person's name stays", async ($, on) => {
+  const w = naming(on, { replies: ['Juliet', 'Murphy'] })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.settled === 1)
+  await $.command.run(typed)
+  await $.command.run(clear({ kind: 'composer' }))
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.prompts.length).toBe(1)
+  expect(w.renames).toEqual(['claudzilla-juliet', 'keepme', ''])
+})
 
 test("a typed /rename during an attempt: herald's queued rename does not run", async ($, on) => {
   let release = () => {}
