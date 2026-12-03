@@ -2,6 +2,7 @@ import type { EngineInterface, Register, SessionRateLimit } from 'claude-code'
 
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
+import { freeName, isSkip, pickName, projectTag } from './names'
 
 const t = tracer('herald')
 
@@ -397,18 +398,31 @@ async function watchWaiting($: EngineInterface): Promise<void> {
 // What announce needs from the module: the session's mode and config, and the found names.
 type WaitCtx = { interactive: boolean; cfg: Promise<Config>; names: Map<string, string> }
 
-async function nameOf($: EngineInterface, names: Map<string, string>, dir: string, id: string): Promise<string | undefined> {
-  if (names.has(id)) return names.get(id)
+// Every parsed sessions/*.json; unreadable or half-written files are skipped.
+async function sessionFiles($: EngineInterface, dir: string): Promise<any[]> {
+  const out: any[] = []
   for (const f of await $.fs.list(`${dir}/sessions`).catch(() => [])) {
     if (!f.name.endsWith('.json')) continue
     const s: any = await $.fs.read(`${dir}/sessions/${f.name}`).then(text => JSON.parse(text)).catch(() => undefined)
-    if (s?.sessionId === id && typeof s.name === 'string') {
-      names.set(id, s.name)
-      return s.name
-    }
+    if (s && typeof s === 'object') out.push(s)
   }
-  return undefined
+  return out
 }
+
+async function nameOf($: EngineInterface, names: Map<string, string>, dir: string, id: string): Promise<string | undefined> {
+  if (names.has(id)) return names.get(id)
+  const s = (await sessionFiles($, dir)).find(f => f.sessionId === id && typeof f.name === 'string')
+  if (s) names.set(id, s.name)
+  return s?.name
+}
+
+type Naming = { skips: number; pending: boolean; stopped: boolean; byHand: boolean }
+type NameCtx = { cfg: Promise<Config>; names: Map<string, string>; stateOf: (id: string) => Naming }
+
+// A random start letter breaks Haiku's habit of giving the same topic the same name, which would clash.
+const LETTERS = 'bcdfghjklmnprstw'
+const namePrompt = (talk: string, tag: string, taken: string[] = []) =>
+  `Give this session a short, catchy one-word nickname that starts with the letter ${LETTERS[Math.floor(Math.random() * LETTERS.length)]}, whose sound or meaning nods to its topic. A made-up word is fine. Reply with the name only. Reply SKIP only when there is no topic yet, such as a bare greeting; any real question or task has a topic.${taken.length ? ` Already used, pick another: ${taken.join(', ')}.` : ''}\nProject: ${tag}\n\n${talk}`
 
 // Appends one line to the shared file every session tails; $.fs.write would replace the whole file.
 async function announce($: EngineInterface, c: WaitCtx, kind: Wait['kind'], detail: string): Promise<void> {
@@ -429,12 +443,95 @@ async function announce($: EngineInterface, c: WaitCtx, kind: Wait['kind'], deta
   if (r.exitCode !== 0) throw new Error(`append exited ${r.exitCode}: ${r.stderr.trim()}`)
 }
 
+// At most one naming attempt at a time per session; the model call and the rename run detached from the turn.
+async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
+  const { cfg, names } = c
+  const id = await $.session.id()
+  const st = c.stateOf(id)
+  if (st.pending || st.stopped || st.byHand) return
+  st.pending = true
+  try {
+    const { dir } = await cfg
+    // Read fresh each time: only a derived name is herald's to replace, and a rename by anyone changes it.
+    const own = (await sessionFiles($, dir)).find(f => f.sessionId === id && typeof f.name === 'string')
+    if (own?.nameSource !== 'derived') {
+      if (own) st.stopped = true
+      return
+    }
+    const msgs = await $.session.messages().catch(() => undefined)
+    if (!msgs) return
+    const talk = msgs.filter(m => m.text).map(m => `${m.role}: ${m.text}`).join('\n').slice(0, 2000)
+    if (!talk) return
+    const tag = projectTag(await $.session.root())
+    if (!tag) return
+    let callWhy: string | undefined
+    const ask = async (taken: string[] = []): Promise<string | undefined> => {
+      callWhy = undefined
+      const r = await $.model.complete({ model: 'haiku', prompt: namePrompt(talk, tag, taken), effort: 'low', maxTokens: 32, timeoutMs: 15_000 }).catch(() => undefined)
+      if (!r) callWhy = 'call:threw'
+      else if (!r.isAnswered) callWhy = `call:${r.reason}`
+      return r?.isAnswered ? r.text : undefined
+    }
+    const rejected = (r: string | undefined) => callWhy ?? (r !== undefined && isSkip(r) ? 'skips' : `reply:${r?.trim().length}`)
+    let why = ''
+    const takenSet = async () => new Set((await sessionFiles($, dir)).map(f => (typeof f.name === 'string' ? f.name.toLowerCase() : '')).filter(Boolean))
+    let source: 'haiku' | 'fallback' = 'haiku'
+    let full: string | undefined
+    // A greeting has no topic yet: skip the model rather than trust it to answer SKIP.
+    const short = msgs.filter(m => m.role === 'user' && m.text).map(m => m.text).join(' ').split(/\s+/).filter(Boolean).length < 3
+    const reply = short ? 'SKIP' : await ask()
+    if (reply !== undefined && isSkip(reply) && ++st.skips < 3) {
+      t.event('name.skip', { reason: short ? 'short' : 'unclear', skips: st.skips })
+      return
+    }
+    const first = reply !== undefined && !isSkip(reply) ? pickName(reply) : undefined
+    let taken = await takenSet()
+    if (first && !taken.has(`${tag}-${first}`)) full = `${tag}-${first}`
+    else if (!first && (reply === undefined || isSkip(reply))) why = rejected(reply)
+    // A clash or a reply that is not one word gets one more ask, with a new start letter.
+    else {
+      const again = await ask([...taken].filter(n => n.startsWith(`${tag}-`)))
+      taken = await takenSet()
+      const second = again !== undefined && !isSkip(again) ? pickName(again) : undefined
+      if (second && !taken.has(`${tag}-${second}`)) full = `${tag}-${second}`
+      else why = second ? 'clash' : rejected(again)
+    }
+    if (!full) {
+      source = 'fallback'
+      full = freeName(tag, taken)
+    }
+    if (!full) {
+      st.stopped = true
+      t.event('name.skip', { reason: 'no free name' })
+      return
+    }
+    t.event('name.pick', source === 'fallback' ? { source, why, chars: talk.length } : { source, chars: talk.length })
+    if (st.byHand) return
+    try {
+      await $.command.run({ command: 'rename', args: full })
+    } catch (err) {
+      st.stopped = true
+      t.error('name.rename.failed', err)
+      return
+    }
+    if (!st.byHand) names.set(id, full)
+  } finally {
+    st.pending = false
+  }
+}
+
 export const register: Register = on => {
   let note: string | undefined
   let interactive = false
   let cfg: Promise<Config> = Promise.resolve({ dir: '', base: 0, cold: 0, toasts: toastTimes([]) })
   // Session id to the name in its sessions file; found names only, so a file written later is still found.
   const names = new Map<string, string>()
+  const naming = new Map<string, Naming>()
+  const stateOf = (id: string): Naming => {
+    let st = naming.get(id)
+    if (!st) naming.set(id, (st = { skips: 0, pending: false, stopped: false, byHand: false }))
+    return st
+  }
   const wrote = (err: unknown) => t.error('waiting.write.failed', err)
   const ctx = (): WaitCtx => ({ interactive, cfg, names })
   // Module memory, not $.store: the store is shared by every open session, and context is this session's own.
@@ -465,7 +562,19 @@ export const register: Register = on => {
         .catch(() => [])
         .then(agents => agents.some(a => !a.spawnedBy && !a.parentId && ['pending', 'running', 'waiting'].includes(a.status)) || announce($, ctx(), 'done', ''))
         .catch(wrote)
+    if (e.reason === 'answer' && !e.agentId && interactive) void nameSession($, { cfg, names, stateOf }).catch(err => t.error('name.failed', err))
     return next(e)
+  })
+
+  // A rename from anyone but herald is the person's and stays. A plugin's own call skips its own hooks, so nameSession checks byHand itself.
+  on('command.run', { command: 'rename' }, async ($, e, next) => {
+    if (e.origin.kind === 'plugin' && e.origin.name === 'herald') return next(e)
+    const id = await $.session.id()
+    stateOf(id).byHand = true
+    t.event('name.hand', { origin: e.origin.kind })
+    const r = await next(e)
+    names.delete(id)
+    return r
   })
 
   // A subagent's prompt blocks on the user too. AskUserQuestion is written by its tool call.
