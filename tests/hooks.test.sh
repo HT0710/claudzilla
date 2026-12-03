@@ -184,6 +184,12 @@ check "baton: never both" has "$out" 'never both'
 check "baton: Compact line kept" has "$out" '**Compact — optional:**'
 : > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"done\\n**Next:** run `/claudzilla handoff go`"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
 check "baton: marker, handoff Next" silent cn "$TX"
+: > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"done\\n**Next:** paste the brief, then run `/claudzilla handoff go`"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
+check "baton: marker, step before run on the Next line" silent cn "$TX"
+: > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"done\\n**Next:** no `/claudzilla handoff` needed"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
+check "baton: marker ignores a handoff span with no ask" has "$(cn "$TX")" '**Compact — optional:**'
+: > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"done\\n**Next:** say \"go\" and I'"'"'ll fix 1A; or run `/claudzilla handoff x`"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
+check "baton: marker ignores a handoff span after a say offer" has "$(cn "$TX")" '**Compact — optional:**'
 : > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"| same job, fresh session after /claudzilla handoff | x |"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
 check "baton: marker, row cell" silent cn "$TX"
 : > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"|  **same job, fresh session after /claudzilla handoff**  | x |"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000

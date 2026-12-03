@@ -227,7 +227,7 @@ export function compactCommand(answer: string): string | null {
   return found
 }
 
-// The one code span on a `**Next:** run` line that starts `/claudzilla handoff`, outside fences; a quoted Next has none.
+// The code span on a `**Next:**` line that starts `/claudzilla handoff`, outside fences; a quoted Next has none. Tolerates text before the span, though the rule asks for none; a say offer there keeps its word.
 export function handoffSpan(answer: string): string | null {
   let fence = ''
   let found: string | null = null
@@ -237,7 +237,7 @@ export function handoffSpan(answer: string): string | null {
       fence = fence ? '' : mark
       continue
     }
-    if (!fence) found = line.match(/^\s*(\*\*)?Next:\1 run `(\/claudzilla handoff [^`\s][^`]*)`/)?.[2] ?? found
+    if (!fence) found = line.match(/^\s*(\*\*)?Next:\1(?![^`]*\bsay\b).*?`(\/claudzilla handoff [^`\s][^`]*)`/)?.[2] ?? found
   }
   return found
 }
