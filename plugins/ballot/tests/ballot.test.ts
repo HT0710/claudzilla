@@ -1,6 +1,6 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
-import { compactCommand, handoffSpan, parse } from '../hooks/register'
+import { BTW_WAIT_MS, compactCommand, handoffSpan, parse } from '../hooks/register'
 
 const BAND = {
   component: 'AbovePrompt' as const,
@@ -360,6 +360,24 @@ test('a Next or Picks saying more than the bare pick is the suggestion, over the
   await $.turn.complete(done(`${b.replace('**Recommend: B**', '')}\n\n**Next:** say go and I'll run brainstorming.`))
   await $.turn.complete(done(`${b.replace('**Recommend: B**', '**Recommend: A**')}\n\n**Picks:** B`))
   expect(shown).toEqual(['run brainstorming', 'B: brainstorm it', 'B, fixes 1–3', 'B: retry', 'run brainstorming', 'B: retry'])
+})
+
+test('/btw puts the suggestion back once its side answer closes; another command, or a prompt sent first, does not', async ($, on) => {
+  const shown: string[] = []
+  const clock = mock.clock(on, { now: 0 })
+  engine(on)
+  on('prompt.suggest', (_: any, e: any) => { shown.push(e.text); return { isShown: true } })
+  on('prompt.submit', (_: any, e: any) => ({ text: e.text }) as any)
+  on('command.run', () => ({ text: '' }))
+  const typed = { args: 'what is 2+2', origin: { kind: 'composer' as const }, presentation: { isFullscreen: false, columns: 80 } }
+  await $.turn.complete(done(PICKS))
+  await $.command.run({ ...typed, command: 'btw' })
+  await $.command.run({ ...typed, command: 'model' })
+  await clock.advance(BTW_WAIT_MS)
+  await $.command.run({ ...typed, command: 'btw' })
+  await $.prompt.submit({ text: 'hi', wait: false, origin: { kind: 'composer' } })
+  await clock.advance(BTW_WAIT_MS)
+  expect(shown).toEqual(['1B, 2A, then run executing-plans', '1B, 2A, then run executing-plans'])
 })
 
 test('rows with none picked: no suggestion, as the card has no go row', async ($, on) => {
