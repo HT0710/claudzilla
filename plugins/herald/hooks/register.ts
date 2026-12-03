@@ -418,7 +418,7 @@ async function nameOf($: EngineInterface, names: Map<string, string>, dir: strin
 }
 
 type Naming = { skips: number; pending: boolean; stopped: boolean; byHand: boolean }
-type NameCtx = { cfg: Promise<Config>; names: Map<string, string>; stateOf: (id: string) => Naming }
+type NameCtx = { cfg: Promise<Config>; names: Map<string, string>; given: Map<string, string>; stateOf: (id: string) => Naming }
 
 // A random start letter breaks Haiku's habit of giving the same topic the same name, which would clash.
 const LETTERS = 'bcdfghjklmnprstw'
@@ -447,7 +447,7 @@ async function announce($: EngineInterface, c: WaitCtx, kind: Wait['kind'], deta
 
 // At most one naming attempt at a time per session; the model call and the rename run detached from the turn.
 async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
-  const { cfg, names } = c
+  const { cfg, names, given } = c
   const id = await $.session.id()
   const st = c.stateOf(id)
   if (st.pending || st.stopped || st.byHand) return
@@ -457,7 +457,9 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
     const pick = task ? pickTask : pickName
     // Read fresh each time: only a derived name is herald's to replace, and a rename by anyone changes it.
     const own = (await sessionFiles($, dir)).find(f => f.sessionId === id && typeof f.name === 'string')
-    if (own?.nameSource !== 'derived') {
+    // A /rename marks herald's own name as the user's; under a new id (/clear, handoff) it is still herald's to replace.
+    const ours = typeof own?.name === 'string' && given.has(own.name) && given.get(own.name) !== id
+    if (own?.nameSource !== 'derived' && !ours) {
       if (own) st.stopped = true
       return
     }
@@ -520,7 +522,10 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
       t.error('name.rename.failed', err)
       return
     }
-    if (!st.byHand) names.set(id, full)
+    if (!st.byHand) {
+      names.set(id, full)
+      given.set(full, id)
+    }
   } finally {
     st.pending = false
   }
@@ -532,6 +537,8 @@ export const register: Register = on => {
   let cfg: Promise<Config> = Promise.resolve({ dir: '', base: 0, cold: 0, toasts: toastTimes([]), task: false })
   // Session id to the name in its sessions file; found names only, so a file written later is still found.
   const names = new Map<string, string>()
+  // Name herald gave to the session id it gave it under. Module memory lasts across /clear but not /reload-plugins, after which herald keeps the name.
+  const given = new Map<string, string>()
   const naming = new Map<string, Naming>()
   const stateOf = (id: string): Naming => {
     let st = naming.get(id)
@@ -568,7 +575,7 @@ export const register: Register = on => {
         .catch(() => [])
         .then(agents => agents.some(a => !a.spawnedBy && !a.parentId && ['pending', 'running', 'waiting'].includes(a.status)) || announce($, ctx(), 'done', ''))
         .catch(wrote)
-    if (e.reason === 'answer' && !e.agentId && interactive) void nameSession($, { cfg, names, stateOf }).catch(err => t.error('name.failed', err))
+    if (e.reason === 'answer' && !e.agentId && interactive) void nameSession($, { cfg, names, given, stateOf }).catch(err => t.error('name.failed', err))
     return next(e)
   })
 
@@ -577,6 +584,8 @@ export const register: Register = on => {
     if (e.origin.kind === 'plugin' && e.origin.name === 'herald') return next(e)
     const id = await $.session.id()
     stateOf(id).byHand = true
+    // The person may /rename to herald's own name to keep it.
+    if (typeof e.args === 'string') given.delete(e.args.trim())
     t.event('name.hand', { origin: e.origin.kind })
     const r = await next(e)
     names.delete(id)
