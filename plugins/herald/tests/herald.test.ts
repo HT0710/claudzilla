@@ -1336,7 +1336,8 @@ test('freeName: a random fallback name not taken, none when all are', () => {
 // Naming: waitSession plus the model, the rename command and the transcript.
 const SESS_DERIVED = { '/cfg/sessions/s1.json': '{"sessionId":"s1","name":"claudzilla-b8","nameSource":"derived"}' }
 function naming(on: On, opts: { replies?: string[]; files?: Record<string, string>; probe?: string; root?: string; messages?: any[]; hold?: Promise<unknown>; rejectRename?: boolean; store?: Record<string, unknown> } = {}) {
-  const files = { ...(opts.files ?? SESS_DERIVED) }
+  // Nicknames unless a test sets its own names: most naming tests predate the task default.
+  const files: Record<string, string> = { '/cfg/claudzilla.json': '{"herald":{"names":"nickname"}}', ...(opts.files ?? SESS_DERIVED) }
   const store = new Map(Object.entries(opts.store ?? {}))
   on('store.get', (_, e: any) => ({ value: store.get(e.key) }) as any)
   on('store.set', (_, e: any) => (store.set(e.key, e.value), { value: undefined }) as any)
@@ -1699,13 +1700,34 @@ test('names "task": no usable title takes the first-name fallback', async ($, on
   expect(w.renames.map(r => NAMES.includes(r.replace('claudzilla-', '')))).toEqual([true])
 })
 
-test('a bad names value keeps nicknames', async ($, on) => {
-  const w = naming(on, { replies: ['Juliet'], files: { ...SESS_DERIVED, '/cfg/claudzilla.json': '{"herald":{"names":"title"}}' } })
+test('no names key: a task title', async ($, on) => {
+  const w = naming(on, { replies: ['debug-flaky-test'], files: { ...SESS_DERIVED, '/cfg/claudzilla.json': '{}' } })
   await $.session.start(start)
   await done($)
   await named($, w)
-  expect(w.renames).toEqual(['claudzilla-juliet'])
-  expect(w.prompts[0]).toContain('starts with the letter')
+  expect(w.renames).toEqual(['claudzilla-debug-flaky-test'])
+})
+
+test('a bad names value keeps the task default', async ($, on) => {
+  const w = naming(on, { replies: ['debug-flaky-test'], files: { ...SESS_DERIVED, '/cfg/claudzilla.json': '{"herald":{"names":"title"}}' } })
+  await $.session.start(start)
+  await done($)
+  await named($, w)
+  expect(w.renames).toEqual(['claudzilla-debug-flaky-test'])
+  expect(w.prompts[0]).toContain('what its task is')
+})
+
+test('names "off": no pick, no rule row, no rename', async ($, on) => {
+  const w = naming(on, { replies: ['debug-flaky-test'], files: { ...SESS_DERIVED, '/cfg/claudzilla.json': '{"herald":{"names":"off"}}' } })
+  await $.session.start(start)
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  await send($, w)
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.prompts).toEqual([])
+  expect(w.placed).toEqual([])
+  expect(w.renames).toEqual([])
 })
 
 test('every fallback name taken: the default name stays, and naming stops', async ($, on) => {

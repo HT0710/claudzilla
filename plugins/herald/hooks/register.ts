@@ -190,13 +190,13 @@ export function toastTimes(heralds: unknown[]): Toasts {
 async function config($: EngineInterface, cwd: string): Promise<Config> {
   const dir = (await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)) || `${(await $.env.get('HOME').catch(() => undefined)) ?? ''}/.claude`
   const top = await $.process.run(['git', '-C', cwd, 'rev-parse', '--show-toplevel']).then(r => (r.exitCode === 0 ? r.stdout.trim() : ''), () => '')
-  const cfg: Config = { dir, base: DEFAULT_BASE, cold: DEFAULT_COLD, toasts: toastTimes([]), task: false }
+  const cfg: Config = { dir, base: DEFAULT_BASE, cold: DEFAULT_COLD, toasts: toastTimes([]), names: 'task' }
   const heralds: unknown[] = []
   for (const f of [`${dir}/claudzilla.json`, ...(top ? [`${top}/.claude/claudzilla.json`, `${top}/.claude/claudzilla.local.json`] : [])]) {
     const json: any = await $.fs.read(f).then(text => JSON.parse(text)).catch(() => undefined)
     const rg = json?.rulesGuard
     heralds.push(json?.herald)
-    if (json?.herald?.names === 'nickname' || json?.herald?.names === 'task') cfg.task = json.herald.names === 'task'
+    if (['nickname', 'task', 'off'].includes(json?.herald?.names)) cfg.names = json.herald.names
     if (Number.isInteger(rg?.compactNudge) && rg.compactNudge >= 0) cfg.base = rg.compactNudge
     if (typeof rg?.coldCompact === 'number' && rg.coldCompact >= 0) cfg.cold = rg.coldCompact
   }
@@ -212,7 +212,7 @@ export const AUTO_MS = HOUR - 5 * 60_000
 const DEFAULT_COLD = 2
 const FILL = '/claudzilla compact'
 export const HANDOFF = '/claudzilla handoff'
-type Config = { dir: string; base: number; cold: number; toasts: Toasts; task: boolean }
+type Config = { dir: string; base: number; cold: number; toasts: Toasts; names: 'nickname' | 'task' | 'off' }
 
 // The TTL the newest main-chat cache write chose, as hud.pl reads it; a pure cache read keeps it.
 export function ttlOf(tail: string): number | undefined {
@@ -501,7 +501,9 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
   if (st.pending || st.stopped || st.byHand) return
   st.pending = true
   try {
-    const { dir, task } = await cfg
+    const { dir, names } = await cfg
+    if (names === 'off') return
+    const task = names === 'task'
     const title = await waitingTitle($, st, id, c.turns(), dir)
     // A turn with no prompt since the pick, such as an agent's report: the name waits on.
     if (title && st.at === c.turns()) return
@@ -587,7 +589,7 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
 export const register: Register = on => {
   let note: string | undefined
   let interactive = false
-  let cfg: Promise<Config> = Promise.resolve({ dir: '', base: 0, cold: 0, toasts: toastTimes([]), task: false })
+  let cfg: Promise<Config> = Promise.resolve({ dir: '', base: 0, cold: 0, toasts: toastTimes([]), names: 'task' })
   // Session id to the name in its sessions file; found names only, so a file written later is still found.
   const names = new Map<string, string>()
   // Name herald gave to the session id it gave it under. Module memory lasts across /clear but not /reload-plugins, after which herald keeps the name.
