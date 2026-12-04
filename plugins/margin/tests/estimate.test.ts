@@ -1,0 +1,48 @@
+import { expect, test } from 'claude-code/testing'
+import { ESTIMATE_SCHEMA, barColours, bursarOn, figureColour, keepEstimate, keepSpend, meterEstimate, meterPieces, readEstimate, readSpend } from '../hooks/meters'
+import { DEFAULTS } from '../hooks/palette'
+
+const C = { label: DEFAULTS.shared.label, note: DEFAULTS.hud.note, track: DEFAULTS.hud.track, border: 'promptBorder', rampLow: DEFAULTS.hud.rampLow, rampHigh: DEFAULTS.hud.rampHigh, rampHot: DEFAULTS.hud.rampHot, fix: DEFAULTS.margin.types.fix }
+test('readEstimate keeps usd and min above zero, drops the rest', () => {
+  expect(readEstimate({ usd: 2.5, min: 12 })).toEqual({ usd: 2.5, min: 12 })
+  for (const bad of [{ usd: 0, min: 12 }, { usd: -1, min: 12 }, { usd: NaN, min: 12 }, { usd: '2', min: 12 }, { usd: 2.5 }]) expect(readEstimate(bad)).toBeUndefined()
+})
+test('ESTIMATE_SCHEMA requires usd and min', () => expect(ESTIMATE_SCHEMA.required).toEqual(['usd', 'min']))
+test('keepEstimate: newer valid replaces, missing keeps within the turn, new turn drops', () => {
+  const old = { usd: 2.5, min: 12 }
+  expect([keepEstimate({ usd: 4, min: 9 }, old, true), keepEstimate(undefined, old, true), keepEstimate(undefined, old, false)]).toEqual([{ usd: 4, min: 9 }, old, undefined])
+})
+test('readSpend reads the total line; keepSpend keeps spend on a missing total', () => {
+  expect([readSpend('main $0.10\ntotal list $6.10'), readSpend('total list n/a'), readSpend('no total')]).toEqual([6.1, null, undefined])
+  expect([keepSpend(undefined, { turn: 3, usd: 1.2 }, 3), keepSpend(null, { turn: 3, usd: 1.2 }, 3), keepSpend(undefined, { turn: 2, usd: 1.2 }, 3)]).toEqual([1.2, null, null])
+})
+test('bursarOn reads experimental.bursar only when true', () => {
+  expect([bursarOn({ experimental: { bursar: true } }), bursarOn({ experimental: { bursar: false } }), bursarOn({})]).toEqual([true, false, false])
+})
+test('meterEstimate: estimate with Bursar off draws no meters', () => expect(meterEstimate({ estimate: { usd: 2.5, min: 12 } }, false)).toBeUndefined())
+test('meterEstimate: Bursar on draws; waiting with no agents draws nothing', () => {
+  expect([meterEstimate({ estimate: { usd: 2.5, min: 12 } }, true), meterEstimate({ estimate: { usd: 2.5, min: 12 }, waiting: true }, true)]).toEqual([{ usd: 2.5, min: 12 }, undefined])
+})
+test('barColours 0.6x lights 8 of 14 cells, none fix', () => {
+  const c = barColours(0.6, 14, C)
+  expect([c.slice(8).every(x => x === C.track), c.slice(0, 8).includes(C.fix)]).toEqual([true, false])
+})
+test('barColours 1x last cell is rampHot', () => expect(barColours(1, 14, C)[13]).toBe(C.rampHot))
+test('barColours 1.5x last cell is neither rampHot nor fix', () => expect([C.rampHot, C.fix].includes(barColours(1.5, 14, C)[13])).toBe(false))
+test('barColours 2x last cell differs from first', () => expect(barColours(2, 14, C)[13] !== barColours(2, 14, C)[0]).toBe(true))
+test('barColours 3x every cell fix; 40x gives 14 hex cells', () => {
+  expect([barColours(3, 14, C).every(x => x === C.fix), barColours(40, 14, C).every(x => /^#[0-9a-f]{6}$/i.test(x))]).toEqual([true, true])
+})
+test('figureColour clamps at 40 percent of the ramp', () => expect(figureColour(0.1, C)).toBe(figureColour(0.2, C)))
+test('meterPieces at 80 cols: two halves, cost left, time right, centre mark', () => {
+  const s = meterPieces(80, { spent: 0.4, est: 2.5 }, { spent: 2, est: 12 }, C).map(p => p.text).join('')
+  expect([s.length, s.startsWith('cost'), s.endsWith('2 / 12m'), s.includes(' ╎ ')]).toEqual([80, true, true, true])
+})
+test('meterPieces unpriced: cost — with no bar, time drawn', () => {
+  const s = meterPieces(80, { spent: null, est: 2.5 }, { spent: 2, est: 12 }, C).map(p => p.text).join('')
+  expect([s.includes('cost —'), s.includes('time')]).toEqual([true, true])
+})
+test('meterPieces at 40 cols: time half dropped, cost keeps its bar', () => {
+  const s = meterPieces(40, { spent: 0.4, est: 2.5 }, { spent: 2, est: 12 }, C).map(p => p.text).join('')
+  expect([s.includes('time'), s.length <= 40, s.includes('▰')]).toEqual([false, true, true])
+})
