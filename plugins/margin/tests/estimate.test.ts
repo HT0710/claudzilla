@@ -55,10 +55,10 @@ test('footer: working with a finish time reads done ~14:32', () => {
   const p = footerParts({ ...base, now: T + 1000, due: { at: T + 12 * 60000, label: '14:32' } }, 0, T + 1000, 80)
   expect([p.mid?.lead, p.mid?.counter]).toEqual(['done', '~14:32'])
 })
-test('footer: past the finish time reads due and 2m over', () => {
+test('footer: past the finish time reads due and 3m over', () => {
   const now = T + 14 * 60000 + 30000
   const p = footerParts({ ...base, now, due: { at: T + 12 * 60000, label: '14:32' } }, 0, now, 80)
-  expect([p.mid?.lead, p.mid?.counter, p.mid?.over]).toEqual(['due', '14:32,', '2m over'])
+  expect([p.mid?.lead, p.mid?.counter, p.mid?.over]).toEqual(['due', '14:32,', '3m over'])
 })
 test('footer: ended keeps for and at', () => {
   const p = footerParts({ ...base, now: T + 600000, at: T + 540000, end: '14:29' }, 0, T + 600000, 80)
@@ -71,4 +71,9 @@ test('footer: 31 cols with a finish time drops the step count, keeps the centre'
 test('footer: 31 cols without a finish time keeps the step count', () => {
   const p = footerParts({ ...base, since: T - 9 * 60000 }, 0, T, 31)
   expect([!!p.mid, p.showRight]).toEqual([true, true])
+})
+test('meterPieces rounds the time estimate: 7.3333 reads 7.3m, 12.4 reads 12m', () => {
+  const text = (min: number) => meterPieces(80, { spent: 0.4, est: 2.5 }, { spent: 2, est: min }, C).map(p => p.text).join('')
+  expect(text(7.3333)).toContain('/ 7.3m')
+  expect(text(12.4)).toContain('/ 12m')
 })

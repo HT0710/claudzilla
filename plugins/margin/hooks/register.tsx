@@ -6,7 +6,7 @@ import { parseCommitView, parsePrView, parsePrs, printable } from './git-data'
 import { EMPTY_INTENT, EMPTY_OVERVIEW, EMPTY_USED, ICON, PAD, WHEEL_HOLD, applyPalette, basicGlyphs, configDir, readBursar, clock, dim, drawnZones, fadeTree, fit, hoverOf, keepZones, modalOpen, readersOf, setZones } from './kit'
 import type { Prompt, Readers, TabCtx, TabDraw, UseEntry, UseKind, Used, Zone } from './kit'
 import { capped } from './modal'
-import { ESTIMATE_SCHEMA, bursarOn, keepEstimate, keepSpend, readEstimate, readSpend } from './meters'
+import { ESTIMATE_SCHEMA, keepEstimate, keepSpend, readEstimate, readSpend } from './meters'
 import { readPalette } from './palette'
 import { markEdited } from './explorer-recent'
 import { blankOnce, changedOnDisk, checkOpenFile, draw as drawFile, closeEmptyField, closeOnEscape, resetSeeds, explorerPost, escapeSent, fieldOpen, fieldTakesEscape, fieldText, menuPinned, paneBase, showPlace, stepName, stepRecent, unpinMenu } from './tab-file'
@@ -1348,7 +1348,9 @@ export const register: Register = (on, options) => {
       const at = await $.clock.now()
       // No report this turn: done if answered; stopped brings last turn's report and USED back, or shows nothing.
       let stopped = false
+      let estimated = false
       await update($, intent, now => {
+        estimated = !!readEstimate(now.estimate)
         stopped = !!now.waiting && !close && !!now.wants
         return now.waiting
           ? close
@@ -1360,7 +1362,7 @@ export const register: Register = (on, options) => {
             ? { ...now, ended: true, at, steps: close ? now.steps.map(step => ({ ...step, status: 'completed' as const })) : now.steps }
             : now
       })
-      await refreshSpend($)
+      if (estimated) await refreshSpend($)
       if (stopped) await update($, used, now => (Object.keys(now.kinds).length || !now.last ? now : { ...now, kinds: now.last }))
     }
 

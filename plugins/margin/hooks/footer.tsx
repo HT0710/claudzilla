@@ -28,7 +28,7 @@ export const footerParts = (p: FooterProps, tick: number, now: number, columns: 
   const rightLen = p.right.reduce((n, x) => n + x.text.length, 0)
   const end = p.at ?? now
   const live = p.due && (p.state === 'working' || p.state === 'planning')
-  const late = live && now > p.due!.at ? `${Math.floor((now - p.due!.at) / 60000)}m over` : undefined
+  const late = live && now > p.due!.at ? `${Math.ceil((now - p.due!.at) / 60000)}m over` : undefined
   const counter = live ? (late ? `${p.due!.label},` : `~${p.due!.label}`) : p.since > 0 && p.since <= end ? duration(end - p.since) : undefined
   const lead = live ? (late ? 'due' : 'done') : s.lead
   const clock = !live && p.at !== undefined && p.end ? p.end : undefined
