@@ -2,7 +2,7 @@ import type { ClientModule } from 'claude-code'
 
 type Piece = { text: string; color?: string; dimColor?: boolean }
 export type FooterState = 'working' | 'planning' | 'waiting' | 'done' | 'stopped'
-export type FooterProps = { state: FooterState; color: string; since: number; now: number; at?: number; end?: string; right: Piece[]; faint: string; clockColor: string }
+export type FooterProps = { state: FooterState; color: string; since: number; now: number; at?: number; end?: string; right: Piece[]; faint: string; clockColor: string; due?: { at: number; label: string }; over?: string }
 
 export const TICK = 120
 const STATES = {
@@ -27,22 +27,28 @@ export const footerParts = (p: FooterProps, tick: number, now: number, columns: 
   const left = `${s.frames[Math.floor(tick / s.every) % s.frames.length]} ${s.word}`
   const rightLen = p.right.reduce((n, x) => n + x.text.length, 0)
   const end = p.at ?? now
-  const counter = p.since > 0 && p.since <= end ? duration(end - p.since) : undefined
-  const clock = p.at !== undefined && p.end ? p.end : undefined
-  const midLen = counter ? s.lead.length + 1 + counter.length + (clock ? 4 + clock.length : 0) : 0
+  const live = p.due && (p.state === 'working' || p.state === 'planning')
+  const late = live && now > p.due!.at ? `${Math.floor((now - p.due!.at) / 60000)}m over` : undefined
+  const counter = live ? (late ? `${p.due!.label},` : `~${p.due!.label}`) : p.since > 0 && p.since <= end ? duration(end - p.since) : undefined
+  const lead = live ? (late ? 'due' : 'done') : s.lead
+  const clock = !live && p.at !== undefined && p.end ? p.end : undefined
+  const midLen = counter ? lead.length + 1 + counter.length + (clock ? 4 + clock.length : 0) + (late ? 1 + late.length : 0) : 0
   const start = Math.floor((columns - midLen) / 2)
   const leftMax = Math.max(...s.frames.map(f => f.length)) + 1 + s.word.length
-  const mid = counter && start > leftMax && start + midLen < columns - rightLen ? { lead: s.lead, counter, clock } : undefined
+  const fits = start > leftMax && start + midLen < (live ? columns : columns - rightLen)
+  const mid = counter && fits ? { lead, counter, clock, over: late } : undefined
+  const showRight = !live || !mid || start + midLen < columns - rightLen
   return {
     left,
     mid,
-    gap: mid ? [start - left.length, columns - rightLen - start - midLen] : [Math.max(1, columns - left.length - rightLen)],
+    gap: mid ? [start - left.length, columns - (showRight ? rightLen : 0) - start - midLen] : [Math.max(1, columns - left.length - rightLen)],
+    showRight,
   }
 }
 
 export const footerRow = (el: { Box: any; Text: any }, p: FooterProps, tick: number, now: number, columns: number) => {
   const { Box, Text } = el
-  const { left, mid, gap } = footerParts(p, tick, now, columns)
+  const { left, mid, gap, showRight } = footerParts(p, tick, now, columns)
   return (
     <Box height={1} flexGrow={1} overflow="hidden">
       <Text key="state" color={p.color}>{left}</Text>
@@ -50,13 +56,14 @@ export const footerRow = (el: { Box: any; Text: any }, p: FooterProps, tick: num
       {mid && (
         <Text>
           <Text color={p.faint}>{`${mid.lead} `}</Text>
-          <Text>{mid.counter}</Text>
+          <Text color={mid.lead === 'done' || mid.lead === 'due' ? p.clockColor : undefined}>{mid.counter}</Text>
+          {mid.over && <Text color={p.over}>{` ${mid.over}`}</Text>}
           {mid.clock && <Text color={p.faint}>{' at '}</Text>}
           {mid.clock && <Text color={p.clockColor}>{mid.clock}</Text>}
         </Text>
       )}
       {mid && <Text>{' '.repeat(gap[1])}</Text>}
-      {p.right.length > 0 && <Text key="count">{p.right.map(({ text, ...style }) => <Text {...style}>{text}</Text>)}</Text>}
+      {showRight && p.right.length > 0 && <Text key="count">{p.right.map(({ text, ...style }) => <Text {...style}>{text}</Text>)}</Text>}
     </Box>
   )
 }
