@@ -1238,4 +1238,45 @@ mcfg '{"rulesGuard":{"rules":{"quoteGlob":"remind"}}}'
 check "quoteGlob: remind reminds" reminded "$(zs 'grep -rn x --include=*.ts .')"
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
+# --- bursar estimate: capture and flags ---
+rep() { printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__margin__intent","input":%s}]}}\n' "$1"; }
+tool() { printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{}}]}}'; }
+R='"wants":"w","take":{"stance":"fine","label":"ok","why":"y"},"steps":[]'
+printf '{"experimental":{"bursar":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+BT="$TMP/bt.jsonl"; rep "{$R}" > "$BT"
+new_session; out=$(hook UserPromptSubmit prompt=q "transcript_path=$BT")
+check "bursar: reminder asks for an estimate" has "$out" 'estimate {usd, min}'
+bturn() { hook UserPromptSubmit prompt=q "transcript_path=$BT"; cat >> "$BT"; hook Stop last_assistant_message=hi "transcript_path=$BT" > /dev/null; }
+new_session; rep "{$R}" > "$BT"; bturn < <(rep "{$R}")
+check "bursar: report without estimate flagged" has "$(state .flags)" "side panel report without an estimate"
+new_session; rep "{$R}" > "$BT"; bturn < <(rep '{"now":1}')
+check "bursar: ping alone not flagged" lacks "$(state .flags)" "without an estimate"
+new_session; rep "{$R}" > "$BT"; bturn < <(rep "{$R,\"estimate\":{\"usd\":0,\"min\":12}}")
+check "bursar: zero estimate flagged" has "$(state .flags)" "side panel report without an estimate"
+big() { rep "{$R,\"estimate\":{\"usd\":$1,\"min\":12}}"; }
+new_session; rep "{$R}" > "$BT"; bturn < <(big 1); bturn < <(big 6; tool)
+check "bursar: ask flag" has "$(state .flags)" "started a ~\$6.00 job above the ask level without asking"
+out=$(hook UserPromptSubmit 'prompt=<task-notification>done</task-notification>' "transcript_path=$BT")
+check_eq "bursar: machine prompt keeps turn" 6 "$(state .turn.first.usd)"
+hook Stop last_assistant_message=done "transcript_path=$BT" > /dev/null
+check_eq "bursar: continuation Stop does not re-flag" 0 "$(state .flags.length)"
+check_eq "bursar: continuation keeps first estimate" 6 "$(state .turn.first.usd)"
+check_eq "bursar: machine prompt keeps levels" 5 "$(state .levels.ask)"
+new_session; rep "{$R}" > "$BT"; bturn < <(big 1); bturn < <(rep "{$R,\"now\":1,\"estimate\":{\"usd\":6,\"min\":12}}"; tool)
+check "bursar: report carrying now still counts" has "$(state .flags)" "without asking"
+new_session; rep "{$R}" > "$BT"; bturn < <(big 1); bturn < <(big 6)
+check "bursar: no tool after report, no ask flag" lacks "$(state .flags)" "without asking"
+new_session; rep "{$R}" > "$BT"; bturn < <(big 5); bturn < <(big 6; tool)
+check "bursar: covered by earlier estimate, no ask flag" lacks "$(state .flags)" "without asking"
+printf '{"experimental":{"bursar":false}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+new_session; T="$TMP/bo.jsonl"; rep "{$R}" > "$T"
+hook UserPromptSubmit prompt=q "transcript_path=$T" > /dev/null
+printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"hi"}]}}' >> "$T"
+hook Stop last_assistant_message=hi "transcript_path=$T" > /dev/null
+hook UserPromptSubmit 'prompt=<task-notification>done</task-notification>' "transcript_path=$T" > /dev/null
+hook Stop last_assistant_message=done "transcript_path=$T" > /dev/null
+check_eq "bursar off: machine prompt carries no flags" 0 "$(state .flags.length)"
+check "bursar off: no estimate in reminder" lacks "$(hook UserPromptSubmit prompt=q "transcript_path=$T")" 'estimate {usd, min}'
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
+
 summary hooks

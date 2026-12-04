@@ -289,18 +289,53 @@ function windowValue(rec, w, nowSec) {
 function readFit() {
   try { const f = JSON.parse(readFileSync(join(CONFIG_DIR, "claudzilla-fit.json"), "utf8")); return f && typeof f === "object" ? f : {}; } catch { return {}; }
 }
+function ratiosOf(acct, rec, fit) {
+  const rs = [];
+  if (acct) for (const w of ["5h", "wk"]) {
+    const r = fit[acct]?.[w] ?? PLAN[rec.tier]?.[w];
+    if (typeof r === "number" && Number.isFinite(r)) rs.push(r);
+  }
+  return rs;
+}
+const levelsOf = (rs) => rs.length ? { notice: 5 * Math.min(...rs), ask: 15 * Math.min(...rs) } : null;
 function usageLine(ctx, acct, rec, fit) {
-  const parts = [`ctx ~${Math.round(ctx / 1000)}k`], rs = [], num = (n) => String(Number(n.toFixed(2)));
+  const parts = [`ctx ~${Math.round(ctx / 1000)}k`], num = (n) => String(Number(n.toFixed(2)));
   const nowSec = Date.now() / 1000;
+  const rs = ratiosOf(acct, rec, fit), lv = levelsOf(rs);
   if (acct) for (const [w, name] of [["5h", "5h"], ["wk", "week"]]) {
     const v = windowValue(rec, w, nowSec);
     const fitted = fit[acct]?.[w], r = fitted ?? PLAN[rec.tier]?.[w], has = typeof r === "number" && Number.isFinite(r);
-    if (has) rs.push(r);
     if (v === null) continue;
     parts.push(has ? `${name} ${v}% ($${num(r)} per 1%${fitted == null ? " plan est" : ""}, ~$${Math.round((100 - v) * r)} left)` : `${name} ${v}%`);
   }
   const line = parts.join(" · ");
-  return `Usage: ${line}${rs.length ? ` · notice ~$${num(5 * Math.min(...rs))}, ask ~$${num(15 * Math.min(...rs))}` : ""}`;
+  return `Usage: ${line}${lv ? ` · notice ~$${num(lv.notice)}, ask ~$${num(lv.ask)}` : ""}`;
+}
+
+// Same rule as margin's readEstimate: usd and min finite and above 0.
+function validEstimate(raw) {
+  const ok = (n) => typeof n === "number" && Number.isFinite(n) && n > 0;
+  return raw && ok(raw.usd) && ok(raw.min) ? { usd: raw.usd, min: raw.min } : null;
+}
+// A full report is an intent call that is not a ping; toolAfter: another tool ran after the first estimated report.
+function turnTrace(text) {
+  const t = { reports: 0, first: null, last: null, toolAfter: false };
+  for (const l of text.split("\n")) {
+    if (!l.includes('"tool_use"')) continue;
+    let row;
+    try { row = JSON.parse(l); } catch { continue; }
+    const blocks = Array.isArray(row.message?.content) ? row.message.content : [];
+    for (const b of blocks) {
+      if (b?.type !== "tool_use") continue;
+      if (b.name !== INTENT_TOOL) { if (t.first) t.toolAfter = true; continue; }
+      const i = b.input;
+      if (!i || (i.wants === undefined && typeof i.now === "number")) continue;
+      t.reports++;
+      const e = validEstimate(i.estimate);
+      if (e) { t.first ??= e; t.last = e; }
+    }
+  }
+  return t;
 }
 
 // Baton offers count only in the reply's own text blocks, not in a tool input that quotes them.
@@ -357,17 +392,29 @@ function onPrompt(d) {
   const prev = load(d.session_id);
   const p = String(d.prompt ?? "").trimStart();
   // A notification can arrive mid-turn as a prompt: the turn's state still stands. After Stop it starts a new turn.
-  const s = MACHINE_PROMPT.test(p) && !prev.ended ? { ...prev, flags: [] } : fresh();
+  const machine = MACHINE_PROMPT.test(p);
+  const carry = machine && prev.ended && isOn("bursar") && prev.turn;
+  const s = machine && !prev.ended ? { ...prev, flags: [] }
+    : carry ? { ...fresh(), reportFrom: prev.reportFrom, turn: prev.turn, levels: prev.levels, prevLast: prev.prevLast }
+    : fresh();
   const { cfg, warnings } = loadConfig(d.cwd ?? process.cwd());
   const lines = warnings.map((w) => `claudzilla config: ${w}`);
   if (prev.flags.length) lines.push(`Previous reply broke: ${prev.flags.join("; ")}. Apply from this reply on.`);
-  const machine = MACHINE_PROMPT.test(p);
   const ctx = machine ? 0 : contextTokens(d.transcript_path);
   const compact = !machine && compactMsg(ctx, cfg.compactNudge, d.transcript_path, isOn("baton"));
   if (compact) lines.push(compact);
   if (!machine && isOn("bursar")) {
     const acct = sessionAcct(d.session_id);
-    lines.push(usageLine(ctx, acct, acct ? accountRecord(acct) : {}, readFit()));
+    const rec = acct ? accountRecord(acct) : {}, fit = readFit();
+    lines.push(usageLine(ctx, acct, rec, fit));
+  }
+  if (!machine && isOn("bursar")) {
+    let bytes = 0;
+    try { bytes = statSync(d.transcript_path).size; } catch { /* not written yet */ }
+    const acct = sessionAcct(d.session_id);
+    s.turn = { ms: Date.now(), bytes, stopMs: null, first: null, last: null, toolAfter: false };
+    s.levels = levelsOf(ratiosOf(acct, acct ? accountRecord(acct) : {}, readFit())) ?? { notice: 1.65, ask: 5 };
+    s.prevLast = prev.turn?.last ?? null;
   }
   // Every prompt: a one-time line would not survive /compact, and resizes need no tracking.
   const cols = termCols();
@@ -380,7 +427,7 @@ function onPrompt(d) {
   if (s.panel && !MACHINE_PROMPT.test(p)) {
     // Stop checks the transcript from here for this turn's report.
     try { s.reportFrom = statSync(d.transcript_path).size; } catch { s.reportFrom = 0; /* not written yet */ }
-    lines.push(`Side panel: call \`${INTENT_TOOL}\` with wants, take and steps as this reply's first block, even if you call no other tool.`);
+    lines.push(`Side panel: call \`${INTENT_TOOL}\` with ${isOn("bursar") ? "wants, take, estimate {usd, min} for the whole turn and steps" : "wants, take and steps"} as this reply's first block, even if you call no other tool.`);
   }
   // A background agent's result carries the last request on: the panel keeps its report and follows pings.
   else if (s.panel && p.startsWith("<task-notification>"))
@@ -1047,6 +1094,20 @@ function onStop(d) {
   if (claim) flags.unshift(FLAG.doneClaim);
   const turn = s.reportFrom >= 0 ? readFrom(d.transcript_path, s.reportFrom) : undefined;
   if (turn !== undefined && !turn.includes(`"name":"${INTENT_TOOL}"`)) flags.push(FLAG.intentReport);
+  if (isOn("bursar") && s.reportFrom >= 0 && s.turn) {
+    const t = turnTrace(readFrom(d.transcript_path, s.reportFrom) ?? "");
+    Object.assign(s.turn, { first: t.first, last: t.last, toolAfter: t.toolAfter, stopMs: Date.now() });
+    if (t.reports > 0 && !t.first) flags.push("side panel report without an estimate");
+    // shortcut: readFrom reads at most 1 MiB from the turn start, so a very long turn can lose its last report or toolAfter; switch to a tail read when the log shows missed turns.
+    if (t.first && t.first.usd > s.levels.ask && t.toolAfter && !(s.prevLast && s.prevLast.usd >= (2 / 3) * t.first.usd))
+      flags.push(`started a ~$${t.first.usd.toFixed(2)} job above the ask level without asking`);
+  }
+  if (isOn("bursar") && s.turn) {
+    const seen = s.turn.flagged ?? [];
+    const fresh = flags.filter((f) => !seen.includes(f));
+    flags.splice(0, flags.length, ...fresh);
+    s.turn.flagged = [...seen, ...fresh];
+  }
   s.ended = true;
   if (flags.length) s.flags = [...new Set([...s.flags, ...flags])];
   save(d.session_id, s);
