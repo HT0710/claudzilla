@@ -73,7 +73,7 @@ export function meterPieces(width: number, cost: { spent: number | null; est: nu
   const costEst = `$${cost.est.toFixed(2)}`
   const costRatio = cost.spent === null ? null : cost.spent / cost.est
   const timeSpent = String(Math.round(time.spent))
-  const timeEst = `${time.est}m`
+  const timeEst = `${time.est >= 10 ? Math.round(time.est) : Math.round(time.est * 10) / 10}m`
   const left = Math.floor((width - 3) / 2)
   const right = width - 3 - left
   const costFits = cost.spent === null || barRoom('cost', costSpent, costEst, left) >= MIN_BAR
