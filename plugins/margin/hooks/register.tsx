@@ -3,9 +3,10 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { CommitView, LogRow, Gh, Intent, Modal, PrView, Spawn, Step, Tab, Take } from '../types'
 import { parseCommitView, parsePrView, parsePrs, printable } from './git-data'
-import { EMPTY_INTENT, EMPTY_OVERVIEW, EMPTY_USED, ICON, PAD, WHEEL_HOLD, applyPalette, basicGlyphs, configDir, clock, dim, drawnZones, fadeTree, fit, hoverOf, keepZones, modalOpen, readersOf, setZones } from './kit'
+import { EMPTY_INTENT, EMPTY_OVERVIEW, EMPTY_USED, ICON, PAD, WHEEL_HOLD, applyPalette, basicGlyphs, configDir, readBursar, clock, dim, drawnZones, fadeTree, fit, hoverOf, keepZones, modalOpen, readersOf, setZones } from './kit'
 import type { Prompt, Readers, TabCtx, TabDraw, UseEntry, UseKind, Used, Zone } from './kit'
 import { capped } from './modal'
+import { ESTIMATE_SCHEMA, bursarOn, keepEstimate, keepSpend, readEstimate, readSpend } from './meters'
 import { readPalette } from './palette'
 import { markEdited } from './explorer-recent'
 import { blankOnce, changedOnDisk, checkOpenFile, draw as drawFile, closeEmptyField, closeOnEscape, resetSeeds, explorerPost, escapeSent, fieldOpen, fieldTakesEscape, fieldText, menuPinned, paneBase, showPlace, stepName, stepRecent, unpinMenu } from './tab-file'
@@ -249,6 +250,10 @@ const refollow = async ($: EngineInterface) => {
 const used = atom({ plugin: 'margin', key: 'used' } as const, EMPTY_USED)
 // Claude's last intent report.
 const intent = atom({ plugin: 'margin', key: 'intent' } as const, EMPTY_INTENT)
+// This turn's spend in list USD, as cost-trace read it; null while unknown.
+const spend = atom({ plugin: 'margin', key: 'spend' } as const, { turn: -1, usd: null } as { turn: number; usd: number | null })
+// Whether experimental.bursar was on at session start.
+const bursar = atom({ plugin: 'margin', key: 'bursar' } as const, false)
 // Agents the main loop started, kept past their end: no event says one finished, the list does.
 const spawns = atom({ plugin: 'margin', key: 'spawns' } as const, [] as Spawn[])
 // Bumped per user prompt: tells this turn's agents from earlier ones.
@@ -302,6 +307,13 @@ const refreshSpawns = async ($: EngineInterface) => {
     }),
   )
 }
+const refreshSpend = async ($: EngineInterface) => {
+  if (!(await read($, bursar))) return
+  const turn = await read($, turns)
+  const run = await $.process.run(['node', `${await configDir($)}/hooks/cost-trace.mjs`, 'tokens', await $.session.id()]).catch(() => undefined)
+  const prev = await read($, spend)
+  await update($, spend, () => ({ turn, usd: keepSpend(run ? readSpend(run.stdout) : undefined, prev, turn) }))
+}
 const INTENT_SPEC = {
   name: 'intent',
   // The rule rides here, not in prompt.compose: the sec-default guard skips a user mod's system prompt edits.
@@ -321,6 +333,7 @@ const INTENT_SPEC = {
         },
         required: ['stance', 'label', 'why'],
       },
+      estimate: ESTIMATE_SCHEMA,
       now: { type: 'integer', minimum: 1, description: 'progress ping: the 1-based step you are working on' },
       steps: {
         type: 'array',
@@ -1190,6 +1203,16 @@ export const register: Register = (on, options) => {
     const more = ignored.length > 5 ? ` +${ignored.length - 5} more` : ''
     if (named.length) $.ui.toast(`claudzilla.json: ignored ${named.join(', ')}${more}`)
     await t.start(traceIo($))
+    const bursarNow = await readBursar($)
+    await update($, bursar, () => bursarNow)
+    $.clock.every(30_000, () => {
+      void (async () => {
+        const now = await read($, intent)
+        if (!now.estimate || now.ended) return
+        await refreshSpend($)
+        $.ui.invalidate('ui.render')
+      })()
+    })
     // A reload drops the module's runs; the atom stays, maybe mid-run, and would show reading… for good.
     await update($, overview, now => (now.running ? { ...now, running: false } : now))
     // immediate: a key mid-turn opens the pane now, not once the turn ends; it prints nothing.
@@ -1295,7 +1318,7 @@ export const register: Register = (on, options) => {
       // show until Claude reports; with intent off no report comes, so it just goes.
       await update($, intent, now =>
         !isIntentOn ? (isAnswered(now) ? EMPTY_INTENT : now)
-        : isAnswered(now) ? { ...now, ended: false, waiting: true } : !now.wants ? { ...EMPTY_INTENT, waiting: true } : { ...now, agents: undefined },
+        : isAnswered(now) ? { ...now, ended: false, waiting: true } : !now.wants ? { ...EMPTY_INTENT, waiting: true } : { ...now, agents: undefined, estimate: e.turnId ? now.estimate : undefined },
       )
     } else if (e.origin.kind === 'peer') {
       // Another session's message comes in as meta, but it is this session's task.
@@ -1337,6 +1360,7 @@ export const register: Register = (on, options) => {
             ? { ...now, ended: true, at, steps: close ? now.steps.map(step => ({ ...step, status: 'completed' as const })) : now.steps }
             : now
       })
+      await refreshSpend($)
       if (stopped) await update($, used, now => (Object.keys(now.kinds).length || !now.last ? now : { ...now, kinds: now.last }))
     }
 
@@ -1346,7 +1370,7 @@ export const register: Register = (on, options) => {
   if (isIntentOn) {
     // A subagent's report is answered, not drawn: the tab follows the main conversation.
     on('tool.call', { tool: new RegExp(`^${INTENT_TOOL}$`) }, async ($, e) => {
-      const report = e as unknown as Partial<Pick<Intent, 'wants' | 'steps'>> & { take?: { stance?: unknown; label?: unknown; why?: unknown } } & { agentId?: string; now?: unknown }
+      const report = e as unknown as Partial<Pick<Intent, 'wants' | 'steps'>> & { take?: { stance?: unknown; label?: unknown; why?: unknown } } & { agentId?: string; now?: unknown; estimate?: unknown }
       if (report.agentId !== undefined) return { result: 'ok' }
       const before = doingOf(await read($, intent))
       // A ping moves this turn's marks: done before it, in progress at it. One after an answer, every step
@@ -1370,8 +1394,10 @@ export const register: Register = (on, options) => {
           at,
           ended: false,
           turn,
+          estimate: keepEstimate(report.estimate, now.estimate, now.turn === turn),
         }))
         await update($, expanded, () => -1)
+        if (readEstimate(report.estimate)) void refreshSpend($)
       }
       const after = doingOf(await read($, intent))
       if (after >= 0 && after !== before) await refollow($)
