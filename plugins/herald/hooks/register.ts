@@ -502,22 +502,24 @@ async function placeRule($: EngineInterface, st: Naming, id: string, hidden: Set
   t.event('name.place', { isPlaced: !!placed?.isPlaced })
 }
 
-// The old way, with the engine's `/rename` row in the chat.
-async function renameTo($: EngineInterface, c: NameCtx, st: Naming, id: string, full: string): Promise<void> {
+// The old way, with the engine's `/rename` row in the chat. A refusal stops naming, unless the caller retries a turn later.
+async function renameTo($: EngineInterface, c: NameCtx, st: Naming, id: string, full: string, retry = false): Promise<boolean> {
   st.title = undefined
   await $.store.delete(waitKey(id)).catch(() => undefined)
   try {
     await $.command.run({ command: 'rename', args: full })
   } catch (err) {
-    st.stopped = true
     t.error('name.rename.failed', err)
+    if (retry) return false
+    st.stopped = true
     if (st.rule) hide($, c.hidden, st.rule)
-    return
+    return false
   }
   if (!st.byHand) {
     c.names.set(id, full)
     c.given.set(full, id)
   }
+  return true
 }
 
 // At most one naming attempt at a time per session; the model call runs detached from the turn.
@@ -538,7 +540,8 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
     // A prompt went by and the name still waits: a guard plugin skipped the prompt hook.
     if (title) {
       t.event('name.apply', { via: 'rename' })
-      return await renameTo($, c, st, id, title)
+      await renameTo($, c, st, id, title)
+      return
     }
     const pick = (reply: string) => (task ? pickTask(reply, tag) : pickName(reply))
     // Read fresh each time: only a derived name is herald's to replace, and a rename by anyone changes it.
@@ -602,9 +605,10 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
     t.event('name.pick', source === 'fallback' ? { source, why, chars: talk.length } : { source, chars: talk.length })
     if (st.byHand) return
     // A prompt went by and the classic hook never ran: a guard skips it, so a waiting title would only apply a turn late.
+    // A refused /rename, such as right after the person stopped a turn, falls through: the rule shows the name and the next turn renames.
     if (c.turns() > 0 && !c.hookRan()) {
       t.event('name.apply', { via: 'rename', hook: 'skipped' })
-      return await renameTo($, c, st, id, full)
+      if (await renameTo($, c, st, id, full, true)) return
     }
     st.title = full
     st.at = c.turns()

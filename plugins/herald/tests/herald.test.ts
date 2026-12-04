@@ -1624,6 +1624,23 @@ test('a guard skips every prompt hook: the name applies with /rename right after
   expect(w.placed).toEqual([])
 })
 
+test('a guard skips the prompt hook and /rename is refused: the rule shows the name, and the next turn tries once more', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet', 'Murphy'], rejectRename: true })
+  await $.session.start(start)
+  await $.prompt.submit({ text: 'first', wait: false, origin: { kind: 'composer' } } as any)
+  await done($)
+  await until(() => w.placed.length === 1)
+  expect(w.renames).toEqual(['claudzilla-juliet'])
+  await $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } } as any)
+  await done($)
+  await until(() => w.settled === 2)
+  expect(w.renames).toEqual(['claudzilla-juliet', 'claudzilla-juliet'])
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.prompts.length).toBe(1)
+  expect(w.settled).toBe(2)
+})
+
 test('a prompt whose classic hook ran: the picked name still waits for the next prompt', async ($, on) => {
   const w = naming(on, { replies: ['Juliet'] })
   await $.session.start(start)
