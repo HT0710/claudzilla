@@ -126,7 +126,7 @@ Each key but `names` is a toast kind, and its value is how many seconds the toas
 
 `cacheCold` `0` hides only the toast: the prompt box still gets `/claudzilla compact`. `context` `0` also hides only the toast: the reminder under the prompt after 30 idle minutes still shows.
 
-`names` picks how herald names a session after its first clear answer. `"nickname"`, the default, gives a one-word nickname, such as `claudzilla-kickstand`. `"task"` gives 2 to 4 words that say the first task, such as `claudzilla-debug-flaky-test`. When another session already has that title, herald asks once more, and a title that still clashes ends in `-2`, `-3` and so on. A bad value is ignored without a message.
+`names` picks how herald names a session after its first clear answer. `"task"`, the default, gives 2 to 4 words that say the first task, such as `claudzilla-debug-flaky-test`. When another session already has that title, herald asks once more, and a title that still clashes ends in `-2`, `-3` and so on. `"nickname"` gives a one-word nickname, such as `claudzilla-kickstand`. `"off"` turns naming off, so a session keeps the name Claude Code gives it. A bad value is ignored without a message.
 
 ## Experimental features
 
