@@ -2,6 +2,7 @@ import { atom, update } from 'claude-code'
 import type { Elements, EngineInterface, RenderPropsOf, RenderSurface } from 'claude-code'
 
 import type { Intent, Modal, Overview, Tab } from '../types'
+import { bursarOn } from './meters'
 import { scrollWindow } from './modal'
 import type { Frame } from './modal'
 import { mdRows } from './markdown'
@@ -180,6 +181,13 @@ applyPalette(DEFAULTS)
 // Claude Code's own folder: CLAUDE_CONFIG_DIR moves it.
 export async function configDir($: EngineInterface): Promise<string> {
   return (await $.env.get('CLAUDE_CONFIG_DIR')) || `${await $.env.get('HOME')}/.claude`
+}
+// experimental.bursar in the user's claudzilla.json.
+export async function readBursar($: EngineInterface): Promise<boolean> {
+  return configDir($)
+    .then(dir => $.fs.read(`${dir}/claudzilla.json`))
+    .then(text => bursarOn(JSON.parse(text)))
+    .catch(() => false)
 }
 // Whether install.sh chose basic glyphs: read once a session.
 let basic: Promise<boolean> | undefined
