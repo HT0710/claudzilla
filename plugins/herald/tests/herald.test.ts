@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import type { On } from 'claude-code'
 
-import { AUTO_MS, CHECK_MS, coldText, contextToast, crossed, due, EVERY_MS, FILL_MS, FIND, HOUR, formatWait, isOtherWait, parse, parseWait, toastTimes, ttlOf, waitRepeat, waitToast } from '../hooks/register'
+import { AUTO_MS, CHECK_MS, coldText, contextToast, crossed, due, EVERY_MS, FILL_MS, FIND, HOUR, formatWait, isOtherWait, parse, parseWait, ruleId, toastTimes, ttlOf, waitRepeat, waitToast } from '../hooks/register'
 import type { Wait } from '../hooks/register'
 import { NAMES, freeName, isSkip, numbered, pickName, pickTask, projectTag } from '../hooks/names'
 
@@ -1335,10 +1335,14 @@ test('freeName: a random fallback name not taken, none when all are', () => {
 
 // Naming: waitSession plus the model, the rename command and the transcript.
 const SESS_DERIVED = { '/cfg/sessions/s1.json': '{"sessionId":"s1","name":"claudzilla-b8","nameSource":"derived"}' }
-function naming(on: On, opts: { replies?: string[]; files?: Record<string, string>; probe?: string; root?: string; messages?: any[]; hold?: Promise<unknown>; holdRename?: Promise<unknown>; rejectRename?: boolean } = {}) {
+function naming(on: On, opts: { replies?: string[]; files?: Record<string, string>; probe?: string; root?: string; messages?: any[]; hold?: Promise<unknown>; rejectRename?: boolean; store?: Record<string, unknown> } = {}) {
   const files = { ...(opts.files ?? SESS_DERIVED) }
+  const store = new Map(Object.entries(opts.store ?? {}))
+  on('store.get', (_, e: any) => ({ value: store.get(e.key) }) as any)
+  on('store.set', (_, e: any) => (store.set(e.key, e.value), { value: undefined }) as any)
+  on('store.delete', (_, e: any) => (store.delete(e.key), { value: undefined }) as any)
   const w = waitSession(on, files, { probe: opts.probe })
-  const out = { prompts: [] as string[], renames: [] as string[], origins: [] as unknown[], answers: 0, settled: 0 }
+  const out = { prompts: [] as string[], renames: [] as string[], origins: [] as unknown[], placed: [] as string[], answers: 0, settled: 0, files, store }
   const written = new Map<string, string>()
   on('session.end', () => ({ sessionId: 's1' }) as any)
   on('fs.write', (_, e: any) => (written.set(e.path, e.text), { value: undefined }) as any)
@@ -1355,7 +1359,6 @@ function naming(on: On, opts: { replies?: string[]; files?: Record<string, strin
   on('command.run', async (_, e: any) => {
     out.renames.push(e.args)
     out.origins.push(e.origin)
-    await opts.holdRename
     out.settled++
     if (opts.rejectRename) throw new Error('rename refused')
     if (e.command === 'rename') files['/cfg/sessions/s1.json'] = JSON.stringify({ sessionId: w.seen.id, name: e.args, nameSource: 'user' })
@@ -1363,15 +1366,166 @@ function naming(on: On, opts: { replies?: string[]; files?: Record<string, strin
     if (e.command === 'clear') files['/cfg/sessions/s1.json'] = JSON.stringify({ ...JSON.parse(files['/cfg/sessions/s1.json']), sessionId: (w.seen.id = 's2') })
     return { value: {} } as any
   })
+  on('ui.place', (_, e: any) => (out.placed.push(e.id), { value: { isPlaced: true, requestId: `row-${e.id}` } }) as any)
+  on('classic.UserPromptSubmit', () => ({}) as any)
   const trace = (): any[] => (written.get('/cfg/claudzilla-trace/s1.herald.jsonl') ?? '').trim().split('\n').filter(Boolean).map(l => JSON.parse(l))
   return Object.assign(out, w, { trace })
 }
+
+// The next prompt: the engine runs herald's prompt.submit and its classic hook, and applies the title the hook returns.
+async function send($: any, w: ReturnType<typeof naming>) {
+  await $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } })
+  const r = await $.classic.UserPromptSubmit({ prompt: 'next' })
+  if (!r?.sessionTitle) return
+  w.renames.push(r.sessionTitle)
+  w.files['/cfg/sessions/s1.json'] = JSON.stringify({ sessionId: w.seen.id, name: r.sessionTitle, nameSource: 'hook' })
+}
+// Herald picks a name and places its rule; the next prompt applies it.
+const named = async ($: any, w: ReturnType<typeof naming>, n = 1) => {
+  await until(() => w.placed.length >= n)
+  await send($, w)
+}
+const rule = async ($: any, id: string, columns = 80, plugin = 'herald') => {
+  const ui = await $.ui.mount({ plugin: 'herald', surface: 'terminal', component: 'Placed', requestId: `row-${id}-${columns}-${plugin}`, props: { id, plugin }, viewport: { columns, rows: 20 } })
+  return ((await ui.findAll({ type: 'Text', text: /known as/ })) as any[]).map(t => t.text).sort((a: string, b: string) => b.length - a.length)[0] as string | undefined
+}
+
+test('the name waits for the next prompt: a rule row under the answer, no /rename', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'] })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.placed.length === 1)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.renames).toEqual([])
+  const line = await rule($, w.placed[0]!)
+  expect(line).toMatch(/^~+ known as claudzilla-juliet ~+$/)
+  expect(line?.length).toBe(80)
+  expect(line?.indexOf('claudzilla-juliet')).toBe(Math.floor((80 - 17) / 2))
+  await send($, w)
+  expect(w.renames).toEqual(['claudzilla-juliet'])
+  expect(w.origins).toEqual([])
+  // One title only: a later prompt carries none.
+  await send($, w)
+  expect(w.renames).toEqual(['claudzilla-juliet'])
+})
+
+test("a narrow chat draws the rule without fill; another plugin's row is left alone", async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'] })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.placed.length === 1)
+  expect(await rule($, w.placed[0]!, 29)).toBe('known as claudzilla-juliet')
+  expect(await rule($, w.placed[0]!, 80, 'other')).toBeUndefined()
+})
+
+test('a rule row draws from its id alone, as after /reload-plugins, any letters in the name', async ($, on) => {
+  on('ui.render', { component: 'Placed' }, () => ({ type: 'Text' as const, children: ['engine'] }))
+  expect(ruleId('next.js-café')).toMatch(/^name-[A-Za-z0-9_-]+$/)
+  expect(await rule($, ruleId('next.js-café'))).toMatch(/^~+ known as next\.js-café ~+$/)
+  expect(await rule($, 'other-row')).toBeUndefined()
+})
+
+test('after /reload-plugins, the waiting name comes back from the store: no new pick, the next prompt applies it', async ($, on) => {
+  // A fresh module with the old one's store, as a reload leaves them.
+  const w = naming(on, { replies: ['Murphy'], store: { 'title:s1': 'claudzilla-juliet' } })
+  await $.session.start(start)
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.prompts).toEqual([])
+  expect(w.placed).toEqual([])
+  await send($, w)
+  expect(w.renames).toEqual(['claudzilla-juliet'])
+  expect(w.store.has('title:s1')).toBe(false)
+})
+
+test("a stored name never beats a rename made while the module was gone", async ($, on) => {
+  const w = naming(on, { replies: ['Murphy'], store: { 'title:s1': 'claudzilla-juliet' }, files: { '/cfg/sessions/s1.json': '{"sessionId":"s1","name":"keepme","nameSource":"user"}' } })
+  await $.session.start(start)
+  await send($, w)
+  expect(w.renames).toEqual([])
+})
+
+test('the waiting name is kept in the store until it applies', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'] })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.placed.length === 1)
+  expect(w.store.get('title:s1')).toBe('claudzilla-juliet')
+  await send($, w)
+  expect(w.store.has('title:s1')).toBe(false)
+})
+
+test('a prompt sent while the name is picked: the name waits for the next prompt, no /rename', async ($, on) => {
+  let release = () => {}
+  const hold = new Promise<void>(resolve => (release = resolve))
+  const w = naming(on, { replies: ['Juliet'], hold })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.prompts.length === 1)
+  await send($, w)
+  release()
+  await until(() => w.placed.length === 1)
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.renames).toEqual([])
+  await send($, w)
+  expect(w.renames).toEqual(['claudzilla-juliet'])
+})
+
+test("a /rename after herald's name applied keeps the rule as the record", async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'] })
+  await $.session.start(start)
+  await done($)
+  await named($, w)
+  await $.command.run({ command: 'rename', args: 'keepme', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })
+  expect(await rule($, w.placed[0]!)).toMatch(/known as claudzilla-juliet/)
+})
+
+test('a turn with no prompt, such as an agent report, keeps the waiting name: no second attempt', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet', 'Murphy'] })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.placed.length === 1)
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.prompts.length).toBe(1)
+  expect(w.placed.length).toBe(1)
+  await send($, w)
+  expect(w.renames).toEqual(['claudzilla-juliet'])
+})
+
+test("a typed /rename while the name waits: the prompt sends no title and the rule goes", async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'] })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.placed.length === 1)
+  await $.command.run({ command: 'rename', args: 'keepme', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })
+  await send($, w)
+  expect(w.renames).toEqual(['keepme'])
+  expect(await rule($, w.placed[0]!)).toBeUndefined()
+})
+
+test('a prompt whose classic hook never ran (a guard skipped it): the next turn renames with /rename, as herald', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet', 'Murphy'] })
+  await $.session.start(start)
+  await done($)
+  await until(() => w.placed.length === 1)
+  await $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } } as any)
+  await done($)
+  await until(() => w.settled === 1)
+  expect(w.renames).toEqual(['claudzilla-juliet'])
+  expect(w.origins).toEqual([{ kind: 'plugin', name: 'herald' }])
+  expect(w.prompts.length).toBe(1)
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.prompts.length).toBe(1)
+})
 
 test('names the session after its first clear answer', async ($, on) => {
   const w = naming(on, { replies: ['Juliet'] })
   await $.session.start(start)
   await done($)
-  await until(() => w.settled === 1)
+  await named($, w)
   expect(w.renames).toEqual(['claudzilla-juliet'])
   expect(w.prompts[0]).toContain('We need to rename sessions')
   expect(w.prompts[0]).toMatch(/starts with the letter [bcdfghjklmnprstw],/)
@@ -1392,7 +1546,7 @@ test('a later done line carries the new name', async ($, on) => {
   const w = naming(on, { replies: ['Juliet'] })
   await $.session.start(start)
   await done($)
-  await until(() => w.settled === 1)
+  await named($, w)
   await done($)
   await until(() => appended(w.seen).length > 1)
   expect(appended(w.seen).at(-1)).toBe(`${S}\ts1\tdone\tclaudzilla-juliet\tmain\t`)
@@ -1402,7 +1556,7 @@ test('after herald\'s rename, a second main turn names nothing', async ($, on) =
   const w = naming(on, { replies: ['Juliet', 'Murphy'] })
   await $.session.start(start)
   await done($)
-  await until(() => w.settled === 1)
+  await named($, w)
   await done($)
   for (let i = 0; i < 5; i++) await tick()
   expect(w.prompts.length).toBe(1)
@@ -1435,7 +1589,7 @@ test('one SKIP waits for the next turn', async ($, on) => {
   for (let i = 0; i < 5; i++) await tick()
   expect(w.renames).toEqual([])
   await done($)
-  await until(() => w.settled === 1)
+  await named($, w)
   expect(w.renames).toEqual(['claudzilla-murphy'])
 })
 
@@ -1447,7 +1601,7 @@ test('three SKIP answers take a fallback name', async ($, on) => {
     await until(() => w.answers === i + 1)
     for (let j = 0; j < 5; j++) await tick()
   }
-  await until(() => w.settled === 1)
+  await named($, w)
   expect(w.prompts.length).toBe(3)
   expect(w.renames.map(r => NAMES.includes(r.replace('claudzilla-', '')))).toEqual([true])
 })
@@ -1456,7 +1610,7 @@ test('a clash asks once more, listing the taken name', async ($, on) => {
   const w = naming(on, { replies: ['Juliet', 'Murphy'], files: { ...SESS_DERIVED, '/cfg/sessions/s2.json': '{"sessionId":"s2","name":"claudzilla-juliet"}' } })
   await $.session.start(start)
   await done($)
-  await until(() => w.settled === 1)
+  await named($, w)
   expect(w.renames).toEqual(['claudzilla-murphy'])
   expect(w.prompts.length).toBe(2)
   expect(w.prompts[1]).toContain('claudzilla-juliet')
@@ -1466,7 +1620,7 @@ test('a second clash takes a free fallback name', async ($, on) => {
   const w = naming(on, { replies: ['Juliet', 'Juliet'], files: { ...SESS_DERIVED, '/cfg/sessions/s2.json': '{"sessionId":"s2","name":"claudzilla-juliet"}' } })
   await $.session.start(start)
   await done($)
-  await until(() => w.settled === 1)
+  await named($, w)
   expect(w.renames.map(r => NAMES.includes(r.replace('claudzilla-', '')))).toEqual([true])
   expect(w.renames).not.toContain('claudzilla-juliet')
   await $.session.end({ reason: 'other', sessionId: 's1', resume: false } as any)
@@ -1477,7 +1631,7 @@ test('a failed call takes the fallback name, with no retry', async ($, on) => {
   const w = naming(on, { replies: ['error'] })
   await $.session.start(start)
   await done($)
-  await until(() => w.settled === 1)
+  await named($, w)
   expect(w.prompts.length).toBe(1)
   expect(w.renames.map(r => NAMES.includes(r.replace('claudzilla-', '')))).toEqual([true])
   await $.session.end({ reason: 'other', sessionId: 's1', resume: false } as any)
@@ -1488,7 +1642,7 @@ test('a reply that is not one word asks once more', async ($, on) => {
   const w = naming(on, { replies: ['Mary Jane', 'Murphy'] })
   await $.session.start(start)
   await done($)
-  await until(() => w.settled === 1)
+  await named($, w)
   expect(w.prompts.length).toBe(2)
   expect(w.renames).toEqual(['claudzilla-murphy'])
 })
@@ -1497,7 +1651,7 @@ test('two replies that are not one word take the fallback name', async ($, on) =
   const w = naming(on, { replies: ['Mary Jane', 'Mary Jane'] })
   await $.session.start(start)
   await done($)
-  await until(() => w.settled === 1)
+  await named($, w)
   expect(w.prompts.length).toBe(2)
   expect(w.renames.map(r => NAMES.includes(r.replace('claudzilla-', '')))).toEqual([true])
   await $.session.end({ reason: 'other', sessionId: 's1', resume: false } as any)
@@ -1510,7 +1664,7 @@ test('names "task": a task title, with no start letter', async ($, on) => {
   const w = naming(on, { replies: ['Debug-Flaky-Test'], files: TASK })
   await $.session.start(start)
   await done($)
-  await until(() => w.settled === 1)
+  await named($, w)
   expect(w.renames).toEqual(['claudzilla-debug-flaky-test'])
   expect(w.prompts[0]).toContain('what its task is')
   expect(w.prompts[0]).toContain('letters and digits only and at most 32 characters')
@@ -1522,7 +1676,7 @@ test('names "task": a title that clashes twice gets the first free number', asyn
   const w = naming(on, { replies: ['debug-flaky-test', 'debug-flaky-test'], files: { ...TASK, ...taken } })
   await $.session.start(start)
   await done($)
-  await until(() => w.settled === 1)
+  await named($, w)
   expect(w.prompts[1]).toContain('claudzilla-debug-flaky-test')
   expect(w.renames).toEqual(['claudzilla-debug-flaky-test-3'])
   await $.session.end({ reason: 'other', sessionId: 's1', resume: false } as any)
@@ -1533,7 +1687,7 @@ test('names "task": a clashing title and an unusable second reply number the fir
   const w = naming(on, { replies: ['debug-flaky-test', 'debug'], files: { ...TASK, '/cfg/sessions/s2.json': '{"sessionId":"s2","name":"claudzilla-debug-flaky-test"}' } })
   await $.session.start(start)
   await done($)
-  await until(() => w.settled === 1)
+  await named($, w)
   expect(w.renames).toEqual(['claudzilla-debug-flaky-test-2'])
 })
 
@@ -1541,7 +1695,7 @@ test('names "task": no usable title takes the first-name fallback', async ($, on
   const w = naming(on, { replies: ['debug', 'debug'], files: TASK })
   await $.session.start(start)
   await done($)
-  await until(() => w.settled === 1)
+  await named($, w)
   expect(w.renames.map(r => NAMES.includes(r.replace('claudzilla-', '')))).toEqual([true])
 })
 
@@ -1549,7 +1703,7 @@ test('a bad names value keeps nicknames', async ($, on) => {
   const w = naming(on, { replies: ['Juliet'], files: { ...SESS_DERIVED, '/cfg/claudzilla.json': '{"herald":{"names":"title"}}' } })
   await $.session.start(start)
   await done($)
-  await until(() => w.settled === 1)
+  await named($, w)
   expect(w.renames).toEqual(['claudzilla-juliet'])
   expect(w.prompts[0]).toContain('starts with the letter')
 })
@@ -1567,18 +1721,18 @@ test('every fallback name taken: the default name stays, and naming stops', asyn
   expect(w.prompts.length).toBe(2)
 })
 
-test('a second turn while the rename is pending starts no second attempt', async ($, on) => {
+test('a second turn while a name is being picked starts no second attempt', async ($, on) => {
   let release = () => {}
   const hold = new Promise<void>(resolve => (release = resolve))
-  const w = naming(on, { replies: ['Juliet'], holdRename: hold })
+  const w = naming(on, { replies: ['Juliet'], hold })
   await $.session.start(start)
   await done($)
-  await until(() => w.renames.length === 1)
+  await until(() => w.prompts.length === 1)
   await done($)
   for (let i = 0; i < 5; i++) await tick()
   expect(w.prompts.length).toBe(1)
   release()
-  await until(() => w.settled === 1)
+  await named($, w)
   expect(w.renames).toEqual(['claudzilla-juliet'])
 })
 
@@ -1586,7 +1740,7 @@ test('a half-written sessions file is skipped', async ($, on) => {
   const w = naming(on, { replies: ['Juliet'], files: { ...SESS_DERIVED, '/cfg/sessions/broken.json': '{"sessionId":', '/cfg/sessions/nameless.json': '{"sessionId":"s9"}' } })
   await $.session.start(start)
   await done($)
-  await until(() => w.settled === 1)
+  await named($, w)
   expect(w.renames).toEqual(['claudzilla-juliet'])
 })
 
@@ -1612,7 +1766,7 @@ test('the model sees the first 2,000 characters only', async ($, on) => {
   const w = naming(on, { replies: ['Juliet'], messages: [{ role: 'user', text: 'a'.repeat(2500) + 'ZZZ', toolUses: [] }] })
   await $.session.start(start)
   await done($)
-  await until(() => w.settled === 1)
+  await named($, w)
   expect(w.prompts[0]).not.toContain('ZZZ')
 })
 
@@ -1620,13 +1774,16 @@ test('a probe session still names', async ($, on) => {
   const w = naming(on, { replies: ['Juliet'], probe: '1' })
   await $.session.start(start)
   await done($)
-  await until(() => w.settled === 1)
+  await named($, w)
   expect(w.renames).toEqual(['claudzilla-juliet'])
 })
 
-test('a rejected rename is traced, and naming stops for the session', async ($, on) => {
+test('a rejected /rename is traced, and naming stops for the session', async ($, on) => {
   const w = naming(on, { replies: ['Juliet', 'Murphy'], rejectRename: true })
   await $.session.start(start)
+  await done($)
+  await until(() => w.placed.length === 1)
+  await $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } } as any)
   await done($)
   await until(() => w.settled === 1)
   await done($)
@@ -1634,14 +1791,7 @@ test('a rejected rename is traced, and naming stops for the session', async ($, 
   await $.session.end({ reason: 'other', sessionId: 's1', resume: false } as any)
   expect(w.prompts.length).toBe(1)
   expect(w.trace().some(r => r.event === 'name.rename.failed')).toBe(true)
-})
-
-test("herald's own rename goes out with herald's plugin origin", async ($, on) => {
-  const w = naming(on, { replies: ['Juliet'] })
-  await $.session.start(start)
-  await done($)
-  await until(() => w.settled === 1)
-  expect(w.origins).toEqual([{ kind: 'plugin', name: 'herald' }])
+  expect(await rule($, w.placed[0]!)).toBeUndefined()
 })
 
 const typed = { command: 'rename', args: 'keepme', origin: { kind: 'composer' as const }, presentation: { isFullscreen: false, columns: 80 } }
@@ -1651,10 +1801,10 @@ test("after a typed /clear, herald's old name is replaced", async ($, on) => {
   const w = naming(on, { replies: ['Juliet', 'Murphy'] })
   await $.session.start(start)
   await done($)
-  await until(() => w.settled === 1)
+  await named($, w)
   await $.command.run(clear({ kind: 'composer' }))
   await done($)
-  await until(() => w.settled === 3)
+  await named($, w, 2)
   expect(w.renames).toEqual(['claudzilla-juliet', '', 'claudzilla-murphy'])
   await done($)
   for (let i = 0; i < 5; i++) await tick()
@@ -1665,7 +1815,7 @@ test("a person's /rename to herald's own name keeps it after /clear", async ($, 
   const w = naming(on, { replies: ['Juliet', 'Murphy'] })
   await $.session.start(start)
   await done($)
-  await until(() => w.settled === 1)
+  await named($, w)
   await $.command.run({ ...typed, args: 'claudzilla-juliet' })
   await $.command.run(clear({ kind: 'composer' }))
   await done($)
@@ -1677,10 +1827,10 @@ test("after a plugin's /clear (handoff), herald's old name is replaced", async (
   const w = naming(on, { replies: ['Juliet', 'Murphy'] })
   await $.session.start(start)
   await done($)
-  await until(() => w.settled === 1)
+  await named($, w)
   await $.command.run(clear({ kind: 'plugin', name: 'primer' }))
   await done($)
-  await until(() => w.settled === 3)
+  await named($, w, 2)
   expect(w.renames).toEqual(['claudzilla-juliet', '', 'claudzilla-murphy'])
 })
 
@@ -1688,7 +1838,7 @@ test("after a person's /rename and a /clear, the person's name stays", async ($,
   const w = naming(on, { replies: ['Juliet', 'Murphy'] })
   await $.session.start(start)
   await done($)
-  await until(() => w.settled === 1)
+  await named($, w)
   await $.command.run(typed)
   await $.command.run(clear({ kind: 'composer' }))
   await done($)
@@ -1723,7 +1873,7 @@ test("a done line after a person's /rename carries the person's name", async ($,
   const w = naming(on, { replies: ['Juliet'] })
   await $.session.start(start)
   await done($)
-  await until(() => w.settled === 1)
+  await named($, w)
   await $.command.run(typed)
   await done($)
   await until(() => appended(w.seen).length > 1)
