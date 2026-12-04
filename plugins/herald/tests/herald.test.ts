@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import type { On } from 'claude-code'
 
-import { AUTO_MS, CHECK_MS, coldText, contextToast, crossed, due, EVERY_MS, FILL_MS, FIND, HOUR, formatWait, isOtherWait, parse, parseWait, ruleId, toastTimes, ttlOf, waitRepeat, waitToast } from '../hooks/register'
+import { AUTO_MS, CHECK_MS, coldText, contextToast, crossed, due, EVERY_MS, FILL_MS, FIND, HOLD_MS, HOUR, formatWait, isOtherWait, parse, parseWait, ruleId, toastTimes, ttlOf, waitRepeat, waitToast } from '../hooks/register'
 import type { Wait } from '../hooks/register'
 import { NAMES, freeName, isSkip, numbered, pickName, pickTask, projectTag } from '../hooks/names'
 
@@ -1514,6 +1514,67 @@ test('an answer while a background agent runs picks no name: the rule waits for 
   agents = [{ id: 'a1', status: 'completed' }]
   await done($)
   await until(() => w.placed.length === 1)
+})
+
+// The status session.info answers, and herald's hold polls, each run when the test fires it; other timers are refused, as with no clock.
+const holding = (on: On, status: string) => {
+  const s = { status, polls: [] as (() => void)[] }
+  on('session.info', () => ({ value: { state: { status: s.status } } }) as any)
+  on('clock.after', (_, e: any) => (e.ms === HOLD_MS ? new Promise(resolve => s.polls.push(() => resolve({ value: undefined }))) : { deny: 'no timer' }) as any)
+  return s
+}
+const poll = async (s: ReturnType<typeof holding>) => {
+  for (const fire of s.polls.splice(0)) fire()
+  for (let i = 0; i < 5; i++) await tick()
+}
+
+// waiting: a permission prompt inside a running turn.
+for (const status of ['busy', 'waiting'])
+  test(`a name picked while the session is ${status}, such as in an agent report: the rule waits for the session to go idle`, async ($, on) => {
+    const w = naming(on, { replies: ['Juliet'] })
+    const s = holding(on, status)
+    await $.session.start(start)
+    await done($)
+    await until(() => s.polls.length === 1)
+    await poll(s)
+    expect(w.placed).toEqual([])
+    s.status = 'idle'
+    await poll(s)
+    await until(() => w.placed.length === 1)
+    await poll(s)
+    expect(s.polls).toEqual([])
+    expect(w.placed.length).toBe(1)
+    await send($, w)
+    expect(w.renames).toEqual(['claudzilla-juliet'])
+    // One held line, not one per poll.
+    await until(() => w.trace().some(e => e.event === 'name.place'))
+    expect(w.trace().filter(e => e.event === 'name.place').map(e => e.data)).toEqual([{ held: true }, { isPlaced: true }])
+  })
+
+test("a held rule after a person's /rename is never placed, even once the name applied", async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'] })
+  const s = holding(on, 'busy')
+  await $.session.start(start)
+  await done($)
+  await until(() => w.store.has('title:s1'))
+  await send($, w)
+  expect(w.renames).toEqual(['claudzilla-juliet'])
+  await $.command.run({ command: 'rename', args: 'keepme', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })
+  s.status = 'idle'
+  await poll(s)
+  expect(w.placed).toEqual([])
+})
+
+test('a held rule after a /clear is never placed in the new chat', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'] })
+  const s = holding(on, 'busy')
+  await $.session.start(start)
+  await done($)
+  await until(() => w.store.has('title:s1'))
+  await $.command.run({ command: 'clear', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })
+  s.status = 'idle'
+  await poll(s)
+  expect(w.placed).toEqual([])
 })
 
 test("a typed /rename while the name waits: the prompt sends no title and the rule goes", async ($, on) => {
