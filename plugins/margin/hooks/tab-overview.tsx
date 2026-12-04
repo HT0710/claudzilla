@@ -3,6 +3,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { AgentRow, Modal, Spawn, Step, Take } from '../types'
 import { footerRow } from './footer'
+import { meterEstimate, meterPieces } from './meters'
 import type { FooterProps, FooterState } from './footer'
 import { printable } from './git-data'
 import { DIMMED, EMPTY_INTENT, EMPTY_OVERVIEW, EMPTY_USED, HUD, LIT, PAD, PILL_CAPS, SCOPE, TYPES, USE_KINDS, card as kitCard, clock, contentFrame, capped, counted, cues, drawLayer, emptyNote, fade, fadeBg, fit, heading, kv as kitKv, modalFrame, modalZone, readersOf, stackFrame, row as kitRow, rowHovers, toPieces, colWidth, zoneWindow } from './kit'
@@ -10,6 +11,8 @@ import type { Layer, LayerCtx, Piece, RowCtx, TabCtx, TabDraw, UseKind, Zone } f
 
 const intent = atom({ plugin: 'margin', key: 'intent' } as const, EMPTY_INTENT)
 const turnStart = atom({ plugin: 'margin', key: 'turnStart' } as const, 0)
+const spend = atom({ plugin: 'margin', key: 'spend' } as const, { turn: -1, usd: null } as { turn: number; usd: number | null })
+const bursar = atom({ plugin: 'margin', key: 'bursar' } as const, false)
 const overview = atom({ plugin: 'margin', key: 'overview' } as const, EMPTY_OVERVIEW)
 const spawns = atom({ plugin: 'margin', key: 'spawns' } as const, [] as Spawn[])
 const expanded = atom({ plugin: 'margin', key: 'expanded' } as const, -1)
@@ -136,7 +139,7 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
   const drawn: Zone[] = []
   const stored = await read($, intent)
   // Last turn's report is not this turn's: until Claude reports, ASK, TAKE, PLAN and USED hold placeholders.
-  const shown = stored.waiting && !stored.agents ? { ...stored, wants: '', take: undefined, steps: [] } : stored
+  const shown = stored.waiting && !stored.agents ? { ...stored, wants: '', take: undefined, steps: [], estimate: undefined } : stored
   const about = await read($, overview)
   const sparks = await read($, spawns)
   const agentRows = hang(shown.steps, sparks, shown.turn ?? -1)
@@ -456,8 +459,10 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
   }
   // The body never scrolls (nothing in it stays pinned): STEPS gets the rows left under TAKE, its cues included.
   // TOPICS' header, zone and divider, ASK, TAKE and their rules, the footer.
+  const est = meterEstimate(shown, await read($, bursar))
+  const meterRows = est ? 2 : 0
   const roomLeft =
-    props.scroll.bodyRows - (hasReport ? 2 : 0) - (zoned ? 2 + latestRows : 0) - sessionRows - reportRows - 1
+    props.scroll.bodyRows - meterRows - (hasReport ? 2 : 0) - (zoned ? 2 + latestRows : 0) - sessionRows - reportRows - 1
   // USED under STEPS: its rule and a row per kind, only while STEPS keep 3 rows.
   const usedKinds = USE_KINDS.filter(kind => usedShown[kind])
   const usedRows = shown.wants && usedKinds.length && roomLeft - (1 + usedKinds.length) >= 3 ? 1 + usedKinds.length : 0
@@ -465,7 +470,7 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
   const usedPending = pending && Object.keys(usedNow.last ?? {}).length > 0 && roomLeft - 2 >= 3
   const stepRoom = roomLeft - usedRows
   // Over USED and the footer's 2 rows.
-  const from = props.scroll.bodyRows - 2 - usedRows - stepRoom
+  const from = props.scroll.bodyRows - 2 - meterRows - usedRows - stepRoom
   // The tab-body row each drawn label sits on, counted down the column; PLAN's and USED's come from STEPS.
   const askAt = sessionRows + (hasAbout ? 2 + latestRows : 0)
   const askRows = wrapRows(ask, Math.max(1, width - LABEL))
@@ -522,7 +527,8 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
       ? [{ text: `${done}`, color: 'claude' }, { text: '/', color: HUD.faint }, { text: `${shown.steps.length}`, color: 'claude' }, { text: ' steps', color: HUD.faint }]
       : []
   const now = await $.clock.now()
-  const footerProps: FooterProps = { state, color: stateColor, since: await read($, turnStart), now, ...(shown.ended && { at: shown.at, end: clock(shown.at) }), right, faint: HUD.faint, clockColor: HUD.clock }
+  const since = await read($, turnStart)
+  const footerProps: FooterProps = { state, color: stateColor, since, now, over: TYPES.fix, ...(est && since > 0 && !shown.ended && { due: { at: since + est.min * 60000, label: clock(since + est.min * 60000) } }), ...(shown.ended && { at: shown.at, end: clock(shown.at) }), right, faint: HUD.faint, clockColor: HUD.clock }
   // Without a Client the row is drawn once, at the first frame.
   const footer =
     Client ? (
@@ -531,8 +537,23 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
       footerRow(ctx.el, footerProps, 0, now, width)
     )
   // The footer, pinned at the pane bottom: one place whether a report, TOPIC or both show.
+  const spendNow = await read($, spend)
+  const meters = est && since > 0 && meterPieces(
+    width,
+    { spent: spendNow.turn === shown.turn ? spendNow.usd : null, est: est.usd },
+    { spent: ((shown.ended ? shown.at : now) - since) / 60000, est: est.min },
+    { label: HUD.label, note: HUD.note, track: HUD.track, border: 'promptBorder', rampLow: HUD.rampLow, rampHigh: HUD.rampHigh, rampHot: HUD.rampHot, fix: TYPES.fix },
+  )
   const statusRow = (
     <Box key="footer" flexDirection="column" flexShrink={0}>
+      {meters && (
+        <>
+          <Box marginX={-PAD}>
+            <Text color="promptBorder">{'╌'.repeat(width + 2 * PAD)}</Text>
+          </Box>
+          <Box>{meters.map((m, i) => <Text key={i} color={m.color}>{m.text}</Text>)}</Box>
+        </>
+      )}
       <Box marginX={-PAD}>
         <Text color="promptBorder">{'─'.repeat(width + 2 * PAD)}</Text>
       </Box>
