@@ -661,7 +661,7 @@ want=$(node --experimental-strip-types --no-warnings -e "import {DEFAULTS} from 
 got=$(CLAUDE_CONFIG_DIR="$GC" HUD_DUMP=1 perl "$HUD/hud.pl" </dev/null | grep '^pal_' | sort)
 check "palette: hud.pl shared, hud and margin.types defaults equal palette.ts" bash -c '[ -n "$1" ] && [ "$1" = "$2" ]' _ "$want" "$got"
 check "palette: no session colour sent by default" bash -c '! grep -q "^pal_hud_session" <<<"$1"' _ "$got"
-for p in folio primer ballot; do
+for p in folio primer ballot herald; do
   check "palette.ts copy in $p identical to margin" cmp -s "$REPO/plugins/margin/hooks/palette.ts" "$REPO/plugins/$p/hooks/palette.ts"
 done
 echo '{"palette":{"shared":{"action":"#010203","label":"#A0B0C0"},"hud":{"session":"#0a0b0c"}}}' > "$GC/claudzilla.json"

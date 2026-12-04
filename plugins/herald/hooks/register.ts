@@ -3,6 +3,8 @@ import type { EngineInterface, Register, SessionRateLimit } from 'claude-code'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
 import { freeName, isSkip, numbered, pickName, pickTask, projectTag } from './names'
+import { DEFAULTS, readPalette } from './palette'
+import { drawRule } from './rule'
 
 const t = tracer('herald')
 
@@ -417,8 +419,14 @@ async function nameOf($: EngineInterface, names: Map<string, string>, dir: strin
   return s?.name
 }
 
-type Naming = { skips: number; pending: boolean; stopped: boolean; byHand: boolean }
-type NameCtx = { cfg: Promise<Config>; names: Map<string, string>; given: Map<string, string>; stateOf: (id: string) => Naming }
+// title: a picked name waiting for the next prompt, picked at prompt count `at`; rule: its placed row's id.
+type Naming = { skips: number; pending: boolean; stopped: boolean; byHand: boolean; title?: string; at?: number; rule?: string }
+// hidden: rule ids whose name never applied; turns: prompts sent so far.
+type NameCtx = { cfg: Promise<Config>; names: Map<string, string>; given: Map<string, string>; stateOf: (id: string) => Naming; hidden: Set<string>; turns: () => number }
+
+// The name rides in its rule row's id, so the row draws again after /reload-plugins. An id takes letters, digits, `-` and `_` only.
+export const ruleId = (name: string) => `name-${name.replace(/[^a-z0-9-]/gi, ch => `_${ch.charCodeAt(0).toString(16).padStart(4, '0')}`)}`
+const ruleName = (id: string) => id.slice(5).replace(/_([0-9a-f]{4})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
 
 // A random start letter breaks Haiku's habit of giving the same topic the same name, which would clash.
 const LETTERS = 'bcdfghjklmnprstw'
@@ -445,15 +453,63 @@ async function announce($: EngineInterface, c: WaitCtx, kind: Wait['kind'], deta
   if (r.exitCode !== 0) throw new Error(`append exited ${r.exitCode}: ${r.stderr.trim()}`)
 }
 
-// At most one naming attempt at a time per session; the model call and the rename run detached from the turn.
+// The waiting name also sits in the store, which /reload-plugins keeps; one key per session id, so sessions never write the same key.
+// shortcut: a session closed before its next prompt leaves its key, about 60 bytes; prune by age if the store grows.
+const waitKey = (id: string) => `title:${id}`
+
+// The waiting name, from module memory or, after /reload-plugins, from the store.
+async function waitingTitle($: EngineInterface, st: Naming, id: string, turns: number, dir: string): Promise<string | undefined> {
+  if (st.title || st.stopped || st.byHand) return st.title
+  const kept = await $.store.get(waitKey(id)).catch(() => undefined)
+  if (typeof kept !== 'string') return undefined
+  // A rename made while the module was gone still wins: the store key may have outlived it.
+  const own = (await sessionFiles($, dir)).find(f => f.sessionId === id)
+  if (own?.nameSource !== 'derived') return undefined
+  Object.assign(st, { title: kept, at: turns, rule: ruleId(kept) })
+  return st.title
+}
+
+function hide($: EngineInterface, hidden: Set<string>, rule: string) {
+  hidden.add(rule)
+  $.ui.invalidate('ui.render')
+}
+
+// The old way, with the engine's `/rename` row in the chat.
+async function renameTo($: EngineInterface, c: NameCtx, st: Naming, id: string, full: string): Promise<void> {
+  st.title = undefined
+  await $.store.delete(waitKey(id)).catch(() => undefined)
+  try {
+    await $.command.run({ command: 'rename', args: full })
+  } catch (err) {
+    st.stopped = true
+    t.error('name.rename.failed', err)
+    if (st.rule) hide($, c.hidden, st.rule)
+    return
+  }
+  if (!st.byHand) {
+    c.names.set(id, full)
+    c.given.set(full, id)
+  }
+}
+
+// At most one naming attempt at a time per session; the model call runs detached from the turn.
+// The name goes out with the next prompt (classic.UserPromptSubmit), so no `/rename` row shows; a rule row under this answer says it.
 async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
-  const { cfg, names, given } = c
+  const { cfg, given } = c
   const id = await $.session.id()
   const st = c.stateOf(id)
   if (st.pending || st.stopped || st.byHand) return
   st.pending = true
   try {
     const { dir, task } = await cfg
+    const title = await waitingTitle($, st, id, c.turns(), dir)
+    // A turn with no prompt since the pick, such as an agent's report: the name waits on.
+    if (title && st.at === c.turns()) return
+    // A prompt went by and the name still waits: a guard plugin skipped the prompt hook.
+    if (title) {
+      t.event('name.apply', { via: 'rename' })
+      return await renameTo($, c, st, id, title)
+    }
     const pick = task ? pickTask : pickName
     // Read fresh each time: only a derived name is herald's to replace, and a rename by anyone changes it.
     const own = (await sessionFiles($, dir)).find(f => f.sessionId === id && typeof f.name === 'string')
@@ -515,17 +571,14 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
     }
     t.event('name.pick', source === 'fallback' ? { source, why, chars: talk.length } : { source, chars: talk.length })
     if (st.byHand) return
-    try {
-      await $.command.run({ command: 'rename', args: full })
-    } catch (err) {
-      st.stopped = true
-      t.error('name.rename.failed', err)
-      return
-    }
-    if (!st.byHand) {
-      names.set(id, full)
-      given.set(full, id)
-    }
+    st.title = full
+    st.at = c.turns()
+    st.rule = ruleId(full)
+    c.hidden.delete(st.rule)
+    // shortcut: an id past 64 characters (a name of many non-ASCII letters) is refused, so no rule shows; keep such names in module memory if they show up.
+    await $.store.set(waitKey(id), full).catch(() => undefined)
+    const placed = await $.ui.place({ id: st.rule }).catch(() => undefined)
+    t.event('name.place', { isPlaced: !!placed?.isPlaced })
   } finally {
     st.pending = false
   }
@@ -540,6 +593,9 @@ export const register: Register = on => {
   // Name herald gave to the session id it gave it under. Module memory lasts across /clear but not /reload-plugins, after which herald keeps the name.
   const given = new Map<string, string>()
   const naming = new Map<string, Naming>()
+  // shortcut: module memory, so /reload-plugins draws a hidden rule again; keep it in $.store if that shows up.
+  const hidden = new Set<string>()
+  let colors = DEFAULTS.shared
   const stateOf = (id: string): Naming => {
     let st = naming.get(id)
     if (!st) naming.set(id, (st = { skips: 0, pending: false, stopped: false, byHand: false }))
@@ -560,6 +616,7 @@ export const register: Register = on => {
     $.ui.status(undefined)
     live.pinned = live.coldLine = false
     cfg = config($, e.cwd)
+    void readPalette($).then(p => (colors = p.palette.shared), () => undefined)
     const startedS = Math.floor((await $.clock.now()) / 1000)
     // session.start is awaited before the first prompt: the watch runs on detached, for the module's life.
     void watch($, startedS, text => (note = text), async () => (await cfg).toasts.update).catch(err => t.error('update.watch.failed', err))
@@ -575,7 +632,7 @@ export const register: Register = on => {
         .catch(() => [])
         .then(agents => agents.some(a => !a.spawnedBy && !a.parentId && ['pending', 'running', 'waiting'].includes(a.status)) || announce($, ctx(), 'done', ''))
         .catch(wrote)
-    if (e.reason === 'answer' && !e.agentId && interactive) void nameSession($, { cfg, names, given, stateOf }).catch(err => t.error('name.failed', err))
+    if (e.reason === 'answer' && !e.agentId && interactive) void nameSession($, { cfg, names, given, stateOf, hidden, turns: () => live.turns }).catch(err => t.error('name.failed', err))
     return next(e)
   })
 
@@ -583,7 +640,12 @@ export const register: Register = on => {
   on('command.run', { command: 'rename' }, async ($, e, next) => {
     if (e.origin.kind === 'plugin' && e.origin.name === 'herald') return next(e)
     const id = await $.session.id()
-    stateOf(id).byHand = true
+    const st = stateOf(id)
+    st.byHand = true
+    // A name still waiting is dropped, and its rule with it; an applied name's rule stays as the record.
+    if (st.title && st.rule) hide($, hidden, st.rule)
+    st.title = undefined
+    void $.store.delete(waitKey(id)).catch(() => undefined)
     // The person may /rename to herald's own name to keep it.
     if (typeof e.args === 'string') given.delete(e.args.trim())
     t.event('name.hand', { origin: e.origin.kind })
@@ -616,6 +678,30 @@ export const register: Register = on => {
     const context = [...(e.context ?? []), note]
     note = undefined
     return next({ ...e, context })
+  })
+
+  // A hook's session title shows no row in the chat, where /rename shows its echo. A blocked prompt applies no title.
+  on('classic.UserPromptSubmit', async ($, e, next) => {
+    const r = await next(e)
+    // Only an interactive session gets a name.
+    if (!interactive) return r
+    const id = await $.session.id()
+    const st = stateOf(id)
+    const title = await waitingTitle($, st, id, live.turns, (await cfg).dir)
+    if (!title || r.block) return r
+    st.title = undefined
+    void $.store.delete(waitKey(id)).catch(() => undefined)
+    // The sessions file may lag the title: herald is done with this id either way.
+    st.stopped = true
+    names.set(id, title)
+    given.set(title, id)
+    t.event('name.apply', { via: 'hook' })
+    return { ...r, sessionTitle: title }
+  })
+
+  on('ui.render', { component: 'Placed' }, ($, e, next) => {
+    const { id, plugin } = e.props
+    return plugin === 'herald' && e.surface === 'terminal' && id.startsWith('name-') && !hidden.has(id) ? drawRule($, e, ruleName(id), colors) : next(e)
   })
 
   on('session.measure', async ($, e, next) => {
