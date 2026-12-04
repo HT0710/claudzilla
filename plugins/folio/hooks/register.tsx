@@ -633,6 +633,16 @@ const linksOf = new Map<string, Map<string, Link>>()
 // Repo root, else the start cwd: relative spans fall back to it once a `cd` moved the session cwd.
 let root = ''
 let toldNoPanel = false
+// A press shows the agent's transcript, as its row in margin's PLAN does.
+const viewAgent = async ($: EngineInterface, agentId: string) => {
+  const shown = await $.ui.view({ agentId }).catch(() => undefined)
+  if (shown?.deny) $.ui.toast(`folio: ${shown.deny}`)
+}
+// Off the fullscreen layout a printed row cannot be pressed.
+const opener = ($: EngineInterface, e: { viewport?: { isFullscreen?: boolean } }, agentId: string | undefined) =>
+  e.viewport?.isFullscreen && agentId ? () => viewAgent($, agentId) : undefined
+// A press row's words under the pointer, in margin's accent.
+const HOT = { color: 'claude', bold: true }
 const showInMargin = async ($: EngineInterface, at: { path: string; line?: number; diff?: string }) => {
   try {
     await $.margin.show(at)
@@ -945,9 +955,9 @@ export const register: Register = on => {
   const tails = new Map<number, string>()
   // Messages first drawn empty, with the section's last row then and the rows placed since: their text may come later.
   const late = new Map<string, { n: number; rows: string[]; before?: string; prev?: string }>()
-  // A forked skill draws as an agent row, under its own glyph and name.
-  const agentRow = (elements: Elements['terminal'], id: string, columns: number, state: State, agent: AgentRow | undefined, desc: string, isBackground: boolean, ms?: number, skill?: string) => {
-    const { Text } = elements
+  // A forked skill draws as an agent row, under its own glyph and name. With `open`, a press shows the agent's transcript.
+  const agentRow = (elements: Elements['terminal'], id: string, columns: number, state: State, agent: AgentRow | undefined, desc: string, isBackground: boolean, ms?: number, skill?: string, open?: () => void) => {
+    const { Box, Button, Text } = elements
     const color = stateColour(state)
     const isLive = state === 'running' || state === 'working' || state === 'remote'
     const frame = frameOf(id)
@@ -956,18 +966,23 @@ export const register: Register = on => {
     else corners.delete(id)
     const model = /opus|sonnet|haiku|fable/.exec(agent?.model ?? '')?.[0]
     const effort = agent?.effort
-    const row = (
-      <Text wrap="truncate-end">
-        <Text color={color}>{state === 'running' && !isLit ? ' ' : skill !== undefined ? '✦' : state === 'working' || state === 'remote' ? '◇' : '◆'}</Text> <Text color={color}>{state.padEnd(7)}</Text>{'  '}
-        {skill !== undefined ? skillLabel(elements, skill) : <Text>
-          <Text bold color={agentTone(agent ?? {})}>{agent?.name || agentLabel(agent?.type)}</Text>
-          <Text color="promptBorder"> (</Text>{desc}<Text color="promptBorder">)</Text>
-        </Text>}
-        {isLive && (model || effort) && <Text>{' '}<Text color={FAINT}>as</Text>{model && ' '}{model && <Text>{model}</Text>}{effort && ' '}{effort && <Text color={FAINT}>{effort}</Text>}</Text>}
-        {ms !== undefined && <Text>{' '}<Text color={FAINT}>in</Text> {durationText(ms)}</Text>}
-      </Text>
-    )
-    return framed(elements, frame, columns, row, 1, 1, `${isLast ? '╰' : '├'}${isBackground ? '┄' : '─'}`, id)
+    const at = skill?.indexOf(':') ?? -1
+    const pieces: Piece[] = [
+      { text: state === 'running' && !isLit ? ' ' : skill !== undefined ? '✦' : state === 'working' || state === 'remote' ? '◇' : '◆', color },
+      { text: ' ' }, { text: state.padEnd(7), color }, { text: '  ' },
+      ...(skill !== undefined
+        ? [{ text: skill.slice(at + 1), color: SKILL, bold: true }, ...(at > 0 ? [{ text: ' (', color: 'promptBorder' }, { text: skill.slice(0, at) }, { text: ')', color: 'promptBorder' }] : [])]
+        : [{ text: agent?.name || agentLabel(agent?.type), color: agentTone(agent ?? {}), bold: true }, { text: ' (', color: 'promptBorder' }, { text: desc }, { text: ')', color: 'promptBorder' }]),
+      ...(isLive && (model || effort) ? [{ text: ' ' }, { text: 'as', color: FAINT }, ...(model ? [{ text: ' ' }, { text: model }] : []), ...(effort ? [{ text: ' ' }, { text: effort, color: FAINT }] : [])] : []),
+      ...(ms !== undefined ? [{ text: ' ' }, { text: 'in', color: FAINT }, { text: ` ${durationText(ms)}` }] : []),
+    ]
+    // Each piece takes the accent under the pointer itself, as its colour beats the Button's: margin's PLAN press rows (`kit.tsx`).
+    const row = <Text wrap="truncate-end">{pieces.map(({ text, color, bold }) => <Text color={color} bold={bold} hover={open && HOT}>{text}</Text>)}</Text>
+    // A Button, not a Client: $.ui.view runs only from the person's own press, and a Client's post is code.
+    // It inverts only its text under the pointer: padded to the rail's width, the whole row does, as margin's PLAN rows.
+    const room = columns - (frame ? 2 : 0) - cells(pieces.map(p => p.text).join(''))
+    const shown = open ? <Box key={`hov:${id}`} height={1} overflow="hidden"><Button key={`agent:${id}`} plain onPress={open}>{row}{room > 0 && <Text hover={HOT}>{' '.repeat(room)}</Text>}</Button></Box> : row
+    return framed(elements, frame, columns, shown, 1, 1, `${isLast ? '╰' : '├'}${isBackground ? '┄' : '─'}`, id)
   }
   // A skill's name in the skill colour, its plugin in brackets.
   const skillLabel = ({ Text }: Elements['terminal'], skill: string) => {
@@ -1354,7 +1369,9 @@ export const register: Register = on => {
     const skill = id ? skills.get(id) : undefined
     const arg = skill ?? agent?.description ?? (id ? shells.get(id) : undefined)
     const ended = task?.status && ENDED[task.status]
-    return arg && ended ? { agent, arg, ended, skill } : undefined
+    // A remote agent's task id names no agent here; a subagent's notification leaves `type` out.
+    const agentId: string | undefined = agent && !task.type ? (task.id ?? [...spawned].find(([, call]) => call === id)?.[0]) : undefined
+    return arg && ended ? { agent, arg, ended, skill, agentId } : undefined
   }
   // Rows join a run in draw order; any other row ends it. A group may be placed by its own hook first.
   // A row joining the section turns the last row's corner into a fork, which redraws it.
@@ -1870,7 +1887,7 @@ export const register: Register = on => {
     if (other) {
       const elements = $.ui.resolve(e)
       const { Text } = elements
-      if (tool === 'Agent') return agentRow(elements, e.requestId, columns, other[2] as State, agents.get(e.requestId), other[1], other[2] === 'working' || other[2] === 'remote')
+      if (tool === 'Agent') return agentRow(elements, e.requestId, columns, other[2] as State, agents.get(e.requestId), other[1], other[2] === 'working' || other[2] === 'remote', undefined, undefined, opener($, e, (output as { agentId?: string } | undefined)?.agentId))
       if (tool === 'Skill') {
         const skill = String((input as { skill?: unknown } | undefined)?.skill ?? '')
         const fork = output as { status?: string; background?: boolean } | undefined
@@ -1929,10 +1946,10 @@ export const register: Register = on => {
     const fin = finishOf(e)
     if (!fin) return native
     const columns = e.viewport?.columns ?? 80
-    const { agent, arg, ended, skill } = fin
+    const { agent, arg, ended, skill, agentId } = fin
     const elements = $.ui.resolve(e)
     // Solid: the work has joined back; only its launch row keeps the background dash.
-    if (agent || skill !== undefined) return agentRow(elements, e.requestId, columns, ended, agent, arg, false, task.durationMs, skill)
+    if (agent || skill !== undefined) return agentRow(elements, e.requestId, columns, ended, agent, arg, false, task.durationMs, skill, opener($, e, agentId))
     const tag = task.durationMs === undefined ? ended : `${ended} · ${durationText(task.durationMs)}`
     // Off the fullscreen layout a printed row cannot open, so it keeps the command.
     if (!e.viewport?.isFullscreen) return textRow(elements, e.requestId, columns, <elements.Text color={stateColour(ended)}>◼</elements.Text>, ['Bash', arg, <elements.Text color={stateColour(ended)}>{tag}</elements.Text>])

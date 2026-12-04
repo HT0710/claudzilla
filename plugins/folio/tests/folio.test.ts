@@ -2183,6 +2183,45 @@ for (const [name, task, extra] of [
   })
 }
 
+test("a press on an agent's launch or finish row shows its transcript, and a refusal toasts", async ($, on) => {
+  finished(on)
+  const viewed: unknown[] = []
+  const toasts: string[] = []
+  on('ui.view', (_: any, e: any) => { viewed.push(e.agentId); return viewed.length > 2 ? { value: { deny: 'no agent' } } : { value: {} } })
+  on('ui.toast', (_: any, e: any) => { toasts.push(e.text); return { value: {} } })
+  const row = await mountRow($, 'Agent', launched, { input: { description: 'Slow task', prompt: 'p' } }, '/p/a.txt', 'a1')
+  const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'n1',
+    props: { text: 'n', origin: { kind: 'task-notification' }, isExpanded: false, task: { toolUseId: 'a1', status: 'completed' } }, viewport: VIEW })
+  // Its words take margin's accent under the pointer, as a PLAN press row's do.
+  const texts = (node: any): any[] => (node?.type === 'Text' ? [node, ...(node.children ?? []).flatMap(texts)] : (node?.children ?? []).flatMap(texts))
+  const own = (t: any) => (t.children ?? []).filter((c: unknown) => typeof c === 'string').join('')
+  const button = texts(await ui.find({ key: 'agent:n1' }))
+  // The pad too, so the inverted tail takes the accent, not the plain foreground.
+  expect(button.filter(own).every(t => t.hover?.color === 'claude')).toBe(true)
+  // Padded to the rail's 78 columns, so the whole row lights.
+  expect(button.map(own).join('')).toBe('◆ done     agent (Slow task)'.padEnd(78))
+  await row.press({ key: 'agent:a1' })
+  await ui.press({ key: 'agent:n1' })
+  await ui.press({ key: 'agent:n1' })
+  expect(viewed).toEqual(['x1', 'x1', 'x1'])
+  expect(toasts).toEqual(['folio: no agent'])
+})
+
+test('a row with no agent here to show takes no press: printed, remote, or a forked skill', async ($, on) => {
+  finished(on)
+  const remote = { status: 'remote_launched', taskId: 't', sessionUrl: 'u', description: 'd', prompt: 'p', outputFile: '/o' }
+  const skill = { success: true, commandName: 's', status: 'forked', agentId: 'k', result: 'r' }
+  const rows = [
+    await mountRow($, 'Agent', launched, { input: { description: 'd', prompt: 'p' } }, '/p/a.txt', 'p1', { columns: 80, rows: 20, isFullscreen: false }),
+    await mountRow($, 'Agent', remote, { input: { description: 'd', prompt: 'p' } }, '/p/a.txt', 'p2'),
+    await mountRow($, 'Skill', skill, { input: { skill: 's' } }, '/p/a.txt', 'p3'),
+  ]
+  for (const [i, ui] of rows.entries()) expect(await ui.find({ key: `agent:p${i + 1}` })).toBeUndefined()
+  const fin = await notice($, { status: 'completed', type: 'remote_agent', id: 't' })
+  expect(await textOf(fin)).toBe('◆ done     agent (Slow task)')
+  expect(await fin.find({ key: 'agent:n1' })).toBeUndefined()
+})
+
 test("an agent's later notification, sent with its agent id only, still draws its finish row on the rail", async ($, on) => {
   finished(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
