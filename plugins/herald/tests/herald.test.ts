@@ -1426,6 +1426,13 @@ test('a rule row draws from its id alone, as after /reload-plugins, any letters 
   expect(await rule($, 'other-row')).toBeUndefined()
 })
 
+test('the rule sits two blank lines under the row above it, at any width', async $ => {
+  for (const columns of [80, 29]) {
+    const ui = await $.ui.mount({ plugin: 'herald', surface: 'terminal', component: 'Placed', requestId: `gap-${columns}`, props: { id: ruleId('claudzilla-juliet'), plugin: 'herald' }, viewport: { columns, rows: 20 } })
+    expect(await ui.drawn()).toMatchObject({ type: 'Box', props: { marginTop: 2 } })
+  }
+})
+
 test('after /reload-plugins, the waiting name comes back from the store: no new pick, the next prompt applies it', async ($, on) => {
   // A fresh module with the old one's store, as a reload leaves them.
   const w = naming(on, { replies: ['Murphy'], store: { 'title:s1': 'claudzilla-juliet' } })
