@@ -264,4 +264,34 @@ check_eq "refreshFit: mid-session account switch is unknown spend for both" '{"a
 printf '{"cccc3333":{"5h":0.9,"wk":0.5,"at":1}}' > "$TMP/rf2/claudzilla-fit.json"; chmod 000 "$TMP/rf2/claudzilla-fit.json"
 check_eq "refreshFit: unreadable fit file is not overwritten" '["cccc3333"]' "$(js "m.refreshFit({ configDir: '$TMP/rf2', traceDir: '$TMP/rf2/trace', ids: new Map(), agents: new Map() }); fs.chmodSync('$TMP/rf2/claudzilla-fit.json', 0o600); out(Object.keys(JSON.parse(fs.readFileSync('$TMP/rf2/claudzilla-fit.json', 'utf8'))))")"
 
+TX="$TMP/turn.jsonl"; printf '%s\n' \
+ '{"type":"assistant","timestamp":"2026-11-12T10:05:00.000Z","message":{"id":"a","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":1000000}}}' \
+ '{"type":"assistant","timestamp":"2026-11-12T11:00:00.000Z","message":{"id":"b","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":1000000}}}' > "$TX"
+check_eq "turnUsd: requests inside [from, to) at Opus 5.5 input price" 4 "$(js "out(m.turnUsd('$TX', Date.parse('2026-11-12T10:00:00Z'), Date.parse('2026-11-12T10:30:00Z')))")"
+check_eq "turnUsd: fromByte skips earlier lines" 0 "$(js "out(m.turnUsd('$TX', 0, Date.parse('2026-11-12T12:00:00Z'), $(wc -c < "$TX")))")"
+check_eq "turnUsd: unpriced model gives null" '"null"' "$(js "const f = '$TMP/bad.jsonl'; fs.writeFileSync(f, JSON.stringify({type:'assistant',timestamp:'2026-11-12T10:05:00.000Z',message:{id:'x',model:'claude-foo-1',stop_reason:'end_turn',usage:{input_tokens:1}}})+'\n'); out(String(m.turnUsd(f, 0, Date.parse('2026-11-12T12:00:00Z'))))")"
+ROWS='[{"first":{"usd":2,"min":10},"actual":{"usd":4,"min":20}},{"first":{"usd":1,"min":5},"actual":{"usd":1,"min":5}},{"first":{"usd":1,"min":5},"actual":{"usd":null,"min":6}}]'
+check_eq "estimateLine: medians over usable rows" '"estimates: median actual/estimate $1.5x, time 1.2x over 3 turns"' "$(js "out(m.estimateLine($ROWS))")"
+check_eq "estimateLine: no rows gives empty" '""' "$(js "out(m.estimateLine([]))")"
+check_eq "tokens: no id says so" 'No session id: CLAUDE_CODE_SESSION_ID is not set.' "$(env -u CLAUDE_CODE_SESSION_ID node "$SCRIPT" tokens)"
+mkdir -p "$TMP/tk/projects/-p/sess-1/subagents"; printf '%s\n' \
+ '{"type":"assistant","timestamp":"2026-11-12T09:59:00.000Z","message":{"id":"m0","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":1000000}}}' \
+ '{"type":"user","uuid":"u1","timestamp":"2026-11-12T10:00:00.000Z","turnOrigin":"human","message":{"content":"hi"}}' \
+ '{"type":"assistant","timestamp":"2026-11-12T10:01:00.000Z","message":{"id":"m1","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":1000000,"output_tokens":100000}}}' \
+ '{"type":"assistant","timestamp":"2026-11-12T10:02:00.000Z","message":{"id":"m2","model":"claude-haiku-5-5","stop_reason":"end_turn","usage":{"input_tokens":1000000}}}' > "$TMP/tk/projects/-p/sess-1.jsonl"
+printf '%s\n' '{"type":"assistant","timestamp":"2026-11-12T10:03:00.000Z","message":{"id":"g1","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"output_tokens":1000000}}}' > "$TMP/tk/projects/-p/sess-1/subagents/agent-a1.jsonl"
+EXP='since 2026-11-12 10:00 UTC (last prompt)
+main claude-haiku-5-5 1000000tok list $0.50
+main claude-opus-5-5 1100000tok list $6.00
+agents claude-opus-5-5 1000000tok list $20.00
+total list $26.50'
+check_eq "tokens: whole output on the fixture, id from argv, env unset" "$EXP" "$(env -u CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR="$TMP/tk" node "$SCRIPT" tokens sess-1)"
+printf '%s\n' '{"first":{"usd":2,"min":10},"actual":{"usd":4,"min":20}}' '{"first":{"usd":1,"min":5},"actual":{"usd":1,"min":5}}' '{"first":{"usd":1,"min":5},"actual":{"usd":null,"min":6}}' null '{}' > "$TMP/tk/claudzilla-estimate.jsonl"
+check "report: estimate line appended" has "$(CLAUDE_CONFIG_DIR="$TMP/tk" node "$SCRIPT" report --project all)" 'estimates: median actual/estimate $1.5x, time 1.2x over 3 turns'
+
+AG="$TMP/ag"; mkdir -p "$AG/s/subagents"; : > "$AG/s.jsonl"
+printf '%s\n' '{"type":"assistant","timestamp":"2026-11-12T10:05:00.000Z","message":{"id":"o1","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":1000000}}}' > "$AG/s/subagents/agent-new.jsonl"
+cp "$AG/s/subagents/agent-new.jsonl" "$AG/s/subagents/agent-old.jsonl"; touch -t 202611110000 "$AG/s/subagents/agent-old.jsonl"
+check_eq "turnUsd: agent file older than the window is skipped, recent one counts" 4 "$(js "out(m.turnUsd('$AG/s.jsonl', Date.parse('2026-11-12T10:00:00Z'), Date.parse('2026-11-12T10:30:00Z')))")"
+
 summary cost-trace
