@@ -12,11 +12,13 @@ export function pickName(reply: string): string | undefined {
 }
 
 // Digits allowed after the first word: a task number such as goal-3 outweighs telling it from herald's clash suffix.
-// A title that starts with the project tag drops it: the tag goes in front once.
+// A title that starts with the project tag drops it, as the tag goes in front once; the tag was one of its 2 to 4 words.
 export function pickTask(reply: string, tag = ''): string | undefined {
   let title = reply.trim().toLowerCase()
-  if (tag && title.startsWith(`${tag}-`)) title = title.slice(tag.length + 1)
-  return title.length <= 32 && /^\p{L}+(-[\p{L}\d]+){1,3}$/u.test(title) ? title : undefined
+  const tagged = !!tag && title.startsWith(`${tag}-`)
+  if (tagged) title = title.slice(tag.length + 1)
+  const words = tagged ? /^\p{L}+(-[\p{L}\d]+){0,2}$/u : /^\p{L}+(-[\p{L}\d]+){1,3}$/u
+  return title.length <= 32 && words.test(title) ? title : undefined
 }
 
 export function isSkip(reply: string): boolean {
