@@ -1495,6 +1495,20 @@ test('a turn with no prompt, such as an agent report, keeps the waiting name: no
   expect(w.renames).toEqual(['claudzilla-juliet'])
 })
 
+test('an answer while a background agent runs picks no name: the rule waits for the turn its report ends', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'] })
+  let agents: any[] = [{ id: 'a1', status: 'running' }]
+  on('agent.list', () => ({ value: agents }) as any)
+  await $.session.start(start)
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.prompts.length).toBe(0)
+  expect(w.placed).toEqual([])
+  agents = [{ id: 'a1', status: 'completed' }]
+  await done($)
+  await until(() => w.placed.length === 1)
+})
+
 test("a typed /rename while the name waits: the prompt sends no title and the rule goes", async ($, on) => {
   const w = naming(on, { replies: ['Juliet'] })
   await $.session.start(start)
