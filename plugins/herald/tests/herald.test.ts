@@ -1315,7 +1315,8 @@ test('pickTask: 2 to 4 hyphenated words, digits only after the first word, at mo
   expect(pickTask(`${'a'.repeat(16)}-${'b'.repeat(16)}`)).toBeUndefined()
   expect(pickTask('Herald-Rain-Haiku', 'herald')).toBe('rain-haiku')
   expect(pickTask('heraldry-rain-haiku', 'herald')).toBe('heraldry-rain-haiku')
-  expect(pickTask('herald-rain', 'herald')).toBeUndefined()
+  expect(pickTask('herald-rain', 'herald')).toBe('rain')
+  expect(pickTask('herald-fix-flaky-unit-test', 'herald')).toBeUndefined()
 })
 
 test('numbered: the first free -2, -3 suffix', () => {
