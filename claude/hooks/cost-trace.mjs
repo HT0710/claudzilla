@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Cost trace: parse and price Claude Code transcripts.
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -281,6 +281,8 @@ export function assembleRun({ run, project, files, agents, owners: all }) {
 }
 
 export const logPath = (env) => join(env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "claudzilla-cost.jsonl");
+
+export const estimateLogPath = (dir) => join(dir, "claudzilla-estimate.jsonl");
 
 const lsDir = (d) => { try { return readdirSync(d, { withFileTypes: true }); } catch { return []; } };
 const mtimeOf = (p) => { try { return statSync(p).mtimeMs; } catch { return 0; } };
@@ -629,7 +631,44 @@ export function report(args, { log, root, cwd }) {
   const ag = [...L.agents.values()].filter((a) => a.run !== null);
   const loose = [...L.agents.values()].filter((a) => a.run === null && inProject(a.project)).reduce((n, a) => n + (a.usd || 0), 0);
   const unassigned = [...L.ids.values()].filter((k) => k.run === null && inProject(k.project)).reduce((n, k) => n + (k.usd || 0), 0) + loose;
-  return formatAll(sel, ag, unassigned, { since: opt.since, until: opt.until, project: base ?? "all" }).join("\n");
+  const est = estimateLine((readText(estimateLogPath(dirname(log))) ?? "").split("\n").flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }).filter((r) => r?.first && r?.actual));
+  return [...formatAll(sel, ag, unassigned, { since: opt.since, until: opt.until, project: base ?? "all" }), ...(est ? [est] : [])].join("\n");
+}
+
+// The one pricing loop: main chat from fromByte plus every subagent transcript, requests with from <= ts < to.
+export function spendRows(transcript, from, to, fromByte = 0) {
+  const rows = new Map();
+  const add = (who, reqs) => {
+    for (const r of reqs) {
+      if (r.ts < from || r.ts >= to) continue;
+      const k = who + " " + r.model, row = rows.get(k) ?? rows.set(k, { who, model: r.model, tok: 0, usd: 0 }).get(k);
+      const c = costOf(r.model, r.usage);
+      row.tok += tokenSum(tokensOf(r.usage));
+      row.usd = c === undefined || row.usd === null ? null : row.usd + c;
+    }
+  };
+  const fd = openSync(transcript, "r");
+  let tail;
+  try {
+    const n = Math.max(0, fstatSync(fd).size - fromByte);
+    tail = Buffer.alloc(n);
+    for (let got = 0; got < n;) { const r = readSync(fd, tail, got, n - got, fromByte + got); if (!r) break; got += r; }
+  } finally { closeSync(fd); }
+  add("main", parseLines(tail.toString("utf8")).requests);
+  const sub = join(transcript.replace(/\.jsonl$/, ""), "subagents");
+  for (const a of lsDir(sub).filter((x) => x.isFile() && /^agent-.+\.jsonl$/.test(x.name) && mtimeOf(join(sub, x.name)) >= from)) add("agents", parseLines(readText(join(sub, a.name)) ?? "").requests);
+  return [...rows.values()];
+}
+
+export const turnUsd = (transcript, from, to, fromByte) => spendRows(transcript, from, to, fromByte).reduce((n, r) => (n === null || r.usd === null ? null : n + r.usd), 0);
+
+export function estimateLine(rows) {
+  if (!rows.length) return "";
+  const med = (v) => (v.length ? [...v].sort((a, b) => a - b)[Math.floor((v.length - 1) / 2)] / 2 + [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)] / 2 : null);
+  const x = (v) => (v === null ? "n/a" : v.toFixed(1) + "x");
+  const usd = med(rows.filter((r) => r.actual.usd !== null && r.first.usd > 0).map((r) => r.actual.usd / r.first.usd));
+  const min = med(rows.filter((r) => r.first.min > 0).map((r) => r.actual.min / r.first.min));
+  return `estimates: median actual/estimate ${usd === null ? "n/a" : "$" + x(usd)}, time ${x(min)} over ${rows.length} turns`;
 }
 
 // Main chat and agent tokens per model since the session's last typed prompt. Reads the transcripts, because the log skips a running session's requests.
@@ -637,21 +676,9 @@ export function tokens({ root, id }) {
   if (!id) return "No session id: CLAUDE_CODE_SESSION_ID is not set.";
   const dir = lsDir(root).filter((d) => d.isDirectory()).map((d) => join(root, d.name)).find((d) => mtimeOf(join(d, id + ".jsonl")) > 0);
   if (!dir) return `No transcript for session "${String(id).slice(0, 40)}".`;
-  const main = parseLines(readText(join(dir, id + ".jsonl")) ?? "");
-  const since = maxOf(main.prompts.filter((p) => !p.midTurn).map((p) => p.ts));
-  const rows = new Map();
-  const add = (who, reqs) => {
-    for (const r of reqs) {
-      if (r.ts < since) continue;
-      const k = who + " " + r.model, row = rows.get(k) ?? rows.set(k, { tok: 0, usd: 0 }).get(k);
-      const c = costOf(r.model, r.usage);
-      row.tok += tokenSum(tokensOf(r.usage));
-      row.usd = c === undefined || row.usd === null ? null : row.usd + c;
-    }
-  };
-  add("main", main.requests);
-  const sub = join(dir, id, "subagents");
-  for (const a of lsDir(sub).filter((x) => x.isFile() && /^agent-.+\.jsonl$/.test(x.name))) add("agents", parseLines(readText(join(sub, a.name)) ?? "").requests);
+  const file = join(dir, id + ".jsonl");
+  const since = maxOf(parseLines(readText(file) ?? "").prompts.filter((p) => !p.midTurn).map((p) => p.ts));
+  const rows = new Map(spendRows(file, since, Infinity).map((r) => [r.who + " " + r.model, r]));
   const rank = (k) => (k.startsWith("main ") ? "0" : "1") + k;
   const keys = [...rows.keys()].sort((a, b) => (rank(a) < rank(b) ? -1 : 1));
   const total = keys.reduce((n, k) => (n === null || rows.get(k).usd === null ? null : n + rows.get(k).usd), 0);
@@ -671,7 +698,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
       const ci = a.indexOf("--cwd");
       console.log(report(a, { log: logPath(process.env), root: join(dir, "projects"), cwd: ci >= 0 ? a[ci + 1] : process.cwd() }));
     } else if (process.argv[2] === "tokens") {
-      console.log(tokens({ root: join(dir, "projects"), id: process.env.CLAUDE_CODE_SESSION_ID }));
+      console.log(tokens({ root: join(dir, "projects"), id: process.argv[3] || process.env.CLAUDE_CODE_SESSION_ID }));
     } else if (isOn("steward") || isOn("bursar")) {
       const r = index({ root: join(dir, "projects"), log: logPath(process.env) });
       // shortcut: fit stops refreshing while Steward and Bursar are both off, when to upgrade: when a user with both off needs a fresh fit
