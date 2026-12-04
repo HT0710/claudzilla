@@ -1604,6 +1604,35 @@ test('a prompt whose classic hook never ran (a guard skipped it): the next turn 
   expect(w.prompts.length).toBe(1)
 })
 
+test('a guard skips every prompt hook: the name applies with /rename right after the pick, with no rule row, after a handoff too', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet', 'Murphy'] })
+  await $.session.start(start)
+  await $.prompt.submit({ text: 'first', wait: false, origin: { kind: 'composer' } } as any)
+  await done($)
+  await until(() => w.settled === 1)
+  expect(w.renames).toEqual(['claudzilla-juliet'])
+  expect(w.origins).toEqual([{ kind: 'plugin', name: 'herald' }])
+  expect(w.placed).toEqual([])
+  await $.command.run(clear({ kind: 'plugin', name: 'primer' }))
+  await $.prompt.submit({ text: 'note', wait: false, origin: { kind: 'composer' } } as any)
+  await done($)
+  await until(() => w.settled === 3)
+  expect(w.renames).toEqual(['claudzilla-juliet', '', 'claudzilla-murphy'])
+  expect(w.placed).toEqual([])
+})
+
+test('a prompt whose classic hook ran: the picked name still waits for the next prompt', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'] })
+  await $.session.start(start)
+  await send($, w)
+  await done($)
+  await until(() => w.placed.length === 1)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.renames).toEqual([])
+  await send($, w)
+  expect(w.renames).toEqual(['claudzilla-juliet'])
+})
+
 test('names the session after its first clear answer', async ($, on) => {
   const w = naming(on, { replies: ['Juliet'] })
   await $.session.start(start)
