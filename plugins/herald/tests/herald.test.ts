@@ -1313,6 +1313,9 @@ test('pickTask: 2 to 4 hyphenated words, digits only after the first word, at mo
   expect(pickTask('debug flaky test')).toBeUndefined()
   expect(pickTask('debug--test')).toBeUndefined()
   expect(pickTask(`${'a'.repeat(16)}-${'b'.repeat(16)}`)).toBeUndefined()
+  expect(pickTask('Herald-Rain-Haiku', 'herald')).toBe('rain-haiku')
+  expect(pickTask('heraldry-rain-haiku', 'herald')).toBe('heraldry-rain-haiku')
+  expect(pickTask('herald-rain', 'herald')).toBeUndefined()
 })
 
 test('numbered: the first free -2, -3 suffix', () => {
@@ -1781,6 +1784,14 @@ test('names "task": a task title, with no start letter', async ($, on) => {
   expect(w.prompts[0]).toContain('what its task is')
   expect(w.prompts[0]).toContain('letters and digits only and at most 32 characters')
   expect(w.prompts[0]).not.toContain('starts with the letter')
+})
+
+test('names "task": a title that starts with the project tag gets the tag once', async ($, on) => {
+  const w = naming(on, { replies: ['claudzilla-debug-flaky-test'], files: TASK })
+  await $.session.start(start)
+  await done($)
+  await named($, w)
+  expect(w.renames).toEqual(['claudzilla-debug-flaky-test'])
 })
 
 test('names "task": a title that clashes twice gets the first free number', async ($, on) => {

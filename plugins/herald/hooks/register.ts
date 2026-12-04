@@ -540,7 +540,7 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
       t.event('name.apply', { via: 'rename' })
       return await renameTo($, c, st, id, title)
     }
-    const pick = task ? pickTask : pickName
+    const pick = (reply: string) => (task ? pickTask(reply, tag) : pickName(reply))
     // Read fresh each time: only a derived name is herald's to replace, and a rename by anyone changes it.
     const own = (await sessionFiles($, dir)).find(f => f.sessionId === id && typeof f.name === 'string')
     // A /rename marks herald's own name as the user's; under a new id (/clear, handoff) it is still herald's to replace.
