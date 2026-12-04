@@ -421,8 +421,8 @@ async function nameOf($: EngineInterface, names: Map<string, string>, dir: strin
 
 // title: a picked name waiting for the next prompt, picked at prompt count `at`; rule: its row's id; held: the row waits for the session to go idle.
 type Naming = { skips: number; pending: boolean; stopped: boolean; byHand: boolean; title?: string; at?: number; rule?: string; held?: boolean }
-// hidden: rule ids whose name never applied; turns: prompts sent so far.
-type NameCtx = { cfg: Promise<Config>; names: Map<string, string>; given: Map<string, string>; stateOf: (id: string) => Naming; hidden: Set<string>; turns: () => number }
+// hidden: rule ids whose name never applied; turns: prompts sent so far; hookRan: the classic prompt hook has run once.
+type NameCtx = { cfg: Promise<Config>; names: Map<string, string>; given: Map<string, string>; stateOf: (id: string) => Naming; hidden: Set<string>; turns: () => number; hookRan: () => boolean }
 
 // The name rides in its rule row's id, so the row draws again after /reload-plugins. An id takes letters, digits, `-` and `_` only.
 export const ruleId = (name: string) => `name-${name.replace(/[^a-z0-9-]/gi, ch => `_${ch.charCodeAt(0).toString(16).padStart(4, '0')}`)}`
@@ -601,6 +601,11 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
     }
     t.event('name.pick', source === 'fallback' ? { source, why, chars: talk.length } : { source, chars: talk.length })
     if (st.byHand) return
+    // A prompt went by and the classic hook never ran: a guard skips it, so a waiting title would only apply a turn late.
+    if (c.turns() > 0 && !c.hookRan()) {
+      t.event('name.apply', { via: 'rename', hook: 'skipped' })
+      return await renameTo($, c, st, id, full)
+    }
     st.title = full
     st.at = c.turns()
     st.rule = ruleId(full)
@@ -624,6 +629,8 @@ export const register: Register = on => {
   const naming = new Map<string, Naming>()
   // shortcut: module memory, so /reload-plugins draws a hidden rule again; keep it in $.store if that shows up.
   const hidden = new Set<string>()
+  // cc-plugin-sec-default skips a user plugin's classic.UserPromptSubmit on some sign-ins, so the hook may never run.
+  let hookRan = false
   let colors = DEFAULTS.shared
   const stateOf = (id: string): Naming => {
     let st = naming.get(id)
@@ -661,7 +668,7 @@ export const register: Register = on => {
         .catch(() => [])
         .then(agents => {
           if (agents.some(a => !a.spawnedBy && !a.parentId && ['pending', 'running', 'waiting'].includes(a.status))) return
-          if (interactive) void nameSession($, { cfg, names, given, stateOf, hidden, turns: () => live.turns }).catch(err => t.error('name.failed', err))
+          if (interactive) void nameSession($, { cfg, names, given, stateOf, hidden, turns: () => live.turns, hookRan: () => hookRan }).catch(err => t.error('name.failed', err))
           return announce($, ctx(), 'done', '')
         })
         .catch(wrote)
@@ -715,6 +722,7 @@ export const register: Register = on => {
 
   // A hook's session title shows no row in the chat, where /rename shows its echo. A blocked prompt applies no title.
   on('classic.UserPromptSubmit', async ($, e, next) => {
+    hookRan = true
     const r = await next(e)
     // Only an interactive session gets a name.
     if (!interactive) return r
