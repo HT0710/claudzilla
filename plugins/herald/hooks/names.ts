@@ -12,8 +12,10 @@ export function pickName(reply: string): string | undefined {
 }
 
 // Digits allowed after the first word: a task number such as goal-3 outweighs telling it from herald's clash suffix.
-export function pickTask(reply: string): string | undefined {
-  const title = reply.trim().toLowerCase()
+// A title that starts with the project tag drops it: the tag goes in front once.
+export function pickTask(reply: string, tag = ''): string | undefined {
+  let title = reply.trim().toLowerCase()
+  if (tag && title.startsWith(`${tag}-`)) title = title.slice(tag.length + 1)
   return title.length <= 32 && /^\p{L}+(-[\p{L}\d]+){1,3}$/u.test(title) ? title : undefined
 }
 
