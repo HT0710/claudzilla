@@ -419,8 +419,8 @@ async function nameOf($: EngineInterface, names: Map<string, string>, dir: strin
   return s?.name
 }
 
-// title: a picked name waiting for the next prompt, picked at prompt count `at`; rule: its placed row's id.
-type Naming = { skips: number; pending: boolean; stopped: boolean; byHand: boolean; title?: string; at?: number; rule?: string }
+// title: a picked name waiting for the next prompt, picked at prompt count `at`; rule: its row's id; held: the row waits for the session to go idle.
+type Naming = { skips: number; pending: boolean; stopped: boolean; byHand: boolean; title?: string; at?: number; rule?: string; held?: boolean }
 // hidden: rule ids whose name never applied; turns: prompts sent so far.
 type NameCtx = { cfg: Promise<Config>; names: Map<string, string>; given: Map<string, string>; stateOf: (id: string) => Naming; hidden: Set<string>; turns: () => number }
 
@@ -472,6 +472,34 @@ async function waitingTitle($: EngineInterface, st: Naming, id: string, turns: n
 function hide($: EngineInterface, hidden: Set<string>, rule: string) {
   hidden.add(rule)
   $.ui.invalidate('ui.render')
+}
+
+export const HOLD_MS = 2000
+
+// A row placed while a turn runs lands inside it, such as between an agent's report row and the answer, so a session not idle holds it and looks again every HOLD_MS.
+// A poll, not a session.state hook: Claude Code 2.1.326 has no such event, and one unknown event stops the whole module loading.
+// shortcut: held lives in module memory, so /reload-plugins while a rule is held drops the rule (the name still applies); keep it in $.store if that shows up.
+async function placeRule($: EngineInterface, st: Naming, id: string, hidden: Set<string>): Promise<void> {
+  const rule = st.rule
+  // A /clear since the pick: the rule belongs to the old chat.
+  if (!rule || hidden.has(rule) || (await $.session.id()) !== id) {
+    st.held = false
+    return
+  }
+  const was = st.held
+  const status = (await $.session.info().catch(() => undefined))?.state?.status
+  st.held = status !== undefined && status !== 'idle'
+  if (st.held) {
+    try {
+      $.clock.after(HOLD_MS, () => void (st.held && placeRule($, st, id, hidden).catch(err => t.error('name.place.failed', err))))
+      if (!was) t.event('name.place', { held: true })
+      return
+    } catch {
+      st.held = false
+    }
+  }
+  const placed = await $.ui.place({ id: rule }).catch(() => undefined)
+  t.event('name.place', { isPlaced: !!placed?.isPlaced })
 }
 
 // The old way, with the engine's `/rename` row in the chat.
@@ -579,8 +607,7 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
     c.hidden.delete(st.rule)
     // shortcut: an id past 64 characters (a name of many non-ASCII letters) is refused, so no rule shows; keep such names in module memory if they show up.
     await $.store.set(waitKey(id), full).catch(() => undefined)
-    const placed = await $.ui.place({ id: st.rule }).catch(() => undefined)
-    t.event('name.place', { isPlaced: !!placed?.isPlaced })
+    await placeRule($, st, id, c.hidden)
   } finally {
     st.pending = false
   }
@@ -647,8 +674,9 @@ export const register: Register = on => {
     const id = await $.session.id()
     const st = stateOf(id)
     st.byHand = true
-    // A name still waiting is dropped, and its rule with it; an applied name's rule stays as the record.
+    // A name still waiting is dropped, and its rule with it; an applied name's rule stays as the record, unless it was never placed.
     if (st.title && st.rule) hide($, hidden, st.rule)
+    st.held = false
     st.title = undefined
     void $.store.delete(waitKey(id)).catch(() => undefined)
     // The person may /rename to herald's own name to keep it.
