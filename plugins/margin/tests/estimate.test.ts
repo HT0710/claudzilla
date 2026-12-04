@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { ESTIMATE_SCHEMA, barColours, bursarOn, figureColour, keepEstimate, keepSpend, meterEstimate, meterPieces, readEstimate, readSpend } from '../hooks/meters'
+import { footerParts } from '../hooks/footer'
 import { DEFAULTS } from '../hooks/palette'
 
 const C = { label: DEFAULTS.shared.label, note: DEFAULTS.hud.note, track: DEFAULTS.hud.track, border: 'promptBorder', rampLow: DEFAULTS.hud.rampLow, rampHigh: DEFAULTS.hud.rampHigh, rampHot: DEFAULTS.hud.rampHot, fix: DEFAULTS.margin.types.fix }
@@ -45,4 +46,29 @@ test('meterPieces unpriced: cost — with no bar, time drawn', () => {
 test('meterPieces at 40 cols: time half dropped, cost keeps its bar', () => {
   const s = meterPieces(40, { spent: 0.4, est: 2.5 }, { spent: 2, est: 12 }, C).map(p => p.text).join('')
   expect([s.includes('time'), s.length <= 40, s.includes('▰')]).toEqual([false, true, true])
+})
+
+const T = 1_000_000_000_000
+const right = [{ text: '2' }, { text: '/10' }, { text: ' steps' }]
+const base = { state: 'working' as const, color: '', since: T, now: T, right, faint: '', clockColor: '', over: '#e06c75' }
+test('footer: working with a finish time reads done ~14:32', () => {
+  const p = footerParts({ ...base, now: T + 1000, due: { at: T + 12 * 60000, label: '14:32' } }, 0, T + 1000, 80)
+  expect([p.mid?.lead, p.mid?.counter]).toEqual(['done', '~14:32'])
+})
+test('footer: past the finish time reads due and 2m over', () => {
+  const now = T + 14 * 60000 + 30000
+  const p = footerParts({ ...base, now, due: { at: T + 12 * 60000, label: '14:32' } }, 0, now, 80)
+  expect([p.mid?.lead, p.mid?.counter, p.mid?.over]).toEqual(['due', '14:32,', '2m over'])
+})
+test('footer: ended keeps for and at', () => {
+  const p = footerParts({ ...base, now: T + 600000, at: T + 540000, end: '14:29' }, 0, T + 600000, 80)
+  expect([p.mid?.lead, p.mid?.clock]).toEqual(['for', '14:29'])
+})
+test('footer: 31 cols with a finish time drops the step count, keeps the centre', () => {
+  const p = footerParts({ ...base, now: T + 1000, due: { at: T + 12 * 60000, label: '14:32' } }, 0, T + 1000, 31)
+  expect([!!p.mid, p.showRight]).toEqual([true, false])
+})
+test('footer: 31 cols without a finish time keeps the step count', () => {
+  const p = footerParts({ ...base, since: T - 9 * 60000 }, 0, T, 31)
+  expect([!!p.mid, p.showRight]).toEqual([true, true])
 })
