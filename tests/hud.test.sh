@@ -630,6 +630,13 @@ sn_at() { data <<<"$full" | FROZEN_TIME=$(( $(date +%s) + $1 )) PERL5LIB="$PL" C
 mkdir -p "$C/sessions"; echo '{"sessionId":"abcdef1234567890","name":"n1"}' > "$C/sessions/1.json"; sn_at 2 >/dev/null
 echo '{"sessionId":"abcdef1234567890","name":"n22"}' > "$C/sessions/1.json"
 check "cache: session rename shows on the next tick" grep -q 'n22' <<<"$(sn)"
+snm() { { data <<<"$full"; printf 'layout\tminimal\n'; } | COLUMNS=170 HUD_KV=1 perl "$HUD/hud.pl" | perl -pe 's/\e\[[0-9;]*m//g'; }
+echo '{"sessionId":"abcdef1234567890","name":"n22","bridgeSessionId":"session_x"}' > "$C/sessions/1.json"
+check "remote: connected shows ⇄ rc left of the email" grep -q '⇄ rc  a…h@example.test' <<<"$(sn)"
+check "remote: minimal shows rc after the model" grep -q 'Opus  high  rc' <<<"$(snm)"
+check "remote: minimal keeps rc at 120 columns" grep -q 'high  rc' <<<"$({ data <<<"$full"; printf 'layout\tminimal\n'; } | COLUMNS=120 HUD_KV=1 perl "$HUD/hud.pl" | perl -pe 's/\e\[[0-9;]*m//g')"
+echo '{"sessionId":"abcdef1234567890","name":"n22","bridgeSessionId":null}' > "$C/sessions/1.json"
+check "remote: disconnect (key set to null) clears the marker on the next tick" bash -c '! grep -q "⇄ rc" <<<"$1"' _ "$(sn)"
 rm -rf "$C/sessions"
 data <<<"$full" >/dev/null; echo '{"oauthAccount":{"emailAddress":"bob.jones@example.test"}}' > "$C/.claude.json"
 check "cache: account switch shows on the next tick" [ "$(key profile "$(data <<<"$full")")" = b…s@example.test ]
@@ -679,7 +686,7 @@ echo '{"palette":{"shared":{"label":"nope"},"hud":{"rampHot":"#12"}}}' > "$GC/cl
 out=$(frame 0 120)
 check "palette: invalid override still renders" bash -c '[ -n "$1" ] && grep -q "⎇  .*main" <<<"$1"' _ "$out"
 printf '{bad' > "$GC/claudzilla.json"
-check "palette: broken file -> every default sent" [ "$(CLAUDE_CONFIG_DIR="$GC" HUD_DUMP=1 perl "$HUD/hud.pl" </dev/null | grep -c '^pal_')" -eq 31 ]
+check "palette: broken file -> every default sent" [ "$(CLAUDE_CONFIG_DIR="$GC" HUD_DUMP=1 perl "$HUD/hud.pl" </dev/null | grep -c '^pal_')" -eq 32 ]
 rm "$GC/claudzilla.json"
 gg switch -qc feat/x
 check "palette: a branch type prefix takes its type colour, the rest plain" grep -q $'⎇  \e\\[0m\e\\[38;2;152;195;121mfeat/\e\\[0mx' <<<"$(frame 0 120)"
