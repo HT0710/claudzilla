@@ -3,7 +3,7 @@ import type { TestBody } from 'claude-code/testing'
 import { read } from 'claude-code'
 import { USAGE, applyPalette } from '../hooks/kit'
 import { mergePalette } from '../hooks/palette'
-import { barColour, draw, pickUsage, usage, usageMenuPinned, usageUnpin } from '../hooks/tab-usage'
+import { barColour, draw, pickUsage, readUsage, usage, usageMenuPinned, usageUnpin } from '../hooks/tab-usage'
 import type { UsageState } from '../hooks/tab-usage'
 
 test('applyPalette fills the USAGE holder from the user palette', () => {
@@ -14,7 +14,13 @@ test('applyPalette fills the USAGE holder from the user palette', () => {
 // stands in. `read` and `update` run for real on it, so the atom default fills the unset value as in the engine.
 test('pickUsage writes the change into the store', async () => {
   const held = new Map<string, unknown>()
+  const runs: string[][] = []
   const $ = {
+    // The read a span change starts: its process answers a tick late, after the assertions.
+    env: { get: async () => '/home/me' },
+    session: { id: async () => 'chat-1', usage: async () => undefined },
+    clock: { now: async () => 1 },
+    process: { run: (argv: string[]) => (runs.push(argv), new Promise(r => setTimeout(() => r({ exitCode: 1, stdout: '', stderr: '' }), 0))) },
     state: {
       get: async (a: { key: string }) => ({ value: held.get(a.key), version: 1 }),
       set: async (a: { key: string }, value: unknown) => (held.set(a.key, value), { isSet: true, version: 2 }),
@@ -22,6 +28,104 @@ test('pickUsage writes the change into the store', async () => {
   } as any
   await pickUsage($, { span: 'week', split: 'agent' })
   expect(await read($, usage)).toEqual({ at: 0, span: 'week', split: 'agent', failed: false })
+  await new Promise(r => setTimeout(r, 20))
+  expect(runs[0]).toEqual(expect.arrayContaining(['--span', 'week']))
+})
+
+test("a read for a span the user left does not overwrite the new span's", async () => {
+  const held = new Map<string, unknown>()
+  let n = 0
+  const json = (usd: number) => JSON.stringify({ span: 'session', causes: [], total: { usd, requests: 1, note: '' }, unpriced: 0, sessionRequests: 1, agentsRan: 0, splits: { model: [], agent: [], session: [], day: [] } })
+  const $ = {
+    env: { get: async () => '/home/me' },
+    session: { id: async () => 'chat-1', usage: async () => undefined },
+    // The first read starts at time 1 and is slow; the second, for another span, starts at 2 and is fast.
+    clock: { now: async () => ++n },
+    process: {
+      run: (argv: string[]) => {
+        const slow = n === 1
+        return new Promise(r => setTimeout(() => r({ exitCode: 0, stdout: json(slow ? 1 : 2), stderr: '' }), slow ? 60 : 0))
+      },
+    },
+    state: {
+      get: async (a: { key: string }) => ({ value: held.get(a.key), version: 1 }),
+      set: async (a: { key: string }, value: unknown) => (held.set(a.key, value), { isSet: true, version: 2 }),
+    },
+  } as any
+  await Promise.all([
+    readUsage($),
+    new Promise(r => setTimeout(r, 10)).then(() => (held.set('usage', { at: 0, span: 'week', split: 'model', failed: false }), readUsage($))),
+  ])
+  expect((await read($, usage)).result!.total.usd).toBe(2)
+})
+
+
+// A `$` whose process.run is held open until `release`, with the store seeded from `held`.
+const slowProcess = (span: string) => {
+  const held = new Map<string, unknown>([['usage', { at: 0, span, split: 'model', failed: false }]])
+  const runs: { argv: string[]; init: any }[] = []
+  const $ = {
+    env: { get: async () => '/home/me' },
+    session: { id: async () => 'chat-1', usage: async () => undefined },
+    clock: { now: async () => 1 },
+    process: { run: (argv: string[], init: any) => (runs.push({ argv, init }), new Promise(r => setTimeout(() => r({ exitCode: 1, stdout: '', stderr: '' }), 40))) },
+    state: {
+      get: async (a: { key: string }) => ({ value: held.get(a.key), version: 1 }),
+      set: async (a: { key: string }, value: unknown) => (held.set(a.key, value), { isSet: true, version: 2 }),
+    },
+  } as any
+  return { $, held, runs }
+}
+
+test('the cost-log subprocess may run ten minutes', async () => {
+  const { $, runs } = slowProcess('month')
+  await readUsage($)
+  expect(runs[0].init).toEqual({ timeoutMs: 600000 })
+})
+
+test('overlapping reads of one span start one subprocess', async () => {
+  const { $, runs } = slowProcess('week')
+  await Promise.all([readUsage($), readUsage($), readUsage($)])
+  expect(runs).toHaveLength(1)
+  // The dropped calls leave exactly one trailing read, started after the first resolved.
+  await new Promise(r => setTimeout(r, 100))
+  expect(runs).toHaveLength(2)
+})
+
+test('a read with nothing dropped starts no trailing read', async () => {
+  const { $, runs } = slowProcess('week')
+  await readUsage($)
+  await new Promise(r => setTimeout(r, 100))
+  expect(runs).toHaveLength(1)
+})
+
+test('a read for another span starts while one runs', async () => {
+  const { $, held, runs } = slowProcess('week')
+  await Promise.all([readUsage($), new Promise(r => setTimeout(r, 10)).then(() => (held.set('usage', { at: 0, span: 'month', split: 'model', failed: false }), readUsage($)))])
+  expect(runs.map(r => r.argv[r.argv.indexOf('--span') + 1])).toEqual(['week', 'month'])
+})
+
+test('readUsage stores the breakdown nested under the session usage context', async () => {
+  const { $, held } = slowProcess('session')
+  $.session.usage = async () => ({ startedAt: 0, context: { breakdown: breakdown() }, rateLimits: {}, cost: {} })
+  $.process.run = async () => ({ exitCode: 0, stdout: JSON.stringify({ span: 'session', causes: [], total: { usd: 0, requests: 1, note: '' }, unpriced: 0, sessionRequests: 1, agentsRan: 0, splits: { model: [], agent: [], session: [], day: [] } }), stderr: '' })
+  await readUsage($)
+  const s = (await read($, usage)) as UsageState
+  expect(s.breakdown!.categories).toHaveLength(8)
+  const el = { Box: 'Box', Button: 'Button', Text: 'Text' } as any
+  const body = (await draw($, { props: { ...props, bodyColumns: 67 }, signal: new AbortController().signal, el, pick: async () => {}, setModal: async () => {} } as any)).body
+  expect(JSON.stringify(body)).toContain('   89k')
+  expect(held.size).toBe(1)
+})
+
+test('both menu cards are the last children of the pane root, in tab-body rows under their chips', async () => {
+  const held = new Map<string, unknown>([['usage', withSplit('session', 2)]])
+  const $ = { state: { get: async (a: { key: string }) => ({ value: held.get(a.key), version: 1 }), set: async () => ({ isSet: true, version: 2 }) } } as any
+  const el = { Box: 'Box', Button: 'Button', Text: 'Text' } as any
+  const { body } = await draw($, { props: { ...props, bodyColumns: 67 }, signal: new AbortController().signal, el, pick: async () => {}, setModal: async () => {} } as any)
+  const kids = (body as any).children
+  expect(kids.slice(-2).map((c: any) => c.props.key)).toEqual(['usage:span-card', 'usage:split-card'])
+  expect(kids.slice(-2).map((c: any) => c.props.position)).toEqual(['absolute', 'absolute'])
 })
 
 // The test body's `$` has no `state`: the pane's reads of the `tab` and `usage` keys are answered here.
@@ -124,6 +228,15 @@ test('until the first read lands, the pane draws only the CONTEXT and SPENT titl
   expect(all).not.toContain('nothing yet')
 })
 
+test('a span pick with the old span result draws no figures until the new read lands', async ($, on) => {
+  quiet(on)
+  seedUsage(on, { ...spent(), span: 'month' })
+  const all = (await texts(await mountUsage($))).map(t => t.text).join('')
+  expect(all).toContain('for month')
+  expect(all).not.toContain('≈ $')
+  expect(all).not.toContain('nothing yet')
+})
+
 test('with a breakdown but no SPENT read yet, SPENT draws its title only', async ($, on) => {
   quiet(on)
   seedUsage(on, { at: 1, span: 'session', split: 'model', failed: false, breakdown: breakdown() })
@@ -149,7 +262,7 @@ test('a full share is rampHot', () => {
 const spent = (over: object = {}, sessionRequests = 3): UsageState => ({
   at: 1, span: 'session', split: 'model', failed: false, breakdown: breakdown(),
   result: {
-    sessionRequests, unpriced: 0, agentsRan: 7, total: { usd: 7.42, requests: 9, note: '12 turns' },
+    span: 'session', sessionRequests, unpriced: 0, agentsRan: 7, total: { usd: 7.42, requests: 9, note: '12 turns' },
     causes: [{ cause: 'chat', usd: 2.75 }, { cause: 'agents', usd: 4.1, note: '7 run' }, { cause: 'cacheReread', usd: 0.12, note: '2 missed' }],
     ...over,
   } as any,
@@ -192,7 +305,7 @@ test('unpriced responses join the total note', async ($, on) => {
 
 test('a span with a 0 total shows nothing yet and no rows', async ($, on) => {
   quiet(on)
-  seedUsage(on, { ...spent({ causes: [{ cause: 'chat', usd: 0 }], total: { usd: 0, requests: 0, note: '0 sessions' } }), span: 'week' })
+  seedUsage(on, { ...spent({ span: 'week', causes: [{ cause: 'chat', usd: 0 }], total: { usd: 0, requests: 0, note: '0 sessions' } }), span: 'week' })
   const t = await texts(await mountUsage($))
   expect(t.find(x => x.text === 'nothing yet')).toBeDefined()
   expect(t.filter(x => /^━+$/.test(x.text))).toHaveLength(0)
@@ -209,7 +322,7 @@ test('before the first reply SPENT keeps its title and says nothing yet', async 
 const rows = (...r: [string, number][]) => r.map(([label, usd]) => ({ key: label, label, usd, note: `${label} note` }))
 const withSplit = (span: UsageState['span'], agentsRan: number, model = rows(['opus', 5], ['sonnet', 2.42])): UsageState => {
   const base = spent({ agentsRan }, 3)
-  return { ...base, span, result: { ...base.result!, splits: { model, agent: rows(['a1', 1]), session: rows(['s1', 1]), day: rows(['2026-12-03', 1]) } } as any }
+  return { ...base, span, result: { ...base.result!, span, splits: { model, agent: rows(['a1', 1]), session: rows(['s1', 1]), day: rows(['2026-12-03', 1]) } } as any }
 }
 // A press redraws through a store write and asks for Escape on the next tick: both answered here.
 const pressable = (on: Parameters<TestBody>[1], sink?: UsageState[]) => {
@@ -244,6 +357,14 @@ test('Breakdown sits on the row under a dashed rule, in label colour and not bol
   expect(before.color).toBe(t.find(x => /^─+$/.test(x.text))!.color)
 })
 
+test('breakdown labels draw without control bytes', async ($, on) => {
+  quiet(on)
+  seedUsage(on, withSplit('session', 1, [{ key: 'k', label: 'a\x1b[31mb', usd: 5, note: 'n' }]))
+  const all = (await texts(await mountUsage($))).map(t => t.text).join('')
+  expect(all).toContain('a [31mb')
+  expect(all).not.toContain('\x1b')
+})
+
 test('breakdown rows follow the split and fold past 3', async ($, on) => {
   quiet(on)
   seedUsage(on, withSplit('session', 1, rows(['opus', 5], ['sonnet', 3], ['haiku', 2], ['x', 1])))
@@ -265,7 +386,8 @@ test('a click on the span chip pins the menu; an item picks, unpins and closes i
   quiet(on)
   const held: UsageState[] = []
   pressable(on, held)
-  seedUsage(on, withSplit('session', 1))
+  // The store answers with its latest write, as the engine's does.
+  on('state.get', (_$, e, next) => (e.key === 'usage' ? { value: { value: held.at(-1) ?? withSplit('session', 1), version: 1 } } : e.key === 'tab' ? { value: { value: 'Usage', version: 1 } } : next(e)) as any)
   const ui = await mountUsage($)
   await ui.press({ key: 'usage:span' })
   await ui.redraw()
@@ -327,4 +449,155 @@ test('usageUnpin clears the pin, redraws the card closed, and answers false when
   expect(find(await drawn(), 'usage:span-card').props.display).toBe('none')
   expect(await usageUnpin($)).toBe(false)
   expect(writes).toBe(before + 1)
+})
+
+// A process.run result with `stdout`.
+const ran = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+const mountTab = async ($: Parameters<TestBody>[0], tab: 'Overview' | 'Git' | 'Usage') => {
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
+  await ui.press({ key: tab })
+  return ui
+}
+const shows = async (ui: Awaited<ReturnType<typeof mountTab>>, text: string) => (await ui.findAll({ type: 'Text', text: new RegExp(text.replace(/[$.]/g, '\\$&')) })).length > 0
+const runsOf = (runs: string[][]) => runs.filter(argv => argv.some(a => a.endsWith('cost-trace.mjs')))
+const USAGE_JSON = JSON.stringify({
+  span: 'session', causes: [{ cause: 'chat', usd: 2.1 }, { cause: 'agents', usd: 0.5, note: '1 run' }],
+  total: { usd: 2.6, requests: 3, note: '3 turns' }, unpriced: 0, sessionRequests: 3, agentsRan: 2,
+  splits: { model: [], agent: [], session: [], day: [] },
+})
+const answer = (argv: readonly string[]) => ran(argv.some(a => a.endsWith('cost-trace.mjs')) ? USAGE_JSON : '')
+const turnEnd = ($: Parameters<TestBody>[0], agentId?: string) =>
+  $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer', category: null, explanation: null, agentId } as any)
+const wire = (on: Parameters<TestBody>[1], runs: string[][], fail = false, placed = true) => {
+  // `at` 0 reads as no read yet, so the clock is not 0.
+  on('clock.now', () => ({ value: 1 }))
+  on('env.get', () => ({ value: '/home/me' }))
+  on('session.id', () => ({ value: 'chat-1' }))
+  on('fs.read', () => ({ value: '' }))
+  on('ui.panes', () => ({ value: placed ? [{ id: 'margin', isPlaced: true }] : [] }))
+  on('session.usage', () => ({ value: { context: { breakdown: breakdown() } } }) as any)
+  on('turn.complete', (_, e) => ({ text: e.answer }) as any)
+  on('process.run', (_, e) => (runs.push(e.argv), fail && e.argv.some(a => a.endsWith('cost-trace.mjs')) ? ran('', 1) : answer(e.argv)))
+}
+
+// ui.drawn() resolves before the redraw a background read causes, so tests poll for what that redraw adds.
+const settled = () => new Promise(r => setTimeout(r, 150))
+const ready = async (ui: Awaited<ReturnType<typeof mountTab>>, text = '$2.10') => {
+  for (let i = 0; i < 40; i++) {
+    if (await shows(ui, text)) return
+    await new Promise(r => setTimeout(r, 25))
+  }
+  throw new Error(`never drew: ${text}`)
+}
+test('a draw never starts the subprocess', async ($, on) => {
+  const runs: string[][] = []
+  wire(on, runs)
+  const ui = await mountTab($, 'Usage')
+  await ready(ui)
+  const before = runsOf(runs).length
+  await ui.redraw()
+  await settled()
+  expect(runsOf(runs)).toHaveLength(before)
+})
+
+test('opening the Usage tab reads once, with the span in argv', async ($, on) => {
+  const runs: string[][] = []
+  wire(on, runs)
+  const ui = await mountTab($, 'Usage')
+  await ready(ui)
+  expect(runsOf(runs)).toHaveLength(1)
+  expect(runsOf(runs)[0]).toEqual(expect.arrayContaining(['--span', 'session']))
+})
+
+test('a span pick runs the subprocess once, with the new span', async ($, on) => {
+  const runs: string[][] = []
+  wire(on, runs)
+  const ui = await mountTab($, 'Usage')
+  await ready(ui)
+  runs.length = 0
+  await ui.press({ key: 'usage:span' })
+  await ui.press({ key: 'usage:span:week' })
+  await settled()
+  expect(runsOf(runs)).toHaveLength(1)
+  expect(runsOf(runs)[0]).toEqual(expect.arrayContaining(['--span', 'week']))
+})
+
+test('a split pick runs no subprocess', async ($, on) => {
+  const runs: string[][] = []
+  wire(on, runs)
+  const ui = await mountTab($, 'Usage')
+  await ready(ui)
+  runs.length = 0
+  await ui.press({ key: 'usage:split' })
+  await ui.press({ key: 'usage:split:agent' })
+  await settled()
+  expect(runsOf(runs)).toHaveLength(0)
+})
+
+test('a main-chat turn end reads again while Usage shows', async ($, on) => {
+  const runs: string[][] = []
+  wire(on, runs)
+  const ui = await mountTab($, 'Usage')
+  await ready(ui)
+  runs.length = 0
+  await turnEnd($)
+  await settled()
+  expect(runsOf(runs)).toHaveLength(1)
+})
+
+test('an agent turn end does not read', async ($, on) => {
+  const runs: string[][] = []
+  wire(on, runs)
+  const ui = await mountTab($, 'Usage')
+  await ready(ui)
+  runs.length = 0
+  await turnEnd($, 'a1')
+  await settled()
+  expect(runsOf(runs)).toHaveLength(0)
+})
+
+test('a turn end while another tab shows does not read', async ($, on) => {
+  const runs: string[][] = []
+  wire(on, runs)
+  const ui = await mountTab($, 'Git')
+  await settled()
+  runs.length = 0
+  await turnEnd($)
+  await settled()
+  expect(runsOf(runs)).toHaveLength(0)
+})
+
+test('a turn end while the pane is not placed does not read', async ($, on) => {
+  const runs: string[][] = []
+  wire(on, runs, false, false)
+  pressable(on)
+  seedUsage(on, { at: 1, span: 'session', split: 'model', failed: false })
+  await turnEnd($)
+  await settled()
+  expect(runsOf(runs)).toHaveLength(0)
+})
+
+test('opening the pane on the Usage tab starts a read', async ($, on) => {
+  const runs: string[][] = []
+  wire(on, runs, false, false)
+  on('ui.open', () => ({ value: { isPlaced: true } }) as any)
+  pressable(on)
+  seedUsage(on, { at: 0, span: 'session', split: 'model', failed: false })
+  await $.command.run({ command: 'margin', args: '', origin: { kind: 'composer' } } as any)
+  await settled()
+  expect(runsOf(runs)).toHaveLength(1)
+})
+
+test('a failed subprocess shows the cost log note', async ($, on) => {
+  wire(on, [], true)
+  const ui = await mountTab($, 'Usage')
+  await ready(ui, 'Could not read the cost log.')
+  expect(await shows(ui, 'Could not read the cost log.')).toBe(true)
+})
+
+test('the SPENT rows come from the subprocess JSON', async ($, on) => {
+  wire(on, [])
+  const ui = await mountTab($, 'Usage')
+  await ready(ui)
+  expect([await shows(ui, '$2.10'), await shows(ui, '$0.50')]).toEqual([true, true])
 })
