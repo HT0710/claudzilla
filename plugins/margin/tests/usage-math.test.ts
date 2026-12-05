@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { categories, fmtK, gridCounts, windowLabel } from '../hooks/usage-math'
+import { barCells, categories, causeRows, dayShort, fmtK, gridCounts, windowLabel } from '../hooks/usage-math'
 
 test('grid counts sum to 100 and round by largest remainder', () => {
   expect(gridCounts([18400, 6000, 3100, 9200, 2000, 50300, 81000, 30000])).toEqual([9, 3, 2, 5, 1, 25, 40, 15])
@@ -26,4 +26,19 @@ test('mcp_instructions folds into MCP tools and deferred rows are left out', () 
 test('a row with an unknown id goes by its kind, so the window still adds up', () => {
   const cats = categories([{ id: 'future_row', kind: 'used', tokens: 700 }, { id: 'free_space', kind: 'free', tokens: 300 }])
   expect(cats.reduce((n, c) => n + c.tokens, 0)).toBe(1000)
+})
+
+test('a bar is at least one cell, and none when the largest is 0', () => {
+  expect([barCells(0.01, 10, 20), barCells(0, 0, 20)]).toEqual([1, 0])
+})
+test('a cause with no rows is hidden, chat always shows', () => {
+  expect(causeRows([{ cause: 'chat', usd: 2 }, { cause: 'agents', usd: 0 }]).map(r => r.cause)).toEqual(['chat'])
+  expect(causeRows([{ cause: 'chat', usd: 0 }]).map(r => r.cause)).toEqual(['chat'])
+})
+test('a missed cache is one row with its warn note', () => {
+  const rows = causeRows([{ cause: 'chat', usd: 2 }, { cause: 'cacheReread', usd: 0.4, note: '2 missed' }])
+  expect(rows[1]).toMatchObject({ cause: 'cacheReread', note: '2 missed', warn: true })
+})
+test('a day key reads as weekday, month/day with no zero pad', () => {
+  expect(dayShort('2025-12-04')).toBe('Thu 12/4')
 })

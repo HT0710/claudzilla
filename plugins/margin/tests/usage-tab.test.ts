@@ -3,7 +3,7 @@ import type { TestBody } from 'claude-code/testing'
 import { read } from 'claude-code'
 import { USAGE, applyPalette } from '../hooks/kit'
 import { mergePalette } from '../hooks/palette'
-import { pickUsage, usage } from '../hooks/tab-usage'
+import { barColour, pickUsage, usage } from '../hooks/tab-usage'
 import type { UsageState } from '../hooks/tab-usage'
 
 test('applyPalette fills the USAGE holder from the user palette', () => {
@@ -121,10 +121,87 @@ test('until the first read lands, the pane draws only the CONTEXT and SPENT titl
   expect(all).toContain('CONTEXT')
   expect(all).toContain('SPENT')
   expect(all).not.toContain('used of')
+  expect(all).not.toContain('nothing yet')
+})
+
+test('with a breakdown but no SPENT read yet, SPENT draws its title only', async ($, on) => {
+  quiet(on)
+  seedUsage(on, { at: 1, span: 'session', split: 'model', failed: false, breakdown: breakdown() })
+  const all = (await texts(await mountUsage($))).map(t => t.text).join('')
+  expect(all).toContain('SPENT')
+  expect(all).not.toContain('nothing yet')
 })
 
 test('a breakdown with no categories array draws without throwing', async ($, on) => {
   quiet(on)
   seedUsage(on, state(breakdown({ categories: undefined })))
   expect((await texts(await mountUsage($))).map(t => t.text).join('')).toContain('CONTEXT')
+})
+
+const ramp = { rampLow: '#000000', rampHigh: '#ffffff', rampHot: '#ff0000' }
+test('a zero share is the midpoint of rampLow and rampHigh', () => {
+  expect(barColour(0, ramp)).toBe('#808080')
+})
+test('a full share is rampHot', () => {
+  expect(barColour(100, ramp)).toBe('#ff0000')
+})
+
+const spent = (over: object = {}, sessionRequests = 3): UsageState => ({
+  at: 1, span: 'session', split: 'model', failed: false, breakdown: breakdown(),
+  result: {
+    sessionRequests, unpriced: 0, agentsRan: 7, total: { usd: 7.42, requests: 9, note: '12 turns' },
+    causes: [{ cause: 'chat', usd: 2.75 }, { cause: 'agents', usd: 4.1, note: '7 run' }, { cause: 'cacheReread', usd: 0.12, note: '2 missed' }],
+    ...over,
+  } as any,
+})
+
+test('SPENT rows sort by dollars with dollars, percent, notes and the total', async ($, on) => {
+  quiet(on)
+  seedUsage(on, spent())
+  const t = await texts(await mountUsage($))
+  const all = t.map(x => x.text).join('')
+  expect(all.indexOf('agents  ')).toBeLessThan(all.indexOf('chat  '))
+  expect(all.indexOf('chat  ')).toBeLessThan(all.indexOf('cache re-read'))
+  // A row's own text, its bar, percent and note are separate Texts, drawn in that order.
+  expect(all).toMatch(/agents +\$4\.10/)
+  expect(t.map(x => x.text)).toContain('   55%')
+  expect(all).toContain('7 run')
+  expect(all).toContain('≈ $7.42')
+  expect(all).toContain('12 turns')
+  expect(all).toContain('for session ▾')
+  const bars = t.filter(x => /^━+$/.test(x.text))
+  expect(bars).toHaveLength(3)
+  // The rule ends at the dollar column: name 15 + longest bar + dollar field 7 ("$7.42" + 2).
+  expect(t.filter(x => /^─+$/.test(x.text)).at(-1)!.text).toHaveLength(15 + bars[0]!.text.length + 7)
+})
+
+test('the missed-cache note has its own colour, not the dim one', async ($, on) => {
+  quiet(on)
+  seedUsage(on, spent())
+  const t = await texts(await mountUsage($))
+  const miss = t.find(x => x.text.includes('2 missed'))!
+  const run = t.find(x => x.text.includes('7 run'))!
+  expect(miss.color).not.toBe(run.color)
+})
+
+test('unpriced responses join the total note', async ($, on) => {
+  quiet(on)
+  seedUsage(on, spent({ unpriced: 2 }))
+  expect((await texts(await mountUsage($))).map(t => t.text).join('')).toContain('12 turns · 2 unpriced')
+})
+
+test('a span with a 0 total shows nothing yet and no rows', async ($, on) => {
+  quiet(on)
+  seedUsage(on, { ...spent({ causes: [{ cause: 'chat', usd: 0 }], total: { usd: 0, requests: 0, note: '0 sessions' } }), span: 'week' })
+  const t = await texts(await mountUsage($))
+  expect(t.find(x => x.text === 'nothing yet')).toBeDefined()
+  expect(t.filter(x => /^━+$/.test(x.text))).toHaveLength(0)
+})
+
+test('before the first reply SPENT keeps its title and says nothing yet', async ($, on) => {
+  quiet(on)
+  seedUsage(on, spent({ causes: [], total: { usd: 0, requests: 0, note: '0 turns' } }, 0))
+  const all = (await texts(await mountUsage($))).map(t => t.text).join('')
+  expect(all).toContain('SPENT')
+  expect(all).toContain('nothing yet')
 })
