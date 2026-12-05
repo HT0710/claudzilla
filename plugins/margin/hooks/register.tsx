@@ -12,7 +12,7 @@ import { markEdited } from './explorer-recent'
 import { blankOnce, changedOnDisk, checkOpenFile, draw as drawFile, closeEmptyField, closeOnEscape, resetSeeds, explorerPost, escapeSent, fieldOpen, fieldTakesEscape, fieldText, menuPinned, paneBase, showPlace, stepName, stepRecent, unpinMenu } from './tab-file'
 import { autoFetch, draw as drawGit, resetGitReads } from './tab-git'
 import { draw as drawHistory } from './tab-history'
-import { draw as drawUsage, usageMenuPinned, usageUnpin } from './tab-usage'
+import { draw as drawUsage, readUsage, usageMenuPinned, usageUnpin } from './tab-usage'
 import { draw as drawOverview, resetStepsHeld, same } from './tab-overview'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
@@ -999,6 +999,7 @@ const pick = async ($: EngineInterface, next: Tab) => {
     void autoFetch($)
     void readGh($)
   }
+  if (next === 'Usage') void readUsage($)
 }
 const tabCommand = (name: string) => `margin-${name.toLowerCase()}`
 // A pane waiting for room is not shown: the person's open places it.
@@ -1034,7 +1035,11 @@ const openPane = async ($: EngineInterface) => {
   // No output text: a key toggles often, and a chat row per toggle is noise.
   if (!opened.isPlaced) $.ui.toast('Margin waits: terminal too narrow.')
   // Reopened on Overview: read what the closed pane missed.
-  else if (overviewStale) $.clock.after(0, () => readOverview($))
+  else {
+    if (overviewStale) $.clock.after(0, () => readOverview($))
+    // Reopened on Usage: the closed pane read nothing.
+    if ((await read($, tab)) === 'Usage') void readUsage($)
+  }
 }
 // Rows the panel shows dim until they draw, as only a drawn row can be jumped to: drawing one
 // redraws the panel.
@@ -1339,6 +1344,7 @@ export const register: Register = (on, options) => {
     await refreshSpawns($)
     const close = e.reason === 'answer'
     if (e.agentId === undefined) {
+      if ((await read($, tab)) === 'Usage' && (await isPlaced($))) void readUsage($)
       // A turn that ends while a background agent runs is not answered yet, even one started before the prompt:
       // a follow-up prompt often carries the same plan on. The agent's result reopens it.
       const agents = close ? (await runningAgents($)).length : 0

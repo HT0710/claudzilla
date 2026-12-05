@@ -1,7 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, SessionContextBreakdown } from 'claude-code'
-import { CARD, HUD, PAD, SCOPE, USAGE, heading, line, mixHex } from './kit'
+import { CARD, HUD, configDir, PAD, SCOPE, USAGE, heading, line, mixHex } from './kit'
 import type { TabCtx, TabDraw } from './kit'
+import { printable } from './git-data'
 import { barCells, categories, causeRows, dayShort, fmtK, foldRows, gridCounts, pickSplit, splitMenu, windowLabel } from './usage-math'
 
 export type Span = 'session' | 'today' | 'week' | 'month'
@@ -15,7 +16,57 @@ export type UsageState = { at: number; span: Span; split: Split; result?: UsageJ
 export const usage = atom({ plugin: 'margin', key: 'usage' } as const, { at: 0, span: 'session', split: 'model', failed: false } as UsageState)
 
 export async function pickUsage($: EngineInterface, change: { span?: Span; split?: Split }): Promise<void> {
-  await update($, usage, s => ({ ...s, ...change }))
+  let reread = false
+  await update($, usage, s => ((reread = !!change.span && change.span !== s.span), { ...s, ...change }))
+  if (reread) void readUsage($)
+}
+
+// Spans with a read running: a turn end must not stack another parse of the same logs.
+const reading = new Set<Span>()
+// Spans that asked for a read meanwhile: one trailing read keeps the answer from going a turn stale.
+const dropped = new Set<Span>()
+
+// Runs the session call and the cost-log subprocess, then writes the store once and only when it changed.
+export async function readUsage($: EngineInterface): Promise<void> {
+  const { span } = await read($, usage)
+  if (reading.has(span)) return void dropped.add(span)
+  await readGuarded($, span)
+}
+
+async function readGuarded($: EngineInterface, span: Span): Promise<void> {
+  reading.add(span)
+  try {
+    await readSpan($, span)
+  } finally {
+    reading.delete(span)
+    if (dropped.delete(span)) void readGuarded($, span)
+  }
+}
+
+async function readSpan($: EngineInterface, span: Span): Promise<void> {
+  const dir = await configDir($).catch(() => '~/.claude')
+  const [id, now] = await Promise.all([$.session.id().catch(() => ''), $.clock.now()])
+  const [breakdown, out] = await Promise.all([
+    $.session.usage({ breakdown: 'summary' }).then(u => u?.context?.breakdown, () => undefined),
+    // A cold month read takes minutes; the default 30 s would kill it before the cache is saved.
+    $.process.run(['node', `${dir}/hooks/cost-trace.mjs`, 'usage', '--span', span, '--session', id, '--now', String(now), '--root', `${dir}/projects`], { timeoutMs: 600_000 }).catch(() => undefined),
+  ])
+  let result: UsageJson | undefined
+  if (out?.exitCode === 0) {
+    try {
+      result = JSON.parse(out.stdout)
+    } catch {}
+  }
+  const next = (s: UsageState): UsageState => {
+    // A pick moved the span on, or a newer read already landed: this answer is stale.
+    if (s.span !== span || s.at > now) return s
+    const n = { ...s, at: now, result, breakdown: breakdown ?? s.breakdown, failed: !result }
+    return JSON.stringify({ ...n, at: 0 }) === JSON.stringify({ ...s, at: 0 }) ? s : n
+  }
+  // Checked before the write too: an unchanged answer must not write or redraw the pane.
+  const was = await read($, usage)
+  if (next(was) === was) return
+  await update($, usage, next)
 }
 
 // Module state, as the Explorer's: the engine's hover keeps none, so a click on a chip pins its menu here.
@@ -62,7 +113,8 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       {rows}
     </Box>
   )
-  if (!s.at || (!b && !fresh)) return { body: <Box flexDirection="column">{[heading(ctx.el, 'CONTEXT'), rule, heading(ctx.el, 'SPENT')]}</Box>, zones: [], trace }
+  const failedNote = s.failed ? content([<Text color={HUD.faint}>Could not read the cost log.</Text>]) : undefined
+  if (!s.at || (!b && !fresh)) return { body: <Box flexDirection="column">{[heading(ctx.el, 'CONTEXT'), rule, heading(ctx.el, 'SPENT'), failedNote]}</Box>, zones: [], trace }
   const counts: [number | undefined, string][] = [[b?.mcpTools?.length, 'mcp'], [b?.agents?.length, 'agents'], [b?.memoryFiles?.length, 'mem'], [b?.skills?.totalSkills, 'skills']]
   const summary = fresh ? (
     <Text>
@@ -80,7 +132,8 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       ))}
     </Text>
   )
-  const r = s.result
+  // A span pick keeps the old result until the new read lands: its figures must not sit under the new label.
+  const r = s.result?.span === s.span ? s.result : undefined
   const wide = ctx.props.bodyColumns - 2 * PAD - 4
   const agentsRan = r?.agentsRan ?? 0
   const splits = splitMenu(s.span, agentsRan)
@@ -95,11 +148,13 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       {parts}
     </Button>
   )
-  const menuOf = (which: 'span' | 'split', items: string[], now: string, pick: (name: string) => Promise<void>) => (
+  // Drawn as the root's last children: the engine paints later siblings over earlier ones.
+  const cards: JSX.Element[] = []
+  const menuOf = (which: 'span' | 'split', top: number, items: string[], now: string, pick: (name: string) => Promise<void>) => (
     <Box
       key={`usage:${which}-card`}
       position="absolute"
-      top={1}
+      top={top}
       right={-PAD}
       display={pinned === which ? 'flex' : 'none'}
       hover={pinned ? undefined : { scope: `usage:${which}`, display: 'flex' }}
@@ -129,7 +184,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       <Text color={SCOPE}> ▾</Text>
     </Text>,
   )
-  const spanMenu = menuOf('span', SPANS, s.span, name => pickUsage($, { span: name as Span, split: pickSplit(s.split, splitMenu(name as Span, agentsRan)) }))
+  const spanMenu = (row: number) => menuOf('span', row + 1, SPANS, s.span, name => pickUsage($, { span: name as Span, split: pickSplit(s.split, splitMenu(name as Span, agentsRan)) }))
   const splitText = (
     <Text>
       <Text color={SCOPE}>by </Text>
@@ -138,15 +193,16 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     </Text>
   )
   const splitChip = splits.length > 1 ? chipOf('split', splitText) : splitText
-  const splitMenuCard = splits.length > 1 ? menuOf('split', splits, splitNow, name => pickUsage($, { split: name as Split })) : undefined
-  const spent = () => {
+  const splitMenuCard = (row: number) => splits.length > 1 ? menuOf('split', row + 1, splits, splitNow, name => pickUsage($, { split: name as Split })) : undefined
+  // `row`: the body row of the SPENT heading, where the span chip sits.
+  const spent = (row: number) => {
+    cards.push(spanMenu(row))
     const head = (
       <Box key="spent-head" flexDirection="column">
         {heading(ctx.el, 'SPENT', chip)}
-        {spanMenu}
       </Box>
     )
-    if (!r) return [head]
+    if (!r) return failedNote ? [head, failedNote] : [head]
     const causes = causeRows(r.causes ?? [])
     const total = r.total?.usd ?? 0
     if (!total) return [head, content([<Text> </Text>, <Text color={HUD.faint}>nothing yet</Text>])]
@@ -181,13 +237,17 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       </Text>
     )
     const top = Math.max(0, ...folded.map(x => x.usd))
-    const split = folded.map(x => barRow(x.label, x.label.slice(0, 14), x.usd, top, x.note, SCOPE))
+    // Labels repeat (agent type, `unnamed`), so the key is the row's own; session titles and agent names come from user text.
+    const split = folded.map(x => barRow('key' in x ? String(x.key) : x.label, printable(x.label).slice(0, 14), x.usd, top, x.note, SCOPE))
+    // After the SPENT row, the bars block (blank, bars, rule, total, blank), the dashed rule, then the Breakdown row.
+    const splitRow = row + 1 + bars.length + 4 + 1
+    const splitCard = splitMenuCard(splitRow)
+    if (splitCard) cards.push(splitCard)
     const breakdown = (
       <Box key="breakdown" flexDirection="column" paddingLeft={2}>
         <Text color="promptBorder">{'╌'.repeat(wide + 4 - 2)}</Text>
         <Box flexDirection="column">
           {line(ctx.el, <Text color={HUD.label}>Breakdown</Text>, splitChip)}
-          {splitMenuCard}
         </Box>
         <Text> </Text>
         {split}
@@ -201,7 +261,8 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
         {heading(ctx.el, 'CONTEXT', summary)}
         {content([<Text color={HUD.faint}>waiting for the first reply</Text>, <Text> </Text>])}
         {rule}
-        {spent()}
+        {spent(4)}
+        {cards}
       </Box>
     )
     return { body, zones: [], trace }
@@ -252,7 +313,8 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       {heading(ctx.el, 'CONTEXT', summary)}
       {content([<Text> </Text>, ...rows, <Text> </Text>])}
       {rule}
-      {spent()}
+      {spent(side.length + 4)}
+      {cards}
     </Box>
   )
   return { body, zones: [], trace }
