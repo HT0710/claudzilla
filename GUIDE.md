@@ -705,6 +705,8 @@ When a session starts and something is wrong, claudzilla shows one line, such as
 
 claudzilla keeps a trace of each session so a problem can be reported with facts, not memory. It stays on your machine: nothing is uploaded, except that a report sends a short search phrase to GitHub to look for an existing issue. Nothing else leaves your machine unless you say yes to filing or commenting.
 
+When you ask Claude to debug a claudzilla problem, such as a blank margin, it reads the trace first and then offers `/claudzilla report`.
+
 #### What is recorded
 
 - **Where:** `~/.claude/claudzilla-trace/` (or `$CLAUDE_CONFIG_DIR/claudzilla-trace/`). The folder is readable only by you.
