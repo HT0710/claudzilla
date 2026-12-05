@@ -208,6 +208,23 @@ test('the grid is 100 cells in each category colour and the legend lists tokens 
   expect(all).toContain('   89k   45%')
 })
 
+test('each grid row keeps its width: the glyph Text sits in a Box with flexShrink 0', async ($, on) => {
+  quiet(on)
+  seedUsage(on, state(breakdown()))
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, bodyColumns: 60 }, requestId: 'margin' })
+  const grids: any[] = []
+  const walk = (n: any, parent?: any) => {
+    if (!n || typeof n !== 'object') return
+    if (Array.isArray(n)) return n.forEach(c => walk(c, parent))
+    const kids = [n.children, n.props?.children].flat().filter(x => x !== undefined && x !== null)
+    if (n.type === 'Text' && kids.filter((k: any) => k?.type === 'Text').length === 10) grids.push(parent)
+    walk(kids, n)
+  }
+  walk(await ui.drawn())
+  expect(grids).toHaveLength(10)
+  expect(grids.map(g => g?.props?.flexShrink)).toEqual(Array(10).fill(0))
+})
+
 test('before the first reply the title reads 0k / 200k and one faint row waits', async ($, on) => {
   quiet(on)
   seedUsage(on, state(breakdown(), 0))
@@ -600,4 +617,68 @@ test('the SPENT rows come from the subprocess JSON', async ($, on) => {
   const ui = await mountTab($, 'Usage')
   await ready(ui)
   expect([await shows(ui, '$2.10'), await shows(ui, '$0.50')]).toEqual([true, true])
+})
+
+const mountAt = ($: Parameters<TestBody>[0], bodyColumns: number) => $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, bodyColumns }, requestId: 'margin' })
+const gridRuns = (t: { text: string }[]) => t.filter(x => /^[■□▪] $/.test(x.text)).length
+
+test('at 36 columns there is no grid, every legend name shows, and the title keeps only the tokens', async ($, on) => {
+  quiet(on)
+  seedUsage(on, spent())
+  const t = await texts(await mountAt($, 36))
+  const all = t.map(x => x.text).join('')
+  // Each legend row keeps its own glyph: 8 categories, no grid cells.
+  expect(gridRuns(t)).toBe(8)
+  for (const name of ['system tools', 'MCP tools', 'system prompt', 'memory files', 'skills', 'messages', 'free', 'autocompact buffer']) expect(all).toContain(name)
+  expect(all).toContain('89k / 200k')
+  expect(all).not.toContain('86 mcp')
+  expect(all).toContain('used of 200k')
+})
+
+test('at 36 columns SPENT drops the note column in the causes and the total', async ($, on) => {
+  quiet(on)
+  seedUsage(on, spent())
+  const all = (await texts(await mountAt($, 36))).map(x => x.text).join('')
+  expect(all).not.toContain('2 missed')
+  expect(all).not.toContain('7 run')
+  expect(all).not.toContain('12 turns')
+  expect(all).toContain('≈ $7.42')
+})
+
+test('the grid shows from a content width of 47: 46 is narrow (the pane takes 4 off the prop)', async ($, on) => {
+  quiet(on)
+  seedUsage(on, state(breakdown()))
+  const narrow = await mountAt($, 56)
+  expect(gridRuns(await texts(narrow))).toBe(8)
+  await narrow.unmount()
+  expect(gridRuns(await texts(await mountAt($, 57)))).toBe(108)
+})
+
+test('at 57 columns the wide draw keeps its notes', async ($, on) => {
+  quiet(on)
+  seedUsage(on, spent())
+  const all = (await texts(await mountAt($, 57))).map(x => x.text).join('')
+  expect(all).toContain('2 missed')
+  expect(all).toContain('12 turns')
+})
+
+test('at 36 columns every SPENT row fits the content width, with $100 and $1000 values', async ($, on) => {
+  quiet(on)
+  const row = (key: string, usd: number) => ({ key, label: key, usd, note: 'n' })
+  seedUsage(on, spent({
+    total: { usd: 1234.5, requests: 9, note: '12 turns' },
+    causes: [{ cause: 'chat', usd: 1100, note: 'x' }, { cause: 'agents', usd: 100.5 }, { cause: 'cacheReread', usd: 0.12, note: '2 missed' }],
+    splits: { model: [row('haiku', 1000.25), row('a-very-long-model-name', 200), row('b', 1.5)], agent: [], session: [], day: [] },
+  }))
+  const t = (await texts(await mountAt($, 36))).map(x => x.text)
+  const from = t.indexOf('SPENT')
+  // A row's Texts end at its percent; blank rows, chips and rules restart the count.
+  const rows: number[] = []
+  let w = 0
+  for (const x of t.slice(from + 1)) {
+    w = x === ' ▾' || x === ' ' || /^─+$/.test(x) ? 0 : w + x.length
+    if (/^ *\d+%$/.test(x)) (rows.push(w), (w = 0))
+  }
+  expect(rows.length).toBeGreaterThanOrEqual(7)
+  for (const n of rows) expect(n).toBeLessThanOrEqual(26)
 })

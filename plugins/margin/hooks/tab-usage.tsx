@@ -115,10 +115,15 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   )
   const failedNote = s.failed ? content([<Text color={HUD.faint}>Could not read the cost log.</Text>]) : undefined
   if (!s.at || (!b && !fresh)) return { body: <Box flexDirection="column">{[heading(ctx.el, 'CONTEXT'), rule, heading(ctx.el, 'SPENT'), failedNote]}</Box>, zones: [], trace }
+  const wide = ctx.props.bodyColumns - 2 * PAD - 4
+  // Grid 23 + glyph 2 + name 8 + gap 2 + figures 12: below it the legend takes the full width and the grid goes.
+  const narrow = wide < 47
+  const cats = categories(b?.categories ?? [])
+  const used = cats.filter(c => c.colorKey !== 'free' && c.colorKey !== 'buffer').reduce((n, c) => n + c.tokens, 0)
   const counts: [number | undefined, string][] = [[b?.mcpTools?.length, 'mcp'], [b?.agents?.length, 'agents'], [b?.memoryFiles?.length, 'mem'], [b?.skills?.totalSkills, 'skills']]
-  const summary = fresh ? (
+  const summary = fresh || narrow ? (
     <Text>
-      <Text color="claude">0k</Text>
+      <Text color="claude">{fresh ? '0k' : fmtK(used)}</Text>
       <Text color={HUD.faint}>{` / ${windowLabel(window)}`}</Text>
     </Text>
   ) : (
@@ -134,7 +139,6 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   )
   // A span pick keeps the old result until the new read lands: its figures must not sit under the new label.
   const r = s.result?.span === s.span ? s.result : undefined
-  const wide = ctx.props.bodyColumns - 2 * PAD - 4
   const agentsRan = r?.agentsRan ?? 0
   const splits = splitMenu(s.span, agentsRan)
   const splitNow = pickSplit(s.split, splits)
@@ -210,18 +214,21 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     const folded = foldRows(r.splits?.[splitNow] ?? []).map(x => ({ ...x, label: splitNow === 'day' && 'key' in x ? dayShort(x.key as string) : x.label }))
     const dw = Math.max(...[...causes.map(c => c.usd), ...folded.map(x => x.usd), total].map(v => usd(v).length + 2))
     const totalNote = `${r!.total.note}${r!.unpriced > 0 ? ` · ${r!.unpriced} unpriced` : ''}`
-    const note = 2 + Math.max(totalNote.length, ...causes.map(c => (c.note ?? '').length), ...folded.map(x => x.note.length))
-    const room = Math.max(1, wide - 15 - 6 - dw - note)
+    const note = narrow ? 0 : 2 + Math.max(totalNote.length, ...causes.map(c => (c.note ?? '').length), ...folded.map(x => x.note.length))
+    // Narrow: the name field shrinks so the row (name, bar, dollars, 6 for percent) fits `wide`, keeping a 3-cell bar when it can.
+    const nameW = narrow ? Math.min(15, Math.max(6, wide - 6 - dw - 3)) : 15
+    const room = Math.max(1, wide - nameW - 6 - dw - note)
+    const name = (l: string) => (narrow && l.length > nameW - 1 ? `${l.slice(0, nameW - 2)}…` : l).padEnd(nameW)
     const barRow = (key: string, label: string, v: number, max: number, noteText: string, noteColor: string) => {
       const on = barCells(v, max, room)
       return (
         <Text key={key}>
-          {label.padEnd(15)}
+          {name(label)}
           <Text color={barColour((v / total) * 100, USAGE)}>{'━'.repeat(on)}</Text>
           {' '.repeat(room - on)}
           {usd(v).padStart(dw)}
           <Text color={SCOPE}>{`${Math.round((v / total) * 100)}%`.padStart(6)}</Text>
-          <Text color={noteColor}>{`  ${noteText}`}</Text>
+          {!narrow && <Text color={noteColor}>{`  ${noteText}`}</Text>}
         </Text>
       )
     }
@@ -229,11 +236,11 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     const bars = causes.map(c => barRow(c.cause, NAME[c.cause], c.usd, max, c.note ?? '', c.warn && c.note ? USAGE.rampHot : SCOPE))
     const sum = (
       <Text key="total">
-        {'total'.padEnd(15)}
+        {name('total')}
         {' '.repeat(room)}
         <Text color="claude">{`≈ ${usd(total)}`.padStart(dw)}</Text>
         <Text color={SCOPE}>{'100%'.padStart(6)}</Text>
-        <Text color={SCOPE}>{`  ${totalNote}`}</Text>
+        {!narrow && <Text color={SCOPE}>{`  ${totalNote}`}</Text>}
       </Text>
     )
     const top = Math.max(0, ...folded.map(x => x.usd))
@@ -253,7 +260,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
         {split}
       </Box>
     )
-    return [head, content([<Text> </Text>, ...bars, <Text color="promptBorder">{'─'.repeat(15 + room + dw)}</Text>, sum, <Text> </Text>]), breakdown]
+    return [head, content([<Text> </Text>, ...bars, <Text color="promptBorder">{'─'.repeat(nameW + room + dw)}</Text>, sum, <Text> </Text>]), breakdown]
   }
   if (fresh) {
     const body = (
@@ -267,10 +274,8 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     )
     return { body, zones: [], trace }
   }
-  const cats = categories(b?.categories ?? [])
   const cells = gridCounts(cats.map(c => c.tokens))
   const flat = cats.flatMap((c, i) => Array<typeof c>(cells[i]).fill(c))
-  const used = cats.filter(c => c.colorKey !== 'free' && c.colorKey !== 'buffer').reduce((n, c) => n + c.tokens, 0)
   const pct = (t: number) => `${Math.round((t * 100) / window)}%`.padStart(6)
   const glyph = (k: keyof typeof colors) => <Text color={colors[k]}>{`${GLYPH[k] ?? '■'} `}</Text>
   const legend = cats.map(c => {
@@ -284,10 +289,10 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       </Text>,
     )
   })
-  // 4 for the content's padding, 23 for the grid and its gap.
+  // 23: the grid and its gap.
   const side = [
     ...legend,
-    <Text color="promptBorder">{'─'.repeat(Math.max(0, ctx.props.bodyColumns - 2 * PAD - 4 - 23))}</Text>,
+    <Text color="promptBorder">{'─'.repeat(Math.max(0, wide - (narrow ? 0 : 23)))}</Text>,
     line(
       ctx.el,
       [<Text color={SCOPE}>used of </Text>, <Text>{windowLabel(window)}</Text>],
@@ -297,14 +302,16 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       </Text>,
     ),
   ]
-  const rows = side.map((right, r) => (
+  const rows = side.map((right, r) => narrow ? <Box key={r} flexDirection="column">{right}</Box> : (
     <Box key={r}>
-      <Text>
-        {flat.slice(r * 10, r * 10 + 10).map((c, i) => (
-          <Text key={i}>{glyph(c.colorKey)}</Text>
-        ))}
-        {'   '}
-      </Text>
+      <Box flexShrink={0}>
+        <Text>
+          {flat.slice(r * 10, r * 10 + 10).map((c, i) => (
+            <Text key={i}>{glyph(c.colorKey)}</Text>
+          ))}
+          {'   '}
+        </Text>
+      </Box>
       <Box flexGrow={1}>{right}</Box>
     </Box>
   ))
