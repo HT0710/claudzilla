@@ -634,7 +634,9 @@ snm() { { data <<<"$full"; printf 'layout\tminimal\n'; } | COLUMNS=170 HUD_KV=1 
 echo '{"sessionId":"abcdef1234567890","name":"n22","bridgeSessionId":"session_x"}' > "$C/sessions/1.json"
 check "remote: connected shows ⇄ rc left of the email" grep -q '⇄ rc  a…h@example.test' <<<"$(sn)"
 check "remote: minimal shows rc after the model" grep -q 'Opus  high  rc' <<<"$(snm)"
-check "remote: minimal keeps rc at 120 columns" grep -q 'high  rc' <<<"$({ data <<<"$full"; printf 'layout\tminimal\n'; } | COLUMNS=120 HUD_KV=1 perl "$HUD/hud.pl" | perl -pe 's/\e\[[0-9;]*m//g')"
+# short fixed cwd: a long temp path (macOS /var/folders/...) leaves no room, and rc rightly goes
+o=$({ sed "s|\"current_dir\":\"$TMP\"|\"current_dir\":\"/tmp\"|" <<<"$full" | data; printf 'layout\tminimal\n'; } | COLUMNS=100 HUD_KV=1 perl "$HUD/hud.pl" | perl -pe 's/\e\[[0-9;]*m//g')
+check "remote: minimal keeps rc while the bars still draw" bash -c 'grep -q "high  rc" <<<"$1" && grep -q -e ▰ -e ▱ <<<"$1"' _ "$o"
 echo '{"sessionId":"abcdef1234567890","name":"n22","bridgeSessionId":null}' > "$C/sessions/1.json"
 check "remote: disconnect (key set to null) clears the marker on the next tick" bash -c '! grep -q "⇄ rc" <<<"$1"' _ "$(sn)"
 rm -rf "$C/sessions"
