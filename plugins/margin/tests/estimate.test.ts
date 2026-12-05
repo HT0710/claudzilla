@@ -28,13 +28,15 @@ test('barColours 0.6x lights 8 of 14 cells, none fix', () => {
   const c = barColours(0.6, 14, C)
   expect([c.slice(8).every(x => x === C.track), c.slice(0, 8).includes(C.fix)]).toEqual([true, false])
 })
-test('barColours 1x last cell is rampHot', () => expect(barColours(1, 14, C)[13]).toBe(C.rampHot))
-test('barColours 1.5x last cell is neither rampHot nor fix', () => expect([C.rampHot, C.fix].includes(barColours(1.5, 14, C)[13])).toBe(false))
+test('barColours 1x last cell is rampHigh: no orange within the estimate', () => expect(barColours(1, 14, C)[13]).toBe(C.rampHigh))
+test('barColours 1.2x last cell is between rampHigh and rampHot; 1.5x is rampHot', () => {
+  expect([[C.rampHigh, C.rampHot].includes(barColours(1.2, 14, C)[13]), barColours(1.5, 14, C)[13]]).toEqual([false, C.rampHot])
+})
 test('barColours 2x last cell differs from first', () => expect(barColours(2, 14, C)[13] !== barColours(2, 14, C)[0]).toBe(true))
 test('barColours 3x every cell fix; 40x gives 14 hex cells', () => {
   expect([barColours(3, 14, C).every(x => x === C.fix), barColours(40, 14, C).every(x => /^#[0-9a-f]{6}$/i.test(x))]).toEqual([true, true])
 })
-test('figureColour clamps at 40 percent of the ramp', () => expect(figureColour(0.1, C)).toBe(figureColour(0.2, C)))
+test('figureColour clamps at 57 percent of the ramp', () => expect(figureColour(0.1, C)).toBe(figureColour(0.2, C)))
 test('meterPieces at 80 cols: two halves, cost left, time right, centre mark', () => {
   const s = meterPieces(80, { spent: 0.4, est: 2.5 }, { spent: 2, est: 12 }, C).map(p => p.text).join('')
   expect([s.length, s.startsWith('cost'), s.endsWith('2/12m'), s.includes(' ╎ ')]).toEqual([80, true, true, true])

@@ -31,13 +31,13 @@ const hex = (c: string): number[] => [1, 3, 5].map(k => parseInt(c.slice(k, k + 
 const toHex = (v: number[]): string => '#' + v.map(x => Math.round(x).toString(16).padStart(2, '0')).join('')
 const mix = (a: number[], b: number[], t: number): number[] => a.map((x, k) => x + (b[k] - x) * t)
 
-function ramp(x: number, c: MeterColours): string {
-  const lo = hex(c.rampLow), hi = hex(c.rampHigh), hot = hex(c.rampHot)
-  return toHex(x < 0.7 ? mix(lo, hi, x / 0.7) : mix(hi, hot, (x - 0.7) / 0.3))
-}
+const ramp = (x: number, c: MeterColours): string => toHex(mix(hex(c.rampLow), hex(c.rampHigh), x))
 
+// Orange only past the estimate, so a job within it never reads as hot.
 function colourAt(v: number, c: MeterColours): string {
-  return v <= 1 ? ramp(v ** 0.85, c) : toHex(mix(hex(c.rampHot), hex(c.fix), Math.min(1, (v - 1) / 1.5)))
+  if (v <= 1) return ramp(v ** 0.85, c)
+  const hot = hex(c.rampHot)
+  return toHex(v <= 1.5 ? mix(hex(c.rampHigh), hot, (v - 1) / 0.5) : mix(hot, hex(c.fix), Math.min(1, v - 1.5)))
 }
 
 export function barColours(ratio: number, n: number, c: MeterColours): string[] {
@@ -50,7 +50,7 @@ export function barColours(ratio: number, n: number, c: MeterColours): string[] 
 }
 
 export const figureColour = (ratio: number, c: MeterColours): string =>
-  ratio <= 1 ? ramp(Math.max(0.4, ratio ** 0.85), c) : colourAt(ratio, c)
+  ratio <= 1 ? ramp(Math.max(0.57, ratio ** 0.85), c) : colourAt(ratio, c)
 
 const MIN_BAR = 4
 
