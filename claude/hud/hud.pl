@@ -145,7 +145,7 @@ my %PALETTE = (
     hud => {
         rampLow => '#0e2042', rampHigh => '#a8d6ff', rampHot => '#ffaa5a', track => '#1e2a3a', note => '#404750', cwdLow => '#4a6b8a', cwdHigh => '#93b4e0',
         profile => '#5f9ea8', version => '#9d6554', divider => '#263240', sweep => '#ffecc8', model => '#7fb6d9', skill => '#93b4e0', thinking => '#a98fd9',
-        clock => '#8da6c2', session => undef,
+        clock => '#8da6c2', session => undef, remote => '#6cc28a',
     },
     types => { feat => '#98c379', fix => '#e06c75', refactor => '#61afef', perf => '#d19a66', docs => '#e5c07b', test => '#56b6c2' },
 );
@@ -510,10 +510,10 @@ my $W = 114;
 }
 
 # install.sh leaves this marker when the user declines MesloLGS NF: fall back to symbols every mono font has
-my ($G_ON, $G_OFF, $G_BRANCH, $G_SKILL, $G_CACHE) =
+my ($G_ON, $G_OFF, $G_BRANCH, $G_SKILL, $G_CACHE, $G_RC) =
     -e (($ENV{CLAUDE_CONFIG_DIR} // "$ENV{HOME}/.claude") . '/.claudzilla-basic-glyphs')
-    ? ("\x{25A0}", "\x{25A1}", "\x{203A}", "\x{25B8}", "\x{25A0}")
-    : ("\x{25B0}", "\x{25B1}", "\x{2387}", "\x{2691}", "\x{25AC}");
+    ? ("\x{25A0}", "\x{25A1}", "\x{203A}", "\x{25B8}", "\x{25A0}", "\x{2194}")
+    : ("\x{25B0}", "\x{25B1}", "\x{2387}", "\x{2691}", "\x{25AC}", "\x{21C4}");
 
 my %f = %{ $ENV{HUD_KV} ? read_kv() : gather() };
 # hud.pl pal_<table>_<key> lines: "<table>_<key>" -> [r, g, b]
@@ -524,14 +524,15 @@ my ($id, $META_CWD, $EFFORT, $SID) = @f{qw(id cwd effort sid)};
 my ($COMPACT, $MIN) = map { ($f{layout} // '') eq $_ } qw(compact minimal);
 # session name (/rename, or derived like "maxis-24") - the handle peers message us by.
 # Not in the statusline JSON, so look it up in the per-pid session registry.
-my $sname;
+# The same file holds bridgeSessionId while Remote Control is connected.
+my ($sname, $rc);
 if ($SID) {
     my $dir = ($ENV{CLAUDE_CONFIG_DIR} // "$ENV{HOME}/.claude") . '/sessions';
     my $cf = cache_file($SID);
     my $c = $cf ? cache_read($cf) // {} : {};
     my $sk = $c->{s_key} // '';
     my ($dk, $dr) = file_key($dir);
-    if (length $sk && $sk =~ /^(.*)\|[^|]*\|[^|]*\|[^|]*\|[^|]*\z/ && (file_key($1) // '') eq $sk) { $sname = $c->{name} }
+    if (length $sk && exists $c->{rc} && $sk =~ /^(.*)\|[^|]*\|[^|]*\|[^|]*\|[^|]*\z/ && (file_key($1) // '') eq $sk) { ($sname, $rc) = @$c{qw(name rc)} }
     # no-match memo also expires after 60 s: an in-place rewrite of a sessions file may not move the dir mtime
     elsif (defined $dk && ($c->{dir_key} // '') eq $dk && ($c->{nm_at} // '') =~ /^\d+\z/ && abs($T - $c->{nm_at}) <= 60) { }
     else {
@@ -544,12 +545,13 @@ if ($SID) {
             next unless index($j, $SID) >= 0;
             ($sname) = $j =~ /"name":"([^"]*)"/;
             $sname = clean($sname);
+            $rc = $j =~ /"bridgeSessionId":"[^"]/ ? 1 : '';
             $found = 1; $fk = $k unless $kr;
             last;
         }
         if ($cf) {
-            if (defined $fk) { cache_write($cf, { s_key => $fk, name => $sname // '', dir_key => '', nm_at => '' }) }
-            elsif (!$found && defined $dk && !$dr) { cache_write($cf, { dir_key => $dk, nm_at => $T, s_key => '', name => '' }) }
+            if (defined $fk) { cache_write($cf, { s_key => $fk, name => $sname // '', rc => $rc, dir_key => '', nm_at => '' }) }
+            elsif (!$found && defined $dk && !$dr) { cache_write($cf, { dir_key => $dk, nm_at => $T, s_key => '', name => '', rc => '' }) }
         }
     }
     undef $sname unless length($sname // '');
@@ -762,7 +764,8 @@ unless ($MIN) {   # narrow panes: shed the least important pieces, then trim the
     my $build = sub {
         my $l = cwd_str($path);
         for my $o (@opt) { $l .= $o->[1]->($o->[0]) if defined $o->[0] }
-        my $r = $p ne '' ? fg('hud_profile') . "$p\e[0m" : '';
+        my $r = $rc ? fg('hud_remote') . "$G_RC rc\e[0m" : '';
+        $r .= ($r ne '' ? $dim->('  ') : '') . fg('hud_profile') . "$p\e[0m" if $p ne '';
         $r .= ($r ne '' ? $dim->('  ') : '') . fg('hud_version') . "$ver\e[0m" if defined $ver;
         return ($l, $r);
     };
@@ -772,7 +775,7 @@ unless ($MIN) {   # narrow panes: shed the least important pieces, then trim the
     if (!$fits->()) { $p = '' }                              # ...then drop it
     for my $i (1,0) { last if $fits->(); $opt[$i][0] = undef }     # dirty, branch
     if (!$fits->() && length($path) > 4) {                    # finally trim the path from the left
-        my $room = $W - 1;
+        my $room = $W - 1 - ($rc ? 6 : 0);   # "⇄ rc" stays on the right
         $path = trim_path($path, $room) if $room > 2;
     }
     my ($l,$r) = $build->();
@@ -818,13 +821,14 @@ my $DIV = " " . fg('hud_divider') . "\x{2503}\e[0m ";
 if ($MIN) {
     # place + model left, meters right; shed pieces until both fit, in the order the guide lists
     my $path = $cwd // '~';
-    my ($br, $dt, $mo, $notes) = ($branch, $dirty, $model, 1);
+    my ($br, $dt, $mo, $notes, $rcm) = ($branch, $dirty, $model, 1, $rc);
     my @ms = grep { defined } @mv{qw(cch ctx 5h wk)};
     my $bar = 12;
     my $sp = 2;   # spend: 2 here and month, 1 here with label, 0 figure only, -1 none
     my $left = sub {
         my $l = cwd_str($path) . (defined $br ? $branch_str->($br) : '') . (defined $dt && $dt ne '' ? $dirty_str->($dt) : '');
         $l .= '  ' . fg('hud_model') . $mo . "\e[0m" . ($EFFORT ? "\e[2m  $EFFORT\e[0m" : '') if defined $mo;
+        $l .= '  ' . fg('hud_remote') . "rc\e[0m" if $rcm;
         return $l;
     };
     my $right = sub {
@@ -856,6 +860,7 @@ if ($MIN) {
     };
     my $fits = sub { fits($left->(), $right->()) };
     for (8, 5, 3, 0) { last if $fits->(); $bar = $_ }                      # bars shrink, then go
+    $rcm = undef unless $fits->();                                           # remote control
     $mo =~ s/\s+[\d.]+$// if defined $mo && !$fits->();                    # model version
     @ms = grep { $_->[0] ne 'wk' } @ms unless $fits->();                     # weekly meter
     $sp = 1 unless $fits->();                                                # spend: month

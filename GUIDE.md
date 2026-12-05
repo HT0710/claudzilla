@@ -338,7 +338,7 @@ If you installed the status line (the `hud` part), it fills the bottom of the sc
 
 From top to bottom:
 
-- **Top row:** the folder, the git branch, and uncommitted changes: `!3` files changed and `?2` new files git does not track. The Git tab in margin shows the lines added and removed. On the right: the email of the account you are logged in with, masked to the first and last letter before `@` (`a…h@gmail.com`), and the claudzilla version.
+- **Top row:** the folder, the git branch, and uncommitted changes: `!3` files changed and `?2` new files git does not track. The Git tab in margin shows the lines added and removed. On the right: `⇄ rc` while the session is connected to Remote Control (`/remote-control`), the email of the account you are logged in with, masked to the first and last letter before `@` (`a…h@gmail.com`), and the claudzilla version.
 - **Two thin lines** frame the meters: the top one shows the time, the bottom one the date.
 - **`ctx` meter:** how full context is, as a percentage, and the token count, such as `150k`.
 - **`cch` meter:** how long the prompt cache stays warm, as the share of its time used and the minutes left, such as `55m`. The prompt cache holds the conversation so far, so the next message reads it back at a fraction of the full price; it lasts 5 minutes or 1 hour after each request. The meter starts at 0% after each reply. Its bar stays full and changes colour as the cache cools, from blue to orange at 100% and `cold`: the next message then pays again for the whole conversation, so a cold cache is a good moment to `/compact` or `/clear`. Before the first reply it shows 0% and `hot`.
@@ -354,13 +354,13 @@ On a narrow terminal, the top row drops the version first, then drops the email'
 
 To use fewer rows, set `hud.layout` in `~/.claude/claudzilla.json`. With `{"hud":{"layout":"compact"}}`, the two thin lines go, the time and date move to the right side of the bottom row, and all four meters sit on one row with `cch` first, for 3 rows in total. An API-key login shows its spend text in place of `5h` and `wk`, then the 24-hour chart, which takes the rest of the row. Under about 109 columns, or about 127 on an API-key login, the meters keep their two columns or stack as usual.
 
-With `{"hud":{"layout":"minimal"}}`, the status line is one row: the folder, branch, changes, model and effort on the left, and the meters on the right; an API-key login shows `$1.24 here  $96.40 month` after `ctx` instead of `5h` and `wk`. `cch` comes first and counts down the minutes the cache stays warm, such as `40m`, in the same colours as its bar: `0m` once cold, `--` before the first reply. The email, version, time, date, session, skill and thinking do not show. On a narrow terminal the bars shrink and then go, then the row drops the model version and the `wk` meter. An API-key login then drops the month, then the `here` label. Next go the changes, the reset times and token count, the model and the branch. An API-key login then drops its spend, and then the `5h` and `cch` meters go. Last, the folder is cut from the left.
+With `{"hud":{"layout":"minimal"}}`, the status line is one row: the folder, branch, changes, model and effort on the left, then `rc` while the session is connected to Remote Control, and the meters on the right; an API-key login shows `$1.24 here  $96.40 month` after `ctx` instead of `5h` and `wk`. `cch` comes first and counts down the minutes the cache stays warm, such as `40m`, in the same colours as its bar: `0m` once cold, `--` before the first reply. The email, version, time, date, session, skill and thinking do not show. On a narrow terminal the bars shrink and then go, then `rc` goes, then the row drops the model version and the `wk` meter. An API-key login then drops the month, then the `here` label. Next go the changes, the reset times and token count, the model and the branch. An API-key login then drops its spend, and then the `5h` and `cch` meters go. Last, the folder is cut from the left.
 
 `full`, the default, is the 6-row layout. The change shows within a second. Before v1.9 the compact layout was `{"hud":{"compact":true}}`; the installer changes it to `"layout":"compact"` on update.
 
 To change the status line colours, see *Customize claudzilla* (`/claudzilla customize`).
 
-The installer offers the MesloLGS NF font, which draws the symbols. If you said no, the status line and the margin rail use basic symbols every font has: `■ □` instead of `▰ ▱` in the meters, `›` instead of `⎇` for the branch, and `▸` instead of `⚑` for the skill, and letters such as `o` and `g` for the rail tabs. To switch later, run `CLAUDZILLA_FONT=yes ~/claudzilla/install.sh`, then set MesloLGS NF as your terminal font. If you see boxes instead of symbols, see *Fix common problems* (`/claudzilla stuck`).
+The installer offers the MesloLGS NF font, which draws the symbols. If you said no, the status line and the margin rail use basic symbols every font has: `■ □` instead of `▰ ▱` in the meters, `›` instead of `⎇` for the branch, `▸` instead of `⚑` for the skill, and `↔` instead of `⇄` for Remote Control, and letters such as `o` and `g` for the rail tabs. To switch later, run `CLAUDZILLA_FONT=yes ~/claudzilla/install.sh`, then set MesloLGS NF as your terminal font. If you see boxes instead of symbols, see *Fix common problems* (`/claudzilla stuck`).
 
 What to do with it:
 
@@ -564,7 +564,7 @@ A palette in `~/.claude/claudzilla.json`. Every table and every key is optional.
 The key names in each table:
 
 - `shared`, colours that two or more parts use: `label`, `faint`, `idle`, `action`, `dirty`, `churn`, `muted`, `lit`, `prompt`, `flash`. Folio, primer and ballot read only this table.
-- `hud`, the status line: `rampLow`, `rampHigh`, `rampHot`, `track`, `note`, `cwdLow`, `cwdHigh`, `profile`, `version`, `divider`, `sweep`, `model`, `skill`, `thinking`, `clock`, `session`.
+- `hud`, the status line: `rampLow`, `rampHigh`, `rampHot`, `track`, `note`, `cwdLow`, `cwdHigh`, `profile`, `version`, `divider`, `sweep`, `model`, `skill`, `thinking`, `clock`, `session`, `remote`.
 - `margin`: `compacted`, `latest`, `ahead`, `behind`, `card`, `hairline`, `faded`, and three tables: `pill` (`green`, `gray`, `purple`, `red`, `yellow`, `blue`, `cyan`), `types` (`feat`, `fix`, `refactor`, `perf`, `docs`, `test`; these also colour the branch prefix in the status line) and `status` (`M`, `A`, `D`, `U`, `R`, `C`, `?`).
 
 ### Experimental features

@@ -7,7 +7,7 @@ export const DEFAULTS = {
   hud: {
     rampLow: '#0e2042', rampHigh: '#a8d6ff', rampHot: '#ffaa5a', track: '#1e2a3a', note: '#404750', cwdLow: '#4a6b8a', cwdHigh: '#93b4e0',
     profile: '#5f9ea8', version: '#9d6554', divider: '#263240', sweep: '#ffecc8', model: '#7fb6d9', skill: '#93b4e0', thinking: '#a98fd9',
-    clock: '#8da6c2', session: null as string | null,
+    clock: '#8da6c2', session: null as string | null, remote: '#6cc28a',
   },
   margin: {
     compacted: '#8c7850', latest: '#a8995a', ahead: '#d4b860', behind: '#b48ead', card: '#030507', hairline: '#3a424a', faded: '#555555',
