@@ -1602,6 +1602,8 @@ test('a prompt whose classic hook never ran (a guard skipped it): the next turn 
   await until(() => w.settled === 1)
   expect(w.renames).toEqual(['claudzilla-juliet'])
   expect(w.origins).toEqual([{ kind: 'plugin', name: 'herald' }])
+  // The placed rule already shows the name: the output row stays the engine's, so the rule shows once.
+  expect(await output($, 'claudzilla-juliet')).toBeUndefined()
   expect(w.prompts.length).toBe(1)
   await done($)
   for (let i = 0; i < 5; i++) await tick()
@@ -1623,6 +1625,38 @@ test('a guard skips every prompt hook: the name applies with /rename right after
   await until(() => w.settled === 3)
   expect(w.renames).toEqual(['claudzilla-juliet', '', 'claudzilla-murphy'])
   expect(w.placed).toEqual([])
+})
+
+// The row a /rename prints under its echo, as the engine raises it.
+const output = async ($: any, args: string, isErrored = false) => {
+  const ui = await $.ui.mount({ plugin: 'herald', surface: 'terminal', component: 'CommandOutput', requestId: `out-${args}-${isErrored}`, props: { command: 'rename', args, text: `Session renamed to: ${args}`, isErrored }, viewport: { columns: 80, rows: 20 } })
+  return ((await ui.findAll({ type: 'Text', text: /known as/ })) as any[]).map(t => t.text).sort((a: string, b: string) => b.length - a.length)[0] as string | undefined
+}
+
+test("herald's own /rename shows the rule in place of the engine's output row; any other rename keeps the engine's", async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'] })
+  await $.session.start(start)
+  await $.prompt.submit({ text: 'first', wait: false, origin: { kind: 'composer' } } as any)
+  await done($)
+  await until(() => w.settled === 1)
+  expect(await output($, 'claudzilla-juliet')).toMatch(/^~+ known as claudzilla-juliet ~+$/)
+  expect(await output($, 'claudzilla-juliet', true)).toBeUndefined()
+  expect(await output($, 'keepme')).toBeUndefined()
+})
+
+test('a refused /rename leaves the rule; the accepted retry keeps the engine row, so the rule shows once', async ($, on) => {
+  const opts = { replies: ['Juliet'], rejectRename: true }
+  const w = naming(on, opts)
+  await $.session.start(start)
+  await $.prompt.submit({ text: 'first', wait: false, origin: { kind: 'composer' } } as any)
+  await done($)
+  await until(() => w.placed.length === 1)
+  opts.rejectRename = false
+  await $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } } as any)
+  await done($)
+  await until(() => w.settled === 2)
+  expect(w.renames).toEqual(['claudzilla-juliet', 'claudzilla-juliet'])
+  expect(await output($, 'claudzilla-juliet')).toBeUndefined()
 })
 
 test('a guard skips the prompt hook and /rename is refused: the rule shows the name, and the next turn tries once more', async ($, on) => {
