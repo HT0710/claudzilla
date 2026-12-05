@@ -116,8 +116,8 @@ function routingOf(o) {
 }
 
 export function parseLines(text) {
-  const reqs = new Map(), prompts = [], seenPrompt = new Set(), costStates = [], lines = [];
-  let routing = null, lastType = null, lastStop = null;
+  const reqs = new Map(), prompts = [], seenPrompt = new Set(), costStates = [], lines = [], compactions = [];
+  let customTitle = null, aiTitle = null, routing = null, lastType = null, lastStop = null;
   for (const raw of text.split("\n")) {
     if (!raw) continue;
     let o;
@@ -127,6 +127,9 @@ export function parseLines(text) {
     const ts = Date.parse(o.timestamp);
     if (o.uuid && !Number.isNaN(ts)) lines.push({ uuid: o.uuid, ts });
     if (routing === null && o.type === "attachment") routing = routingOf(o);
+    if (o.type === "system" && o.subtype === "compact_boundary" && !Number.isNaN(ts)) compactions.push(ts);
+    else if (o.type === "custom-title" && o.customTitle) customTitle = o.customTitle;
+    else if (o.type === "ai-title" && o.aiTitle) aiTitle = o.aiTitle;
     if (o.type === "cost-state") {
       const { sessionId, startTime, totalCostUSD, totalAPIDuration, totalDuration, modelUsage } = o;
       costStates.push({ run: startTime, sessionId, startTime, totalCostUSD, totalAPIDuration, totalDuration, modelUsage });
@@ -146,7 +149,7 @@ export function parseLines(text) {
       lastStop = null;
     }
   }
-  return { requests: [...reqs.values()], prompts, costStates, lines, routing, lastType };
+  return { requests: [...reqs.values()], prompts, costStates, lines, routing, lastType, compactions, title: customTitle ?? aiTitle };
 }
 
 export function activeMs(ts) {
@@ -160,7 +163,7 @@ export function parseMeta(text) {
   let o;
   try { o = JSON.parse(text); } catch { return null; }
   if (!o || typeof o !== "object" || Array.isArray(o)) return null;
-  return { agentType: o.agentType, description: o.description, spawnDepth: o.spawnDepth };
+  return { agentType: o.agentType, description: o.description, spawnDepth: o.spawnDepth, name: o.name, model: o.model };
 }
 
 export function runOf(startTimes, ts) {
@@ -744,6 +747,133 @@ export function tokens({ root, id }) {
   ].join("\n");
 }
 
+const DAY = 86400000;
+
+// Compact row [model, ts, input, output, cacheRead, cacheCreate, speed, [1h, 5m]] with only the fields priceOf and attribute read; null marks an absent field, since costOf prices an absent 5m as write minus 1h.
+const packRequest = (r) => {
+  const u = r.usage, c = u.cache_creation;
+  return [r.model, r.ts, u.input_tokens, u.output_tokens, u.cache_read_input_tokens, u.cache_creation_input_tokens, u.speed, c ? [c.ephemeral_1h_input_tokens ?? null, c.ephemeral_5m_input_tokens ?? null] : null];
+};
+
+const unpackRequest = (a) => {
+  const usage = { input_tokens: a[2] ?? undefined, output_tokens: a[3] ?? undefined, cache_read_input_tokens: a[4] ?? undefined, cache_creation_input_tokens: a[5] ?? undefined, speed: a[6] ?? undefined };
+  if (a[7]) {
+    usage.cache_creation = {};
+    if (a[7][0] !== null) usage.cache_creation.ephemeral_1h_input_tokens = a[7][0];
+    if (a[7][1] !== null) usage.cache_creation.ephemeral_5m_input_tokens = a[7][1];
+  }
+  return { model: a[0] ?? undefined, ts: a[1] ?? undefined, usage };
+};
+
+const readCache = (file) => {
+  try {
+    const v = file ? JSON.parse(readFileSync(file, "utf8")) : {};
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch { return {}; }
+};
+
+// Atomic rename so a concurrent run never reads half a file.
+const writeCache = (file, store) => {
+  if (!file) return;
+  try {
+    const tmp = `${file}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(store), { mode: 0o600 });
+    renameSync(tmp, file);
+  } catch {}
+};
+
+// Prices the transcripts of one session or a time span and splits the cost by cause, model, agent, session and day.
+export function spanUsage({ root, session, span, now, cache }) {
+  const store = readCache(cache);
+  let dirty = false;
+  const seen = new Set();
+  // Re-parsing 4 GB of transcripts took minutes; a file is parsed again only when its size or mtime moves.
+  const load = (path) => {
+    let st;
+    try { st = statSync(path); } catch { return { requests: [], compactions: [], title: null, prompts: 0 }; }
+    seen.add(path);
+    const key = st.size + ":" + st.mtimeMs, hit = store[path];
+    if (hit && hit.key === key) return { ...hit, requests: hit.requests.map(unpackRequest) };
+    const p = parseLines(readText(path) ?? "");
+    dirty = true;
+    store[path] = { key, requests: p.requests.map(packRequest), compactions: p.compactions, title: p.title, prompts: p.prompts.length };
+    return { ...store[path], requests: store[path].requests.map(unpackRequest) };
+  };
+  let from = null;
+  if (span === "today") { const d = new Date(now); d.setHours(0, 0, 0, 0); from = d.getTime(); }
+  else if (span === "week") from = now - 7 * DAY;
+  else if (span === "month") from = now - 30 * DAY;
+  const responses = [], compactions = [], names = new Map(), agentNames = new Map();
+  let prompts = 0, sessionRequests = 0;
+  for (const e of walk(root)) {
+    const own = e.sessionId === session;
+    if (span === "session" && !own) continue;
+    const old = (m) => from !== null && !own && m < from;
+    const agents = e.agents.filter((a) => !old(a.mtime));
+    if (old(e.mtime) && !agents.length) continue;
+    // A stale session file can still own fresh agent files, so it is read for its title only.
+    const main = load(e.path);
+    names.set(e.sessionId, main.title ?? "unnamed");
+    const take = (reqs, agent) => {
+      for (const r of reqs) {
+        if (own && priceOf(r.model, r.usage) !== undefined) sessionRequests++;
+        if (from === null || r.ts >= from) responses.push({ ...r, session: e.sessionId, agent });
+      }
+    };
+    if (own) prompts = main.prompts;
+    if (!old(e.mtime)) {
+      take(main.requests, null);
+      for (const c of main.compactions) if (from === null || c >= from) compactions.push({ session: e.sessionId, ts: c });
+    }
+    for (const a of agents) {
+      agentNames.set(a.agentId, a.meta?.name || a.meta?.agentType || "agent");
+      take(load(a.path).requests, a.agentId);
+    }
+  }
+  // No span reads a file older than 31 days except a title lookup, which `seen` protects; deleted transcripts age out the same way.
+  for (const [path, v] of Object.entries(store)) {
+    if (!seen.has(path) && Number(String(v?.key).split(":")[1]) < now - 31 * DAY) { delete store[path]; dirty = true; }
+  }
+  if (dirty) writeCache(cache, store);
+  const { rows, unpriced } = attribute(responses, compactions);
+  const sum = (key) => rows.reduce((n, r) => (r.cause === key ? n + r.usd : n), 0);
+  const count = (cause) => rows.filter((r) => r.cause === cause).length;
+  const priced = responses.filter((r) => priceOf(r.model, r.usage) !== undefined);
+  const agentsRan = new Set(priced.filter((r) => r.agent !== null).map((r) => r.agent)).size;
+  const missed = new Set(rows.filter((r) => r.cause === "cacheReread").map((r) => r.session + "\0" + r.ts)).size;
+  const causes = [];
+  if (count("agents")) causes.push({ cause: "agents", usd: sum("agents"), note: `${agentsRan} run` });
+  causes.push({ cause: "chat", usd: sum("chat") });
+  if (count("cacheReread")) causes.push({ cause: "cacheReread", usd: sum("cacheReread"), note: `${missed} missed` });
+  const nComp = count("compaction");
+  if (nComp) causes.push({ cause: "compaction", usd: sum("compaction"), note: nComp === 1 ? "1 time" : `${nComp} times` });
+  const nSessions = new Set(priced.map((r) => r.session)).size;
+  const split = (keyOf, labelOf, noteOf) => {
+    const by = new Map();
+    for (const r of rows) { const k = keyOf(r); if (k === null) continue; by.set(k, (by.get(k) ?? 0) + r.usd); }
+    return [...by].map(([key, usd]) => ({ key, label: labelOf(key), usd, note: noteOf(key) })).sort((a, b) => b.usd - a.usd);
+  };
+  const familyOf = (m) => Object.keys(FAMILY_ID).find((f) => String(m).includes(f)) ?? m;
+  const dayOf = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const familiesBy = new Map();
+  for (const r of priced) if (r.agent !== null) (familiesBy.get(r.agent) ?? familiesBy.set(r.agent, new Set()).get(r.agent)).add(familyOf(r.model));
+  const agentFamilies = (id) => [...(familiesBy.get(id) ?? [])].sort().join(", ");
+  return {
+    span,
+    causes,
+    total: { usd: causes.reduce((n, c) => n + c.usd, 0), requests: priced.length, note: span === "session" ? `${prompts} turns` : nSessions === 1 ? "1 session" : `${nSessions} sessions` },
+    unpriced,
+    sessionRequests,
+    agentsRan,
+    splits: {
+      model: split((r) => r.family ?? r.model, (k) => k, () => ""),
+      agent: split((r) => r.agent ?? null, (k) => agentNames.get(k) ?? "agent", agentFamilies),
+      session: split((r) => r.session, (k) => names.get(k) ?? "unnamed", () => ""),
+      day: split((r) => dayOf(r.ts), (k) => k, () => ""),
+    },
+  };
+}
+
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const dir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
   try {
@@ -754,12 +884,15 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
       console.log(report(a, { log: logPath(process.env), root: join(dir, "projects"), cwd: ci >= 0 ? a[ci + 1] : process.cwd() }));
     } else if (process.argv[2] === "tokens") {
       console.log(tokens({ root: join(dir, "projects"), id: process.argv[3] || process.env.CLAUDE_CODE_SESSION_ID }));
+    } else if (process.argv[2] === "usage") {
+      const a = process.argv.slice(3), arg = (k) => (a.includes("--" + k) ? a[a.indexOf("--" + k) + 1] : undefined);
+      console.log(JSON.stringify(spanUsage({ root: arg("root") ?? join(dir, "projects"), session: arg("session"), span: arg("span"), now: Number(arg("now") ?? Date.now()), cache: arg("span") === "session" ? undefined : join(dir, "claudzilla-usage-cache2.json") })));
     } else if (isOn("steward") || isOn("bursar")) {
       const r = index({ root: join(dir, "projects"), log: logPath(process.env) });
       // shortcut: fit stops refreshing while Steward and Bursar are both off, when to upgrade: when a user with both off needs a fresh fit
       refreshFit({ configDir: dir, traceDir: TRACE_DIR, ids: r.ids, agents: r.agents });
     }
   } catch (e) {
-    if (["report", "tokens"].includes(process.argv[2])) console.log(`cost ${process.argv[2]} failed: ${e?.message ?? e}`);
+    if (["report", "tokens", "usage"].includes(process.argv[2])) console.log(`cost ${process.argv[2]} failed: ${e?.message ?? e}`);
   }
 }
