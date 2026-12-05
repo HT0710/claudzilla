@@ -1,0 +1,49 @@
+/* Theme token sets. scripts/new-report.sh copies exactly one section, from its
+   "@theme <name>" line to the next one, into the report.
+   Every theme defines every token below. base.css and the shells style through
+   these tokens only, so a fill that is not a token is a bug (qa.js flags it).
+   To add a brand: copy a section, rename it, replace the values, then run qa.js.
+   Contrast measured for the pairs the components use: text on --bg/--surface,
+   --on-brand on --brand/--brand-2, --band-ink on --band-bg. */
+
+/* @theme ivory — default: the Claude palette, from Anthropic's brand guidelines
+   (github.com/anthropics/skills, skills/brand-guidelines): dark #141413, light #FAF9F5,
+   orange #D97757 (accent), green #788C5D. The other neutrals are warm greys added here. */
+:root {
+  --bg: #FAF9F5; --surface: #FFFFFF; --panel: #E3DACC;
+  --ink: #141413; --ink-strong: #141413; --ink-muted: #3D3D3A;
+  --line: #D1CFC5; --line-strong: #87867F;
+  --brand: #141413; --brand-2: #3D3D3A; --on-brand: #FAF9F5; --on-brand-muted: #D1CFC5;
+  --accent: #D97757;
+  --good: #788C5D; --warn: #D97757; --bad: #B04A3F;
+  --series-1: #141413; --series-2: #788C5D; --series-3: #87867F; --series-4: #D1CFC5;
+  --band-bg: transparent; --band-ink: #141413; --band-ink-muted: #3D3D3A; --band-pad: 0;
+  --font-head: ui-serif, Georgia, "Times New Roman", serif;
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-label: var(--font-mono);
+  --head-weight: 500; --radius: 12px; --shadow: 0 6px 18px rgb(20 20 19 / 0.08);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141413; --surface: #1F1E1D; --panel: #3D3D3A;
+    --ink: #FAF9F5; --ink-strong: #FAF9F5; --ink-muted: #D1CFC5;
+    --line: #3D3D3A; --line-strong: #87867F;
+    --brand: #3D3D3A; --brand-2: #3D3D3A; --on-brand: #FAF9F5; --on-brand-muted: #D1CFC5;
+    --series-1: #FAF9F5; --series-4: #3D3D3A;
+    --band-ink: #FAF9F5; --band-ink-muted: #D1CFC5;
+    --shadow: 0 6px 18px rgb(0 0 0 / 0.4);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141413; --surface: #1F1E1D; --panel: #3D3D3A;
+  --ink: #FAF9F5; --ink-strong: #FAF9F5; --ink-muted: #D1CFC5;
+  --line: #3D3D3A; --line-strong: #87867F;
+  --brand: #3D3D3A; --brand-2: #3D3D3A; --on-brand: #FAF9F5; --on-brand-muted: #D1CFC5;
+  --series-1: #FAF9F5; --series-4: #3D3D3A;
+  --band-ink: #FAF9F5; --band-ink-muted: #D1CFC5;
+  --shadow: 0 6px 18px rgb(0 0 0 / 0.4);
+  color-scheme: dark;
+}

@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{Deck name}}</title>
+<style>
+/* @THEME */
+/* @BASE */
+/* Deck shell: a fixed 13.333in x 7.5in slide (1280 x 720 px; CSS 1pt = 4/3 px), the
+   16:9 widescreen slide geometry, scaled to the window. Sizes in pt are the slide type scale.
+   data-theme="light" on <html> keeps a deck in its designed look. */
+html { scroll-snap-type: y mandatory; }
+body { overflow-x: hidden; padding-block: 12px; }
+.frame { position: relative; height: calc(7.5in * var(--scale, 1) + 24px); overflow: hidden; scroll-snap-align: center; }
+.slide { position: absolute; left: 50%; top: 50%; width: 13.333in; height: 7.5in; overflow: hidden; transform: translate(-50%, -50%) scale(var(--scale, 1)); background: var(--bg); color: var(--ink); outline: 1px solid var(--line); box-shadow: var(--shadow); font-size: 12pt; line-height: 1.35; }
+.slide .eyebrow, .slide .pill, .slide .tag, .slide figcaption, .slide button { font-size: 12pt; }
+.slide h3 { font-size: 13pt; }
+.slide .stat .value { font-size: 36pt; }
+.slide .lead-in { font-size: 13pt; }
+
+/* Content slide: header band 1.18in, body from 1.35in to 6.6in, footer strap. */
+.slide.content { display: grid; grid-template-rows: 1.18in 1fr 0.9in; }
+.band { position: relative; display: grid; align-content: center; gap: 2pt; padding: 0 2.2in 0 0.62in; background: var(--band-bg); color: var(--band-ink); border-bottom: 1px solid var(--line); }
+.band .eyebrow { color: var(--band-ink-muted); }
+.band h2 { color: var(--band-ink); font-size: 24pt; }
+.band .logo { position: absolute; right: 0.62in; top: 50%; height: 0.4in; transform: translateY(-50%); }
+.slide-body { min-height: 0; overflow: hidden; display: grid; align-content: start; gap: 0.2in; padding: 0.17in 0.62in 0; }
+.foot { display: flex; justify-content: space-between; align-items: end; padding: 0 0.62in 0.25in; font-size: 10pt; color: var(--ink-muted); }
+.cols-2, .cols-3 { display: grid; gap: 0.3in; align-items: start; }
+.cols-2 { grid-template-columns: 1fr 1fr; }
+.cols-3 { grid-template-columns: repeat(3, 1fr); }
+
+/* Title, section and closing slides: brand ground. */
+.slide.title, .slide.section { display: grid; align-content: center; gap: 0.2in; padding: 0 0.9in; background: var(--brand); color: var(--on-brand); }
+.slide.title h1 { font-size: 40pt; color: var(--on-brand); max-width: 9in; }
+.slide.title .eyebrow { color: var(--accent); letter-spacing: 0.2em; }
+.slide.title .meta { font-size: 13pt; color: var(--on-brand-muted); }
+.slide.title .logo { height: 0.5in; justify-self: start; }
+.slide.title.photo { background-position: center; background-size: cover; padding: 0; }
+.slide.title.photo .cover { display: grid; align-content: center; gap: 0.2in; width: 7.2in; height: 100%; padding: 0 0.9in; background: color-mix(in srgb, var(--brand) 88%, transparent); }
+.mark { width: 0.9in; height: 2.25pt; margin: 0; border: 0; background: var(--accent); }
+.slide.section .big-no { font-family: var(--font-head); font-size: 60pt; line-height: 1; color: var(--accent); }
+.slide.section h2 { font-size: 32pt; color: var(--on-brand); }
+
+@page { size: 13.333in 7.5in; margin: 0; }
+@media print {
+  html { scroll-snap-type: none; }
+  body { padding: 0; }
+  .frame { height: 7.5in; overflow: visible; break-after: page; }
+  .slide { position: static; transform: none; outline: 0; box-shadow: none; }
+}
+</style>
+</head>
+<body data-strap="{{Deck name · Project}}" data-site="{{company.com}}">
+
+<section class="frame"><article class="slide title">
+  <p class="eyebrow">{{Occasion · date}}</p>
+  <h1>{{Deck title: the claim the deck makes}}</h1>
+  <hr class="mark">
+  <p class="meta">{{Presenter · team · audience}}</p>
+</article></section>
+
+<section class="frame"><article class="slide content">
+  <header class="band"><p class="eyebrow">{{Section}}</p><h2>{{Action title: the takeaway, not the topic}}</h2></header>
+  <div class="slide-body">
+    <p class="lead-in">{{One sentence of context the audience needs for this slide.}}</p>
+    <div class="cols-2">
+      <article class="card"><h3 class="head">{{Point}}</h3><div class="body"><ul><li>{{Evidence, with number}}</li><li>{{Evidence}}</li></ul></div></article>
+      <table class="tbl">
+        <thead><tr><th>{{Item}}</th><th class="n">{{Value}}</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr><td>{{Row}}</td><td class="n">{{12}}</td><td><span class="pill good">{{On track}}</span></td></tr>
+          <tr><td>{{Row}}</td><td class="n">{{7}}</td><td><span class="pill warn">{{At risk}}</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</article></section>
+
+<section class="frame"><article class="slide section">
+  <p class="big-no">{{02.}}</p>
+  <h2>{{Section title}}</h2>
+</article></section>
+
+<section class="frame"><article class="slide content">
+  <header class="band"><p class="eyebrow">{{Section}}</p><h2>{{Action title}}</h2></header>
+  <div class="slide-body">
+    <div class="stats">
+      <div class="stat"><span class="value">{{42%}}</span><span class="label">{{what it measures}}</span></div>
+      <div class="stat"><span class="value">{{3.1x}}</span><span class="label">{{label}}</span></div>
+      <div class="stat"><span class="value">{{9}}</span><span class="label">{{label}}</span></div>
+    </div>
+    <div class="callout warn">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3 2 21h20L12 3Z"/><path d="M12 10v5M12 18h.01"/></svg>
+      <div><p class="lead">{{Caution lead}}</p><p>{{What to watch and what we do about it.}}</p></div>
+    </div>
+  </div>
+</article></section>
+
+<section class="frame"><article class="slide title">
+  <p class="eyebrow">{{Decision needed}}</p>
+  <h1>{{The ask, in one line}}</h1>
+  <hr class="mark">
+  <p class="meta">{{Owner · by when · contact}}</p>
+</article></section>
+
+<script>
+(() => {
+  const frames = [...document.querySelectorAll('.frame')];
+  const fit = () => document.documentElement.style.setProperty('--scale', Math.min((innerWidth - 32) / 1280, (innerHeight - 24) / 720));
+  fit();
+  addEventListener('resize', fit);
+  const { strap = '', site = '' } = document.body.dataset;
+  frames.forEach((frame, i) => {
+    const slide = frame.querySelector('.slide');
+    if (!slide?.classList.contains('content') || slide.querySelector('.foot')) return;
+    const foot = document.createElement('footer');
+    foot.className = 'foot';
+    const left = document.createElement('span');
+    left.textContent = strap;
+    const right = document.createElement('span');
+    right.textContent = site ? `${site} | ${i + 1}` : String(i + 1);
+    foot.append(left, right);
+    slide.append(foot);
+  });
+  let current = 0;
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) if (entry.isIntersecting) current = frames.indexOf(entry.target);
+  }, { threshold: 0.6 });
+  frames.forEach((frame) => observer.observe(frame));
+  addEventListener('keydown', (event) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, PageDown: 1, ' ': 1, ArrowLeft: -1, ArrowUp: -1, PageUp: -1 }[event.key];
+    if (!step || event.target.closest?.('input, textarea, select, button')) return;
+    event.preventDefault();
+    current = Math.max(0, Math.min(frames.length - 1, current + step));
+    frames[current].scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+})();
+</script>
+</body>
+</html>

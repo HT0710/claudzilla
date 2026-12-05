@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{Report name}}</title>
+<style>
+/* @THEME */
+/* @BASE */
+/* Doc shell: one reading column, sections stacked. */
+html { scroll-behavior: smooth; }
+.page { max-width: 64rem; margin: 0 auto; padding-inline: max(16px, 4vw); padding-block: 3rem 4rem; display: grid; gap: 3rem; font-size: 17px; line-height: 1.6; }
+.masthead { display: grid; gap: 0.8rem; background: var(--band-bg); color: var(--band-ink); padding: var(--band-pad); border-radius: var(--radius); }
+.masthead h1 { color: var(--band-ink); font-size: clamp(2rem, 4.5vw, 3rem); }
+.masthead .eyebrow, .masthead .meta { color: var(--band-ink-muted); }
+.masthead .lede { font-size: 1.2rem; max-width: 62ch; }
+.meta { font-family: var(--font-label); font-size: 0.85rem; display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; }
+.toc ol { margin: 0; }
+section { display: grid; gap: 1rem; scroll-margin-top: 1.5rem; }
+section > h2 { font-size: 1.6rem; }
+section h3 { font-size: 1.2rem; }
+section > p, .panel > p, .callout p { max-width: 68ch; }
+.card, .stat { transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 140ms; }
+.card:hover, .stat:hover { transform: translateY(-3px); }
+.tabs [role="tablist"] { display: flex; flex-wrap: wrap; gap: 0.3rem; border-bottom: 1px solid var(--line); }
+.tabs [role="tab"] { font-size: 1rem; border-bottom: none; border-radius: 8px 8px 0 0; padding: 0.35em 0.9em; }
+.tabs [role="tab"][aria-selected="true"] { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
+.tabs [role="tabpanel"] { padding-top: 1rem; display: grid; gap: 0.8rem; }
+.filter { font: inherit; font-size: 1rem; width: min(100%, 20rem); padding: 0.35em 0.7em; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.sources { border-top: 1px solid var(--line); padding-top: 1.2rem; display: grid; gap: 0.6rem; font-size: 0.9rem; }
+.sources ol { gap: 0.3rem; }
+</style>
+</head>
+<body>
+<main class="page">
+
+  <header class="masthead">
+    <p class="eyebrow">{{Report type · scope}}</p>
+    <h1>{{Name the finding, not the topic}}</h1>
+    <p class="lede">{{The answer or outcome in one or two sentences, with the number that matters.}}</p>
+    <p class="meta"><span>{{YYYY-MM-DD}}</span><span>For {{audience}}</span><span>{{n}} sources</span></p>
+  </header>
+
+  <nav class="toc panel" aria-label="Contents">
+    <ol>
+      <li><a href="#findings">{{Findings}}</a></li>
+      <li><a href="#options">{{Options}}</a></li>
+      <li><a href="#next">{{Decision and next steps}}</a></li>
+    </ol>
+  </nav>
+
+  <section class="stats" aria-label="Key figures">
+    <div class="stat"><span class="value">{{42%}}</span><span class="label">{{what the number measures, with its unit and date}}</span></div>
+    <div class="stat"><span class="value">{{3}}</span><span class="label">{{label}}</span></div>
+    <div class="stat"><span class="value">{{1.8 s}}</span><span class="label">{{label}}</span></div>
+  </section>
+
+  <section id="findings">
+    <h2>{{Findings}}</h2>
+    <p>{{Prose for narrative: what happened and why it matters. Cite each claim [1].}}</p>
+    <div class="callout">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+      <div><p class="lead">{{Note lead}}</p><p>{{Supporting detail.}}</p></div>
+    </div>
+    <div class="callout warn">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3 2 21h20L12 3Z"/><path d="M12 10v5M12 18h.01"/></svg>
+      <div><p class="lead">{{Caution lead}}</p><p>{{What goes wrong and how to avoid it.}}</p></div>
+    </div>
+    <div class="rule"><b>If</b><span>{{condition}}</span><b>Then</b><span>{{action}}</span></div>
+    <ol class="steps">
+      <li><div><b>{{Step}}</b><p>{{Detail}}</p></div></li>
+      <li><div><b>{{Step}}</b><p>{{Detail}}</p></div></li>
+    </ol>
+    <figure class="code">
+      <figcaption>{{bash}}</figcaption>
+      <pre><code>{{command --flag value}}</code></pre>
+    </figure>
+    <details class="more">
+      <summary>{{Deep dive: title}}</summary>
+      <p>{{Detail most readers can skip. Never the only copy of a key fact.}}</p>
+    </details>
+  </section>
+
+  <section id="options">
+    <h2>{{Options}}</h2>
+    <label>Filter rows <input class="filter" type="search" data-target="options-table"></label>
+    <div class="scroll">
+      <table class="tbl" id="options-table">
+        <thead><tr><th>{{Option}}</th><th>{{We gain}}</th><th>{{We pay}}</th><th>{{Reversal cost}}</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr><td>{{A}}</td><td>{{gain, in units}}</td><td>{{cost, in units}}</td><td>{{low}}</td><td><span class="pill good">{{Recommended}}</span></td></tr>
+          <tr><td>{{B}}</td><td>{{gain}}</td><td>{{cost}}</td><td>{{high}}</td><td><span class="pill warn">{{Risky}}</span></td></tr>
+          <tr class="total"><td>{{Total}}</td><td class="n">{{n}}</td><td class="n">{{n}}</td><td></td><td></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="grid">
+      <article class="card"><h3 class="head">{{Option A}}</h3><div class="body"><p>{{Summary}}</p></div></article>
+      <article class="card"><h3 class="head alt">{{Option B}}</h3><div class="body"><p>{{Summary}}</p></div></article>
+    </div>
+    <div class="tabs">
+      <div role="tablist" aria-label="{{Variants}}"><button type="button" role="tab" aria-selected="true">{{Variant 1}}</button><button type="button" role="tab">{{Variant 2}}</button></div>
+      <div role="tabpanel"><p>{{Variant 1 body}}</p></div>
+      <div role="tabpanel"><p>{{Variant 2 body}}</p></div>
+    </div>
+    <figure class="figure">
+      <svg viewBox="0 0 560 132" role="img" aria-label="{{What the figure shows}}" style="max-width: 35rem">
+        <g style="fill: var(--ink); font-size: 16px">
+          <text x="0" y="27">{{Label A}}</text><text x="0" y="71">{{Label B}}</text><text x="0" y="115">{{Label C}}</text>
+          <text x="436" y="27">{{60}}</text><text x="316" y="71">{{40}}</text><text x="226" y="115">{{25}}</text>
+        </g>
+        <rect x="130" y="8" width="296" height="26" rx="3" style="fill: var(--series-1)"/>
+        <rect x="130" y="52" width="176" height="26" rx="3" style="fill: var(--series-2)"/>
+        <rect x="130" y="96" width="86" height="26" rx="3" style="fill: var(--accent)"/>
+      </svg>
+      <figcaption>{{Figure: what it shows, the unit, and the source [2].}}</figcaption>
+    </figure>
+  </section>
+
+  <section id="check" aria-label="Self-check">
+    <h2>{{Check yourself}}</h2>
+    <fieldset class="quiz">
+      <legend>{{Question that tests application, not recall}}</legend>
+      <label><input type="radio" name="q1"> {{Plausible distractor}}</label>
+      <label><input type="radio" name="q1" data-correct> {{Correct answer}}</label>
+      <label><input type="radio" name="q1"> {{Plausible distractor}}</label>
+      <p class="why">{{Why the answer is right and why each distractor is tempting.}}</p>
+    </fieldset>
+    <div class="flashcards">
+      <details class="flash"><summary>{{Term}}</summary><p>{{Definition in one sentence.}}</p></details>
+      <details class="flash"><summary>{{Term}}</summary><p>{{Definition}}</p></details>
+    </div>
+  </section>
+
+  <section id="next">
+    <h2>{{Decision and next steps}}</h2>
+    <div class="panel">
+      <p><b>{{Decision needed:}}</b> {{what, from whom, by when}}</p>
+      <ul><li>{{Next action, owner, date}}</li><li>{{Open gap: what was not verified and how to check it}}</li></ul>
+    </div>
+  </section>
+
+  <footer class="sources">
+    <h2 class="eyebrow">Sources</h2>
+    <ol>
+      <li><span class="tag">[repo]</span> {{path:line or path § heading}}</li>
+      <li><span class="tag">[fetched]</span> {{title, URL, date read}}</li>
+    </ol>
+  </footer>
+
+</main>
+<script>
+(() => {
+  for (const figure of document.querySelectorAll('.code')) {
+    const caption = figure.querySelector('figcaption');
+    const code = figure.querySelector('pre');
+    if (!caption || !code) continue;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = 'Copy';
+    button.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(code.innerText); button.textContent = 'Copied'; }
+      catch { getSelection().selectAllChildren(code); button.textContent = 'Selected, press Ctrl+C'; }
+      setTimeout(() => { button.textContent = 'Copy'; }, 1600);
+    });
+    caption.append(button);
+  }
+  for (const tabs of document.querySelectorAll('.tabs')) {
+    const buttons = [...tabs.querySelectorAll('[role="tab"]')];
+    const panels = [...tabs.querySelectorAll('[role="tabpanel"]')];
+    const show = (index) => buttons.forEach((button, i) => {
+      button.setAttribute('aria-selected', String(i === index));
+      button.tabIndex = i === index ? 0 : -1;
+      if (panels[i]) panels[i].hidden = i !== index;
+    });
+    buttons.forEach((button, i) => button.addEventListener('click', () => show(i)));
+    tabs.querySelector('[role="tablist"]').addEventListener('keydown', (event) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+      const current = buttons.indexOf(document.activeElement);
+      if (!step || current < 0) return;
+      const next = (current + step + buttons.length) % buttons.length;
+      show(next);
+      buttons[next].focus();
+    });
+    show(Math.max(0, buttons.findIndex((button) => button.getAttribute('aria-selected') === 'true')));
+  }
+  for (const input of document.querySelectorAll('input.filter')) {
+    const rows = [...(document.getElementById(input.dataset.target)?.querySelectorAll('tbody tr') ?? [])];
+    input.addEventListener('input', () => {
+      const query = input.value.trim().toLowerCase();
+      for (const row of rows) row.hidden = query !== '' && !row.textContent.toLowerCase().includes(query);
+    });
+  }
+  addEventListener('beforeprint', () => {
+    document.querySelectorAll('details').forEach((details) => { details.open = true; });
+    document.querySelectorAll('[role="tabpanel"]').forEach((panel) => { panel.hidden = false; });
+  });
+})();
+</script>
+</body>
+</html>
