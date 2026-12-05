@@ -433,6 +433,36 @@ test('a second handoff while one is waiting schedules nothing', async ($, on) =>
   expect(writes).toHaveLength(1)
 })
 
+// /background and --fork-session continue under a new id whose file lands late; the newest message's uuid names a transcript that holds the history.
+async function continued($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], child: string, parent: string, uuid = 'c0ffee-uuid') {
+  const texts: string[] = []
+  host(on, { proc: c => ran(0, c.includes('projects/*/*.jsonl') && uuid !== '' && c.includes(` ${uuid} `) ? parent : c.startsWith('find ') ? child : '') })
+  on('session.messages', () => ({ value: uuid ? [{ role: 'assistant', text: 'ok', toolUses: [], uuid }] : [] }) as any)
+  on('env.get', (_, e: any) => ({ value: e.name === 'CLAUDE_CONFIG_DIR' ? '/cfg' : undefined }) as any)
+  on('session.id', () => ({ value: 's1' }) as any)
+  on('clock.now', () => ({ value: 0 }) as any)
+  on('fs.write', (_, e: any) => { texts.push(e.text); return { value: undefined } as any })
+  on('clock.after', () => ({ value: undefined }) as any)
+  await $.session.start(start)
+  const out: any = await run($, 'handoff')
+  return texts.join('\n') + (out?.text ?? '')
+}
+
+test('handoff: no transcript for the new id, the transcript holding its newest message is used', async ($, on) => {
+  const out = await continued($, on, '', '/cfg/projects/p/parent.jsonl\n')
+  expect(out).toContain('/cfg/projects/p/parent.jsonl')
+  expect(out).not.toContain('nothing to hand off')
+})
+
+test('handoff: a transcript with no user rows falls back to the one holding its newest message', async ($, on) => {
+  const out = await continued($, on, '/cfg/projects/p/s1.jsonl\n', '/cfg/projects/p/parent.jsonl\n')
+  expect(out).toContain('/cfg/projects/p/parent.jsonl')
+})
+
+test('handoff: no transcript and no message uuid is still nothing to hand off', async ($, on) => {
+  expect(await continued($, on, '', '/cfg/projects/p/parent.jsonl\n', '')).toContain('No transcript for this session yet, so there is nothing to hand off.')
+})
+
 test('compact_draft fills the box once the turn ends; a subagent call fills nothing', async ($, on) => {
   const filled: string[] = []
   const registered: any[] = []
@@ -1144,6 +1174,7 @@ function handoffHost(on: Parameters<TestBody>[1], o: { find?: string; worktrees?
       seen.argvs.push(c)
       if (c.includes('chmod 700')) seen.order.push('mkdir')
       if (c.startsWith('find ')) return ran(0, o.find ?? '/cfg/projects/p/s1.jsonl\n')
+      if (c.includes('projects/*/*.jsonl')) return ran(0, o.find ?? '/cfg/projects/p/s1.jsonl\n')
       if (c.includes('worktree list')) return ran(0, (o.worktrees ?? []).map(w => `worktree ${w}\nHEAD abc\n`).join('\n'))
       if (c.includes('rev-parse')) return o.git === undefined ? ran(0, '') : ran(0, o.git)
       if (c.includes('subagents')) return ran(0, o.agentEdits ?? '')
@@ -1252,7 +1283,7 @@ test('/claudzilla handoff passes the transcript path as $1, not in the script', 
   await $.session.start(start)
   await handoff($)
   const sh = seen.argvs.filter(a => a.startsWith('sh -c') && !a.includes('chmod') && !a.includes('rev-parse'))
-  expect(sh).toHaveLength(6)
+  expect(sh).toHaveLength(7)
   for (const a of sh) {
     expect(a.split('/cfg/projects/p/s1.jsonl')).toHaveLength(2)
     expect(a.endsWith('/cfg/projects/p/s1.jsonl')).toBe(true)
