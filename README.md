@@ -42,7 +42,7 @@ curl -fsSL https://raw.githubusercontent.com/HT0710/claudzilla/main/install.sh |
 
 | part | covers |
 |---|---|
-| `core` | rules, hooks, settings, `pr`, `rule-review` and `blueprint` skills, `atlas` and `taster` agents |
+| `core` | rules, hooks, settings, `pr`, `rule-review`, `blueprint` and `accessibility` skills, `atlas` and `taster` agents |
 | `hud` | statusline, themes, MesloLGS NF font |
 | `rtk` | token-saving command filter |
 | `caveman` | terse replies |
