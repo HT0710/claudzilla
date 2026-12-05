@@ -386,6 +386,23 @@ Give either the Baton offer (the row with its handoff Next, or the inline handof
 Condition not met → don't mention compacting.${batonText}`;
 }
 
+// shortcut: the session's last turn is never closed, so it has no row, when to upgrade: when the scan needs every turn.
+function closeTurn(prev, d) {
+  const t = prev.turn;
+  if (!t?.first) return null;
+  // An asking turn costs the question, not the job it asks about: no feedback.
+  if (t.first.usd > (prev.levels?.ask ?? 5) && !t.toolAfter) return null;
+  try {
+    const to = Date.now(), usd = turnUsd(d.transcript_path, t.ms, to, t.bytes);
+    const actual = { usd, min: ((t.stopMs ?? to) - t.ms) / 60000 }, first = t.first;
+    try { appendFileSync(estimateLogPath(CONFIG_DIR), JSON.stringify({ session: d.session_id, at: new Date(t.ms).toISOString(), first, last: t.last ?? first, actual }) + "\n"); } catch { /* log unwritable */ }
+    const ur = usd === null ? null : usd / first.usd, mr = actual.min / first.min, notice = prev.levels?.notice ?? 1.65;
+    const off = (r) => r !== null && (r < 0.5 || r > 2);
+    if (!(off(ur) || off(mr)) || !(first.usd >= notice || (usd !== null && usd >= notice))) return null;
+    return `Previous estimate off: said ~$${first.usd.toFixed(2)}, ~${Math.round(first.min)} min; spent ${usd === null ? "cost —" : "$" + usd.toFixed(2)}, ${Math.round(actual.min)} min (${ur === null ? "—" : ur.toFixed(1) + "x"}, ${mr.toFixed(1)}x).`;
+  } catch { return null; }
+}
+
 function onPrompt(d) {
   const prev = load(d.session_id);
   const p = String(d.prompt ?? "").trimStart();
@@ -407,6 +424,8 @@ function onPrompt(d) {
     lines.push(usageLine(ctx, acct, rec, fit));
   }
   if (!machine && isOn("bursar")) {
+    const closed = closeTurn(prev, d);
+    if (closed) lines.push(closed);
     let bytes = 0;
     try { bytes = statSync(d.transcript_path).size; } catch { /* not written yet */ }
     const acct = sessionAcct(d.session_id);
@@ -1130,6 +1149,8 @@ function traceEvent(d, before, ts) {
 }
 
 let isOn = () => false;
+let turnUsd = () => { throw new Error("cost-trace unavailable"); };
+let estimateLogPath = () => "";
 const HANDLERS = { UserPromptSubmit: onPrompt, PreToolUse: onPreTool, PostToolUse: onPostTool, Stop: onStop };
 
 // Runs as a hook only when executed; rule-review imports the checks.
@@ -1142,6 +1163,8 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   let session;
   try {
     const d = JSON.parse(raw);
+    if (d.hook_event_name === "UserPromptSubmit" && isOn("bursar"))
+      try { ({ turnUsd, estimateLogPath } = await import("./cost-trace.mjs")); } catch { /* spend untracked */ }
     session = d.session_id;
     const h = d.session_id && HANDLERS[d.hook_event_name];
     if (h) {
