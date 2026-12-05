@@ -478,6 +478,10 @@ const AGENT_EDITS = `d="\${1%.jsonl}/subagents"
 [ -d "$d" ] || exit 0
 cat "$d"/*.jsonl 2>/dev/null | grep -E '"name":"(Edit|Write|NotebookEdit)"' | grep -oE '"(file_path|notebook_path)":"[^"]*"'`
 const INTENTS = `grep -n '"type":"tool_use","id":"[^"]*","name":"mcp__margin__intent"' "$1" | tail -40`
+// $1 config dir, $2 the newest message's uuid or empty, $3 the session's transcript or empty.
+// A forked or backgrounded session's file lands after the command; until it has a user row, print the transcript holding that copied message.
+const HOLDER = `[ -n "$3" ] && grep -q '"type":"user"' "$3" && { printf '%s\n' "$3"; exit 0; }
+[ -n "$2" ] && grep -lF "\\"uuid\\":\\"$2\\"" "$1"/projects/*/*.jsonl 2>/dev/null | head -1`
 // $1 is a worktree path; prints nothing outside a git repo.
 const GIT = `export GIT_OPTIONAL_LOCKS=0
 git -C "$1" rev-parse --git-dir >/dev/null 2>&1 || exit 0
@@ -508,7 +512,12 @@ async function writeHandoff($: EngineInterface, ask: string): Promise<{ text: st
   const dir = (await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)) || `${home}/.claude`
   const sessionId = await $.session.id()
   const found = await $.process.run(['find', '-H', `${dir}/projects`, '-maxdepth', '2', '-name', `${sessionId}.jsonl`]).catch(() => undefined)
-  const path = found?.stdout.split('\n')[0]
+  const child = found?.stdout.split('\n')[0] ?? ''
+  const last = await $.session.messages({ last: 1 }).catch(() => [])
+  const newest = Array.isArray(last) ? last[0] : undefined
+  const uuid = newest && 'uuid' in newest && typeof newest.uuid === 'string' ? newest.uuid : ''
+  const up = await $.process.run(['sh', '-c', HOLDER, 'sh', dir, uuid, child]).catch(() => undefined)
+  const path = up?.stdout.split('\n')[0] || child
   if (!path) {
     handing = false
 
