@@ -260,6 +260,7 @@ check_eq "keys: fresh alt+h opens history" '"command:margin-history"' "$(key "$K
 check_eq "keys: fresh alt+e opens explorer" '"command:margin-explorer"' "$(key "$K" Chat alt+e)"
 check_eq "keys: fresh alt+l unbound" undefined "$(key "$K" Chat alt+l)"
 check_eq "keys: fresh alt+g opens git" '"command:margin-git"' "$(key "$K" Chat alt+g)"
+check_eq "keys: fresh alt+u opens usage" '"command:margin-usage"' "$(key "$K" Chat alt+u)"
 check_eq "keys: fresh alt+k focuses band" '"abovePrompt:focus"' "$(key "$K" Chat alt+k)"
 check_eq "keys: fresh alt+i opens guide" '"command:claudzilla"' "$(key "$K" Chat alt+i)"
 check_eq "keys: fresh alt+w opens worlds" '"command:claudzilla-worlds"' "$(key "$K" Chat alt+w)"
@@ -291,7 +292,7 @@ for own in '{"bindings":[{"context":"Chat","bindings":{"alt+k":null}}]}' \
   check "keys: alt+k left alone: $own" [ "$(n "$K/.claude/keybindings.json" abovePrompt:focus)" -eq "$(n "$K/k0" abovePrompt:focus)" ]
   check_eq "keys: alt+h still added: $own" '"command:margin-history"' "$(key "$K" Chat alt+h)"
 done
-K=$(new_home); mkdir -p "$K/.claude"; echo '{"bindings":[{"context":"Chat","bindings":{"alt+o":null,"alt+h":null,"alt+e":null,"alt+g":null,"alt+k":null,"alt+i":null,"alt+w":null}}]}' | tee "$K/k0" > "$K/.claude/keybindings.json"; run_install "$K"
+K=$(new_home); mkdir -p "$K/.claude"; echo '{"bindings":[{"context":"Chat","bindings":{"alt+o":null,"alt+h":null,"alt+e":null,"alt+g":null,"alt+u":null,"alt+k":null,"alt+i":null,"alt+w":null}}]}' | tee "$K/k0" > "$K/.claude/keybindings.json"; run_install "$K"
 check "keys: all own, file untouched" cmp -s "$K/.claude/keybindings.json" "$K/k0"
 for own in '{"bindings":[{"context":"Chat","bindings":"x"}]}' '{bad'; do
   K=$(new_home); mkdir -p "$K/.claude"; printf '%s\n' "$own" | tee "$K/k0" > "$K/.claude/keybindings.json"; run_install "$K"; rc=$?
@@ -351,7 +352,7 @@ inst "$A" --remove hud
 check "remove: hud unlinked" [ ! -e "$A/.claude/hud" ]
 check_eq "remove: statusLine gone" undefined "$(q "$A/.claude/settings.json" .statusLine)"
 inst "$A" --remove margin
-check "tabkeys: --remove margin drops the four tab keys, keeps alt+i" [ "$(key "$A" Chat alt+o)$(key "$A" Chat alt+h)$(key "$A" Chat alt+e)$(key "$A" Chat alt+g)$(key "$A" Chat alt+i)" = 'undefinedundefinedundefinedundefined"command:claudzilla"' ]
+check "tabkeys: --remove margin drops the five tab keys, keeps alt+i" [ "$(key "$A" Chat alt+o)$(key "$A" Chat alt+h)$(key "$A" Chat alt+e)$(key "$A" Chat alt+g)$(key "$A" Chat alt+u)$(key "$A" Chat alt+i)" = 'undefinedundefinedundefinedundefinedundefined"command:claudzilla"' ]
 R=$(new_home); inst "$R" --remove rtk
 check_eq "remove fresh: skip saved" '{"skip":["rtk"]}' "$(q "$R/.claude/claudzilla.json" .install)"
 check "remove fresh: rtk hook absent" bash -c "! grep -q 'rtk hook' '$R/.claude/settings.json'"

@@ -12,6 +12,7 @@ import { markEdited } from './explorer-recent'
 import { blankOnce, changedOnDisk, checkOpenFile, draw as drawFile, closeEmptyField, closeOnEscape, resetSeeds, explorerPost, escapeSent, fieldOpen, fieldTakesEscape, fieldText, menuPinned, paneBase, showPlace, stepName, stepRecent, unpinMenu } from './tab-file'
 import { autoFetch, draw as drawGit, resetGitReads } from './tab-git'
 import { draw as drawHistory } from './tab-history'
+import { draw as drawUsage, usageMenuPinned } from './tab-usage'
 import { draw as drawOverview, resetStepsHeld, same } from './tab-overview'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
@@ -28,11 +29,11 @@ const t = tracer('margin')
 let lastPane = ''
 
 const PANE = 'margin'
-export type RailTab = 'Overview' | 'History' | 'Explorer' | 'Git'
-export const RAIL: RailTab[] = ['Overview', 'History', 'Explorer', 'Git']
+export type RailTab = 'Overview' | 'History' | 'Explorer' | 'Git' | 'Usage'
+export const RAIL: RailTab[] = ['Overview', 'History', 'Explorer', 'Git', 'Usage']
 const TABS = RAIL
 // The tabs with an alt key: each runs /margin-<tab>.
-const KEYS: Record<RailTab, string> = { Overview: 'o', History: 'h', Explorer: 'e', Git: 'g' }
+const KEYS: Record<RailTab, string> = { Overview: 'o', History: 'h', Explorer: 'e', Git: 'g', Usage: 'u' }
 // The Guide and Worlds buttons on the rail's bottom rows: primer's pane, not margin tabs.
 const GUIDE = /^(wide:)?(Guide|Worlds)$/
 const openGuide = async ($: EngineInterface, topic?: string) => {
@@ -1009,7 +1010,7 @@ const closePane = ($: EngineInterface) => $.ui.close({ id: PANE })
 // A pinned menu card takes it too, to unpin.
 const fieldShown = async ($: EngineInterface) => fieldOpen() && (await read($, tab)) === 'Explorer'
 const wantsEscape = async ($: EngineInterface) =>
-  !!(await read($, modal)) || ((await fieldShown($)) && fieldTakesEscape()) || (menuPinned() && (await read($, tab)) === 'Explorer')
+  !!(await read($, modal)) || ((await fieldShown($)) && fieldTakesEscape()) || (menuPinned() && (await read($, tab)) === 'Explorer') || (usageMenuPinned() && (await read($, tab)) === 'Usage')
 let fieldDrawn = ''
 const paneArgs = async ($: EngineInterface) => {
   escapeSent.value = await wantsEscape($)
@@ -1768,6 +1769,8 @@ export const register: Register = (on, options) => {
       })
     } else if (current === 'Git') {
       out = await drawGit($, { ...ctx, readGh: () => readGh($), readCommitView: sha => readCommitView($, sha), readPrView: (n, failed) => readPrView($, n, failed), rerunFailed: runs => rerunFailed($, runs) })
+    } else if (current === 'Usage') {
+      out = await drawUsage($, ctx)
     } else {
       viewing = e.props.view?.agentId
       const at = await $.clock.now()

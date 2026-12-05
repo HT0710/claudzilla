@@ -32,3 +32,10 @@ test('merging leaves DEFAULTS as they were', () => {
 test('shared.flash is a palette key', () => {
   expect(mergePalette({ shared: { flash: '#123456' } }).palette.shared.flash).toBe('#123456')
 })
+
+test('the usage keys have their defaults', () => {
+  expect(DEFAULTS.margin.usage).toEqual({ systemTools: '#c9a27e', skills: '#d9a441' })
+})
+test('a usage key set by the user is read', () => {
+  expect(mergePalette({ margin: { usage: { skills: '#123456' } } }).palette.margin.usage.skills).toBe('#123456')
+})
