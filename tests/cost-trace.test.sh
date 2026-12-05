@@ -307,5 +307,85 @@ AG="$TMP/ag"; mkdir -p "$AG/s/subagents"; : > "$AG/s.jsonl"
 printf '%s\n' '{"type":"assistant","timestamp":"2026-11-12T10:05:00.000Z","message":{"id":"o1","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":1000000}}}' > "$AG/s/subagents/agent-new.jsonl"
 cp "$AG/s/subagents/agent-new.jsonl" "$AG/s/subagents/agent-old.jsonl"; touch -t 202611110000 "$AG/s/subagents/agent-old.jsonl"
 check_eq "turnUsd: agent file older than the window is skipped, recent one counts" 4 "$(js "out(m.turnUsd('$AG/s.jsonl', Date.parse('2026-11-12T10:00:00Z'), Date.parse('2026-11-12T10:30:00Z')))")"
+# usage span reader
+U="$TMP/usage"; rm -rf "$U"; mkdir -p "$U/-proj/s1/subagents"
+NOW=$(node -e "console.log(Date.UTC(2026,10,12,15,0,0))")
+SC="$U" NOW="$NOW" node -e "
+const fs = require('fs'), d = process.env.SC + '/-proj', now = +process.env.NOW;
+const iso = (ms) => new Date(ms).toISOString(), H = 3600e3, D = 24 * H;
+const A = (id, ms, out, extra = {}) => JSON.stringify({ type: 'assistant', timestamp: iso(ms), message: { id, model: 'claude-opus-5-5', stop_reason: 'end_turn', usage: { output_tokens: out, ...extra } } });
+const w = (f, rows) => fs.writeFileSync(d + '/' + f, rows.join('\n'));
+w('s1.jsonl', [JSON.stringify({ type: 'ai-title', aiTitle: 'ai name' }), JSON.stringify({ type: 'custom-title', customTitle: 'mine' }),
+  JSON.stringify({ type: 'user', turnOrigin: 'human', uuid: 'u1', timestamp: iso(now - 3 * H), message: { content: 'hi' } }),
+  A('a', now - 2 * H, 1e5), A('b', now - H, 1e5), A('old', now - 10 * D, 1e5), A('prev', now - 20 * H, 1e5), '{\"type\":\"assi']);
+const ag = (n, meta) => { w('s1/subagents/agent-' + n + '.jsonl', [A('g' + n, now - H, 1e5)]); w('s1/subagents/agent-' + n + '.meta.json', [JSON.stringify(meta)]); };
+ag('a1', { agentType: 'Explore' }); ag('a2', {}); ag('a3', { agentType: 'Explore', name: 'scout' });
+w('s2.jsonl', [A('x', now - 3 * D, 1e5)]);
+const old = new Date(now - 10 * D); fs.utimesSync(d + '/s2.jsonl', old, old);
+fs.mkdirSync(d + '/s6/subagents', { recursive: true });
+w('s6.jsonl', [A('o6', now - 3 * D, 1e5)]); w('s6/subagents/agent-f1.jsonl', [A('f6', now - H, 1e5)]); w('s6/subagents/agent-f1.meta.json', ['{}']);
+fs.utimesSync(d + '/s6.jsonl', old, old);
+w('s3.jsonl', [JSON.stringify({ type: 'ai-title', aiTitle: 't' }), A('y', now - H, 1e5)]);
+w('s4.jsonl', [A('z', now - H, 1e5)]);
+fs.mkdirSync(process.env.SC + '2/-proj', { recursive: true }); fs.writeFileSync(process.env.SC + '2/-proj/s5.jsonl', [A('p', now - 3 * H, 1e5, { cache_read_input_tokens: 1e5 }), JSON.stringify({ type: 'system', subtype: 'compact_boundary', timestamp: iso(now - 2 * H) }), A('q', now - H, 10, { cache_creation_input_tokens: 5e4 })].join('\n'));
+"
+usage() { node "$SCRIPT" usage --span "$1" --session "$2" --now "$NOW" --root "${UROOT:-$U}"; }
+uj() { usage "$1" "$3" | node -e "const o = JSON.parse(require('fs').readFileSync(0, 'utf8')); console.log(JSON.stringify($2))"; }
+# opus 5.5 output is $20/M, so 1e5 tokens is $2 per response
+check_eq "usage: session span totals, no time filter" '[14,7,"1 turns",7]' "$(uj session '[o.total.usd, o.total.requests, o.total.note, o.sessionRequests]' s1)"
+check_eq "usage: week total" '[18,9,"4 sessions"]' "$(uj week '[o.total.usd, o.total.requests, o.total.note]' s1)"
+check_eq "usage: today starts at local midnight" '[16,8]' "$(uj today '[o.total.usd, o.total.requests]' s1)"
+check_eq "usage: causes add up to total, agents note" '[true,"4 run",4]' "$(uj week '[Math.abs(o.causes.reduce((n, c) => n + c.usd, 0) - o.total.usd) < 1e-9, o.causes.find(c => c.cause === "agents").note, o.agentsRan]' s1)"
+check_eq "usage: sessionRequests is the session's, any span" 7 "$(uj week 'o.sessionRequests' s1)"
+check_eq "usage: old session file skipped, its fresh agent counts" '[2,1,"unnamed"]' "$(uj week '[o.splits.session.find(r => r.key === "s6").usd, o.splits.agent.filter(r => r.key === "f1").length, o.splits.session.find(r => r.key === "s6").label]' s1)"
+check_eq "usage: omitted --root and --now use defaults" '"week"' "$(CLAUDE_CONFIG_DIR="$TMP/dflt" bash -c 'mkdir -p "$CLAUDE_CONFIG_DIR" && ln -sfn "$0" "$CLAUDE_CONFIG_DIR/projects" && node "$1" usage --span week --session s1' "$U" "$SCRIPT" | node -e "console.log(JSON.stringify(JSON.parse(require('fs').readFileSync(0, 'utf8')).span))")"
+check_eq "usage: old file is not read" false "$(uj week 'o.splits.session.some(r => r.key === "s2")' s1)"
+check_eq "usage: session label custom before ai" '"mine"' "$(uj week 'o.splits.session.find(r => r.key === "s1").label' s1)"
+check_eq "usage: ai title fallback, then unnamed" '["t","unnamed"]' "$(uj week '["s3", "s4"].map(k => o.splits.session.find(r => r.key === k).label)' s1)"
+check_eq "usage: agent labels" '["Explore","agent","agent","scout"]' "$(uj week 'o.splits.agent.map(r => r.label).sort()' s1)"
+check_eq "usage: agent note is the family" '"opus"' "$(uj week 'o.splits.agent[0].note' s1)"
+check_eq "usage: day keys" '["2026-11-11","2026-11-12"]' "$(uj week 'o.splits.day.map(r => r.key).sort()' s1)"
+check_eq "usage: model split keyed by family" '["opus"]' "$(uj week 'o.splits.model.map(r => r.key)' s1)"
+check_eq "usage: compaction cause and note" '"1 time"' "$(UROOT="${U}2" uj session 'o.causes.find(c => c.cause === "compaction").note' s5)"
+
+# cache: a second run reads the cache, a changed file is parsed again
+CC="$TMP/ucache"; rm -rf "$CC"; mkdir -p "$CC"
+cu() { CLAUDE_CONFIG_DIR="$CC" node "$SCRIPT" usage --span week --session s1 --now "$NOW" --root "$U" | node -e "const o = JSON.parse(require('fs').readFileSync(0, 'utf8')); console.log(JSON.stringify([o.total.usd, o.total.requests, o.splits.session.map(r => r.label).sort()]))"; }
+first="$(cu)"
+check_eq "usage cache: file written, second run same" "true" "$([ -s "$CC/claudzilla-usage-cache2.json" ] && [ "$first" = "$(cu)" ] && echo true)"
+NOW="$NOW" U="$U" node -e "
+const fs = require('fs'), f = process.env.U + '/-proj/s4.jsonl';
+fs.appendFileSync(f, '\n' + JSON.stringify({ type: 'assistant', timestamp: new Date(+process.env.NOW - 1000).toISOString(), message: { id: 'zz', model: 'claude-opus-5-5', stop_reason: 'end_turn', usage: { output_tokens: 1e5 } } }));"
+check_eq "usage cache: appended file re-read" "2" "$(echo "[$first]" | node -e "const a = JSON.parse(require('fs').readFileSync(0, 'utf8'))[0]; console.log(JSON.parse(process.argv[1])[0] - a[0])" "$(cu)")"
+CS="$TMP/ucache-session"; rm -rf "$CS"; mkdir -p "$CS"
+CLAUDE_CONFIG_DIR="$CS" node "$SCRIPT" usage --span session --session s1 --now "$NOW" --root "$U" > /dev/null
+check_eq "usage cache: session span writes no cache" "false" "$([ -e "$CS/claudzilla-usage-cache2.json" ] && echo true || echo false)"
+
+# cache: entries of files older than 31 days are dropped on a month run, recent ones stay
+CP="$TMP/ucache-prune"; rm -rf "$CP"; mkdir -p "$CP"
+cp_run() { CLAUDE_CONFIG_DIR="$CP" node "$SCRIPT" usage --span month --session s1 --now "$NOW" --root "$U"; }
+cp_run > /dev/null
+CPF="$CP/claudzilla-usage-cache2.json" NOW="$NOW" node -e "
+const fs = require('fs'), f = process.env.CPF, c = JSON.parse(fs.readFileSync(f, 'utf8')), D = 864e5, e = { requests: [], compactions: [], title: null, prompts: 0 };
+c['/gone'] = { key: '1:' + (+process.env.NOW - 40 * D), ...e }; c['/recent'] = { key: '1:' + (+process.env.NOW - D), ...e };
+fs.writeFileSync(f, JSON.stringify(c));"
+pruned_before="$(cp_run | md5sum)"
+check_eq "usage cache: old entry dropped, recent stays" '[false,true]' "$(node -e "const c = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')); console.log(JSON.stringify(['/gone' in c, '/recent' in c]))" "$CP/claudzilla-usage-cache2.json")"
+check_eq "usage cache: pruning leaves the output unchanged" "true" "$([ "$pruned_before" = "$(cp_run | md5sum)" ] && echo true)"
+
+# cache: a cache_creation split without the 5m key prices the same cold, warm and raw
+P="$TMP/usage5m"; rm -rf "$P"; mkdir -p "$P/-proj"; CF="$TMP/ucache5m"; rm -rf "$CF"; mkdir -p "$CF"
+P="$P" NOW="$NOW" node -e "
+const fs = require('fs'), t = new Date(+process.env.NOW - 3600000).toISOString();
+fs.writeFileSync(process.env.P + '/-proj/s9.jsonl', JSON.stringify({ type: 'assistant', timestamp: t, message: { id: 'a9', model: 'claude-opus-5-5', stop_reason: 'end_turn', usage: { output_tokens: 10, cache_creation_input_tokens: 5e5, cache_creation: { ephemeral_1h_input_tokens: 1e5 } } } }));"
+c5() { CLAUDE_CONFIG_DIR="$CF" node "$SCRIPT" usage --span week --session s9 --now "$NOW" --root "$P"; }
+cold5="$(c5)"; warm5="$(c5)"
+check_eq "usage cache: absent 5m key, warm output equals cold" "true" "$([ "$cold5" = "$warm5" ] && echo true)"
+want5="$(js "out(m.priceOf('claude-opus-5-5', { output_tokens: 10, cache_creation_input_tokens: 5e5, cache_creation: { ephemeral_1h_input_tokens: 1e5 } }))")"
+check_eq "usage cache: absent 5m key, total equals raw priceOf" "true" "$(node -e "console.log(JSON.parse(process.argv[1]).total.usd === +process.argv[2])" "$warm5" "$want5")"
+
+# cache: a cache file that is not an object is treated as empty and rewritten
+echo null > "$CF/claudzilla-usage-cache2.json"
+check_eq "usage cache: null cache file gives uncached output" "true" "$([ "$(c5)" = "$cold5" ] && node -e "console.log(require('fs').readFileSync(process.argv[1], 'utf8')[0] === '{')" "$CF/claudzilla-usage-cache2.json")"
 
 summary cost-trace
