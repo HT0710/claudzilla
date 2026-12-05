@@ -756,6 +756,8 @@ rm -f "$C/.claude/"*.json
 mcfg '{"rulesGuard":{"keywords":{"debug":["kaboom","c++"]}}}'
 new_session; check "config: custom keyword with suffix" has "$(hook UserPromptSubmit prompt='login kaboomed')" "systematic-debugging"
 new_session; check "config: regex chars in keyword escaped" has "$(hook UserPromptSubmit prompt='the c++ build')" "systematic-debugging"
+# Node before 24 has no RegExp.escape; install.sh keeps an older node already on PATH.
+new_session; check "config: keyword escaped without RegExp.escape" has "$(NODE_OPTIONS='--import=data:text/javascript,delete(RegExp.escape)' hook UserPromptSubmit prompt='the c++ build')" "systematic-debugging"
 new_session; check "config: keyword list replaced" silent hook UserPromptSubmit prompt='login is broken'
 mcfg '{"rulesGuard":{"rules":{"debugTrigger":"off"}}}'
 new_session; check "config: debugTrigger off" silent hook UserPromptSubmit prompt='login is broken'

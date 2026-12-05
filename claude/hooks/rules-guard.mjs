@@ -117,8 +117,10 @@ function loadConfig(dir) {
 // "without broken", "never crashes", "not a bug": negated mentions aren't reports. Same line only;
 // "no" left out: "no it crashes", "no error shown" are reports.
 const NEGATED = String.raw`(?<!\b(?:without|not|never)[ \t]+(?:(?:a|an|any|the|more)[ \t]+)?)`;
+// Not RegExp.escape: it needs Node 24, and install.sh keeps an older node already on PATH.
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const keywordRe = (list) =>
-  new RegExp(`${NEGATED}(?:${list.map((k) => (/^\w/.test(k) ? "\\b" : "(?<!\\w)") + RegExp.escape(k)).join("|")})(?:s|es|ed|ing|ure)?(?!\\w)`, "i");
+  new RegExp(`${NEGATED}(?:${list.map((k) => (/^\w/.test(k) ? "\\b" : "(?<!\\w)") + escapeRe(k)).join("|")})(?:s|es|ed|ing|ure)?(?!\\w)`, "i");
 // Records {why, level} for each rule that fires and isn't "off".
 // Gates cleared by skills saved in state: with no usable state dir they could never clear, so they only remind.
 const STATEFUL = ["pushVerify", "prSkill"];
@@ -447,7 +449,7 @@ function commitMessage(full, dir) {
   const f = cmd.split(/[\n;&|]/)[0].match(/(?:^|\s)(?:-F|--file)(?:\s+|=)(\S+)/);
   if (f?.[1] === "-") return doc ? doc[3] : null;
   // Written earlier in the same command: the hook would read the old file.
-  if (!f || !dir || new RegExp(`>\\s*['"]?${RegExp.escape(f[1])}['"]?(?:\\s|$)`).test(full.slice(0, at))) return null;
+  if (!f || !dir || new RegExp(`>\\s*['"]?${escapeRe(f[1])}['"]?(?:\\s|$)`).test(full.slice(0, at))) return null;
   try {
     const p = resolve(dir, home(f[1])), st = statSync(p);
     // A fifo or device would block or never end.
