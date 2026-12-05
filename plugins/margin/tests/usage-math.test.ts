@@ -1,0 +1,29 @@
+import { expect, test } from 'claude-code/testing'
+import { categories, fmtK, gridCounts, windowLabel } from '../hooks/usage-math'
+
+test('grid counts sum to 100 and round by largest remainder', () => {
+  expect(gridCounts([18400, 6000, 3100, 9200, 2000, 50300, 81000, 30000])).toEqual([9, 3, 2, 5, 1, 25, 40, 15])
+  expect(gridCounts([1, 1, 1])).toEqual([34, 33, 33])
+})
+test('a category under 0.5% of the window gets no cells', () => {
+  expect(gridCounts([1, 999999])[0]).toBe(0)
+})
+test('tokens format with one decimal, whole thousands bare', () => {
+  expect([fmtK(18400), fmtK(200000), fmtK(0), fmtK(18040)]).toEqual(['18.4k', '200k', '0k', '18.0k'])
+})
+test('a window of a million or more reads 1M', () => {
+  expect([windowLabel(200000), windowLabel(1000000)]).toEqual(['200k', '1M'])
+})
+test('mcp_instructions folds into MCP tools and deferred rows are left out', () => {
+  const cats = categories([
+    { id: 'mcp_tools', kind: 'used', tokens: 6000 },
+    { id: 'mcp_instructions', kind: 'used', tokens: 2000 },
+    { id: 'mcp_tools_deferred', kind: 'deferred', tokens: 5000 },
+  ])
+  expect(cats.find(c => c.colorKey === 'mcpTools')?.tokens).toBe(8000)
+  expect(cats.reduce((n, c) => n + c.tokens, 0)).toBe(8000)
+})
+test('a row with an unknown id goes by its kind, so the window still adds up', () => {
+  const cats = categories([{ id: 'future_row', kind: 'used', tokens: 700 }, { id: 'free_space', kind: 'free', tokens: 300 }])
+  expect(cats.reduce((n, c) => n + c.tokens, 0)).toBe(1000)
+})
