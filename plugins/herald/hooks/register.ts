@@ -421,8 +421,8 @@ async function nameOf($: EngineInterface, names: Map<string, string>, dir: strin
 
 // title: a picked name waiting for the next prompt, picked at prompt count `at`; rule: its row's id; held: the row waits for the session to go idle.
 type Naming = { skips: number; pending: boolean; stopped: boolean; byHand: boolean; title?: string; at?: number; rule?: string; held?: boolean }
-// hidden: rule ids whose name never applied; turns: prompts sent so far; hookRan: the classic prompt hook has run once.
-type NameCtx = { cfg: Promise<Config>; names: Map<string, string>; given: Map<string, string>; stateOf: (id: string) => Naming; hidden: Set<string>; turns: () => number; hookRan: () => boolean }
+// hidden: rule ids whose name never applied; turns: prompts sent so far; hookRan: the classic prompt hook has run once; sent: names herald ran /rename with.
+type NameCtx = { cfg: Promise<Config>; names: Map<string, string>; given: Map<string, string>; stateOf: (id: string) => Naming; hidden: Set<string>; turns: () => number; hookRan: () => boolean; sent: Set<string> }
 
 // The name rides in its rule row's id, so the row draws again after /reload-plugins. An id takes letters, digits, `-` and `_` only.
 export const ruleId = (name: string) => `name-${name.replace(/[^a-z0-9-]/gi, ch => `_${ch.charCodeAt(0).toString(16).padStart(4, '0')}`)}`
@@ -506,9 +506,12 @@ async function placeRule($: EngineInterface, st: Naming, id: string, hidden: Set
 async function renameTo($: EngineInterface, c: NameCtx, st: Naming, id: string, full: string, retry = false): Promise<boolean> {
   st.title = undefined
   await $.store.delete(waitKey(id)).catch(() => undefined)
+  // Before the run: its output row can draw before the run resolves. A rule row already placed shows the name, so the row stays the engine's.
+  if (st.rule !== ruleId(full)) c.sent.add(full)
   try {
     await $.command.run({ command: 'rename', args: full })
   } catch (err) {
+    c.sent.delete(full)
     t.error('name.rename.failed', err)
     if (retry) return false
     st.stopped = true
@@ -633,6 +636,8 @@ export const register: Register = on => {
   const naming = new Map<string, Naming>()
   // shortcut: module memory, so /reload-plugins draws a hidden rule again; keep it in $.store if that shows up.
   const hidden = new Set<string>()
+  // shortcut: module memory, so after /reload-plugins herald's /rename output row draws as the engine's again; keep it in $.store if that shows up.
+  const sent = new Set<string>()
   // cc-plugin-sec-default skips a user plugin's classic.UserPromptSubmit on some sign-ins, so the hook may never run.
   let hookRan = false
   let colors = DEFAULTS.shared
@@ -672,7 +677,7 @@ export const register: Register = on => {
         .catch(() => [])
         .then(agents => {
           if (agents.some(a => !a.spawnedBy && !a.parentId && ['pending', 'running', 'waiting'].includes(a.status))) return
-          if (interactive) void nameSession($, { cfg, names, given, stateOf, hidden, turns: () => live.turns, hookRan: () => hookRan }).catch(err => t.error('name.failed', err))
+          if (interactive) void nameSession($, { cfg, names, given, stateOf, hidden, turns: () => live.turns, hookRan: () => hookRan, sent }).catch(err => t.error('name.failed', err))
           return announce($, ctx(), 'done', '')
         })
         .catch(wrote)
@@ -747,6 +752,12 @@ export const register: Register = on => {
   on('ui.render', { component: 'Placed' }, ($, e, next) => {
     const { id, plugin } = e.props
     return plugin === 'herald' && e.surface === 'terminal' && id.startsWith('name-') && !hidden.has(id) ? drawRule($, e, ruleName(id), colors) : next(e)
+  })
+
+  // Herald's own /rename shows the rule in place of the engine's `Session renamed to:` row. The echo row above it reaches no plugin hook.
+  on('ui.render', { component: 'CommandOutput' }, ($, e, next) => {
+    const { command, args, isErrored } = e.props
+    return command === 'rename' && !isErrored && e.surface === 'terminal' && sent.has(args) ? drawRule($, e, args, colors) : next(e)
   })
 
   on('session.measure', async ($, e, next) => {
