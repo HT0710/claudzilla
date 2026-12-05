@@ -460,7 +460,9 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
   // The body never scrolls (nothing in it stays pinned): STEPS gets the rows left under TAKE, its cues included.
   // TOPICS' header, zone and divider, ASK, TAKE and their rules, the footer.
   const bursarNow = await read($, bursar)
-  const est = meterEstimate(shown, bursarNow)
+  const since = await read($, turnStart)
+  // Last turn's report, back after a stop before Claude reported, ended before this turn began: its meters would run backwards.
+  const est = shown.ended && shown.at < since ? undefined : meterEstimate(shown, bursarNow)
   // Bursar asks every report for an estimate: until this turn's report comes, the meter row holds a placeholder.
   const sizing = !est && pending && bursarNow
   const meterRows = est || sizing ? 2 : 0
@@ -530,7 +532,6 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
       ? [{ text: `${done}`, color: 'claude' }, { text: '/', color: HUD.faint }, { text: `${shown.steps.length}`, color: 'claude' }, { text: ' steps', color: HUD.faint }]
       : []
   const now = await $.clock.now()
-  const since = await read($, turnStart)
   const footerProps: FooterProps = { state, color: stateColor, since, now, over: TYPES.fix, ...(est && since > 0 && !shown.ended && { due: { at: since + est.min * 60000, label: clock(since + est.min * 60000) } }), ...(shown.ended && { at: shown.at, end: clock(shown.at) }), right, faint: HUD.faint, clockColor: HUD.clock }
   // Without a Client the row is drawn once, at the first frame.
   const footer =
