@@ -459,8 +459,11 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
   }
   // The body never scrolls (nothing in it stays pinned): STEPS gets the rows left under TAKE, its cues included.
   // TOPICS' header, zone and divider, ASK, TAKE and their rules, the footer.
-  const est = meterEstimate(shown, await read($, bursar))
-  const meterRows = est ? 2 : 0
+  const bursarNow = await read($, bursar)
+  const est = meterEstimate(shown, bursarNow)
+  // Bursar asks every report for an estimate: until this turn's report comes, the meter row holds a placeholder.
+  const sizing = !est && pending && bursarNow
+  const meterRows = est || sizing ? 2 : 0
   const roomLeft =
     props.scroll.bodyRows - meterRows - (hasReport ? 2 : 0) - (zoned ? 2 + latestRows : 0) - sessionRows - reportRows - 1
   // USED under STEPS: its rule and a row per kind, only while STEPS keep 3 rows.
@@ -546,12 +549,18 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
   )
   const statusRow = (
     <Box key="footer" flexDirection="column" flexShrink={0}>
-      {meters && (
+      {(meters || sizing) && (
         <>
           <Box marginX={-PAD}>
             <Text color="promptBorder">{'╌'.repeat(width + 2 * PAD)}</Text>
           </Box>
-          <Box>{meters.map((m, i) => <Text key={i} color={m.color}>{m.text}</Text>)}</Box>
+          {meters ? (
+            <Box>{meters.map((m, i) => <Text key={i} color={m.color}>{m.text}</Text>)}</Box>
+          ) : (
+            <Box justifyContent="center">
+              <Text color={HUD.faint}>sizing the job…</Text>
+            </Box>
+          )}
         </>
       )}
       <Box marginX={-PAD}>
