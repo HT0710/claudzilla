@@ -1,4 +1,4 @@
-import type { Cause } from './tab-usage'
+import type { Cause, Span, Split } from './tab-usage'
 
 export type Cat = { name: string; tokens: number; colorKey: 'systemTools' | 'mcpTools' | 'systemPrompt' | 'memory' | 'skills' | 'messages' | 'free' | 'buffer' }
 
@@ -69,3 +69,16 @@ export function dayShort(key: string): string {
   const [y, m, d] = key.split('-').map(Number)
   return `${WEEKDAYS[new Date(y, m - 1, d).getDay()]} ${m}/${d}`
 }
+
+// Session is the span itself, so it lists no session split; a day split needs a span of days.
+export function splitMenu(span: Span, agentsRan: number): Split[] {
+  return ['model', ...(agentsRan >= 2 ? ['agent' as const] : []), ...(span !== 'session' ? ['session' as const] : []), ...(span === 'week' || span === 'month' ? ['day' as const] : [])]
+}
+
+export function foldRows<T extends { label: string; usd: number }>(rows: T[]): (T | { label: string; usd: number; note: '' })[] {
+  if (rows.length <= 3) return rows
+  const rest = rows.slice(2)
+  return [...rows.slice(0, 2), { label: `+${rest.length} more`, usd: rest.reduce((n, r) => n + r.usd, 0), note: '' as const }]
+}
+
+export const pickSplit = (current: Split, menu: Split[]): Split => (menu.includes(current) ? current : 'model')

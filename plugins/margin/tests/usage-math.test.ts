@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { barCells, categories, causeRows, dayShort, fmtK, gridCounts, windowLabel } from '../hooks/usage-math'
+import { barCells, categories, causeRows, dayShort, fmtK, foldRows, gridCounts, pickSplit, splitMenu, windowLabel } from '../hooks/usage-math'
 
 test('grid counts sum to 100 and round by largest remainder', () => {
   expect(gridCounts([18400, 6000, 3100, 9200, 2000, 50300, 81000, 30000])).toEqual([9, 3, 2, 5, 1, 25, 40, 15])
@@ -41,4 +41,20 @@ test('a missed cache is one row with its warn note', () => {
 })
 test('a day key reads as weekday, month/day with no zero pad', () => {
   expect(dayShort('2025-12-04')).toBe('Thu 12/4')
+})
+
+test('the split menu lists what the span has', () => {
+  expect(splitMenu('session', 1)).toEqual(['model'])
+  expect(splitMenu('session', 2)).toEqual(['model', 'agent'])
+  expect(splitMenu('today', 0)).toEqual(['model', 'session'])
+  expect(splitMenu('week', 3)).toEqual(['model', 'agent', 'session', 'day'])
+  expect(splitMenu('month', 0)).toEqual(['model', 'session', 'day'])
+})
+test('more than 3 rows fold past the top 2 into +N more', () => {
+  const rows = [{ label: 'a', usd: 5 }, { label: 'b', usd: 4 }, { label: 'c', usd: 3 }, { label: 'd', usd: 2 }]
+  expect(foldRows(rows)).toEqual([{ label: 'a', usd: 5 }, { label: 'b', usd: 4 }, { label: '+2 more', usd: 5, note: '' }])
+  expect(foldRows(rows.slice(0, 3))).toHaveLength(3)
+})
+test('a split the span does not list falls back to model', () => {
+  expect(pickSplit('agent', ['model', 'session'])).toBe('model')
 })

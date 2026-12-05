@@ -1,9 +1,9 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 import { read } from 'claude-code'
 import { USAGE, applyPalette } from '../hooks/kit'
 import { mergePalette } from '../hooks/palette'
-import { barColour, pickUsage, usage } from '../hooks/tab-usage'
+import { barColour, draw, pickUsage, usage, usageMenuPinned, usageUnpin } from '../hooks/tab-usage'
 import type { UsageState } from '../hooks/tab-usage'
 
 test('applyPalette fills the USAGE holder from the user palette', () => {
@@ -204,4 +204,127 @@ test('before the first reply SPENT keeps its title and says nothing yet', async 
   const all = (await texts(await mountUsage($))).map(t => t.text).join('')
   expect(all).toContain('SPENT')
   expect(all).toContain('nothing yet')
+})
+
+const rows = (...r: [string, number][]) => r.map(([label, usd]) => ({ key: label, label, usd, note: `${label} note` }))
+const withSplit = (span: UsageState['span'], agentsRan: number, model = rows(['opus', 5], ['sonnet', 2.42])): UsageState => {
+  const base = spent({ agentsRan }, 3)
+  return { ...base, span, result: { ...base.result!, splits: { model, agent: rows(['a1', 1]), session: rows(['s1', 1]), day: rows(['2026-12-03', 1]) } } as any }
+}
+// A press redraws through a store write and asks for Escape on the next tick: both answered here.
+const pressable = (on: Parameters<TestBody>[1], sink?: UsageState[]) => {
+  on('clock.after', () => ({ value: 0 }) as any)
+  on('state.set', (_$, e) => (e.key === 'usage' ? sink?.push(e.value as UsageState) : 0, { value: { isSet: true, version: 2 } }) as any)
+}
+const card = async (ui: any, key: string) => ui.find({ key })
+
+test('a one-item split chip reads by model with no arrow and opens no menu', async ($, on) => {
+  quiet(on)
+  seedUsage(on, withSplit('session', 1))
+  const ui = await mountUsage($)
+  const t = await texts(ui)
+  expect(t.map(x => x.text).join('')).toContain('by model')
+  expect(t.filter(x => x.text.includes('▾'))).toHaveLength(1)
+  expect(await ui.find({ key: 'usage:split-card' })).toBeUndefined()
+})
+
+test('Breakdown sits on the row under a dashed rule, in label colour and not bold', async ($, on) => {
+  quiet(on)
+  seedUsage(on, withSplit('session', 1))
+  const ui = await mountUsage($)
+  const all = await ui.findAll({ type: 'Text' })
+  const label = all.find(x => x.text === 'Breakdown')!
+  const spentHead = all.find(x => x.text === 'SPENT')!
+  expect(label.props.color).toBe(spentHead.props.color)
+  expect(label.props.bold).toBeFalsy()
+  const t = await texts(ui)
+  const i = t.findIndex(x => x.text === 'Breakdown')
+  const before = t.slice(0, i).filter(x => x.text).at(-1)!
+  expect(before.text).toMatch(/^╌+$/)
+  expect(before.color).toBe(t.find(x => /^─+$/.test(x.text))!.color)
+})
+
+test('breakdown rows follow the split and fold past 3', async ($, on) => {
+  quiet(on)
+  seedUsage(on, withSplit('session', 1, rows(['opus', 5], ['sonnet', 3], ['haiku', 2], ['x', 1])))
+  const all = (await texts(await mountUsage($))).map(t => t.text).join('')
+  expect(all).toContain('opus')
+  expect(all).toContain('+2 more')
+  expect(all).not.toContain('haiku ')
+})
+
+test('the span chip hover menu lists four items, the current one marked', async ($, on) => {
+  quiet(on)
+  seedUsage(on, withSplit('week', 1))
+  const ui = await mountUsage($)
+  expect((await card(ui, 'usage:span-card')).props.display).toBe('none')
+  expect((await texts(ui)).map(t => t.text).join('')).toContain('  session  today  ● week     month')
+})
+
+test('a click on the span chip pins the menu; an item picks, unpins and closes it', async ($, on) => {
+  quiet(on)
+  const held: UsageState[] = []
+  pressable(on, held)
+  seedUsage(on, withSplit('session', 1))
+  const ui = await mountUsage($)
+  await ui.press({ key: 'usage:span' })
+  await ui.redraw()
+  expect((await card(ui, 'usage:span-card')).props.display).toBe('flex')
+  await ui.press({ key: 'usage:span:today' })
+  await ui.redraw()
+  expect(held.at(-1)!.span).toBe('today')
+  expect((await card(ui, 'usage:span-card')).props.display).toBe('none')
+})
+
+test('a pinned menu makes the pane take Escape; an item gives it back', async ($, on) => {
+  on('env.get', () => ({ value: '/home/me' }))
+  on('session.id', () => ({ value: 'chat-1' }))
+  on('fs.read', () => ({ value: '' }))
+  const opens: unknown[] = []
+  const clock = mock.clock(on, { now: 0 })
+  on('state.set', () => ({ value: { isSet: true, version: 2 } }) as any)
+  on('ui.open', (_$, e) => (opens.push((e as any).closeOnEscape), { value: { isPlaced: true } }) as any)
+  on('ui.panes', () => ({ value: [{ id: 'margin', isPlaced: true }] }) as any)
+  seedUsage(on, withSplit('session', 1))
+  const ui = await mountUsage($)
+  await ui.press({ key: 'usage:span' })
+  await ui.redraw()
+  await clock.advance(0)
+  expect(opens.at(-1)).toBe(true)
+  await ui.press({ key: 'usage:span:today' })
+  await ui.redraw()
+  await clock.advance(0)
+  expect(opens.at(-1)).toBeUndefined()
+})
+
+// The test engine cannot send a person close, so register's ui.close branch is not reached: the function it awaits is driven
+// through a draw of this module's own copy, with a stub store and stub elements.
+test('usageUnpin clears the pin, redraws the card closed, and answers false when nothing is pinned', async () => {
+  const held = new Map<string, unknown>([['usage', withSplit('session', 1)]])
+  let writes = 0
+  const $ = {
+    state: {
+      get: async (a: { key: string }) => ({ value: held.get(a.key), version: 1 }),
+      set: async (a: { key: string }, value: unknown) => (held.set(a.key, value), writes++, { isSet: true, version: 2 }),
+    },
+  } as any
+  const el = { Box: 'Box', Button: 'Button', Text: 'Text' } as any
+  const drawn = async () => (await draw($, { props: { ...props, bodyColumns: 67 }, signal: new AbortController().signal, el, pick: async () => {}, setModal: async () => {} } as any)).body
+  const find = (n: any, key: string): any => {
+    if (!n || typeof n !== 'object') return undefined
+    if (n.key === key || n.props?.key === key) return n
+    return [n.children].flat(Infinity).map(c => find(c, key)).find(Boolean)
+  }
+  expect(await usageUnpin($)).toBe(false)
+  await find(await drawn(), 'usage:span').onPress()
+  expect(usageMenuPinned()).toBe(true)
+  expect(find(await drawn(), 'usage:span-card').props.display).toBe('flex')
+  // The redraw is a store write, as the Explorer's unpin: a pane only redraws on one.
+  const before = writes
+  expect(await usageUnpin($)).toBe(true)
+  expect(writes).toBe(before + 1)
+  expect(usageMenuPinned()).toBe(false)
+  expect(find(await drawn(), 'usage:span-card').props.display).toBe('none')
+  expect(await usageUnpin($)).toBe(false)
+  expect(writes).toBe(before + 1)
 })
