@@ -3346,12 +3346,37 @@ test("waiting holds USED with taking stock…, shows ◐ planning… and … ste
   expect(await usedPiece(ui, 'files', /old\.ts/)).toBeUndefined()
   expect(await colorOf(ui, /^USED/)).toBe('#a396d2')
   expect(await colorOf(ui, 'taking stock…')).toBe('#4f5c68')
+  expect(await ui.find({ type: 'Text', text: 'sizing the job…' })).toBeUndefined()
   expect(await usedPiece(ui, 'files', /new\.ts/)).toBeUndefined()
   await $.tool.call({ tool: INTENT, ...REPORT, wants: 'a fourth tab' } as any)
   await ui.drawn()
   expect(await usedPiece(ui, 'files', /old\.ts/)).toBeUndefined()
   expect(await usedPiece(ui, 'files', /^new\.ts$/)).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'taking stock…' })).toBeUndefined()
+})
+test('with Bursar on, waiting holds the meter row with sizing the job…, the report swaps in the meters, and a stop before the next report shows none', async ($, on) => {
+  let t = 60_000
+  paletteHost(on, JSON.stringify({ experimental: { bursar: true } }), '', () => t)
+  on('prompt.submit', (_, e) => ({ text: e.text }) as any)
+  on('tool.call', () => ({ result: {} }) as any)
+  on('turn.complete', (_, e) => ({ text: e.answer }) as any)
+  await paletteStart($)
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
+  await $.tool.call({ tool: INTENT, ...REPORT } as any)
+  await turnEnd($)
+  await $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } })
+  await ui.drawn()
+  expect(await colorOf(ui, 'sizing the job…')).toBe('#4f5c68')
+  t = 120_000
+  await $.tool.call({ tool: INTENT, ...REPORT, wants: 'a fourth tab', estimate: { usd: 1, min: 5 } } as any)
+  await ui.drawn()
+  expect([await ui.find({ type: 'Text', text: 'sizing the job…' }), !!(await ui.find({ type: 'Text', text: 'time ' }))]).toEqual([undefined, true])
+  await turnEnd($)
+  t = 180_000
+  await $.prompt.submit({ text: 'again', wait: false, origin: { kind: 'composer' } })
+  await turnEnd($, undefined, 'aborted')
+  await ui.drawn()
+  expect(await ui.find({ type: 'Text', text: 'time ' })).toBeUndefined()
 })
 
 test('USED holds no placeholder on a first prompt or after a turn that used nothing', async ($, on) => {
@@ -5517,9 +5542,9 @@ test('alt+o on a closed pane reads TOPICS once', async ($, on) => {
 })
 
 // History and claudzilla.json answers from /home/me, a session.start host; the returned array gathers the toasts.
-const paletteHost = (on: Parameters<TestBody>[1], config: string, history = '') => {
+const paletteHost = (on: Parameters<TestBody>[1], config: string, history = '', now = () => 0) => {
   const toasts: string[] = []
-  on('clock.now', () => ({ value: 0 }))
+  on('clock.now', () => ({ value: now() }))
   on('env.get', () => ({ value: '/home/me' }))
   on('session.id', () => ({ value: 'chat-1' }))
   on('fs.read', (_, e) => ({ value: e.path === '/home/me/claudzilla.json' ? config : history }))

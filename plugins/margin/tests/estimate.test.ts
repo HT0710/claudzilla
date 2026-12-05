@@ -28,27 +28,29 @@ test('barColours 0.6x lights 8 of 14 cells, none fix', () => {
   const c = barColours(0.6, 14, C)
   expect([c.slice(8).every(x => x === C.track), c.slice(0, 8).includes(C.fix)]).toEqual([true, false])
 })
-test('barColours 1x last cell is rampHot', () => expect(barColours(1, 14, C)[13]).toBe(C.rampHot))
-test('barColours 1.5x last cell is neither rampHot nor fix', () => expect([C.rampHot, C.fix].includes(barColours(1.5, 14, C)[13])).toBe(false))
+test('barColours 1x last cell is rampHigh: no orange within the estimate', () => expect(barColours(1, 14, C)[13]).toBe(C.rampHigh))
+test('barColours 1.2x last cell is between rampHigh and rampHot; 1.5x is rampHot', () => {
+  expect([[C.rampHigh, C.rampHot].includes(barColours(1.2, 14, C)[13]), barColours(1.5, 14, C)[13]]).toEqual([false, C.rampHot])
+})
 test('barColours 2x last cell differs from first', () => expect(barColours(2, 14, C)[13] !== barColours(2, 14, C)[0]).toBe(true))
 test('barColours 3x every cell fix; 40x gives 14 hex cells', () => {
   expect([barColours(3, 14, C).every(x => x === C.fix), barColours(40, 14, C).every(x => /^#[0-9a-f]{6}$/i.test(x))]).toEqual([true, true])
 })
-test('figureColour clamps at 40 percent of the ramp', () => expect(figureColour(0.1, C)).toBe(figureColour(0.2, C)))
+test('figureColour clamps at 57 percent of the ramp', () => expect(figureColour(0.1, C)).toBe(figureColour(0.2, C)))
 test('meterPieces at 80 cols: two halves, cost left, time right, centre mark', () => {
   const s = meterPieces(80, { spent: 0.4, est: 2.5 }, { spent: 2, est: 12 }, C).map(p => p.text).join('')
-  expect([s.length, s.startsWith('cost'), s.endsWith('2/12m'), s.includes(' ╎ ')]).toEqual([80, true, true, true])
+  expect([s.length, s.startsWith('cost'), s.endsWith('2.0/12m'), s.includes(' ╎ ')]).toEqual([80, true, true, true])
 })
 test('meterPieces at 80 cols: both bars the same length and no gap, so the mark moves off centre', () => {
   const s = meterPieces(80, { spent: 0.4, est: 2.5 }, { spent: 2, est: 12 }, C).map(p => p.text).join('')
   const [l, r] = s.split(' ╎ ')
   const cells = (h: string) => (h.match(/[▰▱]/g) ?? []).length
-  expect([cells(l) === cells(r), l.endsWith('▱ $0.40/2.50'), r.endsWith('▱ 2/12m'), s.indexOf(' ╎ ')]).toEqual([true, true, true, 41])
+  expect([cells(l) === cells(r), l.endsWith('▱ $0.40/2.50'), r.endsWith('▱ 2.0/12m'), s.indexOf(' ╎ ')]).toEqual([true, true, true, 40])
 })
 test('meterPieces at 81 cols: the odd column goes to the time bar, gap stays one space', () => {
   const [l, r] = meterPieces(81, { spent: 0.4, est: 2.5 }, { spent: 2, est: 12 }, C).map(p => p.text).join('').split(' ╎ ')
   const cells = (h: string) => (h.match(/[▰▱]/g) ?? []).length
-  expect([cells(r) - cells(l), r.endsWith('▱ 2/12m')]).toEqual([1, true])
+  expect([cells(r) - cells(l), r.endsWith('▱ 2.0/12m')]).toEqual([1, true])
 })
 test('meterPieces unpriced: cost — with no bar, time drawn, mark centred', () => {
   const s = meterPieces(80, { spent: null, est: 2.5 }, { spent: 2, est: 12 }, C).map(p => p.text).join('')
@@ -87,4 +89,8 @@ test('meterPieces rounds the time estimate: 7.3333 reads 7.3m, 12.4 reads 12m', 
   const text = (min: number) => meterPieces(80, { spent: 0.4, est: 2.5 }, { spent: 2, est: min }, C).map(p => p.text).join('')
   expect(text(7.3333)).toContain('/7.3m')
   expect(text(12.4)).toContain('/12m')
+})
+test('meterPieces shows time spent with one decimal under 10 min: 0.25 reads 0.3, 2 reads 2.0, 12.4 reads 12', () => {
+  const text = (spent: number) => meterPieces(80, { spent: 0.4, est: 2.5 }, { spent, est: 15 }, C).map(p => p.text).join('')
+  expect([text(0.25), text(2), text(12.4)].map(s => s.slice(s.lastIndexOf(' ') + 1))).toEqual(['0.3/15m', '2.0/15m', '12/15m'])
 })
