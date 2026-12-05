@@ -73,6 +73,8 @@ A memory asserting what code currently does carries `verified: <repo>@<sha>` in 
 
 claudzilla question (rules, guard, plugins, keys, config) → read only the matching section of `GUIDE.md` at the clone root: `"$(dirname "$(readlink -f ~/.claude/CLAUDE.md)")/../GUIDE.md"`, sections marked `<!-- topic: x -->`.
 
+claudzilla part misbehaves (hook, guard, plugin, status line) → its trace first: `ls -t "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/claudzilla-trace/"`, files `<session-id>.<part>.jsonl`, this session's id in `$CLAUDE_CODE_SESSION_ID`. Then offer `/claudzilla report`.
+
 ## Machine-local
 
 @~/.claude/CLAUDE.local.md
