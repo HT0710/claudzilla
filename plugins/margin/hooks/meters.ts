@@ -72,7 +72,8 @@ export function meterPieces(width: number, cost: { spent: number | null; est: nu
   const costSpent = cost.spent === null ? '—' : `$${cost.spent.toFixed(2)}`
   const costEst = cost.est.toFixed(2)
   const costRatio = cost.spent === null ? null : cost.spent / cost.est
-  const timeSpent = String(Math.round(time.spent))
+  // A fixed decimal under 10 min keeps the figure's width, so the bars don't jump at each whole minute.
+  const timeSpent = time.spent < 9.95 ? time.spent.toFixed(1) : String(Math.round(time.spent))
   const timeEst = `${time.est >= 10 ? Math.round(time.est) : Math.round(time.est * 10) / 10}m`
   let left = Math.floor((width - 3) / 2)
   const costRoom = barRoom('cost', costSpent, costEst, left)
