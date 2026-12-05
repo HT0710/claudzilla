@@ -54,34 +54,39 @@ export const figureColour = (ratio: number, c: MeterColours): string =>
 
 const MIN_BAR = 4
 
-function half(title: string, spent: string, est: string, ratio: number | null, width: number, c: MeterColours, bar: boolean): Piece[] {
+function half(title: string, spent: string, est: string, ratio: number | null, width: number, c: MeterColours, n: number): Piece[] {
   const head: Piece = { text: `${title} `, color: c.label }
   if (ratio === null) return [head, { text: spent, color: c.note }]
-  const tail: Piece[] = [{ text: ' ', color: c.note }, { text: spent, color: figureColour(ratio, c) }, { text: ` / ${est}`, color: c.note }]
-  const n = bar ? width - head.text.length - 1 - spent.length - ` / ${est}`.length : 0
-  if (n < 1) return [head, ...tail.slice(1)]
+  const figure: Piece[] = [{ text: spent, color: figureColour(ratio, c) }, { text: `/${est}`, color: c.note }]
+  if (n < 1) return [head, ...figure]
   const lit = Math.round(Math.min(ratio, 1) * n)
   const cols = barColours(ratio, n, c)
   const cells = cols.map((color, i) => ({ text: ratio > 1 || i < lit ? '▰' : '▱', color }))
-  return [head, ...cells, ...tail]
+  const gap = { text: ' '.repeat(Math.max(1, barRoom(title, spent, est, width) - n + 1)), color: c.note }
+  return [head, ...cells, gap, ...figure]
 }
 
-const barRoom = (title: string, spent: string, est: string, width: number): number => width - `${title} `.length - 1 - spent.length - ` / ${est}`.length
+const barRoom = (title: string, spent: string, est: string, width: number): number => width - `${title} `.length - 1 - spent.length - `/${est}`.length
 
 export function meterPieces(width: number, cost: { spent: number | null; est: number }, time: { spent: number; est: number }, c: MeterColours): Piece[] {
   const costSpent = cost.spent === null ? '—' : `$${cost.spent.toFixed(2)}`
-  const costEst = `$${cost.est.toFixed(2)}`
+  const costEst = cost.est.toFixed(2)
   const costRatio = cost.spent === null ? null : cost.spent / cost.est
   const timeSpent = String(Math.round(time.spent))
   const timeEst = `${time.est >= 10 ? Math.round(time.est) : Math.round(time.est * 10) / 10}m`
-  const left = Math.floor((width - 3) / 2)
-  const right = width - 3 - left
-  const costFits = cost.spent === null || barRoom('cost', costSpent, costEst, left) >= MIN_BAR
-  if (costFits && barRoom('time', timeSpent, timeEst, right) >= MIN_BAR) {
-    const l = half('cost', costSpent, costEst, costRatio, left, c, true)
+  let left = Math.floor((width - 3) / 2)
+  const costRoom = barRoom('cost', costSpent, costEst, left)
+  const timeRoom = barRoom('time', timeSpent, timeEst, width - 3 - left)
+  const n = costRatio === null ? timeRoom : Math.floor((costRoom + timeRoom) / 2)
+  if (n >= MIN_BAR) {
+    // Equal bars fill the row, so the mark moves off centre by half the figure-length difference; an odd column goes to the time bar.
+    if (costRatio !== null) left += n - costRoom
+    const l = half('cost', costSpent, costEst, costRatio, left, c, n)
     const pad = left - l.reduce((s, p) => s + p.text.length, 0)
     if (pad > 0) l.push({ text: ' '.repeat(pad), color: c.note })
-    return [...l, { text: ' ╎ ', color: c.border }, ...half('time', timeSpent, timeEst, time.spent / time.est, right, c, true)]
+    const right = width - 3 - left
+    return [...l, { text: ' ╎ ', color: c.border }, ...half('time', timeSpent, timeEst, time.spent / time.est, right, c, barRoom('time', timeSpent, timeEst, right))]
   }
-  return half('cost', costSpent, costEst, costRatio, width, c, barRoom('cost', costSpent, costEst, width) >= MIN_BAR)
+  const room = barRoom('cost', costSpent, costEst, width)
+  return half('cost', costSpent, costEst, costRatio, width, c, room >= MIN_BAR ? room : 0)
 }
