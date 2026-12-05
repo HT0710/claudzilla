@@ -1,3 +1,5 @@
+import type { Cause } from './tab-usage'
+
 export type Cat = { name: string; tokens: number; colorKey: 'systemTools' | 'mcpTools' | 'systemPrompt' | 'memory' | 'skills' | 'messages' | 'free' | 'buffer' }
 
 // Load order, the legend's top to bottom.
@@ -50,3 +52,20 @@ export function gridCounts(tokens: number[], cells = 100): number[] {
 export const fmtK = (tokens: number): string => `${tokens % 1000 === 0 ? tokens / 1000 : (tokens / 1000).toFixed(1)}k`
 
 export const windowLabel = (window: number): string => (window >= 1e6 ? `${(window / 1e6).toFixed(1).replace(/\.0$/, '')}M` : `${Math.round(window / 1000)}k`)
+
+export const barCells = (usd: number, max: number, cells: number): number => (max === 0 ? 0 : Math.max(1, Math.round((usd / max) * cells)))
+
+// Chat always shows; the other causes hide at 0.
+export function causeRows(causes: Cause[]): (Cause & { warn?: true })[] {
+  return causes
+    .filter(c => c.cause === 'chat' || c.usd > 0)
+    .sort((a, b) => b.usd - a.usd)
+    .map(c => (c.cause === 'cacheReread' ? { ...c, warn: true as const } : c))
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+// Parsed by hand: new Date('YYYY-MM-DD') reads as UTC and can land on the day before.
+export function dayShort(key: string): string {
+  const [y, m, d] = key.split('-').map(Number)
+  return `${WEEKDAYS[new Date(y, m - 1, d).getDay()]} ${m}/${d}`
+}

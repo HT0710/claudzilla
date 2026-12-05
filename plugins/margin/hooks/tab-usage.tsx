@@ -1,8 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, SessionContextBreakdown } from 'claude-code'
-import { HUD, PAD, SCOPE, USAGE, heading, line } from './kit'
+import { HUD, PAD, SCOPE, USAGE, heading, line, mixHex } from './kit'
 import type { TabCtx, TabDraw } from './kit'
-import { categories, fmtK, gridCounts, windowLabel } from './usage-math'
+import { barCells, categories, causeRows, fmtK, gridCounts, windowLabel } from './usage-math'
 
 export type Span = 'session' | 'today' | 'week' | 'month'
 export type Split = 'model' | 'agent' | 'session' | 'day'
@@ -20,6 +20,13 @@ export async function pickUsage($: EngineInterface, change: { span?: Span; split
 
 export const usageMenuPinned = (): boolean => false
 
+// The status line's ramp, started higher so small shares stay visible.
+export function barColour(share: number, ramp: { rampLow: string; rampHigh: string; rampHot: string }): string {
+  const x = 0.35 + 0.65 * (share / 100) ** 0.85
+  return x < 0.7 ? mixHex(ramp.rampLow, ramp.rampHigh, x / 0.7) : mixHex(ramp.rampHigh, ramp.rampHot, (x - 0.7) / 0.3)
+}
+
+const NAME: Record<Cause['cause'], string> = { agents: 'agents', chat: 'chat', cacheReread: 'cache re-read', compaction: 'compaction' }
 const GLYPH: Record<string, string> = { free: '□', buffer: '▪' }
 
 export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
@@ -60,11 +67,58 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       ))}
     </Text>
   )
+  const r = s.result
+  const wide = ctx.props.bodyColumns - 2 * PAD - 4
+  const chip = (
+    <Text>
+      <Text color={SCOPE}>for </Text>
+      <Text color="claude">{s.span}</Text>
+      <Text color={SCOPE}> ▾</Text>
+    </Text>
+  )
+  const spent = () => {
+    const head = heading(ctx.el, 'SPENT', chip)
+    if (!r) return [head]
+    const causes = causeRows(r.causes ?? [])
+    const total = r.total?.usd ?? 0
+    if (!total) return [head, content([<Text> </Text>, <Text color={HUD.faint}>nothing yet</Text>])]
+    const usd = (v: number) => `$${v.toFixed(2)}`
+    const dw = Math.max(...[...causes.map(c => c.usd), total].map(v => usd(v).length + 2))
+    const totalNote = `${r!.total.note}${r!.unpriced > 0 ? ` · ${r!.unpriced} unpriced` : ''}`
+    const note = 2 + Math.max(totalNote.length, ...causes.map(c => (c.note ?? '').length))
+    const room = Math.max(1, wide - 15 - 6 - dw - note)
+    const max = Math.max(...causes.map(c => c.usd))
+    const bars = causes.map(c => {
+      const on = barCells(c.usd, max, room)
+      return (
+        <Text key={c.cause}>
+          {NAME[c.cause].padEnd(15)}
+          <Text color={barColour((c.usd / total) * 100, USAGE)}>{'━'.repeat(on)}</Text>
+          {' '.repeat(room - on)}
+          {usd(c.usd).padStart(dw)}
+          <Text color={SCOPE}>{`${Math.round((c.usd / total) * 100)}%`.padStart(6)}</Text>
+          <Text color={c.warn && c.note ? USAGE.rampHot : SCOPE}>{`  ${c.note ?? ''}`}</Text>
+        </Text>
+      )
+    })
+    const sum = (
+      <Text key="total">
+        {'total'.padEnd(15)}
+        {' '.repeat(room)}
+        <Text color="claude">{`≈ ${usd(total)}`.padStart(dw)}</Text>
+        <Text color={SCOPE}>{'100%'.padStart(6)}</Text>
+        <Text color={SCOPE}>{`  ${totalNote}`}</Text>
+      </Text>
+    )
+    return [head, content([<Text> </Text>, ...bars, <Text color="promptBorder">{'─'.repeat(15 + room + dw)}</Text>, sum])]
+  }
   if (fresh) {
     const body = (
       <Box flexDirection="column">
         {heading(ctx.el, 'CONTEXT', summary)}
-        {content([<Text color={HUD.faint}>waiting for the first reply</Text>])}
+        {content([<Text color={HUD.faint}>waiting for the first reply</Text>, <Text> </Text>])}
+        {rule}
+        {spent()}
       </Box>
     )
     return { body, zones: [], trace }
@@ -113,7 +167,9 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const body = (
     <Box flexDirection="column">
       {heading(ctx.el, 'CONTEXT', summary)}
-      {content([<Text> </Text>, ...rows])}
+      {content([<Text> </Text>, ...rows, <Text> </Text>])}
+      {rule}
+      {spent()}
     </Box>
   )
   return { body, zones: [], trace }
