@@ -44,6 +44,61 @@ export function costOf(model, usage) {
   return (inp * rin + out * (long ? p.long.output : p.output) + read * rread + w5m * rin * 1.25 + w1h * rin * 2) / 1e6;
 }
 
+export const FAMILY_ID = { opus: "claude-opus-5-5", sonnet: "claude-sonnet-5-5", haiku: "claude-haiku-5-5", fable: "claude-fable-5-2" };
+
+// Unknown ids price at their family's current model; fast mode prices at standard rates (an underestimate).
+export function priceOf(model, usage) {
+  const usd = costOf(model, usage);
+  if (usd !== undefined) return usd;
+  const family = Object.keys(FAMILY_ID).find((f) => String(model).includes(f));
+  return family && costOf(FAMILY_ID[family], { ...usage, speed: undefined });
+}
+
+const promptOf = (u) => (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+
+// Splits each response's price by cause. Responses with no price are counted in `unpriced`.
+export function attribute(responses, compactions = []) {
+  const rows = [];
+  let unpriced = 0;
+  const bySession = new Map();
+  for (const r of responses) {
+    const usd = priceOf(r.model, r.usage);
+    if (usd === undefined) { unpriced++; continue; }
+    const family = Object.keys(FAMILY_ID).find((f) => String(r.model).includes(f));
+    const row = { session: r.session, ts: r.ts, model: r.model, family, agent: r.agent };
+    if (r.agent !== null && r.agent !== undefined) { rows.push({ ...row, cause: "agents", usd }); continue; }
+    if (!bySession.has(r.session)) bySession.set(r.session, []);
+    bySession.get(r.session).push({ r, row, usd });
+  }
+  for (const [session, list] of bySession) {
+    list.sort((a, b) => a.r.ts - b.r.ts);
+    // Transcripts have no usage row for the summary call, so the first reply after a boundary carries its cache write.
+    const afterBoundary = new Set();
+    for (const c of compactions) {
+      if (c.session !== session) continue;
+      const hit = list.find((x) => x.r.ts > c.ts);
+      if (hit) afterBoundary.add(hit);
+    }
+    let prev = null;
+    for (const x of list) {
+      const u = x.r.usage;
+      const write = u.cache_creation_input_tokens || 0;
+      const missed = prev !== null && write > 0 && (u.cache_read_input_tokens || 0) < 0.1 * prev;
+      let cause = null;
+      if (afterBoundary.has(x)) cause = "compaction";
+      else if (missed) cause = "cacheReread";
+      if (cause && write > 0) {
+        const part = priceOf(x.r.model, { cache_creation_input_tokens: write, cache_creation: u.cache_creation });
+        rows.push({ ...x.row, cause, usd: part }, { ...x.row, cause: "chat", usd: x.usd - part });
+      } else {
+        rows.push({ ...x.row, cause: "chat", usd: x.usd });
+      }
+      prev = promptOf(u);
+    }
+  }
+  return { rows, unpriced };
+}
+
 const textOf = (c) => typeof c === "string" ? c : Array.isArray(c) ? c.map((b) => b?.text ?? "").join("") : "";
 
 // Routing comes only from the SessionStart hook output, never from chat, tool results or queued prompts.
