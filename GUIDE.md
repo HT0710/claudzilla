@@ -484,6 +484,7 @@ Every request to Claude uses *tokens*: the text it reads, writes and thinks. On 
 - Run `/claudzilla cost all --since <date>` for totals and per-group lines of the sessions started since that date, split by Steward (agent routing) on and off.
 - The `all` report covers the current project by default. Add `--project all` for every project.
 - Every dollar amount is an API list price. A subscription is not billed per token, so your real bill differs.
+- With Bursar on, the report ends with an `estimates: median actual/estimate …` line: how far your turns' real cost and time ran from Claude's estimates, from `claudzilla-estimate.jsonl`.
 - The cost log keeps its rows after Claude Code deletes old transcripts.
 - The log fills automatically only while Steward or Bursar is on. `/claudzilla cost` works for everyone and reads the transcripts it can find.
 
@@ -588,6 +589,8 @@ An experimental feature is new behaviour that may change or be removed. Most are
   - **Usage line:** each prompt you type gets the `Usage:` line, so Claude knows how much of your limits is left.
   - **Subagents:** every subagent gets the same cost rule at its start.
   - **Report:** after a costly job, Claude reports the tokens and list $ it used per model since your last prompt, for the main chat and for subagents.
+  - **Estimate:** Claude puts an estimate of cost and time in its side panel report. A report without one is flagged on the next prompt, and so is a job over the ask level that started without asking.
+  - **Feedback:** when a finished turn ran under half or over twice its estimate, and the estimate or the real cost reached the notice level, the next prompt gets a `Previous estimate off` line. Each estimated turn's estimate and actual go to `claudzilla-estimate.jsonl`, except a turn that stopped to ask, and `/claudzilla cost` shows the median.
   - **Off:** with Bursar off, none of this applies, and Claude has no cost gate.
 - **Steward** (`steward`, called `agentRouting` before v1.9): on by default from v1.9; run `/claudzilla experimental steward off` to turn it off. Claude decides for each task whether to hand the work to a subagent. It picks the cheapest model and effort that does the job. Tracing code across files, such as following calls or imports, goes to a search subagent from the first step.
   - **Search limit:** with the feature on, the third search in one turn without a subagent call is refused with a note to delegate. Reads of a known file and a grep inside one known file stay allowed. Rewriting a search as `cat`, `head` or `tail` piped to `grep`, as `sed`, `awk`, `ls`, `git ls-files` or `tree`, counts too. The limit starts or stops at the next tool call, while the rule text applies from the next session. Scripts that run without the Agent tool: set `EVAL_ROUTING=off`, or turn the feature off.
