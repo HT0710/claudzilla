@@ -496,6 +496,13 @@ check "edit: first edit in debug turn nudged" has "$out" "Phase 3"
 check "edit: debug gate is conditional" has "$out" "If this turn debugs a reported bug"
 check "edit: second edit silent" silent hook PreToolUse tool_name=Edit tool_input.file_path=/x/a.js
 check_eq "edit: marks turn edited" true "$(state .edited)"
+# Subagent calls run beside the main chat's: still checked, but they leave its state alone.
+new_session; hook UserPromptSubmit prompt="tests fail on CI" >/dev/null
+check "subagent: debug edit not nudged" silent hook PreToolUse tool_name=Edit tool_input.file_path=/x/a.js agent_id=a1
+check_eq "subagent: edit leaves turn unedited" false "$(state .edited)"
+hook PostToolUse tool_name=Skill tool_input.skill=superpowers:verification-before-completion agent_id=a1 >/dev/null
+check_eq "subagent: skill not recorded" 0 "$(state .skills.length)"
+check "subagent: push still checked" denied "$(cd "$R" && hook PreToolUse tool_name=Bash 'tool_input.command=git push' agent_id=a1)"
 S=$(repo); spec="$S/docs/superpowers/specs/x.md"
 hook PreToolUse tool_name=Write tool_input.file_path="$spec" >/dev/null
 hook PreToolUse tool_name=Write tool_input.file_path="$spec" >/dev/null

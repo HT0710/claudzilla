@@ -463,7 +463,8 @@ function onPrompt(d) {
 }
 
 function onPostTool(d) {
-  if (d.tool_name !== "Skill") return;
+  // A subagent's skill is not the main chat's (see onPreTool).
+  if (d.tool_name !== "Skill" || d.agent_id) return;
   const s = load(d.session_id);
   const name = String(d.tool_input?.skill ?? "");
   s.skills.push(name);
@@ -953,6 +954,9 @@ function onPreTool(d) {
   const s = load(d.session_id);
   if (d.tool_name === "Bash") {
     const cmd = String(d.tool_input?.command ?? "");
+    // Subagent calls come under the main chat's session id and run beside its calls: they are checked,
+    // but a save would race the main chat's saves and mix the subagent's edits and checks into its turn.
+    if (d.agent_id) return checkBash(cmd, d.cwd ?? process.cwd(), s);
     const was = s.checked, edited = s.edited;
     if (!checkBash(cmd, d.cwd ?? process.cwd(), s)) s.edited = unchecked(s.edited, cmd);
     if (s.checked !== was || s.edited !== edited) save(d.session_id, s);
@@ -976,6 +980,8 @@ function onPreTool(d) {
   const file = String(d.tool_input?.file_path ?? d.tool_input?.notebook_path ?? "");
   const specDir = SPEC_DIRS.find((s) => file.includes(`/${s}/`));
   if (cfg.rules.specExclude === "on" && d.tool_name === "Write" && specDir) excludeSpecs(file, specDir);
+  // The debug gate waits for the user's go, which a dispatched subagent already has.
+  if (d.agent_id) return;
   let ctx;
   if (cfg.rules.debugGate === "remind" && s.debug && !s.debugNudged) { s.debugNudged = true; ctx = nudge("debugGate"); }
   if (!notWork(file)) s.edited = true;
