@@ -1,8 +1,10 @@
 import { expect, test } from 'claude-code/testing'
+import type { TestBody } from 'claude-code/testing'
 import { read } from 'claude-code'
 import { USAGE, applyPalette } from '../hooks/kit'
 import { mergePalette } from '../hooks/palette'
 import { pickUsage, usage } from '../hooks/tab-usage'
+import type { UsageState } from '../hooks/tab-usage'
 
 test('applyPalette fills the USAGE holder from the user palette', () => {
   applyPalette(mergePalette({ hud: { model: '#123456' }, margin: { usage: { skills: '#654321' } } }).palette)
@@ -20,4 +22,109 @@ test('pickUsage writes the change into the store', async () => {
   } as any
   await pickUsage($, { span: 'week', split: 'agent' })
   expect(await read($, usage)).toEqual({ at: 0, span: 'week', split: 'agent', failed: false })
+})
+
+// The test body's `$` has no `state`: the pane's reads of the `tab` and `usage` keys are answered here.
+const seedUsage = (on: Parameters<TestBody>[1], state: UsageState) =>
+  on('state.get', (_$, e, next) => (e.key === 'usage' ? { value: { value: state, version: 1 } } : e.key === 'tab' ? { value: { value: 'Usage', version: 1 } } : next(e)) as any)
+const quiet = (on: Parameters<TestBody>[1]) => {
+  on('clock.now', () => ({ value: 0 }))
+  on('env.get', () => ({ value: '/home/me' }))
+  on('session.id', () => ({ value: 'chat-1' }))
+  on('fs.read', () => ({ value: '' }))
+}
+const props = { title: 'Panel', isFocused: false, bodyColumns: 71, placement: 'dock' as const, scroll: { offset: 0, bodyRows: 40 }, view: {} }
+const mountUsage = async ($: Parameters<TestBody>[0]) => $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
+// Every Text in the drawn tree: its own string and colour, in order.
+const texts = async (ui: { drawn: () => Promise<unknown> }) => {
+  const out: { text: string; color?: string }[] = []
+  const walk = (n: any) => {
+    if (!n || typeof n !== 'object') return
+    if (Array.isArray(n)) return n.forEach(walk)
+    const kids = [n.children, n.props?.children].flat().filter(x => x !== undefined && x !== null)
+    if (n.type === 'Text') out.push({ text: kids.filter(x => typeof x === 'string').join(''), color: n.props?.color })
+    walk(kids)
+  }
+  walk(await ui.drawn())
+  return out
+}
+const row = (id: string, kind: string, tokens: number) => ({ id, name: id, kind, tokens, color: 'x', isDeferred: kind === 'deferred' }) as any
+const breakdown = (extra: object = {}): any => ({
+  categories: [
+    row('system_tools', 'used', 18400),
+    row('mcp_tools', 'used', 6000),
+    row('system_prompt', 'used', 3100),
+    row('memory_files', 'used', 9200),
+    row('skills', 'used', 2000),
+    row('messages', 'used', 50300),
+    row('free_space', 'free', 81000),
+    row('autocompact_buffer', 'buffer', 30000),
+  ],
+  totalTokens: 89000,
+  rawMaxTokens: 200000,
+  memoryFiles: Array(11).fill({}),
+  mcpTools: Array(86).fill({}),
+  agents: Array(5).fill({}),
+  ...extra,
+})
+const state = (b: any, sessionRequests = 3): UsageState => ({ at: 1, span: 'session', split: 'model', failed: false, breakdown: b, result: { sessionRequests } as any })
+
+test('the CONTEXT title counts come from the breakdown', async ($, on) => {
+  quiet(on)
+  seedUsage(on, state(breakdown({ skills: { totalSkills: 65 } })))
+  const all = (await texts(await mountUsage($))).map(t => t.text).join('')
+  expect(all).toContain('CONTEXT')
+  expect(all).toContain('86 mcp  5 agents  11 mem  65 skills')
+})
+
+test('a breakdown with no skills draws no skills count', async ($, on) => {
+  quiet(on)
+  seedUsage(on, state(breakdown()))
+  const all = (await texts(await mountUsage($))).map(t => t.text).join('')
+  expect(all).toContain('86 mcp  5 agents  11 mem')
+  expect(all).not.toContain('skills ')
+})
+
+test('the grid is 100 cells in each category colour and the legend lists tokens and percent', async ($, on) => {
+  quiet(on)
+  seedUsage(on, state(breakdown()))
+  const t = await texts(await mountUsage($))
+  const cells = t.filter(x => /^[■□▪] $/.test(x.text))
+  // Each legend row repeats its category's glyph once, so every count is the grid's plus 1.
+  expect(cells).toHaveLength(108)
+  // The mounted plugin has its own palette holders, so cells are told apart by colour, not by a palette value.
+  expect([...new Set(cells.map(x => x.color))]).toHaveLength(8)
+  expect(cells.filter(x => x.color === cells.find(c => c.text === '□ ')!.color)).toHaveLength(41)
+  expect(cells.filter(x => x.color === cells.find(c => c.text === '▪ ')!.color)).toHaveLength(16)
+  expect(cells.filter(x => x.text === '□ ')).toHaveLength(41)
+  expect(cells.filter(x => x.text === '▪ ')).toHaveLength(16)
+  const all = t.map(x => x.text).join('')
+  expect(all).toContain(' 18.4k    9%')
+  expect(all).toContain('used of 200k')
+  expect(all).toContain('   89k   45%')
+})
+
+test('before the first reply the title reads 0k / 200k and one faint row waits', async ($, on) => {
+  quiet(on)
+  seedUsage(on, state(breakdown(), 0))
+  const t = await texts(await mountUsage($))
+  const all = t.map(x => x.text).join('')
+  expect(all).toContain('0k / 200k')
+  expect(t.find(x => x.text === 'waiting for the first reply')).toBeDefined()
+  expect(t.filter(x => /^[■□▪] $/.test(x.text))).toHaveLength(0)
+})
+
+test('until the first read lands, the pane draws only the CONTEXT and SPENT titles', async ($, on) => {
+  quiet(on)
+  seedUsage(on, { at: 0, span: 'session', split: 'model', failed: false })
+  const all = (await texts(await mountUsage($))).map(t => t.text).join('')
+  expect(all).toContain('CONTEXT')
+  expect(all).toContain('SPENT')
+  expect(all).not.toContain('used of')
+})
+
+test('a breakdown with no categories array draws without throwing', async ($, on) => {
+  quiet(on)
+  seedUsage(on, state(breakdown({ categories: undefined })))
+  expect((await texts(await mountUsage($))).map(t => t.text).join('')).toContain('CONTEXT')
 })
