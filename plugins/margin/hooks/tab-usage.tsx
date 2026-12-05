@@ -1,8 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, SessionContextBreakdown } from 'claude-code'
-import { HUD, PAD, SCOPE, USAGE, heading, line, mixHex } from './kit'
+import { CARD, HUD, PAD, SCOPE, USAGE, heading, line, mixHex } from './kit'
 import type { TabCtx, TabDraw } from './kit'
-import { barCells, categories, causeRows, fmtK, gridCounts, windowLabel } from './usage-math'
+import { barCells, categories, causeRows, dayShort, fmtK, foldRows, gridCounts, pickSplit, splitMenu, windowLabel } from './usage-math'
 
 export type Span = 'session' | 'today' | 'week' | 'month'
 export type Split = 'model' | 'agent' | 'session' | 'day'
@@ -18,7 +18,20 @@ export async function pickUsage($: EngineInterface, change: { span?: Span; split
   await update($, usage, s => ({ ...s, ...change }))
 }
 
-export const usageMenuPinned = (): boolean => false
+// Module state, as the Explorer's: the engine's hover keeps none, so a click on a chip pins its menu here.
+let pinned: 'span' | 'split' | undefined
+
+export const usageMenuPinned = (): boolean => !!pinned
+
+// Unpins the menu and redraws it closed; false when none was pinned.
+export async function usageUnpin($: EngineInterface): Promise<boolean> {
+  if (!pinned) return false
+  pinned = undefined
+  await pickUsage($, {})
+  return true
+}
+
+const SPANS: Span[] = ['session', 'today', 'week', 'month']
 
 // The status line's ramp, started higher so small shares stay visible.
 export function barColour(share: number, ramp: { rampLow: string; rampHigh: string; rampHot: string }): string {
@@ -30,7 +43,7 @@ const NAME: Record<Cause['cause'], string> = { agents: 'agents', chat: 'chat', c
 const GLYPH: Record<string, string> = { free: '□', buffer: '▪' }
 
 export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
-  const { Box, Text } = ctx.el
+  const { Box, Button, Text } = ctx.el
   const s = await read($, usage)
   const b = s.breakdown
   const window = b?.rawMaxTokens ?? 200000
@@ -69,38 +82,95 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   )
   const r = s.result
   const wide = ctx.props.bodyColumns - 2 * PAD - 4
-  const chip = (
+  const agentsRan = r?.agentsRan ?? 0
+  const splits = splitMenu(s.span, agentsRan)
+  const splitNow = pickSplit(s.split, splits)
+  const toggle = (which: 'span' | 'split') => {
+    pinned = pinned === which ? undefined : which
+    return pickUsage($, {})
+  }
+  // The hover scope shows the card; a click pins it.
+  const chipOf = (which: 'span' | 'split', parts: JSX.Element) => (
+    <Button key={`usage:${which}`} plain hover={pinned ? undefined : { scope: `usage:${which}` }} onPress={() => toggle(which)}>
+      {parts}
+    </Button>
+  )
+  const menuOf = (which: 'span' | 'split', items: string[], now: string, pick: (name: string) => Promise<void>) => (
+    <Box
+      key={`usage:${which}-card`}
+      position="absolute"
+      top={1}
+      right={-PAD}
+      display={pinned === which ? 'flex' : 'none'}
+      hover={pinned ? undefined : { scope: `usage:${which}`, display: 'flex' }}
+    >
+      <Box flexDirection="column" borderStyle="round" borderColor="promptBorder" backgroundColor={CARD} paddingX={1}>
+        {items.map(name => (
+          <Button
+            key={`usage:${which}:${name}`}
+            plain
+            onPress={async () => {
+              pinned = undefined
+              await pick(name)
+            }}
+          >
+            <Text>{`${name === now ? '● ' : '  '}`}</Text>
+            <Text color={name === now ? 'claude' : undefined}>{name.padEnd(7)}</Text>
+          </Button>
+        ))}
+      </Box>
+    </Box>
+  )
+  const chip = chipOf(
+    'span',
     <Text>
       <Text color={SCOPE}>for </Text>
       <Text color="claude">{s.span}</Text>
       <Text color={SCOPE}> ▾</Text>
+    </Text>,
+  )
+  const spanMenu = menuOf('span', SPANS, s.span, name => pickUsage($, { span: name as Span, split: pickSplit(s.split, splitMenu(name as Span, agentsRan)) }))
+  const splitText = (
+    <Text>
+      <Text color={SCOPE}>by </Text>
+      <Text color="claude">{splitNow}</Text>
+      {splits.length > 1 && <Text color={SCOPE}> ▾</Text>}
     </Text>
   )
+  const splitChip = splits.length > 1 ? chipOf('split', splitText) : splitText
+  const splitMenuCard = splits.length > 1 ? menuOf('split', splits, splitNow, name => pickUsage($, { split: name as Split })) : undefined
   const spent = () => {
-    const head = heading(ctx.el, 'SPENT', chip)
+    const head = (
+      <Box key="spent-head" flexDirection="column">
+        {heading(ctx.el, 'SPENT', chip)}
+        {spanMenu}
+      </Box>
+    )
     if (!r) return [head]
     const causes = causeRows(r.causes ?? [])
     const total = r.total?.usd ?? 0
     if (!total) return [head, content([<Text> </Text>, <Text color={HUD.faint}>nothing yet</Text>])]
     const usd = (v: number) => `$${v.toFixed(2)}`
-    const dw = Math.max(...[...causes.map(c => c.usd), total].map(v => usd(v).length + 2))
+    const folded = foldRows(r.splits?.[splitNow] ?? []).map(x => ({ ...x, label: splitNow === 'day' && 'key' in x ? dayShort(x.key as string) : x.label }))
+    const dw = Math.max(...[...causes.map(c => c.usd), ...folded.map(x => x.usd), total].map(v => usd(v).length + 2))
     const totalNote = `${r!.total.note}${r!.unpriced > 0 ? ` · ${r!.unpriced} unpriced` : ''}`
-    const note = 2 + Math.max(totalNote.length, ...causes.map(c => (c.note ?? '').length))
+    const note = 2 + Math.max(totalNote.length, ...causes.map(c => (c.note ?? '').length), ...folded.map(x => x.note.length))
     const room = Math.max(1, wide - 15 - 6 - dw - note)
-    const max = Math.max(...causes.map(c => c.usd))
-    const bars = causes.map(c => {
-      const on = barCells(c.usd, max, room)
+    const barRow = (key: string, label: string, v: number, max: number, noteText: string, noteColor: string) => {
+      const on = barCells(v, max, room)
       return (
-        <Text key={c.cause}>
-          {NAME[c.cause].padEnd(15)}
-          <Text color={barColour((c.usd / total) * 100, USAGE)}>{'━'.repeat(on)}</Text>
+        <Text key={key}>
+          {label.padEnd(15)}
+          <Text color={barColour((v / total) * 100, USAGE)}>{'━'.repeat(on)}</Text>
           {' '.repeat(room - on)}
-          {usd(c.usd).padStart(dw)}
-          <Text color={SCOPE}>{`${Math.round((c.usd / total) * 100)}%`.padStart(6)}</Text>
-          <Text color={c.warn && c.note ? USAGE.rampHot : SCOPE}>{`  ${c.note ?? ''}`}</Text>
+          {usd(v).padStart(dw)}
+          <Text color={SCOPE}>{`${Math.round((v / total) * 100)}%`.padStart(6)}</Text>
+          <Text color={noteColor}>{`  ${noteText}`}</Text>
         </Text>
       )
-    })
+    }
+    const max = Math.max(...causes.map(c => c.usd))
+    const bars = causes.map(c => barRow(c.cause, NAME[c.cause], c.usd, max, c.note ?? '', c.warn && c.note ? USAGE.rampHot : SCOPE))
     const sum = (
       <Text key="total">
         {'total'.padEnd(15)}
@@ -110,7 +180,20 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
         <Text color={SCOPE}>{`  ${totalNote}`}</Text>
       </Text>
     )
-    return [head, content([<Text> </Text>, ...bars, <Text color="promptBorder">{'─'.repeat(15 + room + dw)}</Text>, sum])]
+    const top = Math.max(0, ...folded.map(x => x.usd))
+    const split = folded.map(x => barRow(x.label, x.label.slice(0, 14), x.usd, top, x.note, SCOPE))
+    const breakdown = (
+      <Box key="breakdown" flexDirection="column" paddingLeft={2}>
+        <Text color="promptBorder">{'╌'.repeat(wide + 4 - 2)}</Text>
+        <Box flexDirection="column">
+          {line(ctx.el, <Text color={HUD.label}>Breakdown</Text>, splitChip)}
+          {splitMenuCard}
+        </Box>
+        <Text> </Text>
+        {split}
+      </Box>
+    )
+    return [head, content([<Text> </Text>, ...bars, <Text color="promptBorder">{'─'.repeat(15 + room + dw)}</Text>, sum, <Text> </Text>]), breakdown]
   }
   if (fresh) {
     const body = (

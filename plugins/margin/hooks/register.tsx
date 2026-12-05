@@ -12,7 +12,7 @@ import { markEdited } from './explorer-recent'
 import { blankOnce, changedOnDisk, checkOpenFile, draw as drawFile, closeEmptyField, closeOnEscape, resetSeeds, explorerPost, escapeSent, fieldOpen, fieldTakesEscape, fieldText, menuPinned, paneBase, showPlace, stepName, stepRecent, unpinMenu } from './tab-file'
 import { autoFetch, draw as drawGit, resetGitReads } from './tab-git'
 import { draw as drawHistory } from './tab-history'
-import { draw as drawUsage, usageMenuPinned } from './tab-usage'
+import { draw as drawUsage, usageMenuPinned, usageUnpin } from './tab-usage'
 import { draw as drawOverview, resetStepsHeld, same } from './tab-overview'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
@@ -1252,6 +1252,7 @@ export const register: Register = (on, options) => {
     }
     // Escape with the menu card pinned unpins it; the pane stays.
     if (e.origin.kind === 'person' && (await read($, tab)) === 'Explorer' && (await unpinMenu($))) return { deny: 'unpinned the menu' } as never
+    if (e.origin.kind === 'person' && (await read($, tab)) === 'Usage' && (await usageUnpin($))) return { deny: 'unpinned the menu' } as never
     // Escape with a name field, or an empty find field, open closes the field; the pane stays. A find field with text is not sent Escape, so the close mark closes the pane.
     if (e.origin.kind === 'person' && (await fieldShown($)) && fieldTakesEscape()) {
       await closeOnEscape($)
@@ -1736,7 +1737,7 @@ export const register: Register = (on, options) => {
     const ctx: TabCtx = { props: { ...e.props, bodyColumns: e.props.bodyColumns - RAIL_COLUMNS, scroll: { ...e.props.scroll, bodyRows: inner } }, signal: next.signal, el: elements, pick: tab => pick($, tab), setModal: change => setModal($, change) }
     const field = fieldOpen() && current === 'Explorer' ? (fieldText() ? 'text' : 'empty') : ''
     // A pin change asks for Escape or gives it back, as a field does.
-    const pinned = menuPinned() && current === 'Explorer' ? 'pinned' : ''
+    const pinned = (menuPinned() && current === 'Explorer') || (usageMenuPinned() && current === 'Usage') ? 'pinned' : ''
     if (field + pinned !== fieldDrawn) {
       fieldDrawn = field + pinned
       $.clock.after(0, () => syncEscape($))
