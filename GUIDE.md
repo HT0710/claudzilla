@@ -529,7 +529,7 @@ In this list, `env`, `permissions` and `model` go in `~/.claude/settings.overrid
 - **Recolour claudzilla:** put a `palette` key in `~/.claude/claudzilla.json`. Each colour is `#rrggbb`; any other value keeps its default. The status line changes at once, the plugins after `/reload-plugins` or in a new session. The margin names each ignored key in a toast.
 - **Try a new behaviour early:** turn on an experimental feature. See *Experimental features* (`/claudzilla labs`).
 - **Add your own instructions:** write them in `~/.claude/CLAUDE.local.md`. claudzilla's rules load it in every session on this machine.
-- **Change keys:** run `/keybindings` to open `~/.claude/keybindings.json`. To free **alt+i**, **alt+w**, **alt+o**, **alt+h**, **alt+e**, **alt+g** or **alt+k**, set it to `null` in the `Chat` block. Changes apply without a restart.
+- **Change keys:** run `/keybindings` to open `~/.claude/keybindings.json`. To free **alt+i**, **alt+w**, **alt+o**, **alt+h**, **alt+e**, **alt+g**, **alt+u** or **alt+k**, set it to `null` in the `Chat` block. Changes apply without a restart.
 
 #### Examples
 
@@ -618,6 +618,7 @@ Press a key at the prompt. Items marked "if installed" work only with that part.
 | alt+h | margin: History tab |
 | alt+e | margin: Explorer tab |
 | alt+g | margin: Git tab |
+| alt+u | margin: Usage tab |
 | alt+k | move into the ballot card (if installed) |
 
 On macOS, alt is the Option key, and your terminal must send it as Meta; see [Option key shortcuts on macOS](https://code.claude.com/docs/en/terminal-config#enable-option-key-shortcuts-on-macos). To change keys, see *Customize claudzilla* (`/claudzilla customize`). Claude Code's [interactive mode](https://code.claude.com/docs/en/interactive-mode) page lists all its keys.

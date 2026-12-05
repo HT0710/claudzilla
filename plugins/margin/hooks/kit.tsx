@@ -81,6 +81,8 @@ export let FADED: string
 export let FLASH: string
 // A pill's background by its colour's name.
 export const PILL_BG = {} as Palette['margin']['pill']
+// The Usage tab's colours; its muted comes from SCOPE, label and faint from HUD.
+export const USAGE = {} as { model: string; note: string; rampLow: string; rampHigh: string; rampHot: string; systemTools: string; skills: string }
 // Fills the holders above from a palette; DIM and chore follow its final colours.
 export function applyPalette(p: Palette): void {
   const { label, faint, idle, action, dirty, churn } = p.shared
@@ -97,6 +99,7 @@ export function applyPalette(p: Palette): void {
   FADED = p.margin.faded
   FLASH = p.shared.flash
   Object.assign(PILL_BG, p.margin.pill)
+  Object.assign(USAGE, { model: p.hud.model, note: p.hud.note, rampLow: p.hud.rampLow, rampHigh: p.hud.rampHigh, rampHot: p.hud.rampHot, systemTools: p.margin.usage.systemTools, skills: p.margin.usage.skills })
 }
 // The active custom theme's colours by key (claude/themes/<name>.json), read once a session, so a theme key fades by
 // its own hue. A built-in theme, or a key it leaves to its base, has none and fades to FADED.
@@ -117,7 +120,7 @@ export function mixHex(a: string, b: string, t: number): string {
 }
 export const fade = (_color?: unknown) => DIMMED
 // Rail icons; register.tsx swaps them for key letters in basic glyphs.
-export const ICON = { Overview: '\uEA70', History: '\uEA82', Explorer: '\uEAF0', Git: '\uE702', Guide: '\uEAA4', Worlds: '\uEB01' }
+export const ICON = { Overview: '\uEA70', History: '\uEA82', Explorer: '\uEAF0', Git: '\uE702', Usage: '\uEB03', Guide: '\uEAA4', Worlds: '\uEB01' }
 // A pill's caps are Texts coloured as its background, so they halve with it.
 export const PILL_CAPS = new Set(['\ue0b6', '\ue0b4'])
 export const fadeBg = (color: unknown) => {

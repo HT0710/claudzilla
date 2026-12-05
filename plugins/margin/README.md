@@ -32,7 +32,7 @@ claudzilla's `install.sh` installs it. Without claudzilla:
 
 ## Open it
 
-`/margin` toggles the pane. A tab key (alt+o Overview, alt+h History, alt+e Explorer, alt+g Git) opens it on that tab, switches to the tab when another shows, and closes it when that tab already shows. The rail's Guide and Worlds buttons have keys too: alt+i and alt+w, from primer. claudzilla's `install.sh` binds them unless you bound a key or gave its command another key. Without claudzilla, add this to `~/.claude/keybindings.json`:
+`/margin` toggles the pane. A tab key (alt+o Overview, alt+h History, alt+e Explorer, alt+g Git, alt+u Usage) opens it on that tab, switches to the tab when another shows, and closes it when that tab already shows. The rail's Guide and Worlds buttons have keys too: alt+i and alt+w, from primer. claudzilla's `install.sh` binds them unless you bound a key or gave its command another key. Without claudzilla, add this to `~/.claude/keybindings.json`:
 
 ```json
 {
@@ -42,6 +42,7 @@ claudzilla's `install.sh` installs it. Without claudzilla:
       "alt+h": "command:margin-history",
       "alt+e": "command:margin-explorer",
       "alt+g": "command:margin-git",
+      "alt+u": "command:margin-usage",
       "alt+i": "command:claudzilla",
       "alt+w": "command:claudzilla-worlds"
     } }

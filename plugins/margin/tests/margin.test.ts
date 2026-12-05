@@ -900,11 +900,11 @@ test('Overview tab with nothing read yet shows a note', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: 'Nothing here yet' })).toBeDefined()
 })
 
-test('built tabs only: Overview, History, Explorer, Git', async ($, on) => {
+test('built tabs only: Overview, History, Explorer, Git, Usage', async ($, on) => {
   noHistory(on)
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
   const cells = (await ui.findAll({ type: 'Box' })).map(b => b.key).filter(key => key?.startsWith('tab:'))
-  expect(cells).toEqual(['tab:Overview', 'tab:History', 'tab:Explorer', 'tab:Git'])
+  expect(cells).toEqual(['tab:Overview', 'tab:History', 'tab:Explorer', 'tab:Git', 'tab:Usage'])
 })
 
 test('the shown tab is inverse; another tab presses', async ($, on) => {
@@ -943,9 +943,9 @@ test('basic glyphs draw the key letters', async ($, on) => {
     expect((await textsUnder(ui, `tab:${tab}`)).map(t => t.text).join('').trim()).toBe(letter)
 })
 
-test('the rail group sits in the middle, 8 rows with the blank after each tab', () => {
-  expect(railTop(19)).toBe(5)
-  expect(railTop(20)).toBe(6)
+test('the rail group sits in the middle, 10 rows with the blank after each tab', () => {
+  expect(railTop(19)).toBe(4)
+  expect(railTop(20)).toBe(5)
   expect(railTop(3)).toBe(0)
 })
 
@@ -961,17 +961,17 @@ test('the Guide and Worlds buttons sit above the rail bottom corner and are no t
   expect((await wideRows(ui)).rows.at(-2)).toContain('Worlds')
 })
 
-// 12 body rows leave room under Git for one button: the Guide stays, Worlds hides.
+// 14 body rows leave room under Usage for one button: the Guide stays, Worlds hides.
 test('a pane with room for one button draws the Guide but not Worlds', async ($, on) => {
   noHistory(on)
-  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: 12 } }, requestId: 'margin' })
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: 14 } }, requestId: 'margin' })
   expect(await ui.find({ key: 'guide' })).toBeDefined()
   expect(await ui.find({ key: 'worlds' })).toBeUndefined()
 })
 
 test('a pane with room for two buttons draws both', async ($, on) => {
   noHistory(on)
-  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: 14 } }, requestId: 'margin' })
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: 16 } }, requestId: 'margin' })
   expect(await ui.find({ key: 'guide' })).toBeDefined()
   expect(await ui.find({ key: 'worlds' })).toBeDefined()
 })
@@ -1002,12 +1002,12 @@ test('a short pane with no blank row under Git draws no Guide button', async ($,
   expect(await ui.find({ key: 'tab:Git' })).toBeDefined()
 })
 
-// 10 body rows: Git on row 6, the edge on row 8; the Guide on row 7 would touch Git.
-test('a pane with one free row between Git and the edge draws no Guide button', async ($, on) => {
+// 12 body rows: Usage on row 8, the edge on row 10; the Guide on row 7 would touch Git.
+test('a pane with one free row between Usage and the edge draws no Guide button', async ($, on) => {
   noHistory(on)
-  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: 10 } }, requestId: 'margin' })
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: 12 } }, requestId: 'margin' })
   expect(await ui.find({ key: 'guide' })).toBeUndefined()
-  expect((await textsUnder(ui, 'rail:8')).map(t => t.text).join('')).toBe('├───')
+  expect((await textsUnder(ui, 'rail:10')).map(t => t.text).join('')).toBe('├───')
 })
 
 test('basic glyphs draw i for the Guide button', async ($, on) => {
@@ -6292,7 +6292,7 @@ test('widened names sit on the narrow icon rows', async ($, on) => {
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
   const { rows } = await wideRows(ui)
   const top = railTop(props.scroll.bodyRows - 1)
-  for (const [n, name] of ['Overview', 'History', 'Explorer', 'Git'].entries()) expect(rows[1 + top + 2 * n]).toContain(name)
+  for (const [n, name] of ['Overview', 'History', 'Explorer', 'Git', 'Usage'].entries()) expect(rows[1 + top + 2 * n]).toContain(name)
 })
 
 test('a widened row is padded to the rail width, so it presses and lights across', async ($, on) => {
