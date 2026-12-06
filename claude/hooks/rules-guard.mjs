@@ -34,8 +34,8 @@ const FLAG = {
   intentReport: `skipped the side panel report (\`mcp__margin__intent\`)`,
 };
 const INTENT_TOOL = "mcp__margin__intent";
-// Task notifications and peer-session messages arrive as prompts; their words are not the user's.
-const MACHINE_PROMPT = /^(?:<task-notification>|Another Claude session sent a message:|\[Cross-session)/;
+// Task notifications, subagent hand-backs and peer-session messages arrive as prompts; their words are not the user's.
+const MACHINE_PROMPT = /^(?:<task-notification>|<agent-message[ >]|Another Claude session sent a message:|\[Cross-session)/;
 
 // Config: built-in defaults ← ~/.claude/claudzilla.json ← <repo>/.claude/claudzilla.json ← <repo>/.claude/claudzilla.local.json
 const GATE = ["deny", "remind", "off"];
@@ -451,7 +451,7 @@ function onPrompt(d) {
     lines.push(`Side panel: call \`${INTENT_TOOL}\` with ${isOn("bursar") ? "wants, take, estimate {usd, min} for the whole turn and steps" : "wants, take and steps"} as this reply's first block, even if you call no other tool.`);
   }
   // A background agent's result carries the last request on: the panel keeps its report and follows pings.
-  else if (s.panel && p.startsWith("<task-notification>"))
+  else if (s.panel && (p.startsWith("<task-notification>") || /^<agent-message[ >]/.test(p)))
     lines.push(`Side panel: before this reply's next tool call, ping \`${INTENT_TOOL}\` {"now": n}, n the 1-based step you are working on; full report only if the reading or steps changed.`);
   const typed = p.match(/^\/([\w:-]+)/);
   if (typed) s.skills.push(typed[1]);

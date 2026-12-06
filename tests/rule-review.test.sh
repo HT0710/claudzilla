@@ -140,6 +140,9 @@ reset_proj; session a "[[\"user\",\"go\"],[\"user\",\"<task-notification>\\nbuil
 check_eq "machine prompt: no turn" 1 "$(top turns)"
 check_eq "machine prompt: trigger n/a" 0 "$(rule debugTrigger applies)"
 check_eq "machine prompt: false fire" 1 "$(rule debugTrigger falseFires)"
+reset_proj; session a "[[\"user\",\"go\"],[\"user\",\"<agent-message from=\\\"x\\\">\\nbuild broken</agent-message>\"],[\"ctx\",\"UserPromptSubmit\",$J_DEBUG]]"; scan
+check_eq "agent hand-back: no turn" 1 "$(top turns)"
+check_eq "agent hand-back: trigger n/a" 0 "$(rule debugTrigger applies)"
 reset_proj; session a '[["user","Another Claude session sent a message:\nbug",{meta:true}],["user","go"]]'; scan
 check_eq "meta prompt: no turn" 1 "$(top turns)"
 reset_proj; session a '[["user","go"],["queued","prompt","login is broken"],["skill","superpowers:systematic-debugging"]]'; scan

@@ -98,8 +98,10 @@ check_eq "prompt: typed skill recorded" '"superpowers:verification-before-comple
 check "prompt: typed skill skips triggers" [ -z "$out" ]
 for p in $'<task-notification>\n<status>failed</status> build broken' \
   $'Another Claude session sent a message:\n<cross-session-message from="x">login is broken</cross-session-message>' \
-  '[Cross-session idle notice] peer hit an error'; do
-  new_session; check "prompt: machine-sent skips triggers (${p:0:12})" silent hook UserPromptSubmit "prompt=$p"
+  '[Cross-session idle notice] peer hit an error' \
+  $'<agent-message from="kestrel">login is broken</agent-message>' \
+  $'<agent-message from="kestrel" kind="result">\nthe build is broken: bug in parser</agent-message>'; do
+  new_session; check "prompt: machine-sent skips triggers (${p:0:30})" silent hook UserPromptSubmit "prompt=$p"
 done
 
 # --- compact nudge ---
@@ -742,6 +744,9 @@ check "prompt: panel reminder kept once seen" has "$(hook UserPromptSubmit promp
 out=$(hook UserPromptSubmit 'prompt=<task-notification>x</task-notification>' "transcript_path=$IX")
 check "prompt: task notification, panel ping reminder" has "$out" 'n the 1-based step you are working on'
 check "prompt: task notification, no full report reminder" [ "${out#*wants, take and steps}" = "$out" ]
+out=$(hook UserPromptSubmit 'prompt=<agent-message from="x">done</agent-message>' "transcript_path=$IX")
+check "prompt: agent hand-back, panel ping reminder" has "$out" 'n the 1-based step you are working on'
+new_session; check "prompt: <agent-messages is a user prompt" has "$(hook UserPromptSubmit 'prompt=<agent-messages login is broken')" "systematic-debugging"
 out=$(hook UserPromptSubmit 'prompt=[Cross-session idle notice] x' "transcript_path=$IX")
 check "prompt: cross-session message, no panel reminder" [ "${out#*Side panel}" = "$out" ]
 SETTINGS="$CLAUDE_CONFIG_DIR/settings.json"
