@@ -3,7 +3,7 @@ import type { TestBody } from 'claude-code/testing'
 import { read } from 'claude-code'
 import { PAD, USAGE, applyPalette } from '../hooks/kit'
 import { mergePalette } from '../hooks/palette'
-import { barColour, draw, pickUsage, readUsage, usage, usageMenuPinned, usageTop, usageUnpin } from '../hooks/tab-usage'
+import { barColour, draw, pickUsage, readUsage, usage, usageTop } from '../hooks/tab-usage'
 import type { UsageState } from '../hooks/tab-usage'
 
 test('applyPalette fills the USAGE holder from the user palette', () => {
@@ -583,7 +583,7 @@ test('the span chip hover menu lists four items, the current one marked', async 
   expect((await texts(ui)).map(t => t.text).join('')).toContain('  session  today  ● week     month')
 })
 
-test('a click on the span chip pins the menu; an item picks, unpins and closes it', async ($, on) => {
+test('a click on the span chip pins nothing: the menu shows on hover alone, and an item picks', async ($, on) => {
   // Not `quiet`: the pick's own read lands, and at clock 0 its `at` would read as no read yet.
   on('clock.now', () => ({ value: 2 }))
   on('env.get', () => ({ value: '/home/me' }))
@@ -596,14 +596,13 @@ test('a click on the span chip pins the menu; an item picks, unpins and closes i
   const ui = await mountUsage($)
   await ui.press({ key: 'usage:span' })
   await ui.redraw()
-  expect((await card(ui, 'usage:span-card')).props.display).toBe('flex')
+  expect((await card(ui, 'usage:span-card')).props.display).toBe('none')
   await ui.press({ key: 'usage:span:today' })
   await ui.redraw()
   expect(held.at(-1)!.span).toBe('today')
-  expect((await card(ui, 'usage:span-card')).props.display).toBe('none')
 })
 
-test('a pinned menu makes the pane take Escape; an item gives it back', async ($, on) => {
+test('a chip click never asks the pane for Escape', async ($, on) => {
   on('env.get', () => ({ value: '/home/me' }))
   on('session.id', () => ({ value: 'chat-1' }))
   on('fs.read', () => ({ value: '' }))
@@ -617,43 +616,7 @@ test('a pinned menu makes the pane take Escape; an item gives it back', async ($
   await ui.press({ key: 'usage:span' })
   await ui.redraw()
   await clock.advance(0)
-  expect(opens.at(-1)).toBe(true)
-  await ui.press({ key: 'usage:span:today' })
-  await ui.redraw()
-  await clock.advance(0)
-  expect(opens.at(-1)).toBeUndefined()
-})
-
-// The test engine cannot send a person close, so register's ui.close branch is not reached: the function it awaits is driven
-// through a draw of this module's own copy, with a stub store and stub elements.
-test('usageUnpin clears the pin, redraws the card closed, and answers false when nothing is pinned', async () => {
-  const held = new Map<string, unknown>([['usage', withSplit('session', 1)]])
-  let writes = 0
-  const $ = {
-    state: {
-      get: async (a: { key: string }) => ({ value: held.get(a.key), version: 1 }),
-      set: async (a: { key: string }, value: unknown) => (held.set(a.key, value), writes++, { isSet: true, version: 2 }),
-    },
-  } as any
-  const el = { Box: 'Box', Button: 'Button', Text: 'Text' } as any
-  const drawn = async () => (await draw($, { props: { ...props, bodyColumns: 67 }, signal: new AbortController().signal, el, pick: async () => {}, setModal: async () => {} } as any)).body
-  const find = (n: any, key: string): any => {
-    if (!n || typeof n !== 'object') return undefined
-    if (n.key === key || n.props?.key === key) return n
-    return [n.children].flat(Infinity).map(c => find(c, key)).find(Boolean)
-  }
-  expect(await usageUnpin($)).toBe(false)
-  await find(await drawn(), 'usage:span').onPress()
-  expect(usageMenuPinned()).toBe(true)
-  expect(find(await drawn(), 'usage:span-card').props.display).toBe('flex')
-  // The redraw is a store write, as the Explorer's unpin: a pane only redraws on one.
-  const before = writes
-  expect(await usageUnpin($)).toBe(true)
-  expect(writes).toBe(before + 1)
-  expect(usageMenuPinned()).toBe(false)
-  expect(find(await drawn(), 'usage:span-card').props.display).toBe('none')
-  expect(await usageUnpin($)).toBe(false)
-  expect(writes).toBe(before + 1)
+  expect(opens).not.toContain(true)
 })
 
 // A process.run result with `stdout`.
