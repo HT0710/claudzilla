@@ -300,13 +300,14 @@ test('before the first reply the title reads 0k / 200k and one faint row waits',
   expect(t.filter(x => /^[■□▪] $/.test(x.text))).toHaveLength(0)
 })
 
-test('until the first read lands, the pane draws only the CONTEXT and SPENT titles', async ($, on) => {
+test('until the first read lands, the pane draws the skeleton, no figures', async ($, on) => {
   quiet(on)
   seedUsage(on, { at: 0, span: 'session', split: 'model', failed: false })
   const all = (await texts(await mountUsage($))).map(t => t.text).join('')
   expect(all).toContain('CONTEXT')
   expect(all).toContain('SPENT')
-  expect(all).not.toContain('used of')
+  expect(all).toContain('adding up agents, cache, compaction…')
+  expect(all).not.toContain('≈ $')
   expect(all).not.toContain('nothing yet')
 })
 
@@ -501,8 +502,9 @@ test('Breakdown sits on the row under a dashed rule, in label colour and not bol
   seedUsage(on, withSplit('session', 1))
   const ui = await mountUsage($)
   const all = await ui.findAll({ type: 'Text' })
-  const label = all.find(x => x.text === 'Breakdown')!
-  const spentHead = all.find(x => x.text === 'SPENT')!
+  // The coloured Text, not the row's wrapper of the same text.
+  const label = all.find(x => x.text === 'Breakdown' && x.props.color)!
+  const spentHead = all.find(x => x.text === 'SPENT' && x.props.color)!
   expect(label.props.color).toBe(spentHead.props.color)
   expect(label.props.bold).toBeFalsy()
   const t = await texts(ui)
@@ -617,6 +619,42 @@ test('a chip click never asks the pane for Escape', async ($, on) => {
   await ui.redraw()
   await clock.advance(0)
   expect(opens).not.toContain(true)
+})
+
+const drawState = async (state: UsageState) => {
+  const $ = { state: { get: async () => ({ value: state, version: 1 }), set: async () => ({ isSet: true, version: 2 }) } } as any
+  const el = { Box: 'Box', Button: 'Button', Text: 'Text' } as any
+  return draw($, { props: { ...props, bodyColumns: 67 }, signal: new AbortController().signal, el, pick: async () => {}, setModal: async () => {} } as any)
+}
+
+test('the CONTEXT and SPENT labels each open a card on hover', async () => {
+  const body = JSON.stringify((await drawState(withSplit('session', 1))).body)
+  for (const [label, text] of [['CONTEXT', 'What fills the context window now'], ['SPENT', 'What the picked span cost at API list']]) {
+    expect(body).toContain(`"hover":{"scope":"card:u:label:${label}"}`)
+    expect(body).toContain(`"hover":{"scope":"card:u:label:${label}","display":"flex"}`)
+    expect(body).toContain(text)
+  }
+})
+
+test('before the first read the fixed rows draw, with faint blocks for figures and phrases where the row count is unknown', async () => {
+  const d = await drawState({ at: 0, span: 'session', split: 'model', failed: false })
+  const body = JSON.stringify(d.body)
+  for (const text of ['░░ mcp  ░░ agents  ░░ mem  ░░ skills', 'system tools', 'autocompact buffer', ' ░░░░░  ░░░', 'chat     ', 'adding up agents, cache, compaction…', 'Breakdown', 'splitting the bill…']) expect(body).toContain(text)
+  // CONTEXT keeps its 13 rows, so the rules sit where a read draws them: SPENT on row 14, its 2 skeleton rows put the dashed rule on 21.
+  expect(d.rules).toEqual([13, 21])
+})
+
+test('a span with no read yet draws the SPENT skeleton under real CONTEXT figures', async () => {
+  const body = JSON.stringify((await drawState({ ...withSplit('session', 1), span: 'week' })).body)
+  expect(body).toContain('adding up agents, cache, compaction…')
+  expect(body).not.toContain('░░ mcp')
+  expect(body).not.toContain('$2.75')
+})
+
+test('a failed read with nothing cached shows the cost log note, not the SPENT skeleton', async () => {
+  const body = JSON.stringify((await drawState({ ...withSplit('session', 1), span: 'week', failed: true })).body)
+  expect(body).toContain('Could not read the cost log.')
+  expect(body).not.toContain('adding up agents')
 })
 
 // A process.run result with `stdout`.
