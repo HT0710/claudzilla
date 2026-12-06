@@ -264,7 +264,7 @@ When your ask needs more, the new session searches the old transcript by line nu
 
 Herald offers it when the cache went cold past the threshold: it puts `/claudzilla handoff` in an empty prompt box when the cache goes cold, and shows a line under the prompt on the first key you type after that, also in a session you reopened with `claude --resume`. Empty the prompt box while that line shows and `/claudzilla handoff` comes back as a dim suggestion: press Tab to take it.
 
-If you installed the ballot plugin, a reply that ends with the Compact line and no **Next:** offers its command as the dim suggestion. With the Baton experiment on, the reply can instead offer the same job in a fresh session after `/claudzilla handoff`. When that row is recommended or picked, or the reply has no Decision, it ends with a **Next:** line holding the command, which ballot suggests the same way. Either way it carries no Compact line (see *Experimental features*).
+If you installed the ballot plugin, a reply that ends with the Compact line and no **Next:** offers its command as the dim suggestion. With the Baton experiment on, the reply can instead offer the same job in a fresh session after `/claudzilla handoff`. When that row is recommended or picked, or the reply has no Decision, it ends with a **Next:** line holding the command, which ballot suggests the same way. Either way it carries no Compact line (see *Experimental features*). With Baton on, the Compact line no longer offers `/claudzilla handoff`, so every handoff Claude offers in a reply comes with an ask for the new session.
 
 To change the threshold, or set it to `0` to turn it off, see *Customize claudzilla* (`/claudzilla customize`).
 
