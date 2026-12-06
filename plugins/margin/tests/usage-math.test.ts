@@ -44,11 +44,10 @@ test('a day key reads as weekday, month/day with no zero pad', () => {
 })
 
 test('the split menu lists what the span has', () => {
-  expect(splitMenu('session', 1)).toEqual(['model'])
-  expect(splitMenu('session', 2)).toEqual(['model', 'agent'])
-  expect(splitMenu('today', 0)).toEqual(['model', 'session'])
-  expect(splitMenu('week', 3)).toEqual(['model', 'agent', 'session', 'day'])
-  expect(splitMenu('month', 0)).toEqual(['model', 'session', 'day'])
+  expect(splitMenu('session')).toEqual(['model', 'agent'])
+  expect(splitMenu('today')).toEqual(['model', 'agent', 'session'])
+  expect(splitMenu('week')).toEqual(['model', 'agent', 'session', 'day'])
+  expect(splitMenu('month')).toEqual(['model', 'agent', 'session', 'day'])
 })
 test('more than 3 rows fold past the top 2 into +N more', () => {
   const rows = [{ label: 'a', usd: 5 }, { label: 'b', usd: 4 }, { label: 'c', usd: 3 }, { label: 'd', usd: 2 }]

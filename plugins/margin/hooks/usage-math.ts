@@ -71,8 +71,8 @@ export function dayShort(key: string): string {
 }
 
 // Session is the span itself, so it lists no session split; a day split needs a span of days.
-export function splitMenu(span: Span, agentsRan: number): Split[] {
-  return ['model', ...(agentsRan >= 2 ? ['agent' as const] : []), ...(span !== 'session' ? ['session' as const] : []), ...(span === 'week' || span === 'month' ? ['day' as const] : [])]
+export function splitMenu(span: Span): Split[] {
+  return ['model', 'agent', ...(span !== 'session' ? ['session' as const] : []), ...(span === 'week' || span === 'month' ? ['day' as const] : [])]
 }
 
 export function foldRows<T extends { label: string; usd: number }>(rows: T[], keep: number): (T | { label: string; usd: number; note: '' })[] {
