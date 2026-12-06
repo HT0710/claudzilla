@@ -3378,6 +3378,23 @@ test('with Bursar on, waiting holds the meter row with sizing the job…, the re
   await ui.drawn()
   expect(await ui.find({ type: 'Text', text: 'time ' })).toBeUndefined()
 })
+test('Bursar off at session start but on by the next prompt holds the meter row with sizing the job…', async ($, on) => {
+  let config = '{}'
+  on('clock.now', () => ({ value: 0 }))
+  on('env.get', () => ({ value: '/home/me' }))
+  on('session.id', () => ({ value: 'chat-1' }))
+  on('fs.read', (_, e) => ({ value: e.path === '/home/me/claudzilla.json' ? config : '' }))
+  on('store.keys', () => ({ value: [] }))
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('prompt.submit', (_, e) => ({ text: e.text }) as any)
+  await paletteStart($)
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
+  config = JSON.stringify({ experimental: { bursar: true } })
+  await $.prompt.submit({ text: 'hi', wait: false, origin: { kind: 'composer' } })
+  await ui.drawn()
+  expect(await colorOf(ui, 'sizing the job…')).toBe('#4f5c68')
+})
 
 test('USED holds no placeholder on a first prompt or after a turn that used nothing', async ($, on) => {
   on('prompt.submit', (_, e) => ({ text: e.text }) as any)
