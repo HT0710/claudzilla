@@ -166,6 +166,7 @@ check "compact: 0 turns it off" silent cn "$TX"
 rm -rf .claude
 : > "$TX"; usage "$TX" 60000 100000; out=$(cn "$TX")
 check_eq "baton: off by default, no row text" 0 "$(grep -c 'same job, fresh session after /claudzilla handoff' <<<"$out")"
+check "baton: off, Compact lists handoff" has "$out" '- `/claudzilla handoff`: the same work continues'
 printf '{"experimental":{"baton":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 out=$(cn "$TX")
 check "baton: row label" has "$out" 'same job, fresh session after /claudzilla handoff'
@@ -182,6 +183,11 @@ check "baton: ask no backticks" has "$out" 'no backticks'
 check "baton: ask never paths" has "$out" 'never branch, HEAD, worktree, paths'
 check "baton: never both" has "$out" 'never both'
 check "baton: Compact line kept" has "$out" '**Compact — optional:**'
+check_eq "baton: Compact list drops handoff" 0 "$(grep -cF -- '- `/claudzilla handoff`: the same work continues' <<<"$out")"
+check "baton: handoff only as the Next" has "$out" "never as the Compact line's command"
+check "baton: not right after an offer" has "$out" 'never on the reply right after a Baton offer or a Compact line'
+check "baton: weak basis" has "$out" 'An uncommitted diff, a memory file or a draft only in this chat is no basis'
+check "baton: no row on chat-only facts" has "$out" 'When the next step needs anything only this chat holds'
 : > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"done\\n**Next:** run `/claudzilla handoff go`"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
 check "baton: marker, handoff Next" silent cn "$TX"
 : > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"done\\n**Next:** paste the brief, then run `/claudzilla handoff go`"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
