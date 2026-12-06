@@ -290,14 +290,22 @@ test('each grid row keeps its width: the glyph Text sits in a Box with flexShrin
   expect(grids.map(g => g?.props?.flexShrink)).toEqual(Array(10).fill(0))
 })
 
-test('before the first reply the title reads 0k / 200k and one faint row waits', async ($, on) => {
+test('before the first reply CONTEXT draws the breakdown grid and counts, as after one', async ($, on) => {
   quiet(on)
   seedUsage(on, state(breakdown(), 0))
   const t = await texts(await mountUsage($))
   const all = t.map(x => x.text).join('')
-  expect(all).toContain('0k / 200k')
-  expect(t.find(x => x.text === 'waiting for the first reply')).toBeDefined()
-  expect(t.filter(x => /^[■□▪] $/.test(x.text))).toHaveLength(0)
+  expect(all).toContain('86 mcp  5 agents  11 mem')
+  expect(t.filter(x => /^[■□▪] $/.test(x.text))).toHaveLength(108)
+  expect(all).not.toContain('waiting for the first reply')
+})
+
+test('a breakdown with no tokens draws the skeleton grid, not an empty one', async ($, on) => {
+  quiet(on)
+  seedUsage(on, state(breakdown({ categories: [] }), 0))
+  const t = await texts(await mountUsage($))
+  expect(t.filter(x => /^[■□▪] $/.test(x.text))).toHaveLength(108)
+  expect(t.map(x => x.text).join('')).toContain('░░ mcp')
 })
 
 test('until the first read lands, the pane draws the skeleton, no figures', async ($, on) => {
@@ -365,6 +373,8 @@ test('SPENT rows sort by dollars with dollars, percent, notes and the total', as
   expect(all).toContain('≈ $7.42')
   expect(all).toContain('12 turns')
   expect(all).toContain('for session ▾')
+  // A priced span with no split rows is not empty.
+  expect(all).not.toContain('nothing yet')
   const bars = t.filter(x => /^━+$/.test(x.text))
   expect(bars).toHaveLength(3)
   // The rule ends at the dollar column: name 15 + longest bar + dollar field 7 ("$7.42" + 2).
@@ -459,7 +469,7 @@ test('unpriced responses sit faint on the total row, 2 cells after total; a pane
   expect(narrow.find(x => x.text === '645 unpriced')).toBeDefined()
 })
 
-test('a span with a 0 total shows nothing yet and no rows', async ($, on) => {
+test('a span with a 0 total draws no bars, and nothing yet under Breakdown', async ($, on) => {
   quiet(on)
   seedUsage(on, { ...spent({ span: 'week', causes: [{ cause: 'chat', usd: 0 }], total: { usd: 0, requests: 0, note: '0 sessions' } }), span: 'week' })
   const t = await texts(await mountUsage($))
@@ -467,12 +477,19 @@ test('a span with a 0 total shows nothing yet and no rows', async ($, on) => {
   expect(t.filter(x => /^━+$/.test(x.text))).toHaveLength(0)
 })
 
-test('before the first reply SPENT keeps its title and says nothing yet', async ($, on) => {
+// cost-trace.mjs always lists chat, so a session with no reply has one $0 cause.
+const noReply = () => spent({ causes: [{ cause: 'chat', usd: 0 }], total: { usd: 0, requests: 0, note: '0 turns' } }, 0)
+
+test('before the first reply SPENT draws its $0 rows and Breakdown says nothing yet', async ($, on) => {
   quiet(on)
-  seedUsage(on, spent({ causes: [], total: { usd: 0, requests: 0, note: '0 turns' } }, 0))
-  const all = (await texts(await mountUsage($))).map(t => t.text).join('')
-  expect(all).toContain('SPENT')
-  expect(all).toContain('nothing yet')
+  seedUsage(on, noReply())
+  const t = await texts(await mountUsage($))
+  const all = t.map(x => x.text).join('')
+  expect(all).toMatch(/chat +\$0\.00/)
+  expect(all).toMatch(/≈ \$0\.00 +0 turns/)
+  expect(all).toContain('Breakdown')
+  expect(t.find(x => x.text === 'nothing yet')).toBeDefined()
+  expect(all).not.toContain('NaN')
 })
 
 const rows = (...r: [string, number][]) => r.map(([label, usd]) => ({ key: label, label, usd, note: `${label} note` }))
@@ -642,6 +659,10 @@ test('before the first read the fixed rows draw, with faint blocks for figures a
   for (const text of ['░░ mcp  ░░ agents  ░░ mem  ░░ skills', 'system tools', 'autocompact buffer', ' ░░░░░  ░░░', 'chat     ', 'adding up agents, cache, compaction…', 'Breakdown', 'splitting the bill…']) expect(body).toContain(text)
   // CONTEXT keeps its 13 rows, so the rules sit where a read draws them: SPENT on row 14, its 2 skeleton rows put the dashed rule on 21.
   expect(d.rules).toEqual([13, 21])
+})
+
+test('a new session keeps the skeleton rows: SPENT stays on row 14, the dashed rule moves up only the phrase row', async () => {
+  expect((await drawState(noReply())).rules).toEqual([13, 20])
 })
 
 test('a span with no read yet draws the SPENT skeleton under real CONTEXT figures', async () => {

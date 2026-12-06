@@ -115,8 +115,6 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const storedTop = await read($, usageTop)
   const b = s.breakdown
   const window = b?.rawMaxTokens ?? 200000
-  // sessionRequests, not context tokens: those are also absent right after a compaction.
-  const fresh = s.result?.sessionRequests === 0
   const colors = { systemTools: USAGE.systemTools, mcpTools: HUD.action, systemPrompt: SCOPE, memory: HUD.label, skills: USAGE.skills, messages: USAGE.model, free: HUD.faint, buffer: USAGE.note }
   const trace = { tab: 'Usage' }
   const rule = (
@@ -131,22 +129,22 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     </Box>
   )
   const failedNote = s.failed ? content([<Text color={HUD.faint}>Could not read the cost log.</Text>]) : undefined
-  // No breakdown yet, before the first read or until one brings it: the fixed rows draw with faint blocks for their figures.
-  const loading = !b && !fresh
+  const cats = categories(b?.categories ?? [])
+  // No breakdown yet, or one with no tokens to grid: the fixed rows draw with faint blocks for their figures.
+  const loading = !b || cats.every(c => !c.tokens)
   const zones: Zone[] = []
   // Body rows of the rules that run up to the rail, as drawn: the rail joins each with ┤.
   const rules: number[] = []
   const wide = ctx.props.bodyColumns - 2 * PAD - 4
   // Grid 23 + glyph 2 + name 8 + gap 2 + figures 12: below it the legend takes the full width and the grid goes.
   const narrow = wide < 47
-  const cats = categories(b?.categories ?? [])
   const used = cats.filter(c => c.colorKey !== 'free' && c.colorKey !== 'buffer').reduce((n, c) => n + c.tokens, 0)
   const counts: [number | undefined, string][] = [[b?.mcpTools?.length, 'mcp'], [b?.agents?.length, 'agents'], [b?.memoryFiles?.length, 'mem'], [b?.skills?.totalSkills, 'skills']]
   const summary = loading ? (
     <Text color={HUD.faint}>{narrow ? '░░░░ / ░░' : counts.map(([, word]) => `░░ ${word}`).join('  ')}</Text>
-  ) : fresh || narrow ? (
+  ) : narrow ? (
     <Text>
-      <Text color="claude">{fresh ? '0k' : fmtK(used)}</Text>
+      <Text color="claude">{fmtK(used)}</Text>
       <Text color={HUD.faint}>{` / ${windowLabel(window)}`}</Text>
     </Text>
   ) : (
@@ -303,9 +301,10 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     }
     const causes = causeRows(r.causes ?? [])
     const total = r.total?.usd ?? 0
-    if (!total) return [head, content([<Text> </Text>, <Text color={HUD.faint}>nothing yet</Text>])]
     const usd = (v: number) => `$${v.toFixed(2)}`
-    const pctOf = (v: number) => `${Math.round((v / total) * 100)}%`
+    // A $0 span keeps its rows, so a new session draws where its first reply will.
+    const share = (v: number) => (total ? (v / total) * 100 : 0)
+    const pctOf = (v: number) => `${Math.round(share(v))}%`
     const listed = (r.splits?.[splitNow] ?? []).map(x => ({ ...x, label: splitNow === 'day' && 'key' in x ? dayShort(x.key as string) : x.label }))
     const dw = Math.max(...[...causes.map(c => c.usd), ...listed.map(x => x.usd), total].map(v => usd(v).length + 2))
     const totalNote = r!.total.note
@@ -327,7 +326,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       return (
         <Text key={key}>
           {name(label)}
-          <Text color={barColour((v / total) * 100, USAGE)}>{'━'.repeat(on)}</Text>
+          <Text color={barColour(share(v), USAGE)}>{'━'.repeat(on)}</Text>
           {' '.repeat(room - on)}
           {usd(v).padStart(dw)}
           <Text color={SCOPE}>{pctOf(v).padStart(pw)}</Text>
@@ -366,22 +365,12 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     const setTop = (to: number) => update($, usageTop, () => Math.max(0, Math.min(to, end)))
     zones.push({ tab: 'Usage', kind: 'list', from: splitRow + 1, to: splitRow + 2 + Math.min(listed.length, space), offset: ctx.props.scroll.offset, wheel: by => setTop(w.top + by) })
     const listCues = cues(ctx.el, 'usage:list', wide, w, setTop, true, false)
-    const split = listed.slice(w.top, w.top + w.shown).map((x, i) => barRow('key' in x ? String(x.key) : x.label, labels[w.top + i]!, x.usd, 'key' in x ? top : 0, x.note, SCOPE))
+    // A $0 span says so where its split rows go, when a row is left for it.
+    const none = !total && space > 0 ? [<Text key="none" color={HUD.faint}>nothing yet</Text>] : []
+    const split = listed.length ? listed.slice(w.top, w.top + w.shown).map((x, i) => barRow('key' in x ? String(x.key) : x.label, labels[w.top + i]!, x.usd, 'key' in x ? top : 0, x.note, SCOPE)) : none
     // No row left for the ↓ cue: it would push the body past the pane.
     const breakdown = breakdownOf(splitRow, w.above > 0 ? listCues.up : <Text> </Text>, ...split, w.below > 0 && space > 0 && listCues.down)
     return [head, content([<Text> </Text>, ...bars, <Text color="promptBorder">{'─'.repeat(nameW + room + dw)}</Text>, sum, ...unpriced, <Text> </Text>]), breakdown]
-  }
-  if (fresh) {
-    const body = (
-      <Box flexDirection="column">
-        {titleRow('CONTEXT', 0, summary)}
-        {content([<Text color={HUD.faint}>waiting for the first reply</Text>, <Text> </Text>])}
-        {rule}
-        {spent(4)}
-        {cards}
-      </Box>
-    )
-    return { body, zones, trace, rules }
   }
   const cells = gridCounts(cats.map(c => c.tokens))
   // Loading: every cell is a faint free one.
