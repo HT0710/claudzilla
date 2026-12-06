@@ -1,7 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, SessionContextBreakdown } from 'claude-code'
-import { CARD, HUD, configDir, cues, PAD, SCOPE, USAGE, heading, line, mixHex } from './kit'
-import type { TabCtx, TabDraw, Zone } from './kit'
+import { CARD, HUD, card as kitCard, configDir, cues, fit, PAD, SCOPE, USAGE, line, mixHex } from './kit'
+import type { RowCtx, TabCtx, TabDraw, Zone } from './kit'
+import { wrapLines } from './tab-overview'
 import type { Tab } from '../types'
 import { printable } from './git-data'
 import { barCells, categories, causeRows, dayShort, fmtK, foldRows, gridCounts, pickSplit, splitMenu, windowLabel } from './usage-math'
@@ -102,6 +103,11 @@ export function barColour(share: number, ramp: { rampLow: string; rampHigh: stri
 
 const NAME: Record<Cause['cause'], string> = { agents: 'agents', chat: 'chat', cacheReread: 'cache re-read', compaction: 'compaction' }
 const GLYPH: Record<string, string> = { free: '□', buffer: '▪' }
+// Each label's hover card, as Overview's.
+const LABEL_CARD = {
+  CONTEXT: 'What fills the context window now, by category',
+  SPENT: 'What the picked span cost at API list prices, split by cause',
+}
 
 export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const { Box, Button, Text } = ctx.el
@@ -125,7 +131,8 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     </Box>
   )
   const failedNote = s.failed ? content([<Text color={HUD.faint}>Could not read the cost log.</Text>]) : undefined
-  if (!s.at || (!b && !fresh)) return { body: <Box flexDirection="column">{[heading(ctx.el, 'CONTEXT'), rule, heading(ctx.el, 'SPENT'), failedNote]}</Box>, zones: [], trace, rules: [1] }
+  // No breakdown yet, before the first read or until one brings it: the fixed rows draw with faint blocks for their figures.
+  const loading = !b && !fresh
   const zones: Zone[] = []
   // Body rows of the rules that run up to the rail, as drawn: the rail joins each with ┤.
   const rules: number[] = []
@@ -135,7 +142,9 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const cats = categories(b?.categories ?? [])
   const used = cats.filter(c => c.colorKey !== 'free' && c.colorKey !== 'buffer').reduce((n, c) => n + c.tokens, 0)
   const counts: [number | undefined, string][] = [[b?.mcpTools?.length, 'mcp'], [b?.agents?.length, 'agents'], [b?.memoryFiles?.length, 'mem'], [b?.skills?.totalSkills, 'skills']]
-  const summary = fresh || narrow ? (
+  const summary = loading ? (
+    <Text color={HUD.faint}>{narrow ? '░░░░ / ░░' : counts.map(([, word]) => `░░ ${word}`).join('  ')}</Text>
+  ) : fresh || narrow ? (
     <Text>
       <Text color="claude">{fresh ? '0k' : fmtK(used)}</Text>
       <Text color={HUD.faint}>{` / ${windowLabel(window)}`}</Text>
@@ -166,6 +175,19 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const lit = (which: 'span' | 'split') => ({ scope: `usage:${which}`, color: 'claude' })
   // Drawn as the root's last children: the engine paints later siblings over earlier ones.
   const cards: JSX.Element[] = []
+  // Hovered, a label's card opens under it, over the rows below.
+  const rc: RowCtx = { el: ctx.el, hover: { acts: {}, spans: {}, lines: {} }, dimmed: false, pointer: { left: null, at: null }, gone: undefined, cards, columns: ctx.props.bodyColumns, cardWidth: Math.floor(ctx.props.bodyColumns * 0.75), up: (at, n) => at + 4 + n > ctx.props.scroll.bodyRows }
+  const titleRow = (label: keyof typeof LABEL_CARD, at: number, right?: JSX.Element) => {
+    kitCard(rc, `card:u:label:${label}`, at, 'left', ...wrapLines(LABEL_CARD[label], rc.cardWidth - 4).map(l => <Text>{l}</Text>))
+    return (
+      <Box justifyContent="space-between" gap={2}>
+        <Box key={`u:label:${label}`} width={label.length} height={1} hover={{ scope: `card:u:label:${label}` }}>
+          <Text bold color={HUD.label}>{label}</Text>
+        </Box>
+        {right ? <Box flexShrink={0}>{right}</Box> : null}
+      </Box>
+    )
+  }
   const menuOf = (which: 'span' | 'split', top: number, items: string[], now: string, pick: (name: string) => Promise<void>) => (
     <Box
       key={`usage:${which}-card`}
@@ -219,15 +241,66 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const splitMenuCard = (row: number) => splits.length > 1 ? menuOf('split', row + 1, splits, splitNow, name => pickUsage($, { split: name as Split })) : undefined
   // `row`: the body row of the SPENT heading, where the span chip sits.
   const spent = (row: number) => {
+    const title = titleRow('SPENT', row, chip)
     cards.push(spanMenu(row))
     // The section rule sits right above the SPENT row.
     rules.push(row - 1)
     const head = (
       <Box key="spent-head" flexDirection="column">
-        {heading(ctx.el, 'SPENT', chip)}
+        {title}
       </Box>
     )
-    if (!r) return failedNote ? [head, failedNote] : [head]
+    // `splitRow`: the body row of the Breakdown title, under the dashed rule.
+    const breakdownOf = (splitRow: number, ...rows: (JSX.Element | false)[]) => {
+      rules.push(splitRow - 1)
+      const splitCard = splitMenuCard(splitRow)
+      if (splitCard) cards.push(splitCard)
+      return (
+        <Box key="breakdown" flexDirection="column" paddingLeft={2}>
+          {/* Past the pane's padding to the rail, which joins it. */}
+          <Box marginRight={-PAD}>
+            <Text color="promptBorder">{'╌'.repeat(wide + 2 + PAD)}</Text>
+          </Box>
+          <Box flexDirection="column">
+            {line(ctx.el, <Text color={HUD.label}>Breakdown</Text>, splitChip)}
+          </Box>
+          {rows}
+        </Box>
+      )
+    }
+    if (!r && failedNote) return [head, failedNote]
+    if (!r) {
+      // Before the span's first read. `chat` and the total always have a row; the other causes show only above $0,
+      // so one phrase holds their place.
+      const nameW = 9
+      const dw = 7
+      const pw = 5
+      // 10 cells stay free for the notes, as a read's rows leave them.
+      const room = Math.max(3, wide - nameW - dw - pw - (narrow ? 0 : 10))
+      const blocks = (n: number, w = n) => <Text color={HUD.faint}>{'░'.repeat(n).padStart(w)}</Text>
+      return [
+        head,
+        content([
+          <Text> </Text>,
+          <Text key="chat">
+            {'chat'.padEnd(nameW)}
+            {blocks(room)}
+            {blocks(5, dw)}
+            {blocks(3, pw)}
+          </Text>,
+          <Text key="more" color={HUD.faint}>{fit('adding up agents, cache, compaction…', wide)}</Text>,
+          <Text color="promptBorder">{'─'.repeat(nameW + room + dw)}</Text>,
+          <Text key="total">
+            {'total'.padEnd(nameW)}
+            {' '.repeat(room)}
+            {blocks(6, dw)}
+          </Text>,
+          <Text> </Text>,
+        ]),
+        // After the SPENT row: blank, 2 rows, rule, total, blank, then the dashed rule.
+        breakdownOf(row + 8, <Text> </Text>, <Text color={HUD.faint}>{fit('splitting the bill…', wide)}</Text>),
+      ]
+    }
     const causes = causeRows(r.causes ?? [])
     const total = r.total?.usd ?? 0
     if (!total) return [head, content([<Text> </Text>, <Text color={HUD.faint}>nothing yet</Text>])]
@@ -283,9 +356,6 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     const top = Math.max(0, ...listed.filter(x => 'key' in x).map(x => x.usd))
     // After the SPENT row, the bars block (blank, bars, rule, total, unpriced, blank), the dashed rule, then the Breakdown row.
     const splitRow = row + 1 + bars.length + 4 + unpriced.length + 1
-    rules.push(splitRow - 1)
-    const splitCard = splitMenuCard(splitRow)
-    if (splitCard) cards.push(splitCard)
     // The tab does not scroll: the list takes the rows left under the Breakdown row and its blank, and scrolls in them.
     // The blank row holds the ↑ cue once scrolled, so the cue takes no item row; the ↓ cue takes the last.
     const space = ctx.props.scroll.bodyRows - splitRow - 2
@@ -297,27 +367,14 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     zones.push({ tab: 'Usage', kind: 'list', from: splitRow + 1, to: splitRow + 2 + Math.min(listed.length, space), offset: ctx.props.scroll.offset, wheel: by => setTop(w.top + by) })
     const listCues = cues(ctx.el, 'usage:list', wide, w, setTop, true, false)
     const split = listed.slice(w.top, w.top + w.shown).map((x, i) => barRow('key' in x ? String(x.key) : x.label, labels[w.top + i]!, x.usd, 'key' in x ? top : 0, x.note, SCOPE))
-    const breakdown = (
-      <Box key="breakdown" flexDirection="column" paddingLeft={2}>
-        {/* Past the pane's padding to the rail, which joins it. */}
-        <Box marginRight={-PAD}>
-          <Text color="promptBorder">{'╌'.repeat(wide + 2 + PAD)}</Text>
-        </Box>
-        <Box flexDirection="column">
-          {line(ctx.el, <Text color={HUD.label}>Breakdown</Text>, splitChip)}
-        </Box>
-        {w.above > 0 ? listCues.up : <Text> </Text>}
-        {split}
-        {/* No row left for it: it would push the body past the pane. */}
-        {w.below > 0 && space > 0 && listCues.down}
-      </Box>
-    )
+    // No row left for the ↓ cue: it would push the body past the pane.
+    const breakdown = breakdownOf(splitRow, w.above > 0 ? listCues.up : <Text> </Text>, ...split, w.below > 0 && space > 0 && listCues.down)
     return [head, content([<Text> </Text>, ...bars, <Text color="promptBorder">{'─'.repeat(nameW + room + dw)}</Text>, sum, ...unpriced, <Text> </Text>]), breakdown]
   }
   if (fresh) {
     const body = (
       <Box flexDirection="column">
-        {heading(ctx.el, 'CONTEXT', summary)}
+        {titleRow('CONTEXT', 0, summary)}
         {content([<Text color={HUD.faint}>waiting for the first reply</Text>, <Text> </Text>])}
         {rule}
         {spent(4)}
@@ -327,21 +384,25 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     return { body, zones, trace, rules }
   }
   const cells = gridCounts(cats.map(c => c.tokens))
-  const flat = cats.flatMap((c, i) => Array<typeof c>(cells[i]).fill(c))
+  // Loading: every cell is a faint free one.
+  const flat = loading ? Array<(typeof cats)[number]>(100).fill(cats.find(c => c.colorKey === 'free')!) : cats.flatMap((c, i) => Array<typeof c>(cells[i]).fill(c))
   const pctText = (t: number) => `${Math.round((t * 100) / window)}%`
   // The percent field fits the widest, 2 cells after the tokens.
-  const pctW = 2 + Math.max(...[...cats.map(c => c.tokens), used].map(t => pctText(t).length))
+  const pctW = 2 + (loading ? 3 : Math.max(...[...cats.map(c => c.tokens), used].map(t => pctText(t).length)))
+  const figures = (tokens: JSX.Element) => (loading ? <Text color={HUD.faint}>{`${'░░░░░'.padStart(6)}${'░░░'.padStart(pctW)}`}</Text> : tokens)
   const pct = (t: number) => pctText(t).padStart(pctW)
   const glyph = (k: keyof typeof colors) => <Text color={colors[k]}>{`${GLYPH[k] ?? '■'} `}</Text>
   const legend = cats.map(c => {
     const faint = c.colorKey === 'free' || c.colorKey === 'buffer'
     return line(
       ctx.el,
-      [glyph(c.colorKey), <Text color={faint ? HUD.faint : undefined}>{c.name}</Text>],
-      <Text>
-        {fmtK(c.tokens).padStart(6)}
-        <Text color={SCOPE}>{pct(c.tokens)}</Text>
-      </Text>,
+      [glyph(c.colorKey), <Text color={faint || loading ? HUD.faint : undefined}>{c.name}</Text>],
+      figures(
+        <Text>
+          {fmtK(c.tokens).padStart(6)}
+          <Text color={SCOPE}>{pct(c.tokens)}</Text>
+        </Text>,
+      ),
     )
   })
   // 23: the grid and its gap.
@@ -350,11 +411,13 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     <Text color="promptBorder">{'─'.repeat(Math.max(0, wide - (narrow ? 0 : 23)))}</Text>,
     line(
       ctx.el,
-      [<Text color={SCOPE}>used of </Text>, <Text>{windowLabel(window)}</Text>],
-      <Text>
-        <Text color="claude">{fmtK(used).padStart(6)}</Text>
-        <Text color={SCOPE}>{pct(used)}</Text>
-      </Text>,
+      [<Text color={SCOPE}>used of </Text>, loading ? <Text color={HUD.faint}>░░</Text> : <Text>{windowLabel(window)}</Text>],
+      figures(
+        <Text>
+          <Text color="claude">{fmtK(used).padStart(6)}</Text>
+          <Text color={SCOPE}>{pct(used)}</Text>
+        </Text>,
+      ),
     ),
   ]
   const rows = side.map((right, r) => narrow ? <Box key={r} flexDirection="column">{right}</Box> : (
@@ -373,7 +436,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   ))
   const body = (
     <Box flexDirection="column">
-      {heading(ctx.el, 'CONTEXT', summary)}
+      {titleRow('CONTEXT', 0, summary)}
       {content([<Text> </Text>, ...rows, <Text> </Text>])}
       {rule}
       {spent(side.length + 4)}
