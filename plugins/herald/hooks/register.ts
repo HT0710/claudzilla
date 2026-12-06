@@ -419,10 +419,10 @@ async function nameOf($: EngineInterface, names: Map<string, string>, dir: strin
   return s?.name
 }
 
-// title: a picked name waiting for the next prompt, picked at prompt count `at`; rule: its row's id; held: the row waits for the session to go idle.
-type Naming = { skips: number; pending: boolean; stopped: boolean; byHand: boolean; title?: string; at?: number; rule?: string; held?: boolean }
-// hidden: rule ids whose name never applied; turns: prompts sent so far; hookRan: the classic prompt hook has run once; sent: names herald ran /rename with.
-type NameCtx = { cfg: Promise<Config>; names: Map<string, string>; given: Map<string, string>; stateOf: (id: string) => Naming; hidden: Set<string>; turns: () => number; hookRan: () => boolean; sent: Set<string> }
+// title: a picked name waiting for the next prompt, picked at prompt count `at`; rule: its row's id; held: the row waits for the session to go idle; later: it waits for a turn end with no background work.
+type Naming = { skips: number; pending: boolean; stopped: boolean; byHand: boolean; title?: string; at?: number; rule?: string; held?: boolean; later?: boolean }
+// hidden: rule ids whose name never applied; turns: prompts sent so far; hookRan: the classic prompt hook has run once; sent: names herald ran /rename with; background: the last turn end left background work running.
+type NameCtx = { cfg: Promise<Config>; names: Map<string, string>; given: Map<string, string>; stateOf: (id: string) => Naming; hidden: Set<string>; turns: () => number; hookRan: () => boolean; sent: Set<string>; background: () => boolean }
 
 // The name rides in its rule row's id, so the row draws again after /reload-plugins. An id takes letters, digits, `-` and `_` only.
 export const ruleId = (name: string) => `name-${name.replace(/[^a-z0-9-]/gi, ch => `_${ch.charCodeAt(0).toString(16).padStart(4, '0')}`)}`
@@ -478,20 +478,28 @@ export const HOLD_MS = 2000
 
 // A row placed while a turn runs lands inside it, such as between an agent's report row and the answer, so a session not idle holds it and looks again every HOLD_MS.
 // A poll, not a session.state hook: Claude Code 2.1.326 has no such event, and one unknown event stops the whole module loading.
-// shortcut: held lives in module memory, so /reload-plugins while a rule is held drops the rule (the name still applies); keep it in $.store if that shows up.
-async function placeRule($: EngineInterface, st: Naming, id: string, hidden: Set<string>): Promise<void> {
+// shortcut: held and later live in module memory, so /reload-plugins while a rule waits drops the rule (the name still applies); keep it in $.store if that shows up.
+async function placeRule($: EngineInterface, st: Naming, id: string, hidden: Set<string>, background: () => boolean): Promise<void> {
   const rule = st.rule
   // A /clear since the pick: the rule belongs to the old chat.
   if (!rule || hidden.has(rule) || (await $.session.id()) !== id) {
-    st.held = false
+    st.held = st.later = false
     return
   }
+  // A background shell leaves the session idle, and its end starts another turn under the same answer; nameSession tries again at the next turn end.
+  if (background()) {
+    if (!st.later) t.event('name.place', { later: true })
+    st.held = false
+    st.later = true
+    return
+  }
+  st.later = false
   const was = st.held
   const status = (await $.session.info().catch(() => undefined))?.state?.status
   st.held = status !== undefined && status !== 'idle'
   if (st.held) {
     try {
-      $.clock.after(HOLD_MS, () => void (st.held && placeRule($, st, id, hidden).catch(err => t.error('name.place.failed', err))))
+      $.clock.after(HOLD_MS, () => void (st.held && placeRule($, st, id, hidden, background).catch(err => t.error('name.place.failed', err))))
       if (!was) t.event('name.place', { held: true })
       return
     } catch {
@@ -531,6 +539,8 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
   const { cfg, given } = c
   const id = await $.session.id()
   const st = c.stateOf(id)
+  // Once the name applied, naming stops but a rule that waits on background work still places.
+  if (st.later) await placeRule($, st, id, c.hidden, c.background)
   if (st.pending || st.stopped || st.byHand) return
   st.pending = true
   try {
@@ -619,7 +629,7 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
     c.hidden.delete(st.rule)
     // shortcut: an id past 64 characters (a name of many non-ASCII letters) is refused, so no rule shows; keep such names in module memory if they show up.
     await $.store.set(waitKey(id), full).catch(() => undefined)
-    await placeRule($, st, id, c.hidden)
+    await placeRule($, st, id, c.hidden, c.background)
   } finally {
     st.pending = false
   }
@@ -640,6 +650,8 @@ export const register: Register = on => {
   const sent = new Set<string>()
   // cc-plugin-sec-default skips a user plugin's classic.UserPromptSubmit on some sign-ins, so the hook may never run.
   let hookRan = false
+  // From the Stop hook, which runs before turn.complete; a skipped Stop hook leaves it false, so the rule places as before.
+  let background = false
   let colors = DEFAULTS.shared
   const stateOf = (id: string): Naming => {
     let st = naming.get(id)
@@ -677,10 +689,15 @@ export const register: Register = on => {
         .catch(() => [])
         .then(agents => {
           if (agents.some(a => !a.spawnedBy && !a.parentId && ['pending', 'running', 'waiting'].includes(a.status))) return
-          if (interactive) void nameSession($, { cfg, names, given, stateOf, hidden, turns: () => live.turns, hookRan: () => hookRan, sent }).catch(err => t.error('name.failed', err))
+          if (interactive) void nameSession($, { cfg, names, given, stateOf, hidden, turns: () => live.turns, hookRan: () => hookRan, sent, background: () => background }).catch(err => t.error('name.failed', err))
           return announce($, ctx(), 'done', '')
         })
         .catch(wrote)
+    return next(e)
+  })
+
+  on('classic.Stop', ($, e, next) => {
+    background = !!e.background_tasks?.length
     return next(e)
   })
 
@@ -692,7 +709,7 @@ export const register: Register = on => {
     st.byHand = true
     // A name still waiting is dropped, and its rule with it; an applied name's rule stays as the record, unless it was never placed.
     if (st.title && st.rule) hide($, hidden, st.rule)
-    st.held = false
+    st.held = st.later = false
     st.title = undefined
     void $.store.delete(waitKey(id)).catch(() => undefined)
     // The person may /rename to herald's own name to keep it.
