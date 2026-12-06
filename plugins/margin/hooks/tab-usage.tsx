@@ -92,19 +92,6 @@ async function readSpan($: EngineInterface, span: Span): Promise<void> {
   await update($, usage, next)
 }
 
-// Module state, as the Explorer's: the engine's hover keeps none, so a click on a chip pins its menu here.
-let pinned: 'span' | 'split' | undefined
-
-export const usageMenuPinned = (): boolean => !!pinned
-
-// Unpins the menu and redraws it closed; false when none was pinned.
-export async function usageUnpin($: EngineInterface): Promise<boolean> {
-  if (!pinned) return false
-  pinned = undefined
-  await pickUsage($, {})
-  return true
-}
-
 const SPANS: Span[] = ['session', 'today', 'week', 'month']
 
 // The status line's ramp, started higher so small shares stay visible.
@@ -169,13 +156,9 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const agentsRan = r?.agentsRan ?? 0
   const splits = splitMenu(s.span, agentsRan)
   const splitNow = pickSplit(s.split, splits)
-  const toggle = (which: 'span' | 'split') => {
-    pinned = pinned === which ? undefined : which
-    return pickUsage($, {})
-  }
-  // The hover scope shows the card; a click pins it.
+  // The hover scope shows the menu. A Button, so the pointer inverts the chip; a click does nothing more.
   const chipOf = (which: 'span' | 'split', parts: JSX.Element) => (
-    <Button key={`usage:${which}`} plain hover={{ scope: `usage:${which}` }} onPress={() => toggle(which)}>
+    <Button key={`usage:${which}`} plain hover={{ scope: `usage:${which}` }} onPress={() => undefined}>
       {parts}
     </Button>
   )
@@ -189,19 +172,12 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       position="absolute"
       top={top}
       right={-PAD}
-      display={pinned === which ? 'flex' : 'none'}
-      hover={pinned ? undefined : { scope: `usage:${which}`, display: 'flex' }}
+      display="none"
+      hover={{ scope: `usage:${which}`, display: 'flex' }}
     >
       <Box flexDirection="column" borderStyle="round" borderColor="promptBorder" backgroundColor={CARD} paddingX={1}>
         {items.map(name => (
-          <Button
-            key={`usage:${which}:${name}`}
-            plain
-            onPress={async () => {
-              pinned = undefined
-              await pick(name)
-            }}
-          >
+          <Button key={`usage:${which}:${name}`} plain onPress={() => pick(name)}>
             {/* One Text, so the pointer inverts it in one colour. */}
             <Text color={name === now ? 'claude' : undefined}>{`${name === now ? '● ' : '  '}${name.padEnd(7)}`}</Text>
           </Button>
