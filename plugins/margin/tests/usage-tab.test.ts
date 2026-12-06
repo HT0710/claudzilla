@@ -1,9 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 import { read } from 'claude-code'
-import { USAGE, applyPalette } from '../hooks/kit'
+import { PAD, USAGE, applyPalette } from '../hooks/kit'
 import { mergePalette } from '../hooks/palette'
-import { barColour, draw, pickUsage, readUsage, usage, usageMenuPinned, usageUnpin } from '../hooks/tab-usage'
+import { barColour, draw, pickUsage, readUsage, usage, usageMenuPinned, usageTop, usageUnpin } from '../hooks/tab-usage'
 import type { UsageState } from '../hooks/tab-usage'
 
 test('applyPalette fills the USAGE holder from the user palette', () => {
@@ -57,6 +57,8 @@ test("a read for a span the user left does not overwrite the new span's", async 
     new Promise(r => setTimeout(r, 10)).then(() => (held.set('usage', { at: 0, span: 'week', split: 'model', failed: false }), readUsage($))),
   ])
   expect((await read($, usage)).result!.total.usd).toBe(2)
+  // The left span's answer still fills its cache, for the next pick of it.
+  expect((await read($, usage)).cache!.session!.total.usd).toBe(1)
 })
 
 
@@ -85,8 +87,11 @@ test('the cost-log subprocess may run ten minutes', async () => {
 
 test('overlapping reads of one span start one subprocess', async () => {
   const { $, runs } = slowProcess('week')
-  await Promise.all([readUsage($), readUsage($), readUsage($)])
+  // Checked while the first subprocess is still open: the calls resolve only after the trailing read has started.
+  const all = Promise.all([readUsage($), readUsage($), readUsage($)])
+  await new Promise(r => setTimeout(r, 10))
   expect(runs).toHaveLength(1)
+  await all
   // The dropped calls leave exactly one trailing read, started after the first resolved.
   await new Promise(r => setTimeout(r, 100))
   expect(runs).toHaveLength(2)
@@ -116,6 +121,65 @@ test('readUsage stores the breakdown nested under the session usage context', as
   const body = (await draw($, { props: { ...props, bodyColumns: 67 }, signal: new AbortController().signal, el, pick: async () => {}, setModal: async () => {} } as any)).body
   expect(JSON.stringify(body)).toContain('   89k')
   expect(held.size).toBe(1)
+})
+
+test('a read keeps at most 100 rows a split, the rest folded into one', async () => {
+  const { $ } = slowProcess('session')
+  const agent = Array.from({ length: 250 }, (_, i) => ({ key: `a${i}`, label: `a${i}`, usd: 250 - i, note: '' }))
+  $.process.run = async () => ({ exitCode: 0, stdout: JSON.stringify({ span: 'session', causes: [], total: { usd: 1, requests: 1, note: '' }, unpriced: 0, sessionRequests: 1, agentsRan: 250, splits: { model: [], agent, session: [], day: [] } }), stderr: '' })
+  await readUsage($)
+  const kept = (await read($, usage)).result!.splits.agent
+  expect(kept).toHaveLength(101)
+  expect(kept.at(-1)).toEqual({ label: '+150 more', usd: 150 * 151 / 2, note: '' })
+})
+
+const spanJson = (span: string) => JSON.stringify({ span, causes: [], total: { usd: 1, requests: 1, note: '' }, unpriced: 0, sessionRequests: 1, agentsRan: 0, splits: { model: [], agent: [], session: [], day: [] } })
+// A Usage-tab `$` whose reads answer at once: `fail` exits 1, `onRun` sees each span as it starts.
+const spanProcess = (fail?: string, onRun?: (span: string) => void) => {
+  const { $, held, runs } = slowProcess('session')
+  held.set('tab', 'Usage')
+  $.process.run = async (argv: string[]) => {
+    const span = argv[argv.indexOf('--span') + 1]!
+    runs.push({ argv, init: undefined })
+    onRun?.(span)
+    return span === fail ? { exitCode: 1, stdout: '', stderr: '' } : { exitCode: 0, stdout: spanJson(span), stderr: '' }
+  }
+  return { $, held, spans: () => runs.map(r => r.argv[r.argv.indexOf('--span') + 1]) }
+}
+
+test('a background span that failed is not read again at the next turn end', async () => {
+  // Month fails, as a read past its timeout would.
+  const { $, spans } = spanProcess('month')
+  await readUsage($)
+  expect(spans()).toEqual(['session', 'today', 'week', 'month'])
+  await readUsage($)
+  expect(spans()).toEqual(['session', 'today', 'week', 'month', 'session'])
+})
+
+test('background spans stop once another tab shows', async () => {
+  const { $, held, spans } = spanProcess(undefined, span => span === 'today' && held.set('tab', 'Explorer'))
+  await readUsage($)
+  expect(spans()).toEqual(['session', 'today'])
+})
+
+test("a read is not stale against another span's newer result", async () => {
+  // Week's result landed at 5; the month read started at 1.
+  const { $, held } = slowProcess('month')
+  held.set('usage', { at: 5, span: 'month', split: 'model', failed: false, result: JSON.parse(spanJson('week')) })
+  $.process.run = async () => ({ exitCode: 0, stdout: spanJson('month'), stderr: '' })
+  await readUsage($)
+  expect((await read($, usage)).result!.span).toBe('month')
+})
+
+test('the rules under CONTEXT and over Breakdown reach the rail, which joins both', async () => {
+  const held = new Map<string, unknown>([['usage', withSplit('session', 2)]])
+  const $ = { state: { get: async (a: { key: string }) => ({ value: held.get(a.key), version: 1 }), set: async () => ({ isSet: true, version: 2 }) } } as any
+  const el = { Box: 'Box', Button: 'Button', Text: 'Text' } as any
+  const d = await draw($, { props: { ...props, bodyColumns: 67 }, signal: new AbortController().signal, el, pick: async () => {}, setModal: async () => {} } as any)
+  // Legend 8 + rule + used = 10 side rows, so the divider sits on row 13; 3 causes put the dashed rule on row 22.
+  expect(d.rules).toEqual([13, 22])
+  // From the content column, 2 in, past the pane's padding to the rail.
+  expect(JSON.stringify(d.body)).toContain(`"${'╌'.repeat(67 - PAD - 2)}"`)
 })
 
 test('both menu cards are the last children of the pane root, in tab-body rows under their chips', async () => {
@@ -203,9 +267,10 @@ test('the grid is 100 cells in each category colour and the legend lists tokens 
   expect(cells.filter(x => x.text === '□ ')).toHaveLength(41)
   expect(cells.filter(x => x.text === '▪ ')).toHaveLength(16)
   const all = t.map(x => x.text).join('')
-  expect(all).toContain(' 18.4k    9%')
+  // The percent field fits the widest, 45%, 2 cells after the tokens.
+  expect(all).toContain(' 18.4k   9%')
   expect(all).toContain('used of 200k')
-  expect(all).toContain('   89k   45%')
+  expect(all).toContain('   89k  45%')
 })
 
 test('each grid row keeps its width: the glyph Text sits in a Box with flexShrink 0', async ($, on) => {
@@ -294,7 +359,7 @@ test('SPENT rows sort by dollars with dollars, percent, notes and the total', as
   expect(all.indexOf('chat  ')).toBeLessThan(all.indexOf('cache re-read'))
   // A row's own text, its bar, percent and note are separate Texts, drawn in that order.
   expect(all).toMatch(/agents +\$4\.10/)
-  expect(t.map(x => x.text)).toContain('   55%')
+  expect(t.map(x => x.text)).toContain('  55%')
   expect(all).toContain('7 run')
   expect(all).toContain('≈ $7.42')
   expect(all).toContain('12 turns')
@@ -303,6 +368,63 @@ test('SPENT rows sort by dollars with dollars, percent, notes and the total', as
   expect(bars).toHaveLength(3)
   // The rule ends at the dollar column: name 15 + longest bar + dollar field 7 ("$7.42" + 2).
   expect(t.filter(x => /^─+$/.test(x.text)).at(-1)!.text).toHaveLength(15 + bars[0]!.text.length + 7)
+})
+
+// Every Text node in the drawn tree, as drawn: `hover` sits on the node, not in its props.
+const textNodes = async (ui: { drawn: () => Promise<unknown> }) => {
+  const out: any[] = []
+  const walk = (n: any) => {
+    if (!n || typeof n !== 'object') return
+    if (Array.isArray(n)) return n.forEach(walk)
+    if (n.type === 'Text') out.push(n)
+    walk([n.children, n.props?.children].flat())
+  }
+  walk(await ui.drawn())
+  return out
+}
+
+test('SPENT and Breakdown share a name field, 2 cells past the longest label', async ($, on) => {
+  quiet(on)
+  seedUsage(on, withSplit('session', 2))
+  // A row's first child string is its name field.
+  const names = (await textNodes(await mountUsage($))).map(n => [n.children].flat()[0]).filter(x => typeof x === 'string')
+  // One field for both blocks, so their bars line up.
+  expect(names).toContain('cache re-read  ')
+  expect(names).toContain('agents         ')
+  expect(names).toContain('sonnet         ')
+  expect(names).toContain('opus           ')
+})
+
+test('the percent is right-aligned in one field for both blocks, its widest 2 cells after the dollars; the total shows none', async ($, on) => {
+  quiet(on)
+  seedUsage(on, withSplit('session', 2, rows(['opus', 7.42])))
+  const t = (await texts(await mountUsage($))).map(x => x.text)
+  // The Breakdown's 100% sets the field for both blocks.
+  expect(t).toContain('   55%')
+  expect(t).toContain('    2%')
+  expect(t).toContain('  100%')
+  expect(t.join('')).toMatch(/≈ \$7\.42 +12 turns/)
+})
+
+test('a span pick draws that span\'s last read at once, before its own read lands', async ($, on) => {
+  quiet(on)
+  const s = spent()
+  seedUsage(on, { ...s, span: 'week', cache: { week: { ...s.result!, span: 'week', total: { usd: 9.99, requests: 1, note: '2 sessions' } } } })
+  expect((await texts(await mountUsage($))).map(x => x.text).join('')).toContain('≈ $9.99')
+})
+
+test('the chips and the current menu item invert in one colour', async ($, on) => {
+  quiet(on)
+  seedUsage(on, withSplit('week', 2))
+  const all = await textNodes(await mountUsage($))
+  const of = (text: string) => all.filter(n => [n.children].flat().join('') === text)
+  // The pointer inverts each Text in its own colour, so every chip piece takes claude while its group is hovered.
+  for (const text of ['for ', 'week', ' ▾', 'by ', 'model']) {
+    expect(of(text).length).toBeGreaterThan(0)
+    for (const n of of(text)) expect(n.hover?.color).toBe('claude')
+  }
+  // A menu item is one Text, its bullet included.
+  expect(of('● week   ')[0].props.color).toBe('claude')
 })
 
 test('the missed-cache note has its own colour, not the dim one', async ($, on) => {
@@ -314,10 +436,26 @@ test('the missed-cache note has its own colour, not the dim one', async ($, on) 
   expect(miss.color).not.toBe(run.color)
 })
 
-test('unpriced responses join the total note', async ($, on) => {
+test('unpriced responses sit faint on the total row, 2 cells after total; a pane too narrow gives them their own row', async ($, on) => {
   quiet(on)
-  seedUsage(on, spent({ unpriced: 2 }))
-  expect((await texts(await mountUsage($))).map(t => t.text).join('')).toContain('12 turns · 2 unpriced')
+  // The store hook is registered once and answers with this object, so later mounts see the change.
+  const seeded = withSplit('week', 1)
+  seedUsage(on, seeded)
+  const before = await mountUsage($)
+  const top = (await card(before, 'usage:split-card')).props.top
+  await before.unmount()
+  ;(seeded.result as any).unpriced = 645
+  const ui = await mountUsage($)
+  const nodes = await textNodes(ui)
+  const total = nodes.find(n => [n.children].flat()[0] === 'total  ')!
+  const tag = [total.children].flat().find((k: any) => k?.type === 'Text')
+  expect([tag.children].flat().join('')).toBe('645 unpriced')
+  expect(tag.props.color).toBe((await texts(ui)).find(x => x.text === 'free')!.color)
+  // No row added: the split card stays put.
+  expect((await card(ui, 'usage:split-card')).props.top).toBe(top)
+  await ui.unmount()
+  const narrow = await texts(await mountAt($, 36))
+  expect(narrow.find(x => x.text === '645 unpriced')).toBeDefined()
 })
 
 test('a span with a 0 total shows nothing yet and no rows', async ($, on) => {
@@ -382,13 +520,59 @@ test('breakdown labels draw without control bytes', async ($, on) => {
   expect(all).not.toContain('\x1b')
 })
 
-test('breakdown rows follow the split and fold past 3', async ($, on) => {
+test('the +N more row draws no bar and sets no scale; long names end in an ellipsis', async ($, on) => {
+  quiet(on)
+  const many = [...rows(['claudzilla-bursar-estimate', 5], ['sonnet', 2.42]), { label: '+300 more', usd: 50, note: '' }]
+  seedUsage(on, withSplit('session', 2, many as any))
+  const nodes = await textNodes(await mountUsage($))
+  const bars = nodes.filter(n => /^━+$/.test([n.children].flat().join('')))
+  // 3 causes and 2 named rows: the fold row has none. The largest named row fills the bar space, as the largest cause does.
+  expect(bars).toHaveLength(5)
+  expect([bars[3].children].flat().join('').length).toBe([bars[0].children].flat().join('').length)
+  // 13 at most, so the 15-wide field keeps its 2-cell gap.
+  expect(nodes.map(n => [n.children].flat()[0])).toContain('claudzilla-b…  ')
+})
+
+test('breakdown lists every row of the split, none folded', async ($, on) => {
   quiet(on)
   seedUsage(on, withSplit('session', 1, rows(['opus', 5], ['sonnet', 3], ['haiku', 2], ['x', 1])))
   const all = (await texts(await mountUsage($))).map(t => t.text).join('')
-  expect(all).toContain('opus')
-  expect(all).toContain('+2 more')
-  expect(all).not.toContain('haiku ')
+  for (const label of ['opus', 'sonnet', 'haiku', 'x note']) expect(all).toContain(label)
+  expect(all).not.toContain('more')
+})
+
+test('a long breakdown scrolls in the rows left under it, by wheel or its cues', async () => {
+  const many = rows(...Array.from({ length: 30 }, (_, i): [string, number] => [`m${i}`, 30 - i]))
+  const held = new Map<string, unknown>([['usage', withSplit('session', 1, many)]])
+  const $ = {
+    state: {
+      get: async (a: { key: string }) => ({ value: held.get(a.key), version: 1 }),
+      set: async (a: { key: string }, value: unknown) => (held.set(a.key, value), { isSet: true, version: 2 }),
+    },
+  } as any
+  const el = { Box: 'Box', Button: 'Button', Text: 'Text' } as any
+  const drawn = () => draw($, { props: { ...props, bodyColumns: 67 }, signal: new AbortController().signal, el, pick: async () => {}, setModal: async () => {} } as any)
+  const first = await drawn()
+  // The Breakdown row is body row 23; its list takes the blank row under it and runs to the last of the 40 body rows.
+  expect(first.zones).toEqual([expect.objectContaining({ tab: 'Usage', kind: 'list', from: 24, to: 40 })])
+  const before = JSON.stringify(first.body)
+  expect(before).toContain('m0 ')
+  expect(before).not.toContain('m29 ')
+  expect(before).toContain('↓')
+  await first.zones[0]!.wheel(3)
+  expect(await read($, usageTop)).toBe(3)
+  const after = JSON.stringify((await drawn()).body)
+  expect(after).not.toContain('"m0 ')
+  expect(after).toContain('↑')
+  // 15 rows: the ↑ cue sits in the blank row, so 14 items show, m3 to m16, over the ↓ cue.
+  expect(after).toContain('m16 ')
+  expect(after).not.toContain('m17 ')
+  // A new split starts the list from its top.
+  await pickUsage($, { split: 'agent' })
+  expect(await read($, usageTop)).toBe(0)
+  // A pane with no row left under the Breakdown row draws no ↓ cue past its end.
+  const short = await draw($, { props: { ...props, bodyColumns: 67, scroll: { offset: 0, bodyRows: 25 } }, signal: new AbortController().signal, el, pick: async () => {}, setModal: async () => {} } as any)
+  expect(JSON.stringify(short.body)).not.toContain('↓')
 })
 
 test('the span chip hover menu lists four items, the current one marked', async ($, on) => {
@@ -400,7 +584,11 @@ test('the span chip hover menu lists four items, the current one marked', async 
 })
 
 test('a click on the span chip pins the menu; an item picks, unpins and closes it', async ($, on) => {
-  quiet(on)
+  // Not `quiet`: the pick's own read lands, and at clock 0 its `at` would read as no read yet.
+  on('clock.now', () => ({ value: 2 }))
+  on('env.get', () => ({ value: '/home/me' }))
+  on('session.id', () => ({ value: 'chat-1' }))
+  on('fs.read', () => ({ value: '' }))
   const held: UsageState[] = []
   pressable(on, held)
   // The store answers with its latest write, as the engine's does.
@@ -511,19 +699,20 @@ test('a draw never starts the subprocess', async ($, on) => {
   wire(on, runs)
   const ui = await mountTab($, 'Usage')
   await ready(ui)
+  await settled()
   const before = runsOf(runs).length
   await ui.redraw()
   await settled()
   expect(runsOf(runs)).toHaveLength(before)
 })
 
-test('opening the Usage tab reads once, with the span in argv', async ($, on) => {
+test('opening the Usage tab reads its span, then each other span once behind it', async ($, on) => {
   const runs: string[][] = []
   wire(on, runs)
   const ui = await mountTab($, 'Usage')
   await ready(ui)
-  expect(runsOf(runs)).toHaveLength(1)
-  expect(runsOf(runs)[0]).toEqual(expect.arrayContaining(['--span', 'session']))
+  await settled()
+  expect(runsOf(runs).map(argv => argv[argv.indexOf('--span') + 1])).toEqual(['session', 'today', 'week', 'month'])
 })
 
 test('a span pick runs the subprocess once, with the new span', async ($, on) => {
@@ -531,6 +720,7 @@ test('a span pick runs the subprocess once, with the new span', async ($, on) =>
   wire(on, runs)
   const ui = await mountTab($, 'Usage')
   await ready(ui)
+  await settled()
   runs.length = 0
   await ui.press({ key: 'usage:span' })
   await ui.press({ key: 'usage:span:week' })
@@ -544,6 +734,7 @@ test('a split pick runs no subprocess', async ($, on) => {
   wire(on, runs)
   const ui = await mountTab($, 'Usage')
   await ready(ui)
+  await settled()
   runs.length = 0
   await ui.press({ key: 'usage:split' })
   await ui.press({ key: 'usage:split:agent' })
@@ -556,6 +747,7 @@ test('a main-chat turn end reads again while Usage shows', async ($, on) => {
   wire(on, runs)
   const ui = await mountTab($, 'Usage')
   await ready(ui)
+  await settled()
   runs.length = 0
   await turnEnd($)
   await settled()
@@ -567,6 +759,7 @@ test('an agent turn end does not read', async ($, on) => {
   wire(on, runs)
   const ui = await mountTab($, 'Usage')
   await ready(ui)
+  await settled()
   runs.length = 0
   await turnEnd($, 'a1')
   await settled()
@@ -602,7 +795,7 @@ test('opening the pane on the Usage tab starts a read', async ($, on) => {
   seedUsage(on, { at: 0, span: 'session', split: 'model', failed: false })
   await $.command.run({ command: 'margin', args: '', origin: { kind: 'composer' } } as any)
   await settled()
-  expect(runsOf(runs)).toHaveLength(1)
+  expect(runsOf(runs)[0]).toEqual(expect.arrayContaining(['--span', 'session']))
 })
 
 test('a failed subprocess shows the cost log note', async ($, on) => {
@@ -677,8 +870,9 @@ test('at 36 columns every SPENT row fits the content width, with $100 and $1000 
   let w = 0
   for (const x of t.slice(from + 1)) {
     w = x === ' ▾' || x === ' ' || /^─+$/.test(x) ? 0 : w + x.length
-    if (/^ *\d+%$/.test(x)) (rows.push(w), (w = 0))
+    if (/^ *\d+% *$/.test(x)) (rows.push(w), (w = 0))
   }
-  expect(rows.length).toBeGreaterThanOrEqual(7)
+  // 3 causes and 3 split rows; the total has no percent.
+  expect(rows.length).toBeGreaterThanOrEqual(6)
   for (const n of rows) expect(n).toBeLessThanOrEqual(26)
 })
