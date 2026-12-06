@@ -75,10 +75,10 @@ export function splitMenu(span: Span, agentsRan: number): Split[] {
   return ['model', ...(agentsRan >= 2 ? ['agent' as const] : []), ...(span !== 'session' ? ['session' as const] : []), ...(span === 'week' || span === 'month' ? ['day' as const] : [])]
 }
 
-export function foldRows<T extends { label: string; usd: number }>(rows: T[]): (T | { label: string; usd: number; note: '' })[] {
-  if (rows.length <= 3) return rows
-  const rest = rows.slice(2)
-  return [...rows.slice(0, 2), { label: `+${rest.length} more`, usd: rest.reduce((n, r) => n + r.usd, 0), note: '' as const }]
+export function foldRows<T extends { label: string; usd: number }>(rows: T[], keep: number): (T | { label: string; usd: number; note: '' })[] {
+  if (rows.length <= keep + 1) return rows
+  const rest = rows.slice(keep)
+  return [...rows.slice(0, keep), { label: `+${rest.length} more`, usd: rest.reduce((n, r) => n + r.usd, 0), note: '' as const }]
 }
 
 export const pickSplit = (current: Split, menu: Split[]): Split => (menu.includes(current) ? current : 'model')

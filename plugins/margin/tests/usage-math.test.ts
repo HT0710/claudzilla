@@ -52,8 +52,8 @@ test('the split menu lists what the span has', () => {
 })
 test('more than 3 rows fold past the top 2 into +N more', () => {
   const rows = [{ label: 'a', usd: 5 }, { label: 'b', usd: 4 }, { label: 'c', usd: 3 }, { label: 'd', usd: 2 }]
-  expect(foldRows(rows)).toEqual([{ label: 'a', usd: 5 }, { label: 'b', usd: 4 }, { label: '+2 more', usd: 5, note: '' }])
-  expect(foldRows(rows.slice(0, 3))).toHaveLength(3)
+  expect(foldRows(rows, 2)).toEqual([{ label: 'a', usd: 5 }, { label: 'b', usd: 4 }, { label: '+2 more', usd: 5, note: '' }])
+  expect(foldRows(rows.slice(0, 3), 2)).toHaveLength(3)
 })
 test('a split the span does not list falls back to model', () => {
   expect(pickSplit('agent', ['model', 'session'])).toBe('model')
