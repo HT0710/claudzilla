@@ -332,7 +332,7 @@ fs.mkdirSync(process.env.SC + '2/-proj', { recursive: true }); fs.writeFileSync(
 usage() { node "$SCRIPT" usage --span "$1" --session "$2" --now "$NOW" --root "${UROOT:-$U}"; }
 uj() { usage "$1" "$3" | node -e "const o = JSON.parse(require('fs').readFileSync(0, 'utf8')); console.log(JSON.stringify($2))"; }
 # opus 5.5 output is $20/M, so 1e5 tokens is $2 per response
-check_eq "usage: session span totals, no time filter" '[14,7,"1 turns",7]' "$(uj session '[o.total.usd, o.total.requests, o.total.note, o.sessionRequests]' s1)"
+check_eq "usage: session span totals, no time filter" '[14,7,"1 turn",7]' "$(uj session '[o.total.usd, o.total.requests, o.total.note, o.sessionRequests]' s1)"
 check_eq "usage: week total" '[18,9,"4 sessions"]' "$(uj week '[o.total.usd, o.total.requests, o.total.note]' s1)"
 check_eq "usage: today starts at local midnight" '[16,8]' "$(uj today '[o.total.usd, o.total.requests]' s1)"
 check_eq "usage: causes add up to total, agents note" '[true,"4 run",4]' "$(uj week '[Math.abs(o.causes.reduce((n, c) => n + c.usd, 0) - o.total.usd) < 1e-9, o.causes.find(c => c.cause === "agents").note, o.agentsRan]' s1)"
