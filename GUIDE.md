@@ -20,6 +20,7 @@ What changes compared with stock Claude Code:
 - **Permissions:** sessions start in Manual mode, so Claude asks before it edits files or runs commands. Recent versions of stock Claude Code start in auto mode, where a classifier reviews most actions instead of asking you.
 - **Screen:** if you installed them, the status line, the margin, the ballot card, the folio dividers and the herald toasts.
 - **Subagents:** Claude decides for each task whether to hand parts of it to subagents. This is Steward, on by default.
+- **Design:** Claude designs a new feature with the `blueprint` skill before any build. This is Chancery, on by default.
 - **A bit of fun:** every part has a name and a story. Meet them in *Worlds* (`/claudzilla bestiary`).
 
 A Full install includes every part; a Custom install includes the parts you kept. Sections about an optional part say "if you installed" it.
@@ -216,7 +217,7 @@ With caveman, a refactor or a migration runs `caveman:safe-refactor` or `caveman
 
 When your prompt contains words such as "bug", "error" or "crash", the guard reminds Claude to use the debugging skill.
 
-For bigger steps, Claude suggests a skill and waits. The reply names it on the **Recommend:** line, or ends with `say "go" and I'll run <name>`. Type `go` to run it. For example: `brainstorming`, then `writing-plans`, for a new feature; `subagent-driven-development` to carry out a plan; `finishing-a-development-branch` when a branch is done.
+For bigger steps, Claude suggests a skill and waits. The reply names it on the **Recommend:** line, or ends with `say "go" and I'll run <name>`. Type `go` to run it. For example: `blueprint`, then `writing-plans`, for a new feature; `subagent-driven-development` to carry out a plan; `finishing-a-development-branch` when a branch is done.
 
 When `brainstorming` or `blueprint` has options for you, it asks its questions as Decisions, so the ballot card lets you answer with a number.
 
@@ -225,7 +226,7 @@ Some skills hand tasks to *subagents*: helpers that each work in their own conte
 claudzilla adds these skills of its own:
 
 - **`pr`:** Claude runs it before it opens or edits a pull request: pre-PR checks, then the description template. The guard blocks a pull request without it.
-- **`blueprint`:** designs a feature or change before any build. It asks only what it must, writes a short spec, and waits for your go before planning. It is part of the Chancery experiment, off by default: run `/claudzilla experimental chancery on` to use it in place of `brainstorming`.
+- **`blueprint`:** designs a feature or change before any build. It asks only what it must, writes a short spec, and waits for your go before planning. It is part of the Chancery experiment, on by default from v1.11 in place of `brainstorming`: run `/claudzilla experimental chancery off` to go back.
   - **Switch:** while Chancery is off, the guard stops Claude from calling `blueprint`. While it is on, the guard stops Claude from calling `superpowers:brainstorming`. Typing either skill yourself still runs it.
 - **`/rule-review`:** counts how often each claudzilla rule slipped, from your local transcripts. Only you run it; a weekly summary appears at startup. It shares the counts, never the text, as a GitHub issue only after you say yes.
 - **`claudzilla-report` and `claudzilla-compact`:** run by `/claudzilla report` and `/claudzilla compact`. See *Report a problem* and *Manage context*.
@@ -572,7 +573,7 @@ The key names in each table:
 ### Experimental features
 <!-- topic: labs -->
 
-An experimental feature is new behaviour that may change or be removed. Most are off until you turn them on. Steward (agent routing) is on by default, and you can turn it off. Once it proves itself, it moves into the normal rules.
+An experimental feature is new behaviour that may change or be removed. Most are off until you turn them on. Steward (agent routing) and Chancery (designs with `blueprint`) are on by default, and you can turn either off. Once it proves itself, it moves into the normal rules.
 
 #### Switch one on or off
 
@@ -582,7 +583,7 @@ An experimental feature is new behaviour that may change or be removed. Most are
 
 #### The features
 
-- **Chancery** (`chancery`): off by default; run `/claudzilla experimental chancery on` to turn it on. Claude designs features with the `blueprint` skill instead of `brainstorming`, and keeps each job's spec and plan in one folder under `docs/chancery/`.
+- **Chancery** (`chancery`): on by default from v1.11; run `/claudzilla experimental chancery off` to turn it off. Claude designs features with the `blueprint` skill instead of `brainstorming`, and keeps each job's spec and plan in one folder under `docs/chancery/`.
   - **Guard:** the guard blocks Claude's call to whichever skill is off: `blueprint` while Chancery is off, `superpowers:brainstorming` while it is on. This starts at the next tool call, while the rule text applies from the next session.
 - **Baton** (`baton`): off by default; run `/claudzilla experimental baton on` to turn it on.
   - **Offer:** once context passes the `compactNudge` threshold, Claude can offer to continue the same job in a fresh session after `/claudzilla handoff`.
@@ -825,6 +826,7 @@ Headline features of recent versions. Restart Claude after an update to use them
 
 - **taster:** a lean haiku scout checks a change live in a terminal app, a Claude Code plugin or the status line, a web page or an HTTP API, and starts on about 11K tokens instead of 30K (`/claudzilla bestiary`).
 - **Usage headroom:** with Bursar on (off by default; run `/claudzilla experimental bursar on`), each prompt carries a `Usage:` line with your 5-hour and weekly use, fitted dollars per 1%, and the dollars left, so Claude asks before a job that would not fit (`/claudzilla limits`).
+- **Chancery on by default:** Claude designs features with the `blueprint` skill instead of `brainstorming`. It asks fewer questions, gives each pick a reason, and keeps each job's papers in one folder. Run `/claudzilla experimental chancery off` to go back (`/claudzilla labs`).
 
 #### v1.10.0
 
@@ -946,8 +948,8 @@ Every part of claudzilla is a creature with a name. Most come from the print sho
   - **Habit:** it gives each prompt a `Usage:` line and hands every subagent the same cost rule at its start.
   - **Taming:** `/claudzilla experimental bursar on` wakes it.
   - **First seen:** v1.11.
-- **chancery:** asleep by default. Awake, it designs every job with `blueprint` instead of `brainstorming`. Its full entry is under Summons.
-  - **Taming:** `/claudzilla experimental chancery on` wakes it.
+- **chancery:** awake by default from v1.11. It designs every job with `blueprint` instead of `brainstorming`. Its full entry is under Summons.
+  - **Taming:** `/claudzilla experimental chancery off` puts it to sleep.
 - **steward:** a court officer who stands behind every task. It decides which parts to send off to subagents, and on which model. Tamed in v1.9, it now runs by default.
   - **Habit:** the third inline search in a turn with no subagent call is refused, so a long lookup goes to a scout such as atlas.
   - **Taming:** it still counts as a wild one, so `/claudzilla experimental steward off` puts it back to sleep.

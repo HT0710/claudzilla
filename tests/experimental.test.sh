@@ -203,6 +203,7 @@ jq1() { node -e 'process.stdout.write(JSON.stringify(process.argv[1]))' "$1"; }
 CMD='node "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/experimental.mjs" --subagent'
 check_eq "settings: SubagentStart runs --subagent SubagentStart" "[1,null,$(jq1 "$CMD SubagentStart"),5]" "$(sget 'const g=s.SubagentStart;[g.length,g[0].matcher??null,g[0].hooks[0].command,g[0].hooks[0].timeout]')"
 check_eq "settings: own SessionStart entry runs --subagent SessionStart" "[\"startup|clear|compact\",$(jq1 "$CMD SessionStart"),5]" "$(sget 'const g=s.SessionStart.find(g=>g.hooks.some(h=>h.command.endsWith("--subagent SessionStart")));[g.matcher,g.hooks[0].command,g.hooks[0].timeout]')"
+check "repo: chancery listed and on by default" [ "$(CLAUDE_CONFIG_DIR="$TMP/rcfg" node "$REPO/claude/hooks/experimental.mjs" --list | node -e 'const f=JSON.parse(require("fs").readFileSync(0,"utf8")).find(f=>f.id==="chancery");process.stdout.write(String(f&&f.on===true))')" = true ]
 check "repo: bursar listed and off by default" [ "$(CLAUDE_CONFIG_DIR="$TMP/rcfg" node "$REPO/claude/hooks/experimental.mjs" --list | node -e 'const f=JSON.parse(require("fs").readFileSync(0,"utf8")).find(f=>f.id==="bursar");process.stdout.write(String(f&&f.on===false))')" = true ]
 check "repo: every feature starts with a title line" titled
 check "repo: every feature file name is a valid id" valid_names
