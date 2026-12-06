@@ -130,13 +130,13 @@ Each key but `names` is a toast kind, and its value is how many seconds the toas
 
 ## Experimental features
 
-Experimental features are off until you turn them on, except Steward (agent routing), which is on by default. The key sits at the top level of `claudzilla.json`:
+Experimental features are off until you turn them on, except Steward (agent routing) and Chancery (designs with `blueprint`), which are on by default. The key sits at the top level of `claudzilla.json`:
 
 ```json
 {"experimental": {"steward": false}}
 ```
 
-Only an exact `true` turns a feature on, and only an exact `false` turns Steward off. Any other value leaves a feature at its default. Install moves the `agentRouting` key from before v1.9 to `steward`, so an `agentRouting: false` keeps Steward off. claudzilla reads this key only from `~/.claude/claudzilla.json`, never from a project file. Run `/claudzilla experimental` to see the features and whether each is on, and `/claudzilla labs` for what each one does. The `baton` feature, which offers a fresh session after `/claudzilla handoff` once context passes `compactNudge`, is off by default.
+Only an exact `true` turns a feature on, and only an exact `false` turns Steward or Chancery off. Any other value leaves a feature at its default. Install moves the `agentRouting` key from before v1.9 to `steward`, so an `agentRouting: false` keeps Steward off. claudzilla reads this key only from `~/.claude/claudzilla.json`, never from a project file. Run `/claudzilla experimental` to see the features and whether each is on, and `/claudzilla labs` for what each one does. The `baton` feature, which offers a fresh session after `/claudzilla handoff` once context passes `compactNudge`, is off by default.
 
 ## Keybindings
 

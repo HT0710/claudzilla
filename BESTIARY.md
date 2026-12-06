@@ -33,7 +33,7 @@ Experiments are off by default unless the row says otherwise. Switch one with `/
 |---|---|
 | Baton (`baton`) | Off by default. Past the `compactNudge` threshold, Claude can offer to continue the job in a fresh session after `/claudzilla handoff`. ballot suggests the command. A runner hands a baton to the next one in a relay. |
 | Bursar (`bursar`) | Off by default. Claude estimates a job's cost before it starts, gives a one-line notice for a costly job, and asks with a Decision for a very costly one. Each prompt gets a `Usage:` line, and subagents get the rule at their start. A bursar keeps the purse and signs off on large spending. |
-| Chancery (`chancery`) | Off by default. Claude designs features with the `blueprint` skill instead of `superpowers:brainstorming`. Its summons entry is below. |
+| Chancery (`chancery`) | On by default from v1.11. Claude designs features with the `blueprint` skill instead of `superpowers:brainstorming`. Its summons entry is below. |
 | Steward (`steward`) | On by default. Picks, per task, whether Claude hands work to a subagent, and at which model and effort, for the best work per token spent. A steward manages the budget and assigns the work. |
 
 ## Summons (skills)
@@ -42,7 +42,7 @@ Each entry here is a skill that Claude calls up for one job. A summons leaves wh
 
 | name | what it does |
 |---|---|
-| `chancery` | The court's keeper of papers. Keeps one folder per job in `docs/chancery/`. Its first skill is `blueprint`, which designs a feature before any build. Still a wild one: it sleeps until the `chancery` experiment is on. |
+| `chancery` | The court's keeper of papers. Keeps one folder per job in `docs/chancery/`. Its first skill is `blueprint`, which designs a feature before any build. Still a wild one: it is awake by default from v1.11, and `/claudzilla experimental chancery off` puts it to sleep. |
 
 ## Naming a new part
 

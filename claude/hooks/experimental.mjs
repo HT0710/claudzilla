@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(realpathSync(fileURLToPath(import.meta.url)));
 const DIR = join(HERE, "..", "experimental");
 const ID = /^[a-z][A-Za-z0-9]*$/;
-const DEFAULT_ON = new Set(["steward"]);
+const DEFAULT_ON = new Set(["steward", "chancery"]);
 // Subagents pay for every spawn, so only these reach them; each gets its own SessionStart string, under the 10,000-char cap.
 const SUBAGENT = new Set(["bursar"]);
 
