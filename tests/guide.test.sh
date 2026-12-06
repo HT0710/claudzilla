@@ -34,6 +34,7 @@ report_ok() { case " $SLUGS " in *" report "*) return 1;; esac; }
 MEMBERS="Get started:start Get started:first Get started:words Work with Claude:talk Work with Claude:replies Work with Claude:flow Work with Claude:approve Work with Claude:skills Work with Claude:context Work with Claude:undo Work with Claude:guard On your screen:hud On your screen:margin On your screen:ballot On your screen:plugins Settings and cost:limits Settings and cost:customize Settings and cost:labs Settings and cost:keys Settings and cost:background Get help:stuck Get help:doctor Get help:bugs Get help:ref Get help:more Get help:news Worlds:lore Worlds:bestiary Worlds:chronicle"
 members_ok() { [ -f "$G" ] && [ "$(awk '/^```/{f=!f;next} f{next} /^## /{p=substr($0,4)} /^<!-- topic: [a-z]+ -->$/{printf "%s:%s ",p,$3}' "$G")" = "$MEMBERS " ]; }
 body_ok() { [ -f "$G" ] && awk '/^```/{f=!f} !f&&/^<!-- topic: [a-z]+ -->$/{w=1;next} w&&NF{if(/^#{2,3} /)bad=1;w=0} END{exit bad}' "$G"; }
+proven_ok() { [ -f "$G" ] && [ "$(awk '/^```/{f=!f;next} f{next} /^<!-- topic: /{w=($3=="labs");next} /^### /{w=0} w&&/^#### /{on=($0=="#### The features")} w&&on&&/^- \*\*/{e++} w&&on&&/^  - \*\*Proven when:\*\*/{p++} END{print (e>0&&e==p)?"ok":"no"}' "$G")" = ok ]; }
 B="$REPO/BESTIARY.md"
 # "<group>:<id>" per name; "Steward (`steward`)" gives steward
 gid='{ n = $0; sub(/^- \*\*/, "", n); sub(/:\*\*.*/, "", n); gsub(/^ +| +$/, "", n); if (match(n, /`[a-z]+`/)) n = substr(n, RSTART + 1, RLENGTH - 2); print g ":" tolower(n) }'
@@ -48,5 +49,6 @@ check "banned words"          words_ok
 check "sections in their part" members_ok
 check "every topic has text" body_ok
 check "bestiary groups match" names_ok
+check "every experiment states Proven when" proven_ok
 
 summary guide

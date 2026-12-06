@@ -585,9 +585,11 @@ An experimental feature is new behaviour that may change or be removed. Most are
 
 - **Chancery** (`chancery`): on by default from v1.11; run `/claudzilla experimental chancery off` to turn it off. Claude designs features with the `blueprint` skill instead of `brainstorming`, and keeps each job's spec and plan in one folder under `docs/chancery/`.
   - **Guard:** the guard blocks Claude's call to whichever skill is off: `blueprint` while Chancery is off, `superpowers:brainstorming` while it is on. This starts at the next tool call, while the rule text applies from the next session.
+  - **Proven when:** specs written with `blueprint` need fewer rewrites before you approve them than those written with `brainstorming`, over real jobs.
 - **Baton** (`baton`): off by default; run `/claudzilla experimental baton on` to turn it on.
   - **Offer:** once context passes the `compactNudge` threshold, Claude can offer to continue the same job in a fresh session after `/claudzilla handoff`.
   - **Suggestion:** if you installed the ballot plugin, it puts that command in your empty prompt box as a dim suggestion. Tab takes it, Enter sends it.
+  - **Proven when:** a session started from a handoff continues the job without you restating it, in most offers you accept.
 - **Bursar** (`bursar`): off by default; run `/claudzilla experimental bursar on` to turn it on. Claude estimates what a job will cost before it starts, gives a one-line notice for a costly job, and asks with a Decision for a very costly one.
   - **Usage line:** each prompt you type gets the `Usage:` line, so Claude knows how much of your limits is left.
   - **Subagents:** every subagent gets the same cost rule at its start.
@@ -596,6 +598,7 @@ An experimental feature is new behaviour that may change or be removed. Most are
   - **Meters:** margin's Overview tab shows the estimate as cost and time meters. They stay blue within the estimate, turn orange past it and red at 2.5 times it. Until Claude's report brings the estimate, the row reads `sizing the job…`.
   - **Feedback:** when a finished turn ran under half or over twice its estimate, and the estimate or the real cost reached the notice level, the next prompt gets a `Previous estimate off` line. Each estimated turn's estimate and actual go to `claudzilla-estimate.jsonl`, except a turn that stopped to ask, and `/claudzilla cost` shows the median.
   - **Off:** with Bursar off, none of this applies, and Claude has no cost gate.
+  - **Proven when:** the median estimate stays within half to twice the real cost over real sessions, and the notices do not make jobs fail or go unfinished.
 - **Steward** (`steward`, called `agentRouting` before v1.9): on by default from v1.9; run `/claudzilla experimental steward off` to turn it off. Claude decides for each task whether to hand the work to a subagent. It picks the cheapest model and effort that does the job. Tracing code across files, such as following calls or imports, goes to a search subagent from the first step.
   - **Search limit:** with the feature on, the third search in one turn without a subagent call is refused with a note to delegate. Reads of a known file and a grep inside one known file stay allowed. Rewriting a search as `cat`, `head` or `tail` piped to `grep`, as `sed`, `awk`, `ls`, `git ls-files` or `tree`, counts too. The limit starts or stops at the next tool call, while the rule text applies from the next session. Scripts that run without the Agent tool: set `EVAL_ROUTING=off`, or turn the feature off.
   - **Superpowers skills:** subagent-driven development and parallel agents use a fixed model and effort per role. Implementers run on Sonnet, and the final review and stuck fixes run on Opus.
