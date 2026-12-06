@@ -504,14 +504,23 @@ const pressable = (on: Parameters<TestBody>[1], sink?: UsageState[]) => {
 }
 const card = async (ui: any, key: string) => ui.find({ key })
 
-test('a one-item split chip reads by model with no arrow and opens no menu', async ($, on) => {
+test('with no agent run the split chip still opens a menu listing agent', async ($, on) => {
   quiet(on)
-  seedUsage(on, withSplit('session', 1))
+  seedUsage(on, withSplit('session', 0))
   const ui = await mountUsage($)
   const t = await texts(ui)
-  expect(t.map(x => x.text).join('')).toContain('by model')
-  expect(t.filter(x => x.text.includes('▾'))).toHaveLength(1)
-  expect(await ui.find({ key: 'usage:split-card' })).toBeUndefined()
+  expect(t.filter(x => x.text.includes('▾'))).toHaveLength(2)
+  expect(await ui.find({ key: 'usage:split-card' })).toBeDefined()
+  expect(await ui.find({ key: 'usage:split:agent' })).toBeDefined()
+})
+
+test('the agent split with no agents says no agents yet under Breakdown', async ($, on) => {
+  quiet(on)
+  const base = withSplit('session', 0)
+  seedUsage(on, { ...base, split: 'agent', result: { ...base.result!, splits: { ...base.result!.splits, agent: [] } } })
+  const t = await texts(await mountUsage($))
+  expect(t.find(x => x.text === 'no agents yet')).toBeDefined()
+  expect(t.find(x => x.text === 'nothing yet')).toBeUndefined()
 })
 
 test('Breakdown sits on the row under a dashed rule, in label colour and not bold', async ($, on) => {

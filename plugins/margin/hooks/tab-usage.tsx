@@ -160,8 +160,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   )
   // A span pick shows that span's last read until the new one lands, never another span's figures.
   const r = s.result?.span === s.span ? s.result : s.cache?.[s.span]
-  const agentsRan = r?.agentsRan ?? 0
-  const splits = splitMenu(s.span, agentsRan)
+  const splits = splitMenu(s.span)
   const splitNow = pickSplit(s.split, splits)
   // The hover scope shows the menu. A Button, so the pointer inverts the chip; a click does nothing more.
   const chipOf = (which: 'span' | 'split', parts: JSX.Element) => (
@@ -219,7 +218,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       </Text>
     </Text>,
   )
-  const spanMenu = (row: number) => menuOf('span', row + 1, SPANS, s.span, name => pickUsage($, { span: name as Span, split: pickSplit(s.split, splitMenu(name as Span, agentsRan)) }))
+  const spanMenu = (row: number) => menuOf('span', row + 1, SPANS, s.span, name => pickUsage($, { span: name as Span, split: pickSplit(s.split, splitMenu(name as Span)) }))
   const splitText = (
     <Text>
       <Text color={SCOPE} hover={lit('split')}>
@@ -228,15 +227,13 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       <Text color="claude" hover={lit('split')}>
         {splitNow}
       </Text>
-      {splits.length > 1 && (
-        <Text color={SCOPE} hover={lit('split')}>
-          {' ▾'}
-        </Text>
-      )}
+      <Text color={SCOPE} hover={lit('split')}>
+        {' ▾'}
+      </Text>
     </Text>
   )
-  const splitChip = splits.length > 1 ? chipOf('split', splitText) : splitText
-  const splitMenuCard = (row: number) => splits.length > 1 ? menuOf('split', row + 1, splits, splitNow, name => pickUsage($, { split: name as Split })) : undefined
+  const splitChip = chipOf('split', splitText)
+  const splitMenuCard = (row: number) => menuOf('split', row + 1, splits, splitNow, name => pickUsage($, { split: name as Split }))
   // `row`: the body row of the SPENT heading, where the span chip sits.
   const spent = (row: number) => {
     const title = titleRow('SPENT', row, chip)
@@ -251,8 +248,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     // `splitRow`: the body row of the Breakdown title, under the dashed rule.
     const breakdownOf = (splitRow: number, ...rows: (JSX.Element | false)[]) => {
       rules.push(splitRow - 1)
-      const splitCard = splitMenuCard(splitRow)
-      if (splitCard) cards.push(splitCard)
+      cards.push(splitMenuCard(splitRow))
       return (
         <Box key="breakdown" flexDirection="column" paddingLeft={2}>
           {/* Past the pane's padding to the rail, which joins it. */}
@@ -365,8 +361,9 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     const setTop = (to: number) => update($, usageTop, () => Math.max(0, Math.min(to, end)))
     zones.push({ tab: 'Usage', kind: 'list', from: splitRow + 1, to: splitRow + 2 + Math.min(listed.length, space), offset: ctx.props.scroll.offset, wheel: by => setTop(w.top + by) })
     const listCues = cues(ctx.el, 'usage:list', wide, w, setTop, true, false)
-    // A $0 span says so where its split rows go, when a row is left for it.
-    const none = !total && space > 0 ? [<Text key="none" color={HUD.faint}>nothing yet</Text>] : []
+    // A $0 span, or an agent split before any agent ran, says so where its split rows go, when a row is left for it.
+    const empty = splitNow === 'agent' ? 'no agents yet' : !total ? 'nothing yet' : ''
+    const none = empty && space > 0 ? [<Text key="none" color={HUD.faint}>{empty}</Text>] : []
     const split = listed.length ? listed.slice(w.top, w.top + w.shown).map((x, i) => barRow('key' in x ? String(x.key) : x.label, labels[w.top + i]!, x.usd, 'key' in x ? top : 0, x.note, SCOPE)) : none
     // No row left for the ↓ cue: it would push the body past the pane.
     const breakdown = breakdownOf(splitRow, w.above > 0 ? listCues.up : <Text> </Text>, ...split, w.below > 0 && space > 0 && listCues.down)
