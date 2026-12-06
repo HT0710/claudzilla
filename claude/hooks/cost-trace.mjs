@@ -861,7 +861,7 @@ export function spanUsage({ root, session, span, now, cache }) {
   return {
     span,
     causes,
-    total: { usd: causes.reduce((n, c) => n + c.usd, 0), requests: priced.length, note: span === "session" ? `${prompts} turns` : nSessions === 1 ? "1 session" : `${nSessions} sessions` },
+    total: { usd: causes.reduce((n, c) => n + c.usd, 0), requests: priced.length, note: span === "session" ? (prompts === 1 ? "1 turn" : `${prompts} turns`) : nSessions === 1 ? "1 session" : `${nSessions} sessions` },
     unpriced,
     sessionRequests,
     agentsRan,
