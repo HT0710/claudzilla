@@ -253,7 +253,7 @@ const used = atom({ plugin: 'margin', key: 'used' } as const, EMPTY_USED)
 const intent = atom({ plugin: 'margin', key: 'intent' } as const, EMPTY_INTENT)
 // This turn's spend in list USD, as cost-trace read it; null while unknown.
 const spend = atom({ plugin: 'margin', key: 'spend' } as const, { turn: -1, usd: null } as { turn: number; usd: number | null })
-// Whether experimental.bursar was on at session start.
+// Whether experimental.bursar is on, read at session start and at each turn start.
 const bursar = atom({ plugin: 'margin', key: 'bursar' } as const, false)
 // Agents the main loop started, kept past their end: no event says one finished, the list does.
 const spawns = atom({ plugin: 'margin', key: 'spawns' } as const, [] as Spawn[])
@@ -1308,6 +1308,9 @@ export const register: Register = (on, options) => {
     if (!e.turnId && e.origin.kind !== 'task-notification' && !e.isMeta) {
       const started = await $.clock.now()
       await update($, turnStart, () => started)
+      // Read per turn, not only at session.start: after /clear the start-time value is gone.
+      const bursarNow = await readBursar($)
+      await update($, bursar, () => bursarNow)
     }
     // A background task's result carries the last request on: Claude pings its report, not a new one, so it reopens.
     if (e.origin.kind === 'task-notification') {
