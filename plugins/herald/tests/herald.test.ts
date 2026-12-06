@@ -1520,6 +1520,43 @@ test('an answer while a background agent runs picks no name: the rule waits for 
   await until(() => w.placed.length === 1)
 })
 
+test('an answer while a background shell runs: the rule waits for the turn end with none, past the name applying', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'] })
+  on('classic.Stop', () => ({}) as any)
+  await $.session.start(start)
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [{ id: 'b1', type: 'shell', status: 'running', description: 'sleep 60' }] })
+  await done($)
+  await until(() => w.store.has('title:s1'))
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.placed).toEqual([])
+  // The shell's end starts a turn: its prompt hook applies the name, and its end places the rule.
+  await send($, w)
+  expect(w.renames).toEqual(['claudzilla-juliet'])
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [] })
+  await done($)
+  await until(() => w.placed.length === 1)
+  // The trace flushes on a prompt.
+  await send($, w)
+  await until(() => w.trace().some(e => e.data?.isPlaced))
+  expect(w.trace().filter(e => e.event === 'name.place').map(e => e.data)).toEqual([{ later: true }, { isPlaced: true }])
+})
+
+test("a rule waiting on a background shell after a person's /rename is never placed, even once the name applied", async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'] })
+  on('classic.Stop', () => ({}) as any)
+  await $.session.start(start)
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [{ id: 'b1', type: 'shell', status: 'running', description: 'sleep 60' }] })
+  await done($)
+  await until(() => w.store.has('title:s1'))
+  await send($, w)
+  expect(w.renames).toEqual(['claudzilla-juliet'])
+  await $.command.run({ command: 'rename', args: 'keepme', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [] })
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.placed).toEqual([])
+})
+
 // The status session.info answers, and herald's hold polls, each run when the test fires it; other timers are refused, as with no clock.
 const holding = (on: On, status: string) => {
   const s = { status, polls: [] as (() => void)[] }
