@@ -1085,7 +1085,7 @@ const proseOf = (msg) => unquote(msg.replace(/```[\s\S]*?```/g, ""));
 // Persisted text (writing.md): .md writes, commit messages, PR and issue bodies.
 const PERSISTS = /\bgit\b[^\n;&|]*?\bcommit\b|\bgh\s+(?:pr|issue)\s+(?:create|edit|comment)\b/;
 const BODY = /(?:^|\s)(?:-[a-zA-Z]*m|--message|-b|--body)(?:\s+|=)("(?:[^"\\]|\\.)*"|'[^']*')/;
-const TELLS = /\b(?:delve|seamless|robust|leverag|comprehensive)\w*|\bit['’]s worth noting\b/i;
+const TELLS = /\b(?:[Dd]elve|[Ss]eamless|[Rr]obust|[Ll]everag|[Cc]omprehensive)[a-z]*\b|\b[Ii]t['’]s worth noting\b/;
 // Tell word, arrow, dash as a connector, nested parentheses, or a paragraph or bullet over 60 words;
 // tables and code don't count. 60, not the rule's 40: slack so only clear run-ons count.
 function writingSlip(text) {
