@@ -199,7 +199,7 @@ const unquote = (text) => text.replace(/`[^`\n]*`|"[^"\n]*"|“[^”\n]*”/g, "
 // "write the failing tests" is a TDD step, not a bug report.
 const TDD_ASK = /\b(?:write|add|writing|adding)[ \t]+(?:(?:the|a|some|new)[ \t]+)?failing[ \t]+(?:[\w-]+[ \t]+)?tests?\b/gi;
 const triggerText = (text) => unquote(text).replace(TDD_ASK, "");
-const fresh = () => ({ skills: [], checked: false, debug: false, debugNudged: false, edited: false, ended: false, flags: [], judged: "", panel: false, reportFrom: -1 });
+const fresh = () => ({ skills: [], checked: false, debug: false, debugNudged: false, writingNudged: [], edited: false, ended: false, flags: [], judged: "", panel: false, reportFrom: -1 });
 // Per user and private, because tmpdir is shared on Linux: another user's planted dir or symlink would get our writes or plant state.
 // md-display.pl, hud.pl and folio use the same dir and check.
 function stateDir() {
@@ -1189,13 +1189,24 @@ function onPreTool(d) {
   const file = String(d.tool_input?.file_path ?? d.tool_input?.notebook_path ?? "");
   const specDir = SPEC_DIRS.find((s) => file.includes(`/${s}/`));
   if (cfg.rules.specExclude === "on" && d.tool_name === "Write" && specDir) excludeSpecs(file, specDir);
+  const wmsg = mdWritingMsg(d, cfg, file, s);
   // The debug gate waits for the user's go, which a dispatched subagent already has.
-  if (d.agent_id) return;
+  if (d.agent_id) return wmsg && out("PreToolUse", { additionalContext: wmsg });
   let ctx;
-  if (cfg.rules.debugGate === "remind" && s.debug && !s.debugNudged) { s.debugNudged = true; ctx = nudge("debugGate"); }
+  if (wmsg && !s.writingNudged?.includes(file)) { (s.writingNudged ??= []).push(file); ctx = wmsg; }
+  if (cfg.rules.debugGate === "remind" && s.debug && !s.debugNudged) { s.debugNudged = true; ctx = [ctx, nudge("debugGate")].filter(Boolean).join("\n\n"); }
   if (!notWork(file)) s.edited = true;
   if (ctx) out("PreToolUse", { additionalContext: ctx });
   save(d.session_id, s);
+}
+// Reminder for new writing slips in a .md Write or Edit; null when quiet.
+function mdWritingMsg(d, cfg, file, s) {
+  if (!file.endsWith(".md") || file.startsWith("/tmp/") || cfg.rules.writing === "off" || writingExempt(file, s.skills)) return null;
+  const i = d.tool_input ?? {}, edit = d.tool_name === "Edit";
+  const text = edit ? i.new_string : d.tool_name === "Write" ? i.content : null;
+  if (typeof text !== "string") return null;
+  const old = edit ? i.old_string : readBody(d.cwd ?? process.cwd(), file);
+  return writingMsg(newWritingSlips(text, old ?? undefined, file));
 }
 
 const EDGE_L = "│├┤┼└", EDGE_R = "│├┤┼┘";
