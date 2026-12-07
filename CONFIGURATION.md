@@ -65,7 +65,7 @@ An example; some values are not the defaults. Defaults: `subjectMax` 50, `commit
 | rules | values |
 |---|---|
 | holds: `forcePush` `discard` `hookBypass` | `ask` `deny` `remind` `off` |
-| gates: `pushVerify` `prSkill` `mainCommit` `commitSubject` `sessionLink` `envStaged` `worktreePath` `quoteGlob` | `deny` `remind` `off` |
+| gates: `pushVerify` `prSkill` `mainCommit` `commitSubject` `writing` `sessionLink` `envStaged` `worktreePath` `quoteGlob` | `deny` `remind` `off` |
 | triggers: `debugTrigger` `reviewTrigger` `debugGate` | `remind` `off` |
 | `commitBody` | `remind` `off` |
 | `releaseSync` | `off` `remind` |

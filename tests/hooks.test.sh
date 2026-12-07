@@ -497,6 +497,43 @@ hook PostToolUse tool_name=Skill tool_input.skill=pr >/dev/null
 check "gh pr edit: pr skill -> allowed" silent sh_ 'gh pr edit 1 --title x'
 new_session; hook UserPromptSubmit prompt=go >/dev/null
 check "gh pr edit: label only, no pr skill -> allowed" silent sh_ 'gh pr edit 1 --add-label bug'
+printf 'Fast — and safe.\n' > m.md
+hook PostToolUse tool_name=Skill tool_input.skill=pr >/dev/null
+check "writing: em dash in commit body -> deny" has "$(sh_ $'git commit -m "fix: x\n\nFast — and safe."')" "Writing rule (writing.md)"
+check "writing: clean commit body quiet" silent sh_ $'git commit -m "fix: x\n\nWhy: the hook reads the file."'
+check "writing: camelCase in commit body quiet" silent sh_ $'git commit -m "fix: x\n\nWhy: robustParse fails."'
+check "writing: heredoc commit body denied" has "$(sh_ $'git commit -m "$(cat <<\'EOF\'\nfix: x\n\nFast — and safe.\nEOF\n)"')" "Writing rule (writing.md)"
+check "writing: subagent commit body denied" has "$(hook PreToolUse tool_name=Bash 'tool_input.command=git commit -m "fix: x" -m "Fast — ok."' agent_id=a1)" "Writing rule (writing.md)"
+check "writing: gh pr comment body denied" has "$(sh_ $'gh pr comment 1 --body "Fast — and safe."')" "Writing rule (writing.md)"
+check "writing: gh issue create body denied" has "$(sh_ $'gh issue create --title t --body "Fast — and safe."')" "Writing rule (writing.md)"
+check "writing: gh issue edit body denied" has "$(sh_ $'gh issue edit 5 --body "Fast — and safe."')" "Writing rule (writing.md)"
+check "writing: link inside parentheses not nested" not has "$(sh_ $'gh issue comment 5 --body "Read it (see [the spec](docs/spec.md)) first."')" "Writing rule"
+check "writing: nested parentheses beside a link denied" has "$(sh_ $'gh issue comment 5 --body "Read [it](a.md) (see (this) one)."')" "nested parentheses"
+check "writing: gh issue comment body denied" has "$(sh_ $'gh issue comment 5 --body "Fast — and safe."')" "Writing rule (writing.md)"
+check "writing: body-file slip denied" has "$(sh_ 'gh pr edit 1 --body-file m.md')" "Writing rule (writing.md)"
+check "writing: -F file slip denied" has "$(sh_ 'gh pr edit 1 -F m.md')" "Writing rule (writing.md)"
+check "writing: second gh segment checked" has "$(sh_ $'gh issue create --title t --body a && gh issue create --title t --body "b — c"')" "Writing rule (writing.md)"
+check "writing: commit segment does not reach gh body" not has "$(sh_ 'git commit -m x && gh issue create --title t --body ok')" "Writing rule"
+check "writing: MCP PR update body denied" has "$(hook PreToolUse tool_name=mcp__github__update_pull_request 'tool_input.body=Fast — and safe.')" "Writing rule (writing.md)"
+out=$(sh_ $'gh pr create --title t --body "- [x] npm test: 12 pass"')
+check "writing: template colon line not denied" not has "$out" "Writing rule"
+check "writing: template arrow twin denied" has "$(sh_ $'gh pr create --title t --body "- [x] npm test → 12 pass"')" "Writing rule (writing.md)"
+check "writing: gh heredoc body denied" has "$(sh_ $'gh issue create --title t --body "$(cat <<\'EOF\'\nFast — and safe.\nEOF\n)"')" "Writing rule (writing.md)"
+printf 'Old body — stale.\n' > pr.md
+check "writing: body file written first not read" not has "$(sh_ $'cat > pr.md <<\'EOF\'\nClean body text.\nEOF\ngh pr create --title t --body-file pr.md')" "Writing rule"
+rm -f pr.md
+check "writing: ASCII double hyphen in -m not denied" not has "$(sh_ $'git commit -m "fix: x\n\nVerify: npm test -- --run, 12 pass"')" "Writing rule"
+check "writing: git checkout -- in -m not denied" not has "$(sh_ $'git commit -m "fix: x\n\nWhy: git checkout -- file lost edits."')" "Writing rule"
+check "writing: ASCII double hyphen in gh body not denied" not has "$(sh_ $'gh pr create --title t --body "- [x] npm test -- --run: 12 pass"')" "Writing rule"
+new_session; hook UserPromptSubmit prompt=go >/dev/null
+rm -f m.md
+mkdir -p .claude; printf '{"rulesGuard":{"rules":{"writing":"remind"}}}' > .claude/claudzilla.local.json
+out=$(sh_ $'git commit -m "fix: x\n\nFast — and safe."')
+check "writing: remind level reminds" has "$out" "Reminder: Writing rule (writing.md)"
+check "writing: remind level never denies" not denied "$out"
+printf '{"rulesGuard":{"rules":{"writing":"off"}}}' > .claude/claudzilla.local.json
+check "writing: off level quiet" silent sh_ $'git commit -m "fix: x\n\nFast — and safe."'
+rm -rf .claude
 check "gh pr edit: --body-file needs pr skill" denied "$(sh_ 'gh pr edit 1 --body-file m.md')"
 check "gh pr edit: bash -c wrapped -> deny" denied "$(sh_ "bash -c 'gh pr edit 1 -t x'")"
 check "gh pr view: allowed" silent sh_ 'gh pr view 1'
