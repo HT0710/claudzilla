@@ -12,7 +12,7 @@ import {
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 // Bump when counting changes, so the nudge refreshes instead of showing old counts.
-const SCHEMA = 5;
+const SCHEMA = 6;
 const RULES = Object.keys(DEFAULTS.rules);
 const FORMAT = ["tldr", "nextLabel", "emoji", "brInTable", "boxAlign"];
 const EDITS = new Set(["Edit", "Write", "NotebookEdit"]);
@@ -169,7 +169,8 @@ function scan(root, days) {
       for (const [id, words, skill] of [["debugTrigger", cfg.keywords.debug, "systematic-debugging"], ["reviewTrigger", cfg.keywords.review, "receiving-code-review"]]) {
         if (!keywordRe(words).test(bare)) continue;
         add(id, "applies");
-        if (!has(t.skills, skill)) add(id, "slips");
+        // The nudge says to ignore it unless the prompt reports a bug; an edit without the skill is the miss a transcript can show.
+        if (!has(t.skills, skill) && (id !== "debugTrigger" || t.edited)) add(id, "slips");
       }
     }
   };
