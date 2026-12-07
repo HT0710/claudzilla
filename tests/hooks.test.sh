@@ -530,6 +530,25 @@ U=$(mktemp -d "$TMP/unborn.XXXX"); git -C "$U" init -q -b main
 check "commit: unborn main -> deny" denied "$(cd "$U" && sh_ 'git commit -m "fix: x"')"
 cd "$REPO"
 
+# --- writing: .md writes ---
+new_session; hook UserPromptSubmit prompt=go >/dev/null
+check "writing: md write with arrow reminded" has "$(hook PreToolUse tool_name=Write tool_input.file_path=/x/md/a.md 'tool_input.content=Save → reload.')" "Writing rule (writing.md)"
+check "writing: same file same turn quiet" silent hook PreToolUse tool_name=Write tool_input.file_path=/x/md/a.md 'tool_input.content=Save → reload.'
+check "writing: subagent md write reminded" has "$(hook PreToolUse tool_name=Write tool_input.file_path=/x/md/b.md 'tool_input.content=Save → reload.' agent_id=a1)" "Writing rule"
+check "writing: /tmp md write quiet" silent hook PreToolUse tool_name=Write tool_input.file_path=/tmp/x/a.md 'tool_input.content=Save → reload.'
+check "writing: SDD workspace exempt" silent hook PreToolUse tool_name=Write tool_input.file_path=/x/.superpowers/sdd/p/progress.md 'tool_input.content=Fast — and safe.'
+check "writing: MEMORY index line quiet" silent hook PreToolUse tool_name=Write tool_input.file_path=/x/memory/MEMORY.md 'tool_input.content=- [Note](note.md) — hook text.'
+check "writing: HTML comment quiet" silent hook PreToolUse tool_name=Write tool_input.file_path=/x/md/c.md 'tool_input.content=<!-- Fast — ok -->'
+check "writing: Edit keeps old dash, quiet" silent hook PreToolUse tool_name=Edit tool_input.file_path=/x/md/e.md 'tool_input.old_string=Fast — ok.' 'tool_input.new_string=Fast — ok. More.'
+check "writing: Edit adds arrow, reminded" has "$(hook PreToolUse tool_name=Edit tool_input.file_path=/x/md/e.md 'tool_input.old_string=Fast — ok.' 'tool_input.new_string=Fast — ok. Save → reload.')" "Writing rule (writing.md)"
+hook PostToolUse tool_name=Skill tool_input.skill=caveman:caveman-compress >/dev/null
+check "writing: caveman-compress turn quiet" silent hook PreToolUse tool_name=Write tool_input.file_path=/x/md/d.md 'tool_input.content=Fast — and safe.'
+
+new_session; hook UserPromptSubmit prompt="tests fail on CI" >/dev/null
+out=$(hook PreToolUse tool_name=Write tool_input.file_path=/x/md/f.md 'tool_input.content=Save → reload.')
+check "writing: debug turn md write keeps writing reminder" has "$out" "Writing rule (writing.md)"
+check "writing: debug turn md write keeps debug gate" has "$out" "Phase 3"
+
 # --- PreToolUse: Edit / Write ---
 new_session; hook UserPromptSubmit prompt="tests fail on CI" >/dev/null
 out=$(hook PreToolUse tool_name=Edit tool_input.file_path=/x/a.js)
