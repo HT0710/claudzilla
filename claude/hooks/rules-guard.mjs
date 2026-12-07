@@ -1284,6 +1284,27 @@ function tableWidth(msg) {
   return widest;
 }
 const proseOf = (msg) => unquote(msg.replace(/```[\s\S]*?```/g, ""));
+// Persisted text (writing.md): .md writes, commit messages, PR and issue bodies.
+const PERSISTS = /\bgit\b[^\n;&|]*?\bcommit\b|\bgh\s+(?:pr|issue)\s+(?:create|edit|comment)\b/;
+const BODY = /(?:^|\s)(?:-[a-zA-Z]*m|--message|-b|--body)(?:\s+|=)("(?:[^"\\]|\\.)*"|'[^']*')/;
+const TELLS = /\b(?:delve|seamless|robust|leverag|comprehensive)\w*|\bit['’]s worth noting\b/i;
+// Tell word, arrow, dash as a connector, nested parentheses, or a paragraph or bullet over 60 words;
+// tables and code don't count. 60, not the rule's 40: slack so only clear run-ons count.
+function writingSlip(text) {
+  const prose = proseOf(text.replace(/~~~[\s\S]*?~~~/g, ""));
+  if (TELLS.test(prose) || /\([^()]*\(/.test(prose) || /—|\s–\s|\s--\s/.test(prose)) return true;
+  // CLAUDE.md §2 plan lines keep their `→ verify:` arrow.
+  if (/→|=>|->/.test(prose.replace(/→ verify:/g, ""))) return true;
+  return prose.split(/\n\s*\n|\n(?=\s*(?:[-*+]|\d+[.)]|#+)\s)|\n(?=\s*\|)|(?<=\|[ \t]*)\n/)
+    .some((p) => !p.trimStart().startsWith("|") && p.split(/\s+/).filter(Boolean).length > 60);
+}
+// The -m/--body value; a heredoc only when that value is $(…) or the body is read from stdin.
+function bodyOf(full) {
+  const cmd = full.slice(full.search(PERSISTS));
+  const v = cmd.match(BODY)?.[1].slice(1, -1);
+  const stdin = v === undefined && /(?:^|\s)(?:-F|--file|--body-file)(?:\s+|=)?-(?:\s|$)/.test(cmd);
+  return v?.startsWith("$(") || stdin ? cmd.match(HEREDOC_RE)?.[3] : v;
+}
 function formatFlags(msg, cfg, cols = 0) {
   const on = (id) => cfg.rules[id] !== "off";
   const prose = proseOf(msg);
@@ -1418,6 +1439,6 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
 }
 
 export {
-  CLAIM_RE, CONFIG_DIR, DEFAULTS, HEREDOC_RE, MACHINE_PROMPT, MSG, SESSION_RE, VERIFY, WHY,
-  commitSubject, describeSettings, expand, firedRules, forceFlag, formatFlags, skipsHooks, ghPr, git, gitParse, keywordRe, loadConfig, mcpPr, nudge, prDescribes, proseOf, notWork, subjectProblem, triggerText, unchecked, unquote, writes,
+  BODY, CLAIM_RE, CONFIG_DIR, DEFAULTS, HEREDOC_RE, MACHINE_PROMPT, MSG, PERSISTS, SESSION_RE, TELLS, VERIFY, WHY,
+  bodyOf, commitSubject, describeSettings, expand, firedRules, forceFlag, formatFlags, skipsHooks, ghPr, git, gitParse, keywordRe, loadConfig, mcpPr, nudge, prDescribes, proseOf, notWork, subjectProblem, triggerText, unchecked, unquote, writes, writingSlip,
 };

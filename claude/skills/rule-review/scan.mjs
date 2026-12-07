@@ -6,8 +6,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync,
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  CLAIM_RE, CONFIG_DIR, DEFAULTS, HEREDOC_RE, MACHINE_PROMPT, SESSION_RE, VERIFY,
-  commitSubject, expand, firedRules, forceFlag, formatFlags, ghPr, git, gitParse, keywordRe, loadConfig, mcpPr, proseOf, notWork, skipsHooks, subjectProblem, triggerText, unchecked, writes,
+  CLAIM_RE, CONFIG_DIR, DEFAULTS, MACHINE_PROMPT, PERSISTS, SESSION_RE, VERIFY,
+  bodyOf, commitSubject, expand, firedRules, forceFlag, formatFlags, ghPr, git, gitParse, keywordRe, loadConfig, mcpPr, proseOf, notWork, skipsHooks, subjectProblem, triggerText, unchecked, writes, writingSlip,
 } from "../../hooks/rules-guard.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -18,27 +18,6 @@ const FORMAT = ["tldr", "nextLabel", "emoji", "brInTable", "boxAlign"];
 const EDITS = new Set(["Edit", "Write", "NotebookEdit"]);
 // Local-command echoes, interrupts and compaction resumes are not the user asking for something.
 const NOT_ASKED = /^(?:<(?:local-command-|bash-)|\[Request interrupted|This session is being continued)/;
-// Persisted text (writing.md): .md writes, commit messages, PR and issue bodies.
-const PERSISTS = /\bgit\b[^\n;&|]*?\bcommit\b|\bgh\s+(?:pr|issue)\s+(?:create|edit|comment)\b/;
-const BODY = /(?:^|\s)(?:-[a-zA-Z]*m|--message|-b|--body)(?:\s+|=)("(?:[^"\\]|\\.)*"|'[^']*')/;
-const TELLS = /\b(?:delve|seamless|robust|leverag|comprehensive)\w*|\bit['’]s worth noting\b/i;
-// Tell word, arrow, dash as a connector, nested parentheses, or a paragraph or bullet over 60 words;
-// tables and code don't count. 60, not the rule's 40: slack so only clear run-ons count.
-function writingSlip(text) {
-  const prose = proseOf(text.replace(/~~~[\s\S]*?~~~/g, ""));
-  if (TELLS.test(prose) || /\([^()]*\(/.test(prose) || /—|\s–\s|\s--\s/.test(prose)) return true;
-  // CLAUDE.md §2 plan lines keep their `→ verify:` arrow.
-  if (/→|=>|->/.test(prose.replace(/→ verify:/g, ""))) return true;
-  return prose.split(/\n\s*\n|\n(?=\s*(?:[-*+]|\d+[.)]|#+)\s)|\n(?=\s*\|)|(?<=\|[ \t]*)\n/)
-    .some((p) => !p.trimStart().startsWith("|") && p.split(/\s+/).filter(Boolean).length > 60);
-}
-// The -m/--body value; a heredoc only when that value is $(…) or the body is read from stdin.
-function bodyOf(full) {
-  const cmd = full.slice(full.search(PERSISTS));
-  const v = cmd.match(BODY)?.[1].slice(1, -1);
-  const stdin = v === undefined && /(?:^|\s)(?:-F|--file|--body-file)(?:\s+|=)?-(?:\s|$)/.test(cmd);
-  return v?.startsWith("$(") || stdin ? cmd.match(HEREDOC_RE)?.[3] : v;
-}
 
 const fail = (msg) => { process.stderr.write(`rule-review: ${msg}\n`); process.exit(1); };
 const has = (skills, name) => skills.some((k) => k === name || k.endsWith(`:${name}`));
