@@ -211,6 +211,10 @@ reset_proj; session a "[[\"user\",\"go\"],[\"tool\",\"Edit\",{file_path:\"/r/a.m
 check "writing: old slip kept by Edit n/a, empty Edit n/a" [ "$(rule writing applies)$(rule writing slips)" = 10 ]
 reset_proj; session a '[["user","go"],["tool","Write",{file_path:"/r/a.md",content:"It leveraged it."}],["tool","Write",{file_path:"/r/b.md",content:"It’s worth noting."}]]'; scan
 check_eq "writing: tell word forms" 2 "$(rule writing slips)"
+reset_proj; session a '[["user","go"],["tool","Write",{file_path:"/r/a.md",content:"Why: robustParse fails."}]]'; scan
+check_eq "writing: camelCase identifier not a tell word" 0 "$(rule writing slips)"
+reset_proj; session a '[["user","go"],["tool","Write",{file_path:"/r/a.md",content:"It runs robustly."}],["tool","Write",{file_path:"/r/b.md",content:"It’s worth noting this."}]]'; scan
+check_eq "writing: robustly and It’s worth noting still slip" 2 "$(rule writing slips)"
 reset_proj; session a "[[\"user\",\"go\"],[\"tool\",\"Write\",{file_path:\"/r/a.md\",content:\"1) $SHORT\\n2) $SHORT\\n3) $SHORT\"}],[\"tool\",\"Write\",{file_path:\"/r/b.md\",content:\"Intro.\\n| $LONG |\\nAfter.\"}],[\"tool\",\"Write\",{file_path:\"/r/c.md\",content:\"~~~\\nf(g(x))\\n~~~\"}]]"; scan
 check_eq "writing: 1) list, glued table, ~~~ fence not slips" 0 "$(rule writing slips)"
 reset_proj; session a '[["user","go"],["tool","Write",{file_path:"/r/a.md",content:"Save → reload."}],["tool","Write",{file_path:"/r/b.md",content:"Fast — and safe."}],["tool","Write",{file_path:"/r/c.md",content:"Add test → verify: test passes.\nRun `a -> b`, fixes 1–3."}]]'; scan
