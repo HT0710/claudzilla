@@ -25,6 +25,7 @@
   "herald": { "plugins": ["herald@claudzilla"], "keys": ["idleCompaction"] },
   "byline": { "plugins": ["byline@claudzilla"] },
   "ledger": { "plugins": ["ledger@claudzilla"] },
+  "account-guard": { "links": ["hooks/account-guard"], "hooks": ["account-guard/guard.sh"] },
   "primer": { "plugins": ["primer@claudzilla"], "links": ["hooks/claudzilla-update.sh", "skills/claudzilla-report", "skills/claudzilla-compact"], "hooks": ["claudzilla-update.sh"] },
   "chamberlain": { "plugins": ["chamberlain@claudzilla"] }
 }

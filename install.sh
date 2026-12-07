@@ -220,6 +220,13 @@ unlink_part() {  # $1: part; drops its links only while they still point into th
   done
 }
 
+# The git side (machine-wide hooks, credential helper) waits for the identity table, which only the owner writes.
+account_guard() {
+  local table="${CLAUDZILLA_GIT_IDENTITIES:-$HOME/.config/claudzilla/git-identities}"
+  if [ ! -r "$table" ]; then echo "account-guard: no identity table at $table, so the guard stays off"; return 0; fi
+  bash "$DEST/hooks/account-guard/setup.sh" || echo "claudzilla: account-guard git setup failed - git hooks and credential helper unchanged" >&2
+}
+
 # Claude's Bash tool has no terminal: print what Claude should ask, change nothing.
 claude_stop() {
   cat <<EOF
@@ -229,7 +236,7 @@ Claude: ask the user with AskUserQuestion: "Full (recommended)" or "Custom".
   Custom: one AskUserQuestion call with three multiSelect questions, ticked = install:
     Screen: hud margin ballot chamberlain
     Replies: caveman ponytail folio
-    Background: rtk herald byline ledger
+    Background: rtk herald byline ledger account-guard
   Then run $REPO/install.sh --full --remove <unticked parts, comma-separated> (all ticked: --full).
 core (rules, hooks, settings) is always installed.
 Parts:
@@ -244,6 +251,7 @@ Parts:
   herald - update and usage notices
   byline - commit credit
   ledger - pause edits another session made
+  account-guard - right GitHub account per repository; the owner merges
 EOF
   exit 2
 }
@@ -713,6 +721,7 @@ main() {
   if picked hud; then truecolor; fi
   if picked hud || picked margin; then font; fi
   if picked core; then stamp_rules || echo "claudzilla: rule dates not saved - /rule-review skips undated rules until the next install" >&2; fi
+  if picked account-guard; then account_guard; fi
   if picked ponytail; then ponytail_defaults || echo "claudzilla: could not save ponytail's defaults - its band stays shown" >&2; fi
   [ "$OFFLINE" = 1 ] || plugins
   [ -d "$BACKUP" ] && echo "replaced files backed up -> $BACKUP" && moved_warn

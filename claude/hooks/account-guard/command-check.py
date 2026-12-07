@@ -1,0 +1,440 @@
+#!/usr/bin/env python3
+"""Claude Code PreToolUse check (Bash), run by guard.sh: every git command names its repository by full path
+and the account it acts as. Owner's rule of 2026-11-23, "at any cost, with or without rtk".
+
+Each git call at a command's head (after `&&`, `;`, `|`, `(`, `$(`, a line break, variable assignments, `rtk` or
+`rtk proxy`) must carry, before its subcommand:
+  -C <absolute path>                  the repository, never the shell's current folder
+  -c user.name=<login> -c user.email=<email>
+                                      the row of the identity table (CLAUDZILLA_GIT_IDENTITIES, default
+                                      ~/.config/claudzilla/git-identities) for that repository's remote, or its claudzilla.env;
+                                      for a folder with neither, any row of the table.
+A read-only call (status, log, diff, a branch listing, a config read and the like; read_only() below) needs neither:
+it cannot commit or act as an account (owner's rule of 2026-12-03).
+A push to main, master, develop or test is refused: the owner merges into those (owner's rule of 2026-12-07).
+
+Each gh call (owner's rule of 2026-12-07, after Claude merged PRs with a bare `gh pr merge` as gh's active account)
+must name its repository with -R owner/repo (or an api path repos/owner/repo) and its account with
+GH_TOKEN="$(gh auth token --user <login>)", the login the table names for that owner. A merge, an account switch
+or a repository delete is refused whatever it names: the owner runs those. A passing gh call prints the account it
+acts as on stdout, for guard.sh to show the user.
+Refusal: exit 2 with the reason and the command written right. Bad input passes (exit 0): guard.sh is the
+fallback for what this cannot read, and git's own hooks (chain.sh) check every commit and push behind it.
+"""
+
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+TABLE = os.environ.get("CLAUDZILLA_GIT_IDENTITIES") or os.path.expanduser("~/.config/claudzilla/git-identities")
+SEPARATORS = set(";&|()\n`")
+HEADS = {"&&", "||", ";", "|", "(", "$(", "\n", "&", "|&", "{", "then", "do", "else", "!", "`"}
+ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+# Words that run the command after them: a git call behind one is still a git call.
+PREFIXES = {"rtk", "command", "exec", "env", "time", "sudo", "nohup"}
+GITHUB = {"github.com", "ssh.github.com", "www.github.com"}
+
+
+def table_rows():
+    rows = []
+    try:
+        with open(TABLE, encoding="utf-8") as table:
+            for line in table:
+                parts = line.split()
+                if len(parts) >= 4 and not parts[0].startswith("#"):
+                    rows.append({"env": parts[0], "prefix": parts[1].lower(), "email": parts[2], "login": parts[3]})
+    except OSError:
+        pass
+    return rows
+
+
+def where(url):
+    """host/path of a remote URL, as chain.sh's where(): lower case, no scheme, user or port; ssh aliases resolved."""
+    url = url.lower()
+    ssh_form = True
+    scheme = re.match(r"^([a-z][a-z0-9+.-]*)://", url)
+    if scheme:
+        ssh_form = scheme.group(1) in ("ssh", "git+ssh", "ssh+git")
+        rest = url[scheme.end():]
+        host, _, path = rest.partition("/")
+    elif re.match(r"^[^/:]+:", url):
+        host, _, path = url.partition(":")
+    else:
+        return url
+    host = host.rsplit("@", 1)[-1].split(":", 1)[0]
+    if host in GITHUB:
+        host = "github.com"
+    elif ssh_form:
+        resolved = subprocess.run(["ssh", "-G", host], check=False, capture_output=True, text=True).stdout
+        name = next((line.split()[1].lower() for line in resolved.splitlines() if line.startswith("hostname ")), "")
+        host = "github.com" if name in GITHUB else (name or host)
+    return f"{host}/{path.lstrip('/')}"
+
+
+def git_out(repo, *args):
+    done = subprocess.run(["git", "-C", repo, *args], check=False, capture_output=True, text=True,
+                          env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def account_for(repo, rows):
+    """The table row the repository's remotes (or claudzilla.env) name, or None when they name none."""
+    for url in sorted(set(git_out(repo, "remote", "-v").split()[1::3])):
+        place = where(url)
+        row = next((row for row in rows if place.startswith(row["prefix"] + "/")), None)
+        if row:
+            return row
+    marked = git_out(repo, "config", "--get", "claudzilla.env")
+    return next((row for row in rows if row["env"] == marked), None) if marked else None
+
+
+HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n(.*?)^[ \t]*\2[ \t]*$", re.DOTALL | re.MULTILINE)
+
+
+def without_heredoc_bodies(command):
+    """The command with each here-document's body taken out: it is data, not commands. An unquoted body still runs
+    its $(...) and `...`, so those are kept, each on a line of its own."""
+    def body(match):
+        quoted, text = match.group(1), match.group(3)
+        kept = "" if quoted else "\n".join(re.findall(r"\$\([^\n]*|`[^`\n]*`", text))
+        return match.group(0)[: match.start(3) - match.start(0)] + kept + "\n"
+    return HEREDOC.sub(body, command)
+
+
+def is_separator_run(token):
+    """A run of separators read as one token (a blank line, `;\n`, `)|`): a command starts after it."""
+    return bool(token) and set(token) <= SEPARATORS and bool(set(token) - {")"})
+
+
+# An unquoted NAME=$(...) would split into words and hide the command after it, so it is read as if quoted.
+UNQUOTED_SUBSTITUTION = re.compile(r"(?<![\w\"'=])([A-Za-z_][A-Za-z0-9_]*)=\$\(([^()\"'`]*)\)")
+
+
+def calls_of(command, program):
+    """(assignments, arguments) of each call of `program` at a command's head; an absolute path to it counts too."""
+    command = UNQUOTED_SUBSTITUTION.sub(r'\1="$(\2)"', without_heredoc_bodies(command))
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|()\n`")
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    tokens = list(lexer)
+    calls, head, assignments = [], True, []
+    for index, token in enumerate(tokens):
+        # A substitution inside a quoted word is a command of its own: "$(git …)", "`git …`".
+        for inner in re.findall(r"\$\(([^)]*)|`([^`]*)`", token):
+            inner = inner[0] or inner[1]
+            calls.extend(calls_of(inner, program))
+        if token in HEADS or token.endswith("$(") or is_separator_run(token):
+            head, assignments = True, []
+            continue
+        if not head:
+            continue
+        if ASSIGNMENT.match(token):
+            assignments.append(token)
+            continue
+        if token in PREFIXES or (token == "proxy" and index and tokens[index - 1] == "rtk"):
+            continue
+        if token == program or (token.startswith("/") and token.rsplit("/", 1)[-1] == program):
+            end = next((later for later in range(index + 1, len(tokens)) if tokens[later] in HEADS), len(tokens))
+            calls.append((assignments, tokens[index + 1:end]))
+        head, assignments = False, []
+    return calls
+
+
+def git_calls(command):
+    """The argument list of each git call at a command's head."""
+    return [arguments for _, arguments in calls_of(command, "git")]
+
+
+def options_of(arguments):
+    """The -C path and the -c settings given before the subcommand."""
+    path, settings, index = None, {}, 0
+    while index < len(arguments) and arguments[index].startswith("-"):
+        option = arguments[index]
+        value = arguments[index + 1] if index + 1 < len(arguments) else ""
+        if option == "-C":
+            path, index = value, index + 2
+        elif option == "-c":
+            key, _, setting = value.partition("=")
+            settings[key.lower()], index = setting, index + 2
+        elif option.startswith(("-C", "-c")):
+            return None, {}  # glued forms are not written by this rule
+        else:
+            index += 1
+    return path, settings
+
+
+def without_place_and_account(arguments):
+    """The arguments less the -C and user.name/user.email settings before the subcommand."""
+    rest, index = [], 0
+    while index < len(arguments) and arguments[index].startswith("-"):
+        option, value = arguments[index], arguments[index + 1] if index + 1 < len(arguments) else ""
+        if option == "-C" or (option == "-c" and value.lower().split("=", 1)[0] in ("user.name", "user.email")):
+            index += 2
+        elif option == "-c":
+            rest += [option, value]
+            index += 2
+        else:
+            rest.append(option)
+            index += 1
+    return rest + arguments[index:]
+
+
+def written_right(path, row, arguments):
+    rest = without_place_and_account(arguments)
+    shown = " ".join(shlex.quote(word) for word in rest)
+    return f"git -C {shlex.quote(path or '/absolute/path/to/repo')} -c user.name={row['login']} -c user.email={row['email']} {shown}"
+
+
+def session_account(event, rows):
+    """The account of the session's own repository, the hint for a folder that names none; None when it names none."""
+    # A clean room is a remote-less copy of the session's repository, so its account is the likely one.
+    # No fallback to the table's first row: that guess can hint a client's account for personal work.
+    for folder in (os.environ.get("CLAUDE_PROJECT_DIR"), event.get("cwd")):
+        row = account_for(folder, rows) if folder and os.path.isdir(folder) else None
+        if row:
+            return row
+    return None
+
+
+VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix"}
+READ_ONLY = {"status", "log", "show", "diff", "rev-parse", "ls-files", "ls-tree", "ls-remote", "cat-file", "describe",
+             "blame", "annotate", "grep", "shortlog", "rev-list", "merge-base", "for-each-ref", "show-ref",
+             "show-branch", "name-rev", "check-ignore", "check-attr", "check-ref-format", "var", "help", "version",
+             "count-objects", "diff-tree", "diff-files", "diff-index", "whatchanged", "cherry", "range-diff",
+             "verify-commit", "verify-tag"}
+LISTING = {"-l", "--list", "--show-current"}
+LISTING_VALUES = {"--contains", "--no-contains", "--merged", "--no-merged", "--points-at", "--format", "--sort"}
+BRANCH_WRITES = {"-d", "-D", "--delete", "-m", "-M", "--move", "-c", "-C", "--copy", "-u", "--set-upstream-to",
+                 "--unset-upstream", "--edit-description", "-f", "--force", "-t", "--track", "--no-track",
+                 "--create-reflog", "--recurse-submodules"}
+TAG_WRITES = {"-a", "--annotate", "-s", "--sign", "-u", "--local-user", "-f", "--force", "-d", "--delete", "-m",
+              "--message", "-F", "--file", "-e", "--edit", "--create-reflog"}
+CONFIG_READS = {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--get-color", "--get-colorbool", "--list",
+                "-l", "get", "list"}
+CONFIG_WRITES = {"set", "unset", "--unset", "--unset-all", "--add", "--replace-all", "--edit", "-e", "edit",
+                 "rename-section", "remove-section", "--rename-section", "--remove-section"}
+
+
+def lists_only(rest, writes):
+    """A branch or tag call that only lists: no writing option, and a listing option or nothing but options."""
+    if any(word.split("=", 1)[0] in writes for word in rest):
+        return False
+    if set(rest) & LISTING:
+        return True
+    takes_value = False
+    for word in rest:
+        if takes_value:
+            takes_value = False
+        elif word in LISTING_VALUES:
+            takes_value = True
+        elif not word.startswith("-"):
+            return False
+    return True
+
+
+def read_only(arguments):
+    """True for a git call that only reads; anything not recognised counts as a write, so it is checked."""
+    index = 0
+    while index < len(arguments) and arguments[index].startswith("-"):
+        index += 2 if arguments[index] in VALUE_OPTIONS else 1
+    if index >= len(arguments):
+        return True  # git --version, git --help
+    sub, rest = arguments[index], arguments[index + 1:]
+    words = set(rest)
+    if sub in READ_ONLY:
+        return True
+    if sub == "branch":
+        return lists_only(rest, BRANCH_WRITES)
+    if sub == "tag":
+        return lists_only(rest, TAG_WRITES)
+    if sub == "remote":
+        return not rest or rest[0] in ("-v", "--verbose", "get-url", "show")
+    if sub == "config":
+        # `git config <key>` with one name and no value reads it.
+        named = [word for word in rest if not word.startswith("-")]
+        return not words & CONFIG_WRITES and (bool(words & CONFIG_READS) or len(named) == 1)
+    if sub == "stash":
+        return bool(rest) and rest[0] in ("list", "show")
+    if sub == "worktree":
+        return bool(rest) and rest[0] == "list"
+    if sub == "reflog":
+        return not rest or rest[0] not in ("expire", "delete", "drop")
+    return False
+
+
+def problem(arguments, rows, event):
+    if read_only(arguments):
+        return None, None
+    path, settings = options_of(arguments)
+    if not path or not os.path.isabs(path):
+        return "it does not name its repository by full path (-C /absolute/path before the subcommand)", None
+    if not os.path.isdir(path):
+        return f"its folder {path} does not exist", None
+    row = account_for(path, rows)
+    name, email = settings.get("user.name"), settings.get("user.email")
+    if row:
+        if (name, email) != (row["login"], row["email"]):
+            return f"it does not act as {row['login']} <{row['email']}>, the {row['env']} account for this repository", row
+    else:
+        row = next((row for row in rows if (name, email) == (row["login"], row["email"])), None)
+        if not row:
+            return "it does not state an account from the identity table (-c user.name=<login> -c user.email=<email>)", session_account(event, rows)
+    branch = protected_push(path, arguments)
+    if branch:
+        return f"it pushes to {branch}, which the owner merges into: ask the user to run it as `! <command>`", None
+    return None, row
+
+
+PROTECTED = {"main", "master", "develop", "test"}
+PUSH_VALUE_OPTIONS = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
+
+
+def protected_push(path, arguments):
+    """The branch the owner merges into that this push writes ("every branch" for --all), else None."""
+    rest, index = without_place_and_account(arguments), 0
+    while index < len(rest) and rest[index].startswith("-"):
+        index += 2 if rest[index] in VALUE_OPTIONS else 1
+    if index >= len(rest) or rest[index] != "push":
+        return None
+    positional, skip = [], False
+    for word in rest[index + 1:]:
+        if skip:
+            skip = False
+        elif word in ("--all", "--mirror", "--branches"):
+            return "every branch"
+        elif word in PUSH_VALUE_OPTIONS:
+            skip = True
+        elif not word.startswith("-"):
+            positional.append(word)
+    current = git_out(path, "branch", "--show-current")
+    for spec in positional[1:] or [current]:
+        target = spec.lstrip("+").split(":")[-1]
+        target = current if target == "HEAD" else target.removeprefix("refs/heads/")
+        if target in PROTECTED:
+            return target
+    return None
+
+
+CRITICAL_API = re.compile(r"/pulls/\d+/merge\b|/merges\b|mergePullRequest|enablePullRequestAutoMerge|mergeBranch")
+AUTH_CHANGES = {"switch", "login", "logout", "refresh", "setup-git"}
+# Commands that act on one repository; gh would take it from the current folder when none is named.
+REPO_SCOPED = {"pr", "issue", "run", "workflow", "release", "secret", "variable", "label", "cache", "ruleset", "browse",
+               "repo"}
+
+
+def token_login(value):
+    """The login of a `$(gh auth token --user <login>)` value for github.com, else None."""
+    match = re.fullmatch(r"\$\(gh auth token((?:\s+(?:--user|-u|--hostname|-h)\s+[\w.-]+)+)\s*\)", value)
+    if not match:
+        return None
+    words = match.group(1).split()
+    options = dict(zip(words[::2], words[1::2]))
+    if options.get("--hostname", options.get("-h", "github.com")) != "github.com":
+        return None
+    return options.get("--user") or options.get("-u")
+
+
+def exported_login(command):
+    """The login of the last `export GH_TOKEN="$(gh auth token --user <login>)"` in the command, else None."""
+    values = re.findall(r"\bexport\s+GH_TOKEN=[\"']?(\$\([^)]*\))", without_heredoc_bodies(command))
+    return token_login(values[-1]) if values else None
+
+
+def repo_named(arguments):
+    """The owner/repo a gh call names: -R or --repo, an api path repos/<owner>/<repo>, or gh repo's argument."""
+    for index, word in enumerate(arguments):
+        if word in ("-R", "--repo") and index + 1 < len(arguments):
+            return arguments[index + 1]
+        if word.startswith("--repo="):
+            return word.split("=", 1)[1]
+        if word.startswith("-R") and len(word) > 2:
+            return word[2:]
+    if arguments[:1] == ["api"]:
+        for word in arguments[1:]:
+            match = re.match(r"^/?repos/([^/\s]+)/([^/?\s]+)", word)
+            if match:
+                return f"{match.group(1)}/{match.group(2)}"
+    if arguments[:1] == ["repo"]:
+        return next((word for word in arguments[2:] if "/" in word and not word.startswith("-")), None)
+    return None
+
+
+def gh_problem(assignments, arguments, exported, rows):
+    """(why it is refused, the login to suggest, the notice for the user) for one gh call."""
+    sub, action = (arguments + ["", ""])[:2]
+    if sub in ("", "--version", "version", "help", "--help") or (sub == "auth" and action in ("token", "status")):
+        return None, None, None
+    if (sub, action) in (("pr", "merge"), ("repo", "delete")) or (sub == "auth" and action in AUTH_CHANGES) or \
+            (sub == "api" and CRITICAL_API.search(" ".join(arguments))):
+        return (f"`gh {sub} {action}` here is a critical action (a merge, an account change or a delete): the owner "
+                f"runs it, so ask the user to type it as `! <command>`"), None, None
+    logins = [token_login(word.split("=", 1)[1]) for word in assignments if word.startswith("GH_TOKEN=")]
+    login = logins[-1] if logins else exported
+    repo = repo_named(arguments)
+    if not repo:
+        if sub in REPO_SCOPED and not (sub == "repo" and action in ("list", "create")):
+            return "it does not name its repository (-R owner/repo, or an api path repos/owner/repo)", None, None
+        if not login:
+            return ('it does not name its account (GH_TOKEN="$(gh auth token --user <login>)" before gh, with a '
+                    f"login from {TABLE})"), None, None
+        if not any(row["login"].lower() == login.lower() for row in rows):
+            return f"{login} is not an account in the identity table ({TABLE})", None, None
+        return None, None, f"gh acts as {login}"
+    parts = re.sub(r"^(https?://)?(www\.)?github\.com/", "", repo).removesuffix(".git").split("/")
+    owner, place = parts[0].lower(), "/".join(parts[:2])
+    row = next((row for row in rows if row["prefix"] == f"github.com/{owner}"), None)
+    if not row:
+        return (f"the identity table names no account for {owner}: ask the user which account {owner} uses, then "
+                f"add its row to {TABLE}"), None, None
+    if not login:
+        return (f'it does not name its account (GH_TOKEN="$(gh auth token --user {row["login"]})" before gh, the '
+                f"{row['env']} account for {owner})"), row["login"], None
+    if login.lower() != row["login"].lower():
+        return f"it does not act as {row['login']}, the {row['env']} account for {owner}", row["login"], None
+    return None, None, f"gh acts as {login} on {place}"
+
+
+def main():
+    try:
+        event = json.load(sys.stdin)
+    except ValueError:
+        return 0
+    if event.get("tool_name") != "Bash":
+        return 0
+    command = (event.get("tool_input") or {}).get("command") or ""
+    if "git" not in command and "gh" not in command:
+        return 0
+    try:
+        calls, gh_calls = git_calls(command), calls_of(command, "gh")
+    except ValueError:
+        return 0
+    rows = table_rows()
+    if not rows:
+        return 0  # no identity table: this machine never set the guard up
+    for arguments in calls:
+        why, row = problem(arguments, rows, event)
+        if why:
+            fix = f"\n  write it as: {written_right(options_of(arguments)[0], row, arguments)}" if row else ""
+            print(f"Blocked (git command): {why}. Owner's rule: every git command names its repository by full path "
+                  f"and its account (CLAUDE.local.md, Git identity).{fix}", file=sys.stderr)
+            return 2
+    exported, notices = exported_login(command), []
+    for assignments, arguments in gh_calls:
+        why, login, notice = gh_problem(assignments, arguments, exported, rows)
+        if why:
+            fix = f'\n  write it as: GH_TOKEN="$(gh auth token --user {login})" gh {shlex.join(arguments)}' if login else ""
+            print(f"Blocked (gh command): {why}. Owner's rule: every gh command names its repository and its account, "
+                  f"and the owner merges.{fix}", file=sys.stderr)
+            return 2
+        if notice and notice not in notices:
+            notices.append(notice)
+    if notices:
+        print("\n".join(notices))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
