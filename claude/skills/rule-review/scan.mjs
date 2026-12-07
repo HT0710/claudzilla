@@ -7,12 +7,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CLAIM_RE, CONFIG_DIR, DEFAULTS, MACHINE_PROMPT, PERSISTS, SESSION_RE, VERIFY,
-  bodyOf, commitSubject, expand, firedRules, forceFlag, formatFlags, ghPr, git, gitParse, keywordRe, loadConfig, mcpPr, proseOf, notWork, skipsHooks, newWritingSlips, subjectProblem, triggerText, unchecked, writes,
+  bodyOf, commitSubject, expand, firedRules, forceFlag, formatFlags, ghPr, git, gitParse, keywordRe, loadConfig, mcpPr, proseOf, notWork, skipsHooks, newWritingSlips, subjectProblem, triggerText, unchecked, writes, writingExempt,
 } from "../../hooks/rules-guard.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 // Bump when counting changes, so the nudge refreshes instead of showing old counts.
-const SCHEMA = 5;
+const SCHEMA = 6;
 const RULES = Object.keys(DEFAULTS.rules);
 const FORMAT = ["tldr", "nextLabel", "emoji", "brInTable", "boxAlign"];
 const EDITS = new Set(["Edit", "Write", "NotebookEdit"]);
@@ -55,7 +55,7 @@ function scan(root, days) {
   const since = Date.now() - days * 864e5;
   const cfg = loadConfig("").cfg;
   const all = { ...cfg, rules: DEFAULTS.rules };
-  const rules = Object.fromEntries([...RULES, "writing"].map((id) => [id, { applies: 0, slips: 0, hookFires: 0, falseFires: 0 }]));
+  const rules = Object.fromEntries(RULES.map((id) => [id, { applies: 0, slips: 0, hookFires: 0, falseFires: 0 }]));
   // When each rule reached this machine (install.sh); a turn before that can't slip it.
   let arrived = {};
   try { arrived = JSON.parse(readFileSync(join(CONFIG_DIR, ".claudzilla-rules.json"), "utf8")) ?? {}; } catch { /* not stamped: count nothing */ }
@@ -100,7 +100,7 @@ function scan(root, days) {
       if (w.failed || typeof w.text !== "string" || !w.text.trim()) continue;
       rules.writing.applies++;
       // An Edit's new text repeats the old around it; a slip it kept is not new.
-      if (newWritingSlips(w.text, w.old, w.file).length) rules.writing.slips++;
+      if (!writingExempt(w.file, t.skills) && newWritingSlips(w.text, w.old, w.file).length) rules.writing.slips++;
     }
     for (const c of t.cmds) {
       const ran = !c.denied;
