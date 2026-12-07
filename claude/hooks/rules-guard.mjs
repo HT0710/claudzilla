@@ -559,6 +559,20 @@ function segments(cmd) {
   return segs.filter((t) => t[0]);
 }
 
+// The text up to the first ; & | or newline outside quotes and parentheses.
+function segmentOf(cmd) {
+  let q = null, depth = 0;
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i];
+    if (q) { if (c === q) q = null; else if (c === "\\" && q === '"') i++; }
+    else if (c === "'" || c === '"') q = c;
+    else if (c === "\\") i++;
+    else if (c === "(") depth++;
+    else if (c === ")") depth--;
+    else if (!depth && /[;&|\n]/.test(c)) return cmd.slice(0, i);
+  }
+  return cmd;
+}
 // Full message, -m values joined by a blank line as git does; null when the command doesn't show it.
 // With dir, a `-F <file>` that already exists is read.
 function commitMessage(full, dir) {
@@ -566,7 +580,7 @@ function commitMessage(full, dir) {
   const at = full.search(/\bgit\b[^\n;&|]*?\bcommit\b/);
   const cmd = at === -1 ? full : full.slice(at);
   const doc = cmd.match(HEREDOC_RE);
-  const vals = [...cmd.matchAll(/(?:^|\s)(?:-[a-zA-Z]*m|--message)(?:\s+|=)("(?:[^"\\]|\\.)*"|'[^']*'|\S+)/g)]
+  const vals = [...segmentOf(cmd).matchAll(/(?:^|\s)(?:-[a-zA-Z]*m|--message)(?:\s+|=)("(?:[^"\\]|\\.)*"|'[^']*'|\S+)/g)]
     .map((m) => m[1].replace(/^(["'])([\s\S]*)\1$/, "$2"))
     .map((v) => (!v.startsWith("$") ? v : v.startsWith("$(") && doc ? doc[3] : null));
   if (vals.length) return vals[0] == null ? null : vals.filter((v) => v != null).join("\n\n");
@@ -916,7 +930,7 @@ function checkBash(cmd, cwd, s) {
   const hits = [], branches = new Map(), was = s.checked;
   const globFlag = zshGlobFlag(cmd);
   if (globFlag) hitter(loadConfig(cwd).cfg, hits)("quoteGlob", WHY.quoteGlob.replace(/Escape it:.*/, `Escape it: ${globFlag.replace(/[*?]/g, "\\$&")}`));
-  let stale = false;
+  let stale = false, ghN = 0;
   for (const t of expand(cmd)) {
     if (t[0] === "cd" && t[1]) { cwd = resolve(cwd, home(t[1])); continue; }
     if (t[0] === "git") checkGit(t, cwd, cmd, s, hits, branches, stale);
@@ -924,7 +938,8 @@ function checkBash(cmd, cwd, s) {
       const pr = ghPr(t, cwd, cmd);
       if (pr) prGates(pr, cwd, cmd, s, hits);
       else if (ghWords(t).slice(0, 2).join(" ") === "pr merge") releaseSync(cwd, hits);
-      writingHit(cwd, hits, ghBody(t, cmd, cwd), s);
+      writingHit(cwd, hits, ghBody(t, cmd, cwd, ghN), s);
+      if (isGhWrite(t)) ghN++;
     }
     // Any other command counts as the check, even earlier in this same command line.
     else if (hasSkill(s, VERIFY) && !NOT_CHECK.has(t[0])) s.checked = true;
@@ -996,7 +1011,7 @@ function onPreTool(d) {
   // The debug gate waits for the user's go, which a dispatched subagent already has.
   if (d.agent_id) return wmsg && out("PreToolUse", { additionalContext: wmsg });
   let ctx;
-  if (wmsg && !s.writingNudged?.includes(file)) { (s.writingNudged ??= []).push(file); ctx = wmsg; }
+  if (wmsg && !s.writingNudged.includes(file)) { s.writingNudged.push(file); ctx = wmsg; }
   if (cfg.rules.debugGate === "remind" && s.debug && !s.debugNudged) { s.debugNudged = true; ctx = [ctx, nudge("debugGate")].filter(Boolean).join("\n\n"); }
   if (!notWork(file)) s.edited = true;
   if (ctx) out("PreToolUse", { additionalContext: ctx });
@@ -1108,10 +1123,10 @@ const PERSISTS = /\bgit\b[^\n;&|]*?\bcommit\b|\bgh\s+(?:pr|issue)\s+(?:create|ed
 const BODY = /(?:^|\s)(?:-[a-zA-Z]*m|--message|-b|--body)(?:\s+|=)("(?:[^"\\]|\\.)*"|'[^']*')/;
 const TELLS = /\b(?:[Dd]elve|[Ss]eamless|[Rr]obust|[Ll]everag|[Cc]omprehensive)[a-z]*\b|\b[Ii]t['’]s worth noting\b/;
 // Problems as {kind, quote}: tell word, arrow, dash as a connector, nested parentheses, or a paragraph or bullet
-// over 60 words; tables, HTML comments, MEMORY.md index lines and code don't count.
+// over 60 words; tables, blockquotes, HTML comments, MEMORY.md index lines and code don't count.
 // 60, not the rule's 40: slack so only clear run-ons count.
 function writingSlip(text, file = "") {
-  let t = text.replace(/<!--[\s\S]*?-->/g, "").replace(/^[ \t]*\|.*$/gm, "");
+  let t = text.replace(/<!--[\s\S]*?-->/g, "").replace(/^[ \t]*[|>].*$/gm, "");
   if (/(?:^|\/)MEMORY\.md$/.test(file)) t = t.replace(/^\s*- \[[^\]]*\]\([^)]*\.md\).*$/gm, "");
   // CLAUDE.md §2 plan lines keep their `→ verify:` arrow; same length keeps the indexes.
   const prose = proseOf(t.replace(/~~~[\s\S]*?~~~/g, "")).replace(/→ verify:/g, "_ verify:");
@@ -1149,27 +1164,27 @@ function bodyOf(full) {
   const stdin = v === undefined && /(?:^|\s)(?:-F|--file|--body-file)(?:\s+|=)?-(?:\s|$)/.test(cmd);
   return v?.startsWith("$(") || stdin ? cmd.match(HEREDOC_RE)?.[3] : v;
 }
-// The body of a `gh pr|issue create|edit|comment` segment, else null.
-function ghBody(t, full, dir) {
+const isGhWrite = (t) => { const a = ghWords(t); return ["pr", "issue"].includes(a[0]) && ["create", "edit", "comment"].includes(a[1]); };
+// The body of a `gh pr|issue create|edit|comment` segment, else null; n counts such segments before this one.
+function ghBody(t, full, dir, n = 0) {
+  if (!isGhWrite(t)) return null;
   const a = ghWords(t);
-  if (!["pr", "issue"].includes(a[0]) || !["create", "edit", "comment"].includes(a[1])) return null;
-  // shortcut: takes the first heredoc in the command, wrong when one command holds two heredoc bodies; upgrade by mapping heredocs to segments
-  const heredoc = () => full.match(HEREDOC_RE)?.[3] ?? null;
+  const at = [...full.matchAll(/\bgh\b[^\n;&|]*?\b(?:pr|issue)\s+(?:create|edit|comment)\b/g)][n]?.index ?? 0;
+  const heredoc = () => full.slice(at).match(HEREDOC_RE)?.[3] ?? null;
   for (let i = 2; i < a.length; i++) {
     const m = a[i].match(/^(--body|--body-file)=(.*)$/s);
     const flag = m ? m[1] : a[i];
     const v = m ? m[2] : a[i + 1];
     if (v === undefined) continue;
     if (["--body", "-b"].includes(flag)) return v.includes("$(") ? heredoc() : v;
-    if (["--body-file", "-F"].includes(flag)) return v === "-" ? heredoc() : dir && !writtenBefore(v, full.slice(0, Math.max(full.search(/\bgh\s/), 0))) ? readBody(dir, v) : null;
+    if (["--body-file", "-F"].includes(flag)) return v === "-" ? heredoc() : dir && !writtenBefore(v, full.slice(0, at)) ? readBody(dir, v) : null;
   }
   return null;
 }
 function writingMsg(problems) {
   if (!problems.length) return null;
-  const rows = problems.slice(0, 5).map((p) => `- ${p.kind}: "${p.quote}"`);
-  if (problems.length > 5) rows.push(`- and ${problems.length - 5} more`);
-  return `${MSG.writing} Fix each problem listed:\n${rows.join("\n")}\nLong paragraphs and bullets: over 60 words (writing.md asks for under 40).`;
+  const rows = problems.map((p) => `- ${p.kind}: "${p.quote}"`);
+  return `${MSG.writing} Fix each problem listed:\n${rows.join("\n")}\nLong paragraphs and bullets: over 60 words (writing.md asks for under 40).\nNot checked: text in backticks or double quotes, code fences, table rows, blockquote lines and HTML comments.`;
 }
 function writingHit(cwd, hits, body, s) {
   if (body != null && !writingExempt("", s.skills)) hitter(loadConfig(cwd).cfg, hits)("writing", writingMsg(writingSlip(body)));
