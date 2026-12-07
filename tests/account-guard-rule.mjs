@@ -1,5 +1,4 @@
-// Every git command that can write names its repository by full path and its account, and every gh command names
-// its repository and its account (claude/hooks/account-guard/command-check.py, run by guard.sh). Owner's rules of
+// Every git or gh command that can write names its repository by full path and its account (claude/hooks/account-guard/command-check.py, run by guard.sh). Owner's rules of
 // 2026-11-23, 2026-12-03 (read-only git passes) and 2026-12-07 (gh, merges, protected pushes).
 // Throwaway repositories and a throwaway identity table. Run: node tests/account-guard-rule.mjs
 
@@ -153,8 +152,9 @@ for (const command of [`git -C ${onFeature} ${me} push origin main`, `git -C ${o
   assert.match(run.stderr, /the owner merges/, command)
 }
 
-// gh: every call names its repository (-R owner/repo, or an api path repos/owner/repo) and its account
-// (GH_TOKEN from gh auth token --user <the table's login>). Nothing here runs gh: only the text is checked.
+// gh: every call that can write names its repository (-R owner/repo, or an api path repos/owner/repo) and its account
+// (GH_TOKEN from gh auth token --user <the table's login>); a read needs neither. Nothing here runs gh: only the text
+// is checked.
 const tokenMe = 'GH_TOKEN="$(gh auth token --user MeLogin)"'
 const tokenThem = 'GH_TOKEN="$(gh auth token --user work-login)"'
 for (const command of [
@@ -172,17 +172,30 @@ for (const command of [
   'gh auth token --user MeLogin',
   'gh --version',
   `echo "gh pr merge is the owner's" && grep -n "gh pr view" notes.md`,
+  // Reads pass bare.
+  'gh pr view 5 -R me/tool',
+  '/usr/bin/gh pr view 5',
+  `cd ${personal} && gh run list`,
+  'gh pr checks 5 --watch',
+  'gh api repos/me/tool/pulls --jq length',
+  'gh api -X GET repos/me/tool/issues -f state=open',
+  "gh api graphql -f query='query { viewer { login } }'",
+  'gh search prs --author MeLogin',
+  'gh repo clone me/tool /tmp/tool',
 ]) assert.equal(check(command).status, 0, `passes: ${command}\n${check(command).stderr}`)
 
 const ghRefusals = [
-  ['gh pr view 5 -R me/tool', /does not name its account/],
-  ['/usr/bin/gh pr view 5 -R me/tool', /does not name its account/],
-  ['GH_TOKEN=ghp_x gh pr view 5 -R me/tool', /does not name its account/],
-  [`${tokenMe} gh pr view 5`, /does not name its repository/],
-  [`cd ${personal} && ${tokenMe} gh run list`, /does not name its repository/],
-  [`${tokenThem} gh pr view 5 -R me/tool`, /does not act as MeLogin, the personal account for me/],
-  [`${tokenMe} gh pr view 5 -R stranger/x`, /names no account for stranger: ask the user/],
-  ['GH_TOKEN="$(gh auth token --user Nobody)" gh api users/x/events', /not an account in the identity table/],
+  ['gh pr create -R me/tool --title t --body b', /does not name its account/],
+  ['/usr/bin/gh issue create -R me/tool --title t', /does not name its account/],
+  ['GH_TOKEN=ghp_x gh pr comment 5 -R me/tool --body hi', /does not name its account/],
+  ['gh api repos/me/tool/issues -f title=x', /does not name its account/],
+  ['gh api --method=POST repos/me/tool/labels', /does not name its account/],
+  ["gh api graphql -f query='mutation { addStar(input: {}) { clientMutationId } }'", /does not name its account/],
+  [`${tokenMe} gh pr edit 5 --title t`, /does not name its repository/],
+  [`cd ${personal} && ${tokenMe} gh run rerun 1`, /does not name its repository/],
+  [`${tokenThem} gh pr comment 5 -R me/tool --body hi`, /does not act as MeLogin, the personal account for me/],
+  [`${tokenMe} gh issue close 5 -R stranger/x`, /names no account for stranger: ask the user/],
+  ['GH_TOKEN="$(gh auth token --user Nobody)" gh api -X POST users/x/events', /not an account in the identity table/],
   // Critical actions are refused whatever account and repository they name: the owner runs them.
   [`${tokenMe} gh pr merge 5 -R me/tool --merge`, /critical action/],
   ['cd /tmp && gh pr merge 5 --auto --squash', /critical action/],
@@ -198,9 +211,9 @@ for (const [command, reason] of ghRefusals) {
   assert.equal(run.status, 2, `refused: ${command}`)
   assert.match(run.stderr, reason, command)
 }
-assert.match(check(`${tokenThem} gh pr view 5 -R me/tool`).stderr,
-  /write it as: GH_TOKEN="\$\(gh auth token --user MeLogin\)" gh pr view 5 -R me\/tool/)
-assert.match(JSON.parse(guarded(`${tokenMe} gh pr view 5 -R me/tool`).stdout).systemMessage, /gh acts as MeLogin on me\/tool/,
+assert.match(check(`${tokenThem} gh pr comment 5 -R me/tool --body hi`).stderr,
+  /write it as: GH_TOKEN="\$\(gh auth token --user MeLogin\)" gh pr comment 5 -R me\/tool --body hi/)
+assert.match(JSON.parse(guarded(`${tokenMe} gh pr comment 5 -R me/tool --body hi`).stdout).systemMessage, /gh acts as MeLogin on me\/tool/,
   'the guard tells the user which account a gh call acts as')
 assert.equal(guarded('gh pr merge 5').status, 2)
 assert.equal(guarded('', 'mcp__github__merge_pull_request').status, 2, 'the MCP merge tool is refused too')

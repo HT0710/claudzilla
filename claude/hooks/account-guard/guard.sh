@@ -9,10 +9,10 @@
 #   - refuses a git command that does not name its repository by full path and its account (command-check.py);
 #     a read-only one (status, log, diff, a listing) passes without them; a push to main, master, develop or test
 #     is refused;
-#   - refuses a gh command that does not name its repository and its account, and any gh merge, account change or
+#   - refuses a gh command that can write and does not name its repository and its account, and any gh merge, account change or
 #     repository delete (owner's rule of 2026-12-07; command-check.py);
 #   - for a git commit or push, tells the user which email and remote the current repository uses; for a gh call,
-#     which account it acts as on which repository.
+#     which account a gh write acts as on which repository.
 # Defence in depth behind the git hooks (chain.sh): a value passed through a variable or
 # backticks is not caught here, and is caught there. Exit 2 refuses; exit 0 passes; bad input or no jq passes.
 set -uo pipefail

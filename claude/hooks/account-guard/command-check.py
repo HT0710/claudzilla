@@ -13,10 +13,11 @@ A read-only call (status, log, diff, a branch listing, a config read and the lik
 it cannot commit or act as an account (owner's rule of 2026-12-03).
 A push to main, master, develop or test is refused: the owner merges into those (owner's rule of 2026-12-07).
 
-Each gh call (owner's rule of 2026-12-07, after Claude merged PRs with a bare `gh pr merge` as gh's active account)
-must name its repository with -R owner/repo (or an api path repos/owner/repo) and its account with
+Each gh call that can write (owner's rule of 2026-12-07, after Claude merged PRs with a bare `gh pr merge` as gh's
+active account) must name its repository with -R owner/repo (or an api path repos/owner/repo) and its account with
 GH_TOKEN="$(gh auth token --user <login>)", the login the table names for that owner. A merge, an account switch
-or a repository delete is refused whatever it names: the owner runs those. A passing gh call prints the account it
+or a repository delete is refused whatever it names: the owner runs those. A read-only gh call (a view, a list, an
+api GET; gh_reads_only() below) needs neither, like a read-only git call. A passing gh write prints the account it
 acts as on stdout, for guard.sh to show the user.
 Refusal: exit 2 with the reason and the command written right. Bad input passes (exit 0): guard.sh is the
 fallback for what this cannot read, and git's own hooks (chain.sh) check every commit and push behind it.
@@ -362,6 +363,39 @@ def repo_named(arguments):
     return None
 
 
+# Subcommands per gh command that only read GitHub (a download or a clone writes only to this machine).
+GH_READS = {"pr": {"view", "list", "status", "diff", "checks"}, "issue": {"view", "list", "status"},
+            "run": {"view", "list", "watch", "download"}, "workflow": {"view", "list"},
+            "release": {"view", "list", "download"}, "repo": {"view", "list", "clone"}, "label": {"list"},
+            "cache": {"list"}, "secret": {"list"}, "variable": {"list", "get"}, "ruleset": {"view", "list", "check"},
+            "gist": {"view", "list"}, "org": {"list"}, "extension": {"list"}, "alias": {"list"}, "config": {"get", "list"},
+            "project": {"view", "list", "field-list", "item-list"}}
+FIELDS = ("-f", "-F", "--field", "--raw-field", "--input")
+
+
+def gh_reads_only(arguments):
+    """True for a gh call that cannot change anything on GitHub; anything not recognised counts as a write."""
+    sub, action = (arguments + ["", ""])[:2]
+    if sub in ("search", "status", "browse"):
+        return True
+    if sub != "api":
+        return action in GH_READS.get(sub, ())
+    if action == "graphql":
+        return "mutation" not in " ".join(arguments)
+    method = None
+    for index, word in enumerate(arguments):
+        if word in ("-X", "--method") and index + 1 < len(arguments):
+            method = arguments[index + 1]
+        elif word.startswith("--method="):
+            method = word.split("=", 1)[1]
+        elif word.startswith("-X") and len(word) > 2:
+            method = word[2:]
+    if method:
+        return method.upper() == "GET"
+    # A field or an input body switches gh api's default method from GET to POST.
+    return not any(word in FIELDS or word.startswith(tuple(f + "=" for f in FIELDS[2:])) for word in arguments)
+
+
 def gh_problem(assignments, arguments, exported, rows):
     """(why it is refused, the login to suggest, the notice for the user) for one gh call."""
     sub, action = (arguments + ["", ""])[:2]
@@ -371,6 +405,8 @@ def gh_problem(assignments, arguments, exported, rows):
             (sub == "api" and CRITICAL_API.search(" ".join(arguments))):
         return (f"`gh {sub} {action}` here is a critical action (a merge, an account change or a delete): the owner "
                 f"runs it, so ask the user to type it as `! <command>`"), None, None
+    if gh_reads_only(arguments):
+        return None, None, None
     logins = [token_login(word.split("=", 1)[1]) for word in assignments if word.startswith("GH_TOKEN=")]
     login = logins[-1] if logins else exported
     repo = repo_named(arguments)
