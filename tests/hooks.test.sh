@@ -450,6 +450,59 @@ hook PostToolUse tool_name=Skill tool_input.skill=pr >/dev/null
 check "gh pr edit: pr skill -> allowed" silent sh_ 'gh pr edit 1 --title x'
 new_session; hook UserPromptSubmit prompt=go >/dev/null
 check "gh pr edit: label only, no pr skill -> allowed" silent sh_ 'gh pr edit 1 --add-label bug'
+printf 'Fast — and safe.\n' > m.md
+hook PostToolUse tool_name=Skill tool_input.skill=pr >/dev/null
+check "writing: em dash in commit body -> deny" has "$(sh_ $'git commit -m "fix: x\n\nFast — and safe."')" "Writing rule (writing.md)"
+check "writing: clean commit body quiet" silent sh_ $'git commit -m "fix: x\n\nWhy: the hook reads the file."'
+check "writing: camelCase in commit body quiet" silent sh_ $'git commit -m "fix: x\n\nWhy: robustParse fails."'
+check "writing: heredoc commit body denied" has "$(sh_ $'git commit -m "$(cat <<\'EOF\'\nfix: x\n\nFast — and safe.\nEOF\n)"')" "Writing rule (writing.md)"
+check "writing: subagent commit body denied" has "$(hook PreToolUse tool_name=Bash 'tool_input.command=git commit -m "fix: x" -m "Fast — ok."' agent_id=a1)" "Writing rule (writing.md)"
+check "writing: gh pr comment body denied" has "$(sh_ $'gh pr comment 1 --body "Fast — and safe."')" "Writing rule (writing.md)"
+check "writing: gh issue create body denied" has "$(sh_ $'gh issue create --title t --body "Fast — and safe."')" "Writing rule (writing.md)"
+check "writing: gh issue edit body denied" has "$(sh_ $'gh issue edit 5 --body "Fast — and safe."')" "Writing rule (writing.md)"
+check "writing: gh issue comment body denied" has "$(sh_ $'gh issue comment 5 --body "Fast — and safe."')" "Writing rule (writing.md)"
+check "writing: body-file slip denied" has "$(sh_ 'gh pr edit 1 --body-file m.md')" "Writing rule (writing.md)"
+check "writing: -F file slip denied" has "$(sh_ 'gh pr edit 1 -F m.md')" "Writing rule (writing.md)"
+check "writing: second gh segment checked" has "$(sh_ $'gh issue create --title t --body a && gh issue create --title t --body "b — c"')" "Writing rule (writing.md)"
+check "writing: commit segment does not reach gh body" not has "$(sh_ 'git commit -m x && gh issue create --title t --body ok')" "Writing rule"
+check "writing: MCP PR update body denied" has "$(hook PreToolUse tool_name=mcp__github__update_pull_request 'tool_input.body=Fast — and safe.')" "Writing rule (writing.md)"
+out=$(sh_ $'gh pr create --title t --body "- [x] npm test: 12 pass"')
+check "writing: template colon line not denied" not has "$out" "Writing rule"
+check "writing: template arrow twin denied" has "$(sh_ $'gh pr create --title t --body "- [x] npm test → 12 pass"')" "Writing rule (writing.md)"
+check "writing: gh heredoc body denied" has "$(sh_ $'gh issue create --title t --body "$(cat <<\'EOF\'\nFast — and safe.\nEOF\n)"')" "Writing rule (writing.md)"
+printf 'Old body — stale.\n' > pr.md
+check "writing: body file written first not read" not has "$(sh_ $'cat > pr.md <<\'EOF\'\nClean body text.\nEOF\ngh pr create --title t --body-file pr.md')" "Writing rule"
+rm -f pr.md
+check "writing: ASCII double hyphen in -m not denied" not has "$(sh_ $'git commit -m "fix: x\n\nVerify: npm test -- --run, 12 pass"')" "Writing rule"
+check "writing: git checkout -- in -m not denied" not has "$(sh_ $'git commit -m "fix: x\n\nWhy: git checkout -- file lost edits."')" "Writing rule"
+check "writing: ASCII double hyphen in gh body not denied" not has "$(sh_ $'gh pr create --title t --body "- [x] npm test -- --run: 12 pass"')" "Writing rule"
+check "writing: script heredoc before gh body not read as body" not has "$(sh_ $'python3 - <<\'EOF\'\ndef f() -> int:\n    return 1\nEOF\ngh pr comment 1 --body "$(cat <<\'EOF\'\nAll clean here.\nEOF\n)"')" "Writing rule"
+check "writing: commit heredoc before PR heredoc, PR slip denied" has "$(sh_ $'git commit -m "$(cat <<\'EOF\'\nfix: x\n\nClean.\nEOF\n)" && gh pr comment 1 --body "$(cat <<\'EOF\'\nFast — and safe.\nEOF\n)"')" "Writing rule (writing.md)"
+printf 'Old body — stale.\n' > pr.md
+check "writing: gh in echo text does not hide body file write" not has "$(sh_ $'echo "gh x" > pr.md && gh issue create --title t --body-file pr.md')" "Writing rule"
+rm -f pr.md
+check "writing: -m scan stops at && " not has "$(sh_ $'git commit -m "fix: x" && python -m seamless')" "Writing rule"
+check "writing: && inside quoted -m reads whole" has "$(sh_ $'git commit -m "fix: a && b\n\nFast — and safe."')" "Writing rule (writing.md)"
+check "writing: deny names skipped text" has "$(sh_ $'git commit -m "docs: drop seamless from README"')" "backticks"
+check "writing: blockquote line not checked" not has "$(sh_ $'git commit -m "fix: x\n\n> user said — hi"')" "Writing rule"
+new_session; hook UserPromptSubmit prompt=go >/dev/null
+rm -f m.md
+mkdir -p .claude; printf '{"rulesGuard":{"rules":{"writing":"remind"}}}' > .claude/claudzilla.local.json
+out=$(sh_ $'git commit -m "fix: x\n\nFast — and safe."')
+check "writing: remind level reminds" has "$out" "Reminder: Writing rule (writing.md)"
+check "writing: remind level never denies" not denied "$out"
+out=$(sh_ $'gh pr comment 1 --body "Fast — and safe."')
+check "writing: remind level reminds on gh path" has "$out" "Reminder: Writing rule (writing.md)"
+check "writing: remind level never denies on gh path" not denied "$out"
+printf '{"rulesGuard":{"rules":{"writing":"off"}}}' > .claude/claudzilla.local.json
+check "writing: off level quiet" silent sh_ $'git commit -m "fix: x\n\nFast — and safe."'
+check "writing: off level quiet on gh path" silent sh_ $'gh pr comment 1 --body "Fast — and safe."'
+rm -rf .claude
+new_session; hook UserPromptSubmit prompt=go >/dev/null
+hook PostToolUse tool_name=Skill tool_input.skill=caveman:caveman-compress >/dev/null
+check "writing: caveman-compress exempts commit body" not has "$(sh_ $'git commit -m "fix: x\n\nFast — and safe."')" "Writing rule"
+check "writing: caveman-compress exempts gh body" not has "$(sh_ $'gh pr comment 1 --body "Fast — and safe."')" "Writing rule"
+new_session; hook UserPromptSubmit prompt=go >/dev/null
 check "gh pr edit: --body-file needs pr skill" denied "$(sh_ 'gh pr edit 1 --body-file m.md')"
 check "gh pr edit: bash -c wrapped -> deny" denied "$(sh_ "bash -c 'gh pr edit 1 -t x'")"
 check "gh pr view: allowed" silent sh_ 'gh pr view 1'
@@ -494,6 +547,25 @@ check "worktree: ~/ via a symlinked HOME inside repo -> deny" denied "$(HOME="$T
 U=$(mktemp -d "$TMP/unborn.XXXX"); git -C "$U" init -q -b main
 check "commit: unborn main -> deny" denied "$(cd "$U" && sh_ 'git commit -m "fix: x"')"
 cd "$REPO"
+
+# --- writing: .md writes ---
+new_session; hook UserPromptSubmit prompt=go >/dev/null
+check "writing: md write with arrow reminded" has "$(hook PreToolUse tool_name=Write tool_input.file_path=/x/md/a.md 'tool_input.content=Save → reload.')" "Writing rule (writing.md)"
+check "writing: same file same turn quiet" silent hook PreToolUse tool_name=Write tool_input.file_path=/x/md/a.md 'tool_input.content=Save → reload.'
+check "writing: subagent md write reminded" has "$(hook PreToolUse tool_name=Write tool_input.file_path=/x/md/b.md 'tool_input.content=Save → reload.' agent_id=a1)" "Writing rule"
+check "writing: /tmp md write quiet" silent hook PreToolUse tool_name=Write tool_input.file_path=/tmp/x/a.md 'tool_input.content=Save → reload.'
+check "writing: SDD workspace exempt" silent hook PreToolUse tool_name=Write tool_input.file_path=/x/.superpowers/sdd/p/progress.md 'tool_input.content=Fast — and safe.'
+check "writing: MEMORY index line quiet" silent hook PreToolUse tool_name=Write tool_input.file_path=/x/memory/MEMORY.md 'tool_input.content=- [Note](note.md) — hook text.'
+check "writing: HTML comment quiet" silent hook PreToolUse tool_name=Write tool_input.file_path=/x/md/c.md 'tool_input.content=<!-- Fast — ok -->'
+check "writing: Edit keeps old dash, quiet" silent hook PreToolUse tool_name=Edit tool_input.file_path=/x/md/e.md 'tool_input.old_string=Fast — ok.' 'tool_input.new_string=Fast — ok. More.'
+check "writing: Edit adds arrow, reminded" has "$(hook PreToolUse tool_name=Edit tool_input.file_path=/x/md/e.md 'tool_input.old_string=Fast — ok.' 'tool_input.new_string=Fast — ok. Save → reload.')" "Writing rule (writing.md)"
+hook PostToolUse tool_name=Skill tool_input.skill=caveman:caveman-compress >/dev/null
+check "writing: caveman-compress turn quiet" silent hook PreToolUse tool_name=Write tool_input.file_path=/x/md/d.md 'tool_input.content=Fast — and safe.'
+
+new_session; hook UserPromptSubmit prompt="tests fail on CI" >/dev/null
+out=$(hook PreToolUse tool_name=Write tool_input.file_path=/x/md/f.md 'tool_input.content=Save → reload.')
+check "writing: debug turn md write keeps writing reminder" has "$out" "Writing rule (writing.md)"
+check "writing: debug turn md write keeps debug gate" has "$out" "Phase 3"
 
 # --- PreToolUse: Edit / Write ---
 new_session; hook UserPromptSubmit prompt="tests fail on CI" >/dev/null

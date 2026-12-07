@@ -64,7 +64,7 @@ An example; some values are not the defaults. Defaults: `subjectMax` 50, `commit
 | rules | values |
 |---|---|
 | holds: `forcePush` `discard` | `ask` `deny` `remind` `off` |
-| gates: `pushVerify` `prSkill` `mainCommit` `commitSubject` `sessionLink` `envStaged` `worktreePath` `quoteGlob` | `deny` `remind` `off` |
+| gates: `pushVerify` `prSkill` `mainCommit` `commitSubject` `writing` `sessionLink` `envStaged` `worktreePath` `quoteGlob` | `deny` `remind` `off` |
 | triggers: `debugTrigger` `reviewTrigger` `debugGate` | `remind` `off` |
 | `commitBody` | `remind` `off` |
 | `releaseSync` | `off` `remind` |
@@ -73,6 +73,14 @@ An example; some values are not the defaults. Defaults: `subjectMax` 50, `commit
 | format: `tldr` `nextLabel` `emoji` `brInTable` `boxAlign` `tableWidth` | `flag` `off` |
 
 `ask` (the default for holds): the command waits for your Yes or No in a permission prompt that lists what it would lose: the changed files, the files `git clean` removes, the stash entry, or the remote commits a force push drops, as of the last fetch. When an earlier command in the same line could change that, such as `git stash && git stash drop`, it says `could not check` instead. A `claude -p` run has nobody to answer, so the command is refused.
+
+`writing` (deny by default): a commit message is refused when it breaks the writing rule, and so is the body of a `gh pr` or `gh issue` create, edit or comment. The message lists each problem.
+
+The check flags tell words, arrows, dashes used as connectors, nested parentheses, and paragraphs or bullets over 60 words. Backticks, double quotes, code fences, table rows, blockquote lines and HTML comments are not checked.
+
+Set to `remind`, Claude is told but the command runs. A `.md` file written or edited by Claude is only ever reminded, once per file in each turn, and only for problems the edit adds.
+
+Files in `/tmp` and `.superpowers/sdd/`, and any turn that runs `caveman-compress`, are skipped.
 
 `commitBody` (remind by default): on `git commit`, Claude is reminded when a body line runs past 72 columns, a `Verify:` line gives no result (a number, `pass`, `rc` or `not run`), or more than 2 staged files come with no `Why:` or `Impact:` line. It never blocks. A message from `-F <file>` is read when the file already exists; files staged in the same command are not counted.
 
