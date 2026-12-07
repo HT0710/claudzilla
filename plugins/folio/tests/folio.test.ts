@@ -346,6 +346,22 @@ test('a /clear writes the width again for the new session id', async ($, on) => 
   expect(writes.filter(p => p.includes('/cols-'))).toEqual(['/t/claudzilla-rules-7/cols-s1', '/t/claudzilla-rules-7/cols-s2'])
 })
 
+test('a new session id gets the width even when no session.end arrives', async ($, on) => {
+  const writes: string[] = []
+  let id = 's1'
+  on('ui.render', { component: 'UserMessage' }, () => ({ type: 'Text' as const, children: ['you'] }))
+  on('env.get', (_: any, e: any) => ({ value: e.name === 'TMPDIR' ? '/t' : undefined }))
+  on('session.id', () => ({ value: id }))
+  on('fs.write', (_: any, e: any) => { writes.push(e.path); return { value: undefined } })
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '/t/claudzilla-rules-7', stderr: '' } }))
+  const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'u4',
+    props: { text: 'hi', origin: { kind: 'composer' } }, viewport: { columns: 103, rows: 20 } })
+  await ui.redraw()
+  id = 's2'
+  await ui.redraw()
+  expect(writes.filter(p => p.includes('/cols-'))).toEqual(['/t/claudzilla-rules-7/cols-s1', '/t/claudzilla-rules-7/cols-s2'])
+})
+
 test('run text keeps the block as a script, so pipes, ifs, heredocs and comments run as written', () => {
   const body = "ls |\n  wc -l  # count\nif true; then\n  echo yes\nfi\ncat <<'EOF'\nx\nEOF"
   expect(runText('bash', body)).toBe(body)
