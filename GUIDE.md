@@ -313,10 +313,17 @@ By default, the guard blocks these and tells Claude what to do instead:
 | push or open a PR before verification | runs `verification-before-completion`, then a check |
 | open or edit a PR without the `pr` skill | runs the `pr` skill: checks and description template |
 | commit with a subject that is not Conventional Commits | starts it with `feat:`, `fix:`, `refactor:`, `chore:`, `docs:` or `test:`, in 50 characters or fewer |
+| write a commit message, PR or issue text with a tell word, arrow, dash connector, nested parentheses or a paragraph over 60 words | rewrites it in plain full sentences |
 | put a Claude session link in a commit or PR | removes the link |
 | commit a staged `.env` file | unstages it |
 | add a worktree inside the repository | puts it at `../<repo>-<slug>` |
 | search with an unquoted glob in `--include=` or `--exclude=`, in zsh | escapes the glob, such as `--include=\*.ts` |
+
+The writing check reads commit messages and the bodies of `gh pr` and `gh issue` create, edit and comment. It skips code, quoted text, tables, blockquotes and HTML comments.
+
+A `.md` file that Claude writes or edits gets a reminder instead of a block, once per file in each turn. Files in `/tmp` and `.superpowers/sdd/` are skipped, and so is a turn that runs `caveman-compress`.
+
+Set `writing` to `remind` or `off` to soften it.
 
 On each commit, the guard also reminds Claude, without blocking, when the message body has a line over 72 characters, a `Verify:` line with no result, or more than 2 staged files with no `Why:` or `Impact:` line. Set `commitBody` to `off` to stop it.
 
