@@ -25,8 +25,11 @@ check_eq "plain Bash never counts" no "$(prompt; denied "$(bash_ev 'git status';
 check_eq "search past the free limit denied" yes "$(warm; denied "$(ev PreToolUse Grep)")"
 check_eq "Grep in one file allowed" no "$(warm; denied "$(grepTool "$H")")"
 check_eq "Bash grep in one file allowed" no "$(warm; denied "$(bash_ev "grep -n x $H")")"
+# ~ must reach the repo, and a checkout can sit outside HOME (such as /mnt/c under WSL).
+OLD_HOME=$HOME; HOME=$(dirname "$REPO")
 check_eq "Bash grep on a ~ path allowed" no "$(warm; denied "$(bash_ev "grep -n x ~/${H#"$HOME"/}")")"
 check "Bash grep on a \$HOME path allowed" eq "$(warm; denied "$(bash_ev "grep -n x \$HOME/${H#"$HOME"/}"; bash_ev "grep -n x \${HOME}/${H#"$HOME"/}")")" no
+HOME=$OLD_HOME
 check_eq "relative path resolved from cwd" no "$(warm; denied "$(CWD="$REPO/claude/hooks" bash_ev 'grep -n x delegate-nudge.mjs')")"
 check_eq "pattern with | ( in quotes allowed" no "$(warm; denied "$(bash_ev "grep -nE '^(a|b) *=' $H")")"
 check_eq "file greps joined by ; and | head allowed" no "$(warm; denied "$(bash_ev "grep -n x $H; ls /tmp; grep -n y $H 2>/dev/null | head -5")")"
