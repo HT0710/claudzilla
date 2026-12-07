@@ -691,6 +691,15 @@ new_session; out=$(COLUMNS=100 hook UserPromptSubmit prompt=q)
 check "prompt: terminal width told" has "$out" "Terminal 100 cols: keep each table within 96 cols"
 check "prompt: width told every prompt (survives /compact)" has "$(COLUMNS=100 hook UserPromptSubmit prompt=q)" "Terminal 100 cols"
 check "prompt: no COLUMNS, no width line" silent hook UserPromptSubmit prompt=q
+# folio's cols-<session> file holds the chat width, narrower than COLUMNS while the margin docks
+new_session; hook UserPromptSubmit prompt=q >/dev/null; printf 60 > "$STATE/cols-$SID"
+check "prompt: chat width from folio's file" has "$(COLUMNS=100 hook UserPromptSubmit prompt=q)" "Terminal 60 cols: keep each table within 56 cols"
+printf 22 > "$STATE/cols-$SID"; COLUMNS=100 stop $'| aaaaaaaaaa | b |\n|---|---|\n| c | dddddddddd |' >/dev/null
+check "stop: table wider than the chat flagged" has "$(state .flags)" "table wider than terminal (27 > 18 cols)"
+printf 200 > "$STATE/cols-$SID"
+check "prompt: stale file wider than the terminal loses" has "$(COLUMNS=100 hook UserPromptSubmit prompt=q)" "Terminal 100 cols"
+check "prompt: chat width file without COLUMNS" has "$(hook UserPromptSubmit prompt=q)" "Terminal 200 cols"
+new_session; check "prompt: other session's file unused" has "$(COLUMNS=100 hook UserPromptSubmit prompt=q)" "Terminal 100 cols"
 # --- usage line ---
 FUT=2000000000
 ul() { hook_raw UserPromptSubmit "$@" | node -e 'const s=require("fs").readFileSync(0,"utf8");const o=s.trim()?JSON.parse(s):null;console.log(((o?.hookSpecificOutput.additionalContext??"").split("\n").find((l)=>l.startsWith("Usage: "))??"(none)"))'; }

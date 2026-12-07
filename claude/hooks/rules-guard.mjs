@@ -531,7 +531,7 @@ function onPrompt(d) {
     s.prevLast = prev.turn?.last ?? null;
   }
   // Every prompt: a one-time line would not survive /compact, and resizes need no tracking.
-  const cols = termCols();
+  const cols = termCols(d.session_id);
   if (cfg.rules.tableWidth !== "off" && cols)
     lines.push(`Terminal ${cols} cols: keep each table within ${cols - TABLE_MARGIN} cols; wider → fewer columns, shorter cells, or bullets.`);
   // The panel mod's own prompt hooks are skipped by the sec-default guard, and its rule in the tool's text fades over a
@@ -1145,7 +1145,13 @@ function boxError(msg) {
 }
 
 // Claude Code passes the terminal width to hooks as COLUMNS; there is no tty to ask.
-const termCols = () => { const c = Number(process.env.COLUMNS); return Number.isInteger(c) && c > 20 ? c : 0; };
+// COLUMNS is the whole terminal; folio writes the chat's width, narrower while the margin docks (as md-display.pl reads it).
+const termCols = (sid) => {
+  let c = Number(process.env.COLUMNS);
+  // The chat is never wider than the terminal: a file left from a wider window loses to COLUMNS.
+  try { c = Math.min(Number.parseInt(readFileSync(join(stateDir(), `cols-${String(sid).replace(/[^\w-]/g, "")}`), "utf8"), 10) || c, c || Infinity); } catch { /* no chat width yet */ }
+  return Number.isInteger(c) && c > 20 ? c : 0;
+};
 const TABLE_MARGIN = 4;
 // Display width per grapheme: CJK, kana and emoji take 2 cells; link URLs and *, _, **, `, ~~ markup don't render.
 const WIDE = /\p{Emoji_Presentation}|\uFE0F|\p{Ideographic}|\p{Script=Hiragana}|\p{Script=Katakana}|[\u3000-\u303F\uAC00-\uD7A3\uFF00-\uFF60]/u;
@@ -1200,7 +1206,7 @@ function onStop(d) {
   const s = load(d.session_id);
   const { cfg } = loadConfig(d.cwd ?? process.cwd());
   const msg = String(d.last_assistant_message ?? "");
-  const flags = formatFlags(msg, cfg, termCols()).map(([, text]) => text);
+  const flags = formatFlags(msg, cfg, termCols(d.session_id)).map(([, text]) => text);
   // Text the model already judged in a continuation isn't a new claim.
   const claim = cfg.rules.doneClaim !== "off" && s.edited && msg !== s.judged && CLAIM_RE.test(proseOf(msg));
   // Continuing already → next-turn flag, so a claim the fix can't clear doesn't loop.

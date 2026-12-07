@@ -654,7 +654,8 @@ const showInMargin = async ($: EngineInterface, at: { path: string; line?: numbe
   }
 }
 // shortcut: one cols-<session> file per session stays in TMPDIR ($.fs has no delete); clean it on session.end if $.fs gains one.
-let wroteColumns = 0
+// "<session id>:<columns>" of the last cols file written.
+let wroteColumns = ''
 // The session's folio.hideEditDiff; read at session.start.
 let hideEditDiff = true
 // Margin's intent report: its row draws nothing, so it must not break a run of edits.
@@ -761,7 +762,7 @@ export const register: Register = on => {
 
   on('session.end', async ($, e, next) => {
     // A /clear or resume goes on under a new session id, which needs its own cols file.
-    wroteColumns = 0
+    wroteColumns = ''
     transcriptPath = ''
     for (const rows of [runs, done, placed, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queued, delivered, unsure, rescans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf]) rows.clear()
     running = false
@@ -1964,13 +1965,16 @@ export const register: Register = on => {
   // A reply still streaming skips the hook below, so md-display.pl draws its lines from this width.
   on('ui.render', { component: ['UserMessage', 'AssistantMessage'] }, async ($, e, next) => {
     const columns = e.surface === 'terminal' ? e.viewport?.columns : undefined
-    if (columns && columns !== wroteColumns) {
-      wroteColumns = columns
+    let sid = ''
+    try { if (columns) sid = await $.session.id() } catch {}
+    // Keyed by session too: a /clear can go on under a new id with no session.end reaching folio.
+    if (sid && `${sid}:${columns}` !== wroteColumns) {
+      wroteColumns = `${sid}:${columns}`
       try {
         // $.fs can't see owner or mode, so sh makes and checks the private per-user dir that rules-guard.mjs uses (no group or other bits; setgid ok); no output, no write.
         // Checked on every write, never cached: a tmp cleaner could delete the dir and another user re-make it.
         const r = await $.process.run(['sh', '-c', 'd="$1/claudzilla-rules-$(id -u)"; mkdir -m 700 -p "$d" 2>/dev/null; [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && case "$(ls -ld "$d")" in d???--[-S]--[-T]*) printf %s "$d" ;; *) exit 1 ;; esac', 'sh', (await $.env.get('TMPDIR')) || '/tmp'])
-        if (r.exitCode === 0 && r.stdout) await $.fs.write(`${r.stdout}/cols-${await $.session.id()}`, String(columns))
+        if (r.exitCode === 0 && r.stdout) await $.fs.write(`${r.stdout}/cols-${sid}`, String(columns))
       } catch {}
     }
     return next(e)
