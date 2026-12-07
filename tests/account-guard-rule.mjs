@@ -69,6 +69,7 @@ for (const command of [
   'git stash list',
   'git worktree list',
   'git reflog -5',
+  'git fetch upstream release/1.11',
 ]) assert.equal(check(command).status, 0, `passes: ${command}\n${check(command).stderr}`)
 
 // Refused, each with its reason; the suggestion carries the repository's own account and keeps the rest.

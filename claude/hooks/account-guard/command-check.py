@@ -9,8 +9,8 @@ Each git call at a command's head (after `&&`, `;`, `|`, `(`, `$(`, a line break
                                       the row of the identity table (CLAUDZILLA_GIT_IDENTITIES, default
                                       ~/.config/claudzilla/git-identities) for that repository's remote, or its claudzilla.env;
                                       for a folder with neither, any row of the table.
-A read-only call (status, log, diff, a branch listing, a config read and the like; read_only() below) needs neither:
-it cannot commit or act as an account (owner's rule of 2026-12-03).
+A read-only call (status, log, diff, fetch, a branch listing, a config read and the like; read_only() below)
+needs neither: it cannot commit or act as an account (owner's rule of 2026-12-03).
 A push to main, master, develop or test is refused: the owner merges into those (owner's rule of 2026-12-07).
 
 Each gh call that can write (owner's rule of 2026-12-07, after Claude merged PRs with a bare `gh pr merge` as gh's
@@ -205,7 +205,9 @@ READ_ONLY = {"status", "log", "show", "diff", "rev-parse", "ls-files", "ls-tree"
              "blame", "annotate", "grep", "shortlog", "rev-list", "merge-base", "for-each-ref", "show-ref",
              "show-branch", "name-rev", "check-ignore", "check-attr", "check-ref-format", "var", "help", "version",
              "count-objects", "diff-tree", "diff-files", "diff-index", "whatchanged", "cherry", "range-diff",
-             "verify-commit", "verify-tag"}
+             "verify-commit", "verify-tag",
+             # fetch only reads the remote and moves remote-tracking refs; credential.sh picks the table's account.
+             "fetch"}
 LISTING = {"-l", "--list", "--show-current"}
 LISTING_VALUES = {"--contains", "--no-contains", "--merged", "--no-merged", "--points-at", "--format", "--sort"}
 BRANCH_WRITES = {"-d", "-D", "--delete", "-m", "-M", "--move", "-c", "-C", "--copy", "-u", "--set-upstream-to",
