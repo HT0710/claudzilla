@@ -1086,16 +1086,41 @@ const proseOf = (msg) => unquote(msg.replace(/```[\s\S]*?```/g, ""));
 const PERSISTS = /\bgit\b[^\n;&|]*?\bcommit\b|\bgh\s+(?:pr|issue)\s+(?:create|edit|comment)\b/;
 const BODY = /(?:^|\s)(?:-[a-zA-Z]*m|--message|-b|--body)(?:\s+|=)("(?:[^"\\]|\\.)*"|'[^']*')/;
 const TELLS = /\b(?:[Dd]elve|[Ss]eamless|[Rr]obust|[Ll]everag|[Cc]omprehensive)[a-z]*\b|\b[Ii]t['’]s worth noting\b/;
-// Tell word, arrow, dash as a connector, nested parentheses, or a paragraph or bullet over 60 words;
-// tables and code don't count. 60, not the rule's 40: slack so only clear run-ons count.
-function writingSlip(text) {
-  const prose = proseOf(text.replace(/~~~[\s\S]*?~~~/g, ""));
-  if (TELLS.test(prose) || /\([^()]*\(/.test(prose) || /—|\s–\s|\s--\s/.test(prose)) return true;
-  // CLAUDE.md §2 plan lines keep their `→ verify:` arrow.
-  if (/→|=>|->/.test(prose.replace(/→ verify:/g, ""))) return true;
-  return prose.split(/\n\s*\n|\n(?=\s*(?:[-*+]|\d+[.)]|#+)\s)|\n(?=\s*\|)|(?<=\|[ \t]*)\n/)
-    .some((p) => !p.trimStart().startsWith("|") && p.split(/\s+/).filter(Boolean).length > 60);
+// Problems as {kind, quote}: tell word, arrow, dash as a connector, nested parentheses, or a paragraph or bullet
+// over 60 words; tables, HTML comments, MEMORY.md index lines and code don't count.
+// 60, not the rule's 40: slack so only clear run-ons count.
+function writingSlip(text, file = "") {
+  let t = text.replace(/<!--[\s\S]*?-->/g, "").replace(/^[ \t]*\|.*$/gm, "");
+  if (/(?:^|\/)MEMORY\.md$/.test(file)) t = t.replace(/^\s*- \[[^\]]*\]\([^)]*\.md\).*$/gm, "");
+  // CLAUDE.md §2 plan lines keep their `→ verify:` arrow; same length keeps the indexes.
+  const prose = proseOf(t.replace(/~~~[\s\S]*?~~~/g, "")).replace(/→ verify:/g, "_ verify:");
+  // The raw line behind the masked line holding the first non-space character at i.
+  const mask = (r) => proseOf(r).replace(/→ verify:/g, "_ verify:").trim();
+  const rawLines = t.split("\n");
+  const quote = (i) => {
+    while (i < prose.length && /\s/.test(prose[i])) i++;
+    const end = prose.indexOf("\n", i);
+    const line = prose.slice(prose.lastIndexOf("\n", i - 1) + 1, end < 0 ? undefined : end).trim();
+    return (rawLines.find((r) => mask(r) === line) ?? line).trim().slice(0, 40);
+  };
+  const out = [];
+  for (const [kind, re] of [["tell word", TELLS], ["nested parentheses", /\([^()]*\(/], ["dash", /—|\s–\s|\s--\s/], ["arrow", /→|=>|->/]]) {
+    const m = re.exec(prose);
+    if (m) out.push({ kind, quote: quote(m.index) });
+  }
+  let at = 0;
+  for (const p of prose.split(/\n\s*\n|\n(?=\s*(?:[-*+]|\d+[.)]|#+)\s)/)) {
+    const i = prose.indexOf(p, at); at = i + p.length;
+    if (p.split(/\s+/).filter(Boolean).length > 60) { out.push({ kind: "long paragraph", quote: quote(i + p.length - p.trimStart().length) }); break; }
+  }
+  return out;
 }
+// Problems in text whose kind old doesn't already have.
+function newWritingSlips(text, old, file) {
+  const had = new Set(writingSlip(old ?? "", file).map((p) => p.kind));
+  return writingSlip(text, file).filter((p) => !had.has(p.kind));
+}
+const writingExempt = (file = "", skills = []) => file.includes("/.superpowers/sdd/") || skills.some((s) => s === "caveman-compress" || s.endsWith(":caveman-compress"));
 // The -m/--body value; a heredoc only when that value is $(…) or the body is read from stdin.
 function bodyOf(full) {
   const cmd = full.slice(full.search(PERSISTS));
@@ -1211,5 +1236,5 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
 
 export {
   BODY, CLAIM_RE, CONFIG_DIR, DEFAULTS, HEREDOC_RE, MACHINE_PROMPT, MSG, PERSISTS, SESSION_RE, TELLS, VERIFY, WHY,
-  bodyOf, commitSubject, expand, firedRules, forceFlag, formatFlags, ghPr, git, gitParse, keywordRe, loadConfig, mcpPr, nudge, prDescribes, proseOf, notWork, subjectProblem, triggerText, unchecked, unquote, writes, writingSlip,
+  bodyOf, commitSubject, expand, firedRules, forceFlag, formatFlags, ghPr, git, gitParse, keywordRe, loadConfig, mcpPr, nudge, prDescribes, proseOf, notWork, subjectProblem, triggerText, unchecked, unquote, writes, writingExempt, writingSlip, newWritingSlips,
 };
