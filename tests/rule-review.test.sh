@@ -219,6 +219,23 @@ reset_proj; session a "[[\"user\",\"go\"],[\"tool\",\"Write\",{file_path:\"/r/a.
 check_eq "writing: 1) list, glued table, ~~~ fence not slips" 0 "$(rule writing slips)"
 reset_proj; session a '[["user","go"],["tool","Write",{file_path:"/r/a.md",content:"Save → reload."}],["tool","Write",{file_path:"/r/b.md",content:"Fast — and safe."}],["tool","Write",{file_path:"/r/c.md",content:"Add test → verify: test passes.\nRun `a -> b`, fixes 1–3."}]]'; scan
 check_eq "writing: arrow and dash slip; plan verify line, code, ranges not" 2 "$(rule writing slips)"
+reset_proj; session a '[["user","go"],["tool","Write",{file_path:"/r/memory/MEMORY.md",content:"- [Note](note.md) — hook text."}]]'; scan
+check_eq "writing: memory index line not a slip" 0 "$(rule writing slips)"
+reset_proj; session a '[["user","go"],["tool","Write",{file_path:"/r/a.md",content:"<!-- Fast — ok -->"}]]'; scan
+check_eq "writing: HTML comment not a slip" 0 "$(rule writing slips)"
+reset_proj; session a '[["user","go"],["tool","Write",{file_path:"/r/b.md",content:"| a → b |"}]]'; scan
+check_eq "writing: table row not a slip" 0 "$(rule writing slips)"
+check_eq "writingExempt: caveman-compress, namespaced" true "$(js 'm.writingExempt("/r/a.md", ["caveman:caveman-compress"])')"
+check_eq "writingExempt: caveman-compress, typed" true "$(js 'm.writingExempt("/r/a.md", ["caveman-compress"])')"
+check_eq "writingExempt: SDD workspace" true "$(js 'm.writingExempt("/r/.superpowers/sdd/p/progress.md", [])')"
+check_eq "writingExempt: plain md" false "$(js 'm.writingExempt("/r/a.md", ["pr"])')"
+check_eq "newWritingSlips: old dash dropped, new arrow kept" 1 "$(js 'm.newWritingSlips("Fast — ok. Save → reload.", "Fast — ok.", "/r/a.md").length')"
+reset_proj; session a '[["user","go"],["tool","Edit",{file_path:"/r/a.md",old_string:"Fast — ok.",new_string:"Fast — ok. Save → reload."}]]'; scan
+check_eq "writing: old dash kept, new arrow counted" 1 "$(rule writing slips)"
+check_eq "writingSlip: leading en dash quotes its own line" '"– bullet item"' "$(js 'm.writingSlip("Intro line here.\n– bullet item")[0].quote')"
+check_eq "writingSlip: quote is the raw line, verify arrow intact" '"Add test → verify: ok — fine."' "$(js 'm.writingSlip("Add test → verify: ok — fine.")[0].quote')"
+check_eq "writingSlip: quote keeps code spans" '"Use `code` here — dash."' "$(js 'm.writingSlip("Use `code` here — dash.")[0].quote')"
+check_eq "writingExempt: undefined args" false "$(js 'm.writingExempt(undefined, undefined)')"
 reset_proj; session a '[["user","<command-name>/clear</command-name>"],["user","<command-name>/rule-review</command-name>"],["text","ok"]]'; scan
 check_eq "built-in command with no reply: no turn" 1 "$(top turns)"
 session b '[["user","<command-name>/login</command-name>"]]'; scan

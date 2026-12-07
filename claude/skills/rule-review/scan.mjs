@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CLAIM_RE, CONFIG_DIR, DEFAULTS, MACHINE_PROMPT, PERSISTS, SESSION_RE, VERIFY,
-  bodyOf, commitSubject, expand, firedRules, forceFlag, formatFlags, ghPr, git, gitParse, keywordRe, loadConfig, mcpPr, proseOf, notWork, skipsHooks, subjectProblem, triggerText, unchecked, writes, writingSlip,
+  bodyOf, commitSubject, expand, firedRules, forceFlag, formatFlags, ghPr, git, gitParse, keywordRe, loadConfig, mcpPr, proseOf, notWork, skipsHooks, newWritingSlips, subjectProblem, triggerText, unchecked, writes,
 } from "../../hooks/rules-guard.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -100,7 +100,7 @@ function scan(root, days) {
       if (w.failed || typeof w.text !== "string" || !w.text.trim()) continue;
       rules.writing.applies++;
       // An Edit's new text repeats the old around it; a slip it kept is not new.
-      if (writingSlip(w.text) && !(typeof w.old === "string" && writingSlip(w.old))) rules.writing.slips++;
+      if (newWritingSlips(w.text, w.old, w.file).length) rules.writing.slips++;
     }
     for (const c of t.cmds) {
       const ran = !c.denied;
@@ -190,8 +190,8 @@ function scan(root, days) {
           if (x.name === "Skill") turn.skills.push(String(x.input?.skill ?? ""));
           // Same edit and check tracking as the hook: scratch and memory are no edit, a later command checks it.
           if (EDITS.has(x.name) && !notWork(String(x.input?.file_path ?? x.input?.notebook_path ?? ""))) turn.edited = turn.unchecked = true;
-          const wrote = (text, old) => { const w = { text, old, failed: false }; byId.set(x.id, w); turn.writes.push(w); };
-          if (EDITS.has(x.name) && /\.md$/.test(x.input?.file_path ?? "") && !x.input.file_path.startsWith("/tmp/")) wrote(x.input.content ?? x.input.new_string, x.input.old_string);
+          const wrote = (text, old, file) => { const w = { text, old, file, failed: false }; byId.set(x.id, w); turn.writes.push(w); };
+          if (EDITS.has(x.name) && /\.md$/.test(x.input?.file_path ?? "") && !x.input.file_path.startsWith("/tmp/")) wrote(x.input.content ?? x.input.new_string, x.input.old_string, x.input.file_path);
           if (x.name === "Bash") { const cmd = String(x.input?.command ?? ""); turn.edited ||= writes(cmd); turn.unchecked = unchecked(turn.unchecked, cmd); }
           const pr = mcpPr(x.name, x.input);
           if (pr) wrote(x.input?.body);
