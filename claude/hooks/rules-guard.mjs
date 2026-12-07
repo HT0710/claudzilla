@@ -13,6 +13,7 @@ const MSG = {
   debugTrigger: "Auto: invoke superpowers:systematic-debugging; stop after Phase 3, fix on go.",
   reviewTrigger: "Auto: invoke superpowers:receiving-code-review.",
   debugGate: "Debug turn: systematic-debugging stops at Phase 3 — propose the fix and wait for go unless the user asked for a direct edit.",
+  writing: "Writing rule (writing.md): this text breaks it.",
   doneClaim: "Claimed done without verification-before-completion. No command ran after your last edit: run a check (tests, build) and report its output, or invoke superpowers:verification-before-completion if unsure what to check.",
 };
 // Keyword and claim matches can't read intent; the model judges. MSG stays whole inside so firedRules counts old and new fires.
@@ -43,7 +44,7 @@ const GATE = ["deny", "remind", "off"];
 const HOLD = ["ask", ...GATE];
 const LEVELS = {
   pushVerify: GATE, prSkill: GATE, forcePush: HOLD, discard: HOLD, mainCommit: GATE,
-  commitSubject: GATE, sessionLink: GATE, envStaged: GATE, worktreePath: GATE, quoteGlob: GATE,
+  commitSubject: GATE, writing: GATE, sessionLink: GATE, envStaged: GATE, worktreePath: GATE, quoteGlob: GATE,
   debugTrigger: ["remind", "off"], reviewTrigger: ["remind", "off"], debugGate: ["remind", "off"], commitBody: ["remind", "off"], releaseSync: ["off", "remind"],
   specExclude: ["on", "off"],
   doneClaim: ["now", "flag", "off"], tldr: ["flag", "off"], nextLabel: ["flag", "off"], emoji: ["flag", "off"], brInTable: ["flag", "off"], boxAlign: ["flag", "off"], tableWidth: ["flag", "off"],
@@ -572,9 +573,14 @@ function commitMessage(full, dir) {
   const f = cmd.split(/[\n;&|]/)[0].match(/(?:^|\s)(?:-F|--file)(?:\s+|=)(\S+)/);
   if (f?.[1] === "-") return doc ? doc[3] : null;
   // Written earlier in the same command: the hook would read the old file.
-  if (!f || !dir || new RegExp(`>\\s*['"]?${escapeRe(f[1])}['"]?(?:\\s|$)`).test(full.slice(0, at))) return null;
+  if (!f || !dir || writtenBefore(f[1], full.slice(0, at))) return null;
+  return readBody(dir, f[1]);
+}
+// The hook would read the old file when the command writes it first.
+const writtenBefore = (f, before) => new RegExp(`>\\s*['"]?${escapeRe(f)}['"]?(?:\\s|$)`).test(before);
+function readBody(dir, f) {
   try {
-    const p = resolve(dir, home(f[1])), st = statSync(p);
+    const p = resolve(dir, home(f)), st = statSync(p);
     // A fifo or device would block or never end.
     return st.isFile() && st.size < 1e6 ? readFileSync(p, "utf8") : null;
   } catch { return null; }
@@ -608,13 +614,15 @@ function bodyProblem(msg, staged) {
 const stagedEnv = (staged) => staged.map((f) => f.split("/").pop())
   .some((f) => /^\.env(\..+)?$/.test(f) && !/^\.env\.(example|sample|template)$/.test(f));
 
-function checkCommit(dir, cmd, hit, cfg, branch) {
+function checkCommit(dir, cmd, hit, cfg, branch, skills) {
   hit("sessionLink", SESSION_RE.test(cmd) && WHY.sessionLink);
   hit("mainCommit", !cfg.allowMain && ["main", "master"].includes(branch ?? git(dir, "symbolic-ref", "--short", "HEAD")) && WHY.mainCommit);
   const staged = git(dir, "--no-optional-locks", "diff", "--cached", "--name-only").split("\n").filter(Boolean);
   hit("envStaged", stagedEnv(staged) && WHY.envStaged);
   hit("commitSubject", subjectProblem(cmd, cfg));
-  hit("commitBody", bodyProblem(commitMessage(cmd, dir), staged.length));
+  const msg = commitMessage(cmd, dir);
+  hit("commitBody", bodyProblem(msg, staged.length));
+  hit("writing", msg != null && !writingExempt("", skills) && writingMsg(writingSlip(msg)));
 }
 
 function worktreePath(a) {
@@ -782,7 +790,7 @@ function checkGit(t, cwd, cmd, s, hits, branches, stale) {
       return discard(!(a.some((x) => x === "--staged" || x === "-S") && !a.some((x) => x === "--worktree" || x === "-W")));
     case "stash": return discard(["drop", "clear"].includes(a[0]));
     case "worktree": return hit("worktreePath", a[0] === "add" && insideRepo(dir, worktreePath(a.slice(1))) && WHY.worktreePath);
-    case "commit": return checkCommit(dir, cmd, hit, cfg, branches.get(root())?.cur);
+    case "commit": return checkCommit(dir, cmd, hit, cfg, branches.get(root())?.cur, s.skills);
   }
 }
 
@@ -916,6 +924,7 @@ function checkBash(cmd, cwd, s) {
       const pr = ghPr(t, cwd, cmd);
       if (pr) prGates(pr, cwd, cmd, s, hits);
       else if (ghWords(t).slice(0, 2).join(" ") === "pr merge") releaseSync(cwd, hits);
+      writingHit(cwd, hits, ghBody(t, cmd, cwd), s);
     }
     // Any other command counts as the check, even earlier in this same command line.
     else if (hasSkill(s, VERIFY) && !NOT_CHECK.has(t[0])) s.checked = true;
@@ -968,6 +977,7 @@ function onPreTool(d) {
   if (pr) {
     const hits = [];
     prGates(pr, d.cwd ?? process.cwd(), JSON.stringify(d.tool_input ?? {}), s, hits);
+    if (typeof d.tool_input?.body === "string") writingHit(d.cwd ?? process.cwd(), hits, d.tool_input.body, s);
     return report(hits);
   }
   if (d.tool_name === "Skill") {
@@ -1104,7 +1114,7 @@ function writingSlip(text, file = "") {
     return (rawLines.find((r) => mask(r) === line) ?? line).trim().slice(0, 40);
   };
   const out = [];
-  for (const [kind, re] of [["tell word", TELLS], ["nested parentheses", /\([^()]*\(/], ["dash", /—|\s–\s|\s--\s/], ["arrow", /→|=>|->/]]) {
+  for (const [kind, re] of [["tell word", TELLS], ["nested parentheses", /\([^()]*\(/], ["dash", /—|\s–\s/], ["arrow", /→|=>|->/]]) {
     const m = re.exec(prose);
     if (m) out.push({ kind, quote: quote(m.index) });
   }
@@ -1127,6 +1137,31 @@ function bodyOf(full) {
   const v = cmd.match(BODY)?.[1].slice(1, -1);
   const stdin = v === undefined && /(?:^|\s)(?:-F|--file|--body-file)(?:\s+|=)?-(?:\s|$)/.test(cmd);
   return v?.startsWith("$(") || stdin ? cmd.match(HEREDOC_RE)?.[3] : v;
+}
+// The body of a `gh pr|issue create|edit|comment` segment, else null.
+function ghBody(t, full, dir) {
+  const a = ghWords(t);
+  if (!["pr", "issue"].includes(a[0]) || !["create", "edit", "comment"].includes(a[1])) return null;
+  // shortcut: takes the first heredoc in the command, wrong when one command holds two heredoc bodies; upgrade by mapping heredocs to segments
+  const heredoc = () => full.match(HEREDOC_RE)?.[3] ?? null;
+  for (let i = 2; i < a.length; i++) {
+    const m = a[i].match(/^(--body|--body-file)=(.*)$/s);
+    const flag = m ? m[1] : a[i];
+    const v = m ? m[2] : a[i + 1];
+    if (v === undefined) continue;
+    if (["--body", "-b"].includes(flag)) return v.includes("$(") ? heredoc() : v;
+    if (["--body-file", "-F"].includes(flag)) return v === "-" ? heredoc() : dir && !writtenBefore(v, full.slice(0, Math.max(full.search(/\bgh\s/), 0))) ? readBody(dir, v) : null;
+  }
+  return null;
+}
+function writingMsg(problems) {
+  if (!problems.length) return null;
+  const rows = problems.slice(0, 5).map((p) => `- ${p.kind}: "${p.quote}"`);
+  if (problems.length > 5) rows.push(`- and ${problems.length - 5} more`);
+  return `${MSG.writing} Fix each problem listed:\n${rows.join("\n")}\nLong paragraphs and bullets: over 60 words (writing.md asks for under 40).`;
+}
+function writingHit(cwd, hits, body, s) {
+  if (body != null && !writingExempt("", s.skills)) hitter(loadConfig(cwd).cfg, hits)("writing", writingMsg(writingSlip(body)));
 }
 function formatFlags(msg, cfg, cols = 0) {
   const on = (id) => cfg.rules[id] !== "off";
@@ -1236,5 +1271,5 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
 
 export {
   BODY, CLAIM_RE, CONFIG_DIR, DEFAULTS, HEREDOC_RE, MACHINE_PROMPT, MSG, PERSISTS, SESSION_RE, TELLS, VERIFY, WHY,
-  bodyOf, commitSubject, expand, firedRules, forceFlag, formatFlags, ghPr, git, gitParse, keywordRe, loadConfig, mcpPr, nudge, prDescribes, proseOf, notWork, subjectProblem, triggerText, unchecked, unquote, writes, writingExempt, writingSlip, newWritingSlips,
+  bodyOf, ghBody, writingMsg, commitSubject, expand, firedRules, forceFlag, formatFlags, ghPr, git, gitParse, keywordRe, loadConfig, mcpPr, nudge, prDescribes, proseOf, notWork, subjectProblem, triggerText, unchecked, unquote, writes, writingExempt, writingSlip, newWritingSlips,
 };

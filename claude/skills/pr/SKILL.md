@@ -41,6 +41,6 @@ Commit messages stay plain text — `**` shows literally in `git log`.
 **Not covered:** <out of scope, side effects. Omit if none>
 
 **Test plan:**
-- [x] <command run / check done> → <result>
+- [x] <command run / check done>: <result>
 - [ ] <check still open>
 ```

@@ -222,6 +222,8 @@ check_eq "writingExempt: plain md" false "$(js 'm.writingExempt("/r/a.md", ["pr"
 check_eq "newWritingSlips: old dash dropped, new arrow kept" 1 "$(js 'm.newWritingSlips("Fast — ok. Save → reload.", "Fast — ok.", "/r/a.md").length')"
 reset_proj; session a '[["user","go"],["tool","Edit",{file_path:"/r/a.md",old_string:"Fast — ok.",new_string:"Fast — ok. Save → reload."}]]'; scan
 check_eq "writing: old dash kept, new arrow counted" 1 "$(rule writing slips)"
+reset_proj; session a '[["user","go"],["bash","git commit -m \"fix: x\" -m \"Fast — ok.\"",{denied:"Writing rule (writing.md): this text breaks it. Fix each problem listed:"}]]'; scan
+check_eq "writing: hook fire counts as writing" 1 "$(rule writing hookFires)"
 check_eq "writingSlip: leading en dash quotes its own line" '"– bullet item"' "$(js 'm.writingSlip("Intro line here.\n– bullet item")[0].quote')"
 check_eq "writingSlip: quote is the raw line, verify arrow intact" '"Add test → verify: ok — fine."' "$(js 'm.writingSlip("Add test → verify: ok — fine.")[0].quote')"
 check_eq "writingSlip: quote keeps code spans" '"Use `code` here — dash."' "$(js 'm.writingSlip("Use `code` here — dash.")[0].quote')"
