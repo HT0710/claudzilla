@@ -694,7 +694,7 @@ check "prompt: width told every prompt (survives /compact)" has "$(COLUMNS=100 h
 check "prompt: no COLUMNS, no width line" silent hook UserPromptSubmit prompt=q
 # folio's cols-<session> file holds the chat width, narrower than COLUMNS while the margin docks
 new_session; hook UserPromptSubmit prompt=q >/dev/null; printf 60 > "$STATE/cols-$SID"
-check "prompt: chat width from folio's file" has "$(COLUMNS=100 hook UserPromptSubmit prompt=q)" "Chat 60 cols: keep each table within 56 cols"
+check "prompt: chat width from folio's file" has "$(COLUMNS=100 hook UserPromptSubmit prompt=q)" "Chat 60 cols: keep each table within 56 cols (widest cell per column + 3 per column + 1), so at most 4 columns; wider"
 printf 22 > "$STATE/cols-$SID"; COLUMNS=100 stop $'| aaaaaaaaaa | b |\n|---|---|\n| c | dddddddddd |' >/dev/null
 check "stop: table wider than the chat flagged" has "$(state .flags)" "table wider than the chat (27 > 18 cols)"
 printf 200 > "$STATE/cols-$SID"

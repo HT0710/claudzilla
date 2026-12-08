@@ -534,8 +534,10 @@ function onPrompt(d) {
   }
   // Every prompt: a one-time line would not survive /compact, and resizes need no tracking.
   const cols = termCols(d.session_id);
-  if (cfg.rules.tableWidth !== "off" && cols)
-    lines.push(`Chat ${cols} cols: keep each table within ${cols - TABLE_MARGIN} cols; wider → fewer columns, shorter cells, or bullets.`);
+  if (cfg.rules.tableWidth !== "off" && cols) {
+    const w = cols - TABLE_MARGIN;
+    lines.push(`Chat ${cols} cols: keep each table within ${w} cols (widest cell per column + 3 per column + 1), so at most ${Math.floor(w / 14)} columns; wider → fewer columns, shorter cells, or bullets.`);
+  }
   // The panel mod's own prompt hooks are skipped by the sec-default guard, and its rule in the tool's text fades over a
   // long chat. A call seen once means the tool exists and intent reports are on.
   // A first reply that skips the report left no call to see, and the reminder never came: the settings say it first.
