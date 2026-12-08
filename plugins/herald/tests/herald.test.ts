@@ -1820,23 +1820,46 @@ test('a clash asks once more, listing the taken name', async ($, on) => {
   expect(w.prompts[1]).toContain('claudzilla-juliet')
 })
 
-test('a second clash takes a free fallback name', async ($, on) => {
-  const w = naming(on, { replies: ['Juliet', 'Juliet'], files: { ...SESS_DERIVED, '/cfg/sessions/s2.json': '{"sessionId":"s2","name":"claudzilla-juliet"}' } })
+// Turns whose picks all fail: each ends once its asks are answered and the attempt settles.
+const failTurns = async ($: any, w: ReturnType<typeof naming>, turns: number, asks: number) => {
+  for (let i = 0; i < turns; i++) {
+    await done($)
+    await until(() => w.answers === asks * (i + 1))
+    for (let j = 0; j < 5; j++) await tick()
+  }
+}
+
+test('a second clash on 3 turns takes a free fallback name', async ($, on) => {
+  const w = naming(on, { replies: Array(6).fill('Juliet'), files: { ...SESS_DERIVED, '/cfg/sessions/s2.json': '{"sessionId":"s2","name":"claudzilla-juliet"}' } })
   await $.session.start(start)
-  await done($)
+  await failTurns($, w, 3, 2)
   await named($, w)
+  expect(w.prompts.length).toBe(6)
   expect(w.renames.map(r => NAMES.includes(r.replace('claudzilla-', '')))).toEqual([true])
   expect(w.renames).not.toContain('claudzilla-juliet')
   await $.session.end({ reason: 'other', sessionId: 's1', resume: false } as any)
   expect(w.trace().find(r => r.event === 'name.pick')?.data).toMatchObject({ source: 'fallback', why: 'clash' })
 })
 
-test('a failed call takes the fallback name, with no retry', async ($, on) => {
-  const w = naming(on, { replies: ['error'] })
+test('a failed call waits for the next turn', async ($, on) => {
+  const w = naming(on, { replies: ['error', 'Murphy'] })
   await $.session.start(start)
+  await failTurns($, w, 1, 1)
+  expect(w.placed).toEqual([])
   await done($)
   await named($, w)
-  expect(w.prompts.length).toBe(1)
+  expect(w.prompts.length).toBe(2)
+  expect(w.renames).toEqual(['claudzilla-murphy'])
+  await $.session.end({ reason: 'other', sessionId: 's1', resume: false } as any)
+  expect(w.trace().find(r => r.event === 'name.skip')?.data).toMatchObject({ reason: 'call:api-error', skips: 1 })
+})
+
+test('a SKIP and two failed calls take the fallback name, 3 turns in all', async ($, on) => {
+  const w = naming(on, { replies: ['SKIP', 'error', 'error'] })
+  await $.session.start(start)
+  await failTurns($, w, 3, 1)
+  await named($, w)
+  expect(w.prompts.length).toBe(3)
   expect(w.renames.map(r => NAMES.includes(r.replace('claudzilla-', '')))).toEqual([true])
   await $.session.end({ reason: 'other', sessionId: 's1', resume: false } as any)
   expect(w.trace().find(r => r.event === 'name.pick')?.data).toMatchObject({ source: 'fallback', why: 'call:api-error' })
@@ -1851,12 +1874,12 @@ test('a reply that is not one word asks once more', async ($, on) => {
   expect(w.renames).toEqual(['claudzilla-murphy'])
 })
 
-test('two replies that are not one word take the fallback name', async ($, on) => {
-  const w = naming(on, { replies: ['Mary Jane', 'Mary Jane'] })
+test('two replies that are not one word, on 3 turns, take the fallback name', async ($, on) => {
+  const w = naming(on, { replies: Array(6).fill('Mary Jane') })
   await $.session.start(start)
-  await done($)
+  await failTurns($, w, 3, 2)
   await named($, w)
-  expect(w.prompts.length).toBe(2)
+  expect(w.prompts.length).toBe(6)
   expect(w.renames.map(r => NAMES.includes(r.replace('claudzilla-', '')))).toEqual([true])
   await $.session.end({ reason: 'other', sessionId: 's1', resume: false } as any)
   expect(w.trace().find(r => r.event === 'name.pick')?.data).toMatchObject({ source: 'fallback', why: 'reply:9' })
@@ -1903,11 +1926,12 @@ test('names "task": a clashing title and an unusable second reply number the fir
   expect(w.renames).toEqual(['claudzilla-debug-flaky-test-2'])
 })
 
-test('names "task": no usable title takes the first-name fallback', async ($, on) => {
-  const w = naming(on, { replies: ['debug', 'debug'], files: TASK })
+test('names "task": no usable title on 3 turns takes the first-name fallback', async ($, on) => {
+  const w = naming(on, { replies: Array(6).fill('debug'), files: TASK })
   await $.session.start(start)
-  await done($)
+  await failTurns($, w, 3, 2)
   await named($, w)
+  expect(w.prompts.length).toBe(6)
   expect(w.renames.map(r => NAMES.includes(r.replace('claudzilla-', '')))).toEqual([true])
 })
 
@@ -1943,15 +1967,13 @@ test('names "off": no pick, no rule row, no rename', async ($, on) => {
 
 test('every fallback name taken: the default name stays, and naming stops', async ($, on) => {
   const taken = Object.fromEntries([...NAMES, 'juliet'].map((n, i) => [`/cfg/sessions/f${i}.json`, JSON.stringify({ sessionId: `f${i}`, name: `claudzilla-${n}` })]))
-  const w = naming(on, { replies: ['Juliet', 'Juliet'], files: { ...SESS_DERIVED, ...taken } })
+  const w = naming(on, { replies: Array(6).fill('Juliet'), files: { ...SESS_DERIVED, ...taken } })
   await $.session.start(start)
-  await done($)
-  await until(() => w.answers === 2)
-  for (let i = 0; i < 5; i++) await tick()
+  await failTurns($, w, 3, 2)
   expect(w.renames).toEqual([])
   await done($)
   for (let i = 0; i < 5; i++) await tick()
-  expect(w.prompts.length).toBe(2)
+  expect(w.prompts.length).toBe(6)
 })
 
 test('a second turn while a name is being picked starts no second attempt', async ($, on) => {

@@ -605,9 +605,14 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
       else why = second ? 'clash' : rejected(again)
     }
     if (!full) {
-      source = 'fallback'
       // Two sessions on the same task ask the same title: a number keeps the task in it.
       const title = task ? (second ?? first) : undefined
+      // A fallback name stays for the session, so a failed pick waits for more talk, sharing the 3 turns SKIP gets.
+      if (!title && ++st.skips < 3) {
+        t.event('name.skip', { reason: why, skips: st.skips })
+        return
+      }
+      source = 'fallback'
       full = title ? numbered(`${tag}-${title}`, taken) : freeName(tag, taken)
     }
     if (!full) {
