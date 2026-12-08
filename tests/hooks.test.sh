@@ -700,34 +700,55 @@ ust() {
 PRO="tier\tdefault_claude_ai\n"
 printf '{"experimental":{"bursar":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 ust 1a2b3c4d "5h\t62\n5h_reset\t$FUT\nwk\t31\nwk_reset\t$FUT\n$PRO"; echo '{"1a2b3c4d":{"5h":0.35,"wk":2.2,"at":1}}' > "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
-check_eq "usage: fit, both windows" 'Usage: ctx ~0k · 5h 62% ($0.35 per 1%, ~$13 left) · week 31% ($2.2 per 1%, ~$152 left) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
+check_eq "usage: fit, both windows" 'Usage: ctx ~0k · cache cold, new session · 5h 62% ($0.35 per 1%, ~$13 left) · week 31% ($2.2 per 1%, ~$152 left) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
 ust 1a2b3c4d "5h\t62\n5h_reset\t$FUT\n$PRO"
-check_eq "usage: pro plan est" 'Usage: ctx ~0k · 5h 62% ($0.35 per 1% plan est, ~$13 left) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
+check_eq "usage: pro plan est" 'Usage: ctx ~0k · cache cold, new session · 5h 62% ($0.35 per 1% plan est, ~$13 left) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
 ust 1a2b3c4d "5h\t62\n5h_reset\t$FUT\ntier\tdefault_claude_max_5x\n"
-check_eq "usage: max 5x plan est" 'Usage: ctx ~0k · 5h 62% ($1.75 per 1% plan est, ~$67 left) · notice ~$8.75, ask ~$26.25' "$(ul prompt=q)"
+check_eq "usage: max 5x plan est" 'Usage: ctx ~0k · cache cold, new session · 5h 62% ($1.75 per 1% plan est, ~$67 left) · notice ~$8.75, ask ~$26.25' "$(ul prompt=q)"
 ust 1a2b3c4d "5h\t62\n5h_reset\t$FUT\ntier\tteam\n"
 out=$(ul prompt=q)
-check_eq "usage: team tier, no ratio" 'Usage: ctx ~0k · 5h 62%' "$out"
+check_eq "usage: team tier, no ratio" 'Usage: ctx ~0k · cache cold, new session · 5h 62%' "$out"
 ust -; mkdir -p "$TMP/cfgacct"; printf '{"oauthAccount":{"accountUuid":"u"}}' > "$CLAUDE_CONFIG_DIR/.claude.json"
-check_eq "usage: no acct, .claude.json unread" 'Usage: ctx ~0k' "$(ul prompt=q)"
+check_eq "usage: no acct, .claude.json unread" 'Usage: ctx ~0k · cache cold, new session' "$(ul prompt=q)"
 rm -f "$CLAUDE_CONFIG_DIR/.claude.json"
 ust 1a2b3c4d "5h\t62\n5h_reset\t$FUT\n$PRO"; printf '5h\t90\n5h_reset\t%s\n' "$FUT" > "$STATE/hud-acct-deadbeef"
 check "usage: idle session reads the account file" has "$(ul prompt=q)" '5h 62%'
 check_eq "usage: other account not read" 0 "$(ul prompt=q | grep -c 90)"
 ust 1a2b3c4d "5h\t62\n5h_reset\t1\nwk\t31\nwk_reset\t$FUT\n$PRO"
-check_eq "usage: levels count a dropped window's ratio" 'Usage: ctx ~0k · week 31% ($2.2 per 1% plan est, ~$152 left) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
+check_eq "usage: levels count a dropped window's ratio" 'Usage: ctx ~0k · cache cold, new session · week 31% ($2.2 per 1% plan est, ~$152 left) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
 ust 1a2b3c4d "5h\t62\n5h_reset\t1\n$PRO"
-check_eq "usage: dropped window hidden, levels kept" 'Usage: ctx ~0k · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
+check_eq "usage: dropped window hidden, levels kept" 'Usage: ctx ~0k · cache cold, new session · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
 ust 1a2b3c4d "5h\t0\ntier\tteam\n"
-check_eq "usage: zero with no reset stays" 'Usage: ctx ~0k · 5h 0%' "$(ul prompt=q)"
+check_eq "usage: zero with no reset stays" 'Usage: ctx ~0k · cache cold, new session · 5h 0%' "$(ul prompt=q)"
 ust 1a2b3c4d '{not json'; printf '{not json' > "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
-check_eq "usage: corrupt account and fit" 'Usage: ctx ~0k' "$(ul prompt=q)"
+check_eq "usage: corrupt account and fit" 'Usage: ctx ~0k · cache cold, new session' "$(ul prompt=q)"
 printf '{not json' > "$STATE/hud-$SID"
-check_eq "usage: corrupt hud-sid" 'Usage: ctx ~0k' "$(ul prompt=q)"
+check_eq "usage: corrupt hud-sid" 'Usage: ctx ~0k · cache cold, new session' "$(ul prompt=q)"
 check "usage: Terminal line still arrives" has "$(COLUMNS=100 hook_raw UserPromptSubmit prompt=q)" "Terminal 100 cols"
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
 : > "$TX"; usage "$TX" 40000 5000; new_session
 check_eq "usage: ctx from transcript" 'Usage: ctx ~45k' "$(ul prompt=q "transcript_path=$TX")"
+# reply <file> <minutes ago> <cache write> <cache read> <1h|5m>: an Opus main-chat reply
+reply() { node -e 'const [f,m,w,r,t]=process.argv.slice(1);require("fs").appendFileSync(f,JSON.stringify({type:"assistant",timestamp:new Date(Date.now()-m*60000).toISOString(),message:{model:"claude-opus-5-5",usage:{input_tokens:0,cache_creation_input_tokens:+w,cache_read_input_tokens:+r,cache_creation:{ephemeral_1h_input_tokens:t==="1h"?+w:0,ephemeral_5m_input_tokens:t==="5m"?+w:0}}}})+"\n")' "$@"; }
+: > "$TX"; reply "$TX" 4 1000 99000 1h; new_session
+check_eq "usage: warm cache, idle of TTL" 'Usage: ctx ~100k · cache warm, 4m idle of 1h' "$(ul prompt=q "transcript_path=$TX")"
+: > "$TX"; reply "$TX" 72 150000 0 1h; new_session
+check_eq "usage: cold 1h cache, first call priced" 'Usage: ctx ~150k · cache cold, 72m idle of 1h, first call ~$1.20' "$(ul prompt=q "transcript_path=$TX")"
+: > "$TX"; reply "$TX" 30 20000 0 5m; reply "$TX" 10 0 150000 5m; new_session
+check_eq "usage: pure read keeps the 5m TTL" 'Usage: ctx ~150k · cache cold, 10m idle of 5m, first call ~$0.75' "$(ul prompt=q "transcript_path=$TX")"
+: > "$TX"; reply "$TX" 72 150000 0 1h; printf '{"type":"system","subtype":"compact_boundary"}\n' >> "$TX"; new_session
+check_eq "usage: after a compact, cache cold" 'Usage: ctx ~0k · cache cold, after compact' "$(ul prompt=q "transcript_path=$TX")"
+: > "$TX"; reply "$TX" 59.6 1000 99000 1h; new_session
+check_eq "usage: idle minutes floored, never 60m warm" 'Usage: ctx ~100k · cache warm, 59m idle of 1h' "$(ul prompt=q "transcript_path=$TX")"
+: > "$TX"; reply "$TX" 72 0 150000 1h; new_session
+check_eq "usage: no cache write seen, no cache part" 'Usage: ctx ~150k' "$(ul prompt=q "transcript_path=$TX")"
+: > "$TX"; reply "$TX" 72 150000 0 1h; sed -i.bak 's/"timestamp":"[^"]*",//' "$TX"; new_session
+check_eq "usage: reply without timestamp, no cache part" 'Usage: ctx ~150k' "$(ul prompt=q "transcript_path=$TX")"
+: > "$TX"; reply "$TX" 72 150000 0 1h; sed -i.bak 's/claude-opus-5-5/x-unknown/' "$TX"; new_session
+check_eq "usage: unpriced model, no first call cost" 'Usage: ctx ~150k · cache cold, 72m idle of 1h' "$(ul prompt=q "transcript_path=$TX")"
+: > "$TX"; reply "$TX" 72 150000 0 1h; node -e 'require("fs").appendFileSync(process.argv[1],(JSON.stringify({type:"user",message:{content:"x".repeat(1000)}})+"\n").repeat(1100))' "$TX"; new_session
+check_eq "usage: reply past the read tail is no new session" 'Usage: ctx ~0k' "$(ul prompt=q "transcript_path=$TX")"
+rm -f "$TX.bak"
 printf '{"experimental":{"bursar":false}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 check_eq "usage: bursar off, no line" '(none)' "$(ul prompt=q "transcript_path=$TX")"
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"

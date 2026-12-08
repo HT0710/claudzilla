@@ -239,22 +239,52 @@ function tailLines(path) {
     if (fd !== undefined) closeSync(fd);
   }
 }
-// Tokens in the prompt as of the last main-thread reply (what the statusline's ctx shows); 0 after a compact or if unknown.
-function contextTokens(path) {
-  const lines = tailLines(path);
-  const n = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
+// Tokens in the prompt (what the statusline's ctx shows).
+const promptTokens = (u) => [u.input_tokens, u.cache_creation_input_tokens, u.cache_read_input_tokens].reduce((s, v) => s + (Number.isFinite(v) && v > 0 ? v : 0), 0);
+// The newest main-thread reply row; "compact" if a compact came after it; null if the session has none.
+function lastReply(lines) {
   for (let i = lines.length - 1; i >= 0; i--) {
     if (!lines[i].includes('"usage"') && !lines[i].includes("compact_boundary")) continue;
     let o;
     try { o = JSON.parse(lines[i]); } catch { continue; }
-    if (o?.subtype === "compact_boundary") return 0;
+    if (o?.subtype === "compact_boundary") return "compact";
     const u = o?.message?.usage;
     if (o?.type !== "assistant" || o.isSidechain || !u) continue;
     // synthetic replies (API errors, limits) carry all-zero usage
-    const sum = n(u.input_tokens) + n(u.cache_creation_input_tokens) + n(u.cache_read_input_tokens);
-    if (sum) return sum;
+    if (promptTokens(u)) return o;
+  }
+  return null;
+}
+const HOUR = 3_600_000;
+// TTL of the newest main-chat cache write; a pure cache read keeps it, as herald's ttlOf reads it.
+function cacheTtl(lines) {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!lines[i].includes("ephemeral_")) continue;
+    let o;
+    try { o = JSON.parse(lines[i]); } catch { continue; }
+    const c = o?.message?.usage?.cache_creation;
+    if (o?.type !== "assistant" || o.isSidechain || !c) continue;
+    if (c.ephemeral_1h_input_tokens > 0) return HOUR;
+    if (c.ephemeral_5m_input_tokens > 0) return 300_000;
   }
   return 0;
+}
+// A cold cache makes the turn's first call re-write the whole context, so Bursar's estimate needs it.
+function cachePart(reply, lines, now, path) {
+  if (reply === null) {
+    // No reply in the tail means a new session only when the tail holds the whole file.
+    try { if (statSync(String(path)).size > TAIL) return null; } catch { /* not written yet */ }
+    return "cache cold, new session";
+  }
+  // The summary is new text, so the next call writes it whatever the TTL.
+  if (reply === "compact") return "cache cold, after compact";
+  const at = Date.parse(reply?.timestamp), ttl = cacheTtl(lines);
+  if (!Number.isFinite(at) || !ttl) return null;
+  const idle = `${Math.floor((now - at) / 60000)}m idle of ${ttl === HOUR ? "1h" : "5m"}`;
+  if (now - at < ttl) return `cache warm, ${idle}`;
+  const tokens = promptTokens(reply.message.usage);
+  const usd = priceOf(reply.message.model, { cache_creation_input_tokens: tokens, cache_creation: ttl === HOUR ? { ephemeral_1h_input_tokens: tokens } : { ephemeral_5m_input_tokens: tokens } });
+  return `cache cold, ${idle}${usd ? `, first call ~$${usd.toFixed(2)}` : ""}`;
 }
 
 // $ per 1% of each window by plan tier; the account's own fit wins.
@@ -298,8 +328,9 @@ function ratiosOf(acct, rec, fit) {
   return rs;
 }
 const levelsOf = (rs) => rs.length ? { notice: 5 * Math.min(...rs), ask: 15 * Math.min(...rs) } : null;
-function usageLine(ctx, acct, rec, fit) {
+function usageLine(ctx, cache, acct, rec, fit) {
   const parts = [`ctx ~${Math.round(ctx / 1000)}k`], num = (n) => String(Number(n.toFixed(2)));
+  if (cache) parts.push(cache);
   const nowSec = Date.now() / 1000;
   const rs = ratiosOf(acct, rec, fit), lv = levelsOf(rs);
   if (acct) for (const [w, name] of [["5h", "5h"], ["wk", "week"]]) {
@@ -419,13 +450,14 @@ function onPrompt(d) {
   const { cfg, warnings } = loadConfig(d.cwd ?? process.cwd());
   const lines = warnings.map((w) => `claudzilla config: ${w}`);
   if (prev.flags.length) lines.push(`Previous reply broke: ${prev.flags.join("; ")}. Apply from this reply on.`);
-  const ctx = machine ? 0 : contextTokens(d.transcript_path);
+  const tail = machine ? [] : tailLines(d.transcript_path), reply = lastReply(tail);
+  const ctx = reply?.message ? promptTokens(reply.message.usage) : 0;
   const compact = !machine && compactMsg(ctx, cfg.compactNudge, d.transcript_path, isOn("baton"));
   if (compact) lines.push(compact);
   if (!machine && isOn("bursar")) {
     const acct = sessionAcct(d.session_id);
     const rec = acct ? accountRecord(acct) : {}, fit = readFit();
-    lines.push(usageLine(ctx, acct, rec, fit));
+    lines.push(usageLine(ctx, cachePart(reply, tail, Date.now(), d.transcript_path), acct, rec, fit));
   }
   if (!machine && isOn("bursar")) {
     const closed = closeTurn(prev, d);
@@ -1161,6 +1193,7 @@ function traceEvent(d, before, ts) {
 let isOn = () => false;
 let turnUsd = () => { throw new Error("cost-trace unavailable"); };
 let estimateLogPath = () => "";
+let priceOf = () => undefined;
 const HANDLERS = { UserPromptSubmit: onPrompt, PreToolUse: onPreTool, PostToolUse: onPostTool, Stop: onStop };
 
 // Runs as a hook only when executed; rule-review imports the checks.
@@ -1174,7 +1207,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   try {
     const d = JSON.parse(raw);
     if (d.hook_event_name === "UserPromptSubmit" && isOn("bursar"))
-      try { ({ turnUsd, estimateLogPath } = await import("./cost-trace.mjs")); } catch { /* spend untracked */ }
+      try { ({ turnUsd, estimateLogPath, priceOf } = await import("./cost-trace.mjs")); } catch { /* spend untracked */ }
     session = d.session_id;
     const h = d.session_id && HANDLERS[d.hook_event_name];
     if (h) {
