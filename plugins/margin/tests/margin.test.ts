@@ -212,6 +212,97 @@ test('Git tab redraws after a tool call changes the repo', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: 'fed4321' })).toBeDefined()
 })
 
+// A git status held until released; `held` collects the releases.
+const holdingStatus = (repo: Record<string, string>, held: Array<() => void>, on: Parameters<TestBody>[1], when: () => boolean) =>
+  on('process.run', (_, e) => {
+    const answer = ran(git(repo)(e.argv) ?? '')
+    return when() && e.argv[0] === 'git' && e.argv.includes('status') ? new Promise(done => held.push(() => done(answer))) : answer
+  })
+const timeout = () => new Promise((_, no) => setTimeout(() => no(new Error('draw waited on git')), 500))
+
+test('Git tab draws the last read while the next git status is still running', async ($, on) => {
+  noHistory(on)
+  const repo = { status: '## main\n M x.ts\n', log: 'abc1234ffff abc1234 first\n' }
+  const held: Array<() => void> = []
+  let hold = false
+  holdingStatus(repo, held, on, () => hold)
+  on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
+  await ui.press({ key: 'Git' })
+  expect(await rowText(ui, /x\.ts/)).toBeDefined()
+
+  hold = true
+  Object.assign(repo, { status: '## main\n M y.ts\n' })
+  await $.tool.call({ tool: 'Bash', command: 'touch y.ts' })
+  await Promise.race([ui.redraw(), timeout()])
+  expect(await rowText(ui, /x\.ts/)).toBeDefined()
+  expect(await rowText(ui, /y\.ts/)).toBeUndefined()
+
+  held.splice(0).forEach(release => release())
+  hold = false
+  await new Promise(done => setTimeout(done, 0))
+  await ui.redraw()
+  expect(await rowText(ui, /y\.ts/)).toBeDefined()
+  expect(await rowText(ui, /x\.ts/)).toBeUndefined()
+})
+
+test('after a cd out of the repo, the last read drawn is the failed one, not the old repo', async ($, on) => {
+  noHistory(on)
+  const repo = { status: '## main\n M x.ts\n', log: 'abc1234ffff abc1234 first\n' }
+  const held: Array<() => void> = []
+  let outside = false
+  let hold = false
+  const fatal = { value: { exitCode: 128, stdout: '', stderr: 'fatal: not a git repository', isStdoutTruncated: false, isStderrTruncated: false } }
+  on('process.run', (_, e) => {
+    const answer = e.argv[0] !== 'git' ? ran('') : outside ? fatal : ran(git(repo)(e.argv) ?? '')
+    return hold && e.argv[0] === 'git' && e.argv.includes('status') ? new Promise(done => held.push(() => done(answer))) : answer
+  })
+  on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
+  await ui.press({ key: 'Git' })
+  expect(await rowText(ui, /x\.ts/)).toBeDefined()
+
+  outside = true
+  await $.tool.call({ tool: 'Bash', command: 'cd /tmp' })
+  await new Promise(done => setTimeout(done, 0))
+  await ui.redraw()
+  await new Promise(done => setTimeout(done, 0))
+  await ui.redraw()
+  expect(await ui.find({ type: 'Text', text: 'Not a git repository' })).toBeDefined()
+
+  hold = true
+  await $.tool.call({ tool: 'Bash', command: 'ls' })
+  await Promise.race([ui.redraw(), timeout()])
+  expect(await rowText(ui, /x\.ts/)).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: 'Not a git repository' })).toBeDefined()
+  held.splice(0).forEach(release => release())
+})
+
+test('picking the Git tab again waits for fresh git, not the last read', async ($, on) => {
+  noHistory(on)
+  const repo = { status: '## main\n M x.ts\n', log: 'abc1234ffff abc1234 first\n' }
+  const held: Array<() => void> = []
+  let hold = false
+  holdingStatus(repo, held, on, () => hold)
+
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
+  await ui.press({ key: 'Git' })
+  await ui.press({ key: 'History' })
+  hold = true
+  Object.assign(repo, { status: '## main\n M y.ts\n' })
+  const picked = ui.press({ key: 'Git' })
+  const state = await Promise.race([picked.then(() => 'drawn'), new Promise(done => setTimeout(() => done('waiting'), 200))])
+  expect(state).toBe('waiting')
+  expect(await rowText(ui, /x\.ts/)).toBeUndefined()
+
+  held.splice(0).forEach(release => release())
+  hold = false
+  await picked
+  expect(await rowText(ui, /y\.ts/)).toBeDefined()
+})
+
 test('the narrowest pane keeps the Git headers on one row, dropping their counts from the right', async ($, on) => {
   noHistory(on)
   const repo = {
