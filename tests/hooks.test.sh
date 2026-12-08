@@ -689,18 +689,18 @@ check_eq "stop: table within terminal ok (markup not counted)" 0 "$(state .flags
 new_session; hook UserPromptSubmit prompt=q >/dev/null; stop $'| aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa | b |\n|---|---|' >/dev/null
 check_eq "stop: no COLUMNS, no width flag" 0 "$(state .flags.length)"
 new_session; out=$(COLUMNS=100 hook UserPromptSubmit prompt=q)
-check "prompt: terminal width told" has "$out" "Terminal 100 cols: keep each table within 96 cols"
-check "prompt: width told every prompt (survives /compact)" has "$(COLUMNS=100 hook UserPromptSubmit prompt=q)" "Terminal 100 cols"
+check "prompt: chat width told" has "$out" "Chat 100 cols: keep each table within 96 cols"
+check "prompt: width told every prompt (survives /compact)" has "$(COLUMNS=100 hook UserPromptSubmit prompt=q)" "Chat 100 cols"
 check "prompt: no COLUMNS, no width line" silent hook UserPromptSubmit prompt=q
 # folio's cols-<session> file holds the chat width, narrower than COLUMNS while the margin docks
 new_session; hook UserPromptSubmit prompt=q >/dev/null; printf 60 > "$STATE/cols-$SID"
-check "prompt: chat width from folio's file" has "$(COLUMNS=100 hook UserPromptSubmit prompt=q)" "Terminal 60 cols: keep each table within 56 cols"
+check "prompt: chat width from folio's file" has "$(COLUMNS=100 hook UserPromptSubmit prompt=q)" "Chat 60 cols: keep each table within 56 cols"
 printf 22 > "$STATE/cols-$SID"; COLUMNS=100 stop $'| aaaaaaaaaa | b |\n|---|---|\n| c | dddddddddd |' >/dev/null
 check "stop: table wider than the chat flagged" has "$(state .flags)" "table wider than terminal (27 > 18 cols)"
 printf 200 > "$STATE/cols-$SID"
-check "prompt: stale file wider than the terminal loses" has "$(COLUMNS=100 hook UserPromptSubmit prompt=q)" "Terminal 100 cols"
-check "prompt: chat width file without COLUMNS" has "$(hook UserPromptSubmit prompt=q)" "Terminal 200 cols"
-new_session; check "prompt: other session's file unused" has "$(COLUMNS=100 hook UserPromptSubmit prompt=q)" "Terminal 100 cols"
+check "prompt: stale file wider than the terminal loses" has "$(COLUMNS=100 hook UserPromptSubmit prompt=q)" "Chat 100 cols"
+check "prompt: chat width file without COLUMNS" has "$(hook UserPromptSubmit prompt=q)" "Chat 200 cols"
+new_session; check "prompt: other session's file unused" has "$(COLUMNS=100 hook UserPromptSubmit prompt=q)" "Chat 100 cols"
 # --- usage line ---
 FUT=2000000000
 ul() { hook_raw UserPromptSubmit "$@" | node -e 'const s=require("fs").readFileSync(0,"utf8");const o=s.trim()?JSON.parse(s):null;console.log(((o?.hookSpecificOutput.additionalContext??"").split("\n").find((l)=>l.startsWith("Usage: "))??"(none)"))'; }
@@ -736,7 +736,7 @@ ust 1a2b3c4d '{not json'; printf '{not json' > "$CLAUDE_CONFIG_DIR/claudzilla-fi
 check_eq "usage: corrupt account and fit" 'Usage: ctx ~0k · cache cold, new session' "$(ul prompt=q)"
 printf '{not json' > "$STATE/hud-$SID"
 check_eq "usage: corrupt hud-sid" 'Usage: ctx ~0k · cache cold, new session' "$(ul prompt=q)"
-check "usage: Terminal line still arrives" has "$(COLUMNS=100 hook_raw UserPromptSubmit prompt=q)" "Terminal 100 cols"
+check "usage: width line still arrives" has "$(COLUMNS=100 hook_raw UserPromptSubmit prompt=q)" "Chat 100 cols"
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
 : > "$TX"; usage "$TX" 40000 5000; new_session
 check_eq "usage: ctx from transcript" 'Usage: ctx ~45k' "$(ul prompt=q "transcript_path=$TX")"
