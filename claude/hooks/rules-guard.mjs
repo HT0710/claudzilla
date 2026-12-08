@@ -208,6 +208,8 @@ function stateDir() {
   return dir;
 }
 const statePath = (sid) => join(stateDir(), `${String(sid).replace(/[^\w-]/g, "")}.json`);
+// A subagent keeps its own skills and checks: its calls run beside the main chat's under the same session id.
+const stateId = (d) => (d.agent_id ? `${d.session_id}-${d.agent_id}` : d.session_id);
 function load(sid) {
   try { return { ...fresh(), ...JSON.parse(readFileSync(statePath(sid), "utf8")) }; } catch { return fresh(); }
 }
@@ -558,13 +560,12 @@ function onPrompt(d) {
 }
 
 function onPostTool(d) {
-  // A subagent's skill is not the main chat's (see onPreTool).
-  if (d.tool_name !== "Skill" || d.agent_id) return;
-  const s = load(d.session_id);
+  if (d.tool_name !== "Skill") return;
+  const s = load(stateId(d));
   const name = String(d.tool_input?.skill ?? "");
   s.skills.push(name);
   if (isVerify(name)) s.checked = false;
-  save(d.session_id, s);
+  save(stateId(d), s);
 }
 
 const SESSION_RE = /claude\.ai\/code\/session|Claude-Session:/;
@@ -1046,15 +1047,12 @@ function excludeSpecs(file, specDir) {
 
 function onPreTool(d) {
   transcript = d.transcript_path;
-  const s = load(d.session_id);
+  const s = load(stateId(d));
   if (d.tool_name === "Bash") {
     const cmd = String(d.tool_input?.command ?? "");
-    // Subagent calls come under the main chat's session id and run beside its calls: they are checked,
-    // but a save would race the main chat's saves and mix the subagent's edits and checks into its turn.
-    if (d.agent_id) return checkBash(cmd, d.cwd ?? process.cwd(), s);
     const was = s.checked, edited = s.edited;
     if (!checkBash(cmd, d.cwd ?? process.cwd(), s)) s.edited = unchecked(s.edited, cmd);
-    if (s.checked !== was || s.edited !== edited) save(d.session_id, s);
+    if (s.checked !== was || s.edited !== edited) save(stateId(d), s);
     return;
   }
   const pr = mcpPr(d.tool_name, d.tool_input);
