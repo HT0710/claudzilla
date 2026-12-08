@@ -1,0 +1,59 @@
+import { expect, test } from 'claude-code/testing'
+
+import { DESCRIBE, EXPERIMENTAL } from './fixtures'
+import { resolve, rowsFrom, SMALL_TABLE, valid } from '../hooks/model'
+import type { Layer, Row } from '../hooks/model'
+
+const row = (path: string) => {
+  const r = rowsFrom(DESCRIBE, EXPERIMENTAL).find(x => x.path === path)
+  if (!r) throw new Error(path)
+  return r as Row
+}
+const layers = (o: Partial<Record<Layer, unknown>>) => ({ machine: {}, shared: {}, local: {}, ...o }) as Record<Layer, unknown>
+
+test('local beats shared beats machine', () => {
+  const l = layers({ shared: { rulesGuard: { subjectMax: 40 } }, local: { rulesGuard: { subjectMax: 60 } }, machine: { rulesGuard: { subjectMax: 80 } } })
+  expect(resolve(row('rulesGuard.subjectMax'), l)).toEqual({ value: 60, from: 'local' })
+})
+test('invalid counts as absent', () => {
+  const l = layers({ shared: { rulesGuard: { subjectMax: 40 } }, local: { rulesGuard: { subjectMax: 0 } } })
+  expect(resolve(row('rulesGuard.subjectMax'), l)).toEqual({ value: 40, from: 'shared' })
+})
+test('machine-only rows ignore local', () => {
+  expect(resolve(row('experimental.steward'), layers({ local: { experimental: { steward: false } } }))).toEqual({ value: true, from: 'default' })
+})
+test('herald default fills a toast row without its own key', () => {
+  const update = row('herald.update')
+  expect(resolve(update, layers({ shared: { herald: { default: 30 } } }))).toEqual({ value: 30, from: 'shared' })
+  expect(resolve(update, layers({ shared: { herald: { default: 30 } }, local: { herald: { update: 5 } } }))).toEqual({ value: 5, from: 'local' })
+})
+test('herald.names is read from local', () => {
+  expect(resolve(row('herald.names'), layers({ local: { herald: { names: 'off' } } }))).toEqual({ value: 'off', from: 'local' })
+})
+test('herald booleans', () => {
+  const update = row('herald.update')
+  expect(resolve(update, layers({ local: { herald: { update: false } } }))).toEqual({ value: 0, from: 'local' })
+  expect(resolve(update, layers({ local: { herald: { default: true } } }))).toEqual({ value: 10, from: 'default' })
+  expect(valid(update, true)).toBe(true)
+})
+test('herald.default boolean is absent', () => {
+  expect(resolve(row('herald.cacheCold'), layers({ local: { herald: { default: true } } }))).toEqual({ value: 60, from: 'default' })
+})
+test('list and number validity', () => {
+  expect(valid(row('rulesGuard.commitTypes'), ['feat', 'Fix'])).toBe(false)
+  expect(valid(row('rulesGuard.commitTypes'), ['feat'])).toBe(true)
+  expect(valid(row('rulesGuard.keywords.debug'), [' '])).toBe(false)
+  expect(valid(row('rulesGuard.compactNudge'), 0)).toBe(true)
+  expect(valid(row('rulesGuard.compactNudge'), 1.5)).toBe(false)
+  expect(valid(row('rulesGuard.coldCompact'), 0.5)).toBe(true)
+})
+test('rowsFrom: counts and section order', () => {
+  const exp = EXPERIMENTAL
+  const rows = rowsFrom(DESCRIBE, exp)
+  expect(rows.filter(r => r.section === 'RULES GUARD')).toHaveLength(34)
+  const e = rows.filter(r => r.section === 'EXPERIMENTAL')
+  expect(e).toHaveLength(exp.length)
+  expect(e.every(r => r.machineOnly)).toBe(true)
+  expect(SMALL_TABLE.every(s => rows.some(r => r.path === s.path && r.section === s.section))).toBe(true)
+  expect([...new Set(rows.map(r => r.section))]).toEqual(['STATUS LINE', 'EXPERIMENTAL', 'HERALD', 'FOLIO', 'RULES GUARD'])
+})

@@ -25,5 +25,6 @@
   "herald": { "plugins": ["herald@claudzilla"], "keys": ["idleCompaction"] },
   "byline": { "plugins": ["byline@claudzilla"] },
   "ledger": { "plugins": ["ledger@claudzilla"] },
-  "primer": { "plugins": ["primer@claudzilla"], "links": ["hooks/claudzilla-update.sh", "skills/claudzilla-report", "skills/claudzilla-compact"], "hooks": ["claudzilla-update.sh"] }
+  "primer": { "plugins": ["primer@claudzilla"], "links": ["hooks/claudzilla-update.sh", "skills/claudzilla-report", "skills/claudzilla-compact"], "hooks": ["claudzilla-update.sh"] },
+  "chamberlain": { "plugins": ["chamberlain@claudzilla"] }
 }

@@ -1370,4 +1370,8 @@ check "describe: autoUpdate machine only" eq "$(q rulesGuard.autoUpdate machineO
 check "describe: autoUpdate applies" eq "$(q rulesGuard.autoUpdate applies)" "next session"
 check "describe: every DEFAULTS key has a row" eq "$(node --input-type=module -e "import { DEFAULTS, describeSettings } from '$RG'; const p = new Set(describeSettings().map(r => r.path)); const want = [...Object.keys(DEFAULTS.rules).map(k => 'rulesGuard.rules.' + k), ...Object.keys(DEFAULTS).filter(k => k !== 'rules' && k !== 'keywords').map(k => 'rulesGuard.' + k), 'rulesGuard.keywords.debug', 'rulesGuard.keywords.review']; process.stdout.write(String(want.every(w => p.has(w))))")" true
 
+FX="$REPO/plugins/chamberlain/tests/fixtures.ts"
+fx() { node --input-type=module -e "import { DESCRIBE, EXPERIMENTAL } from '$FX'; process.stdout.write(JSON.stringify(process.argv[1] === 'd' ? DESCRIBE : EXPERIMENTAL.map(({ id, description, default: d }) => ({ id, description, default: d }))))" "$1"; }
+check "chamberlain fixtures: describe snapshot matches rules-guard --describe" eq "$(fx d)" "$(node "$RG" --describe)"
+check "chamberlain fixtures: experimental snapshot matches experimental.mjs --list" eq "$(fx e)" "$(node "$REPO/claude/hooks/experimental.mjs" --list | node -e 'process.stdout.write(JSON.stringify(JSON.parse(require("fs").readFileSync(0)).map(({ id, description, default: d }) => ({ id, description, default: d }))))')"
 summary hooks

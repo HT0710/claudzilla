@@ -10,6 +10,7 @@
     { "name": "ballot", "source": "./plugins/ballot" },
     { "name": "herald", "source": "./plugins/herald" },
     { "name": "primer", "source": "./plugins/primer" },
-    { "name": "ledger", "source": "./plugins/ledger" }
+    { "name": "ledger", "source": "./plugins/ledger" },
+    { "name": "chamberlain", "source": "./plugins/chamberlain" }
   ]
 }

@@ -1,0 +1,6 @@
+{
+  "name": "chamberlain",
+  "description": "Settings pane: every claudzilla setting, edited in place",
+  "author": { "name": "HT0710", "url": "https://github.com/HT0710" },
+  "types": "./types/index.d.ts"
+}
