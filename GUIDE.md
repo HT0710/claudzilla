@@ -374,7 +374,7 @@ Claude Code's [status line](https://code.claude.com/docs/en/statusline) page exp
 ### The margin
 <!-- topic: margin -->
 
-If you installed the margin, it is a pane with a narrow rail of five icons down its right edge: Overview, History, Explorer, Git and Usage. Hover the rail and it widens to show each tab's name. It shows how Claude read your request and what it is doing, and it lets you move around a long chat without scrolling. The Guide button at the foot of the rail opens this guide at its start, or keeps your place if it is already open. The Worlds button under it, or alt+w, opens the guide on *Lore*, the first page of *Worlds*. If you did not install it, run `~/claudzilla/install.sh --add margin` in a terminal.
+If you installed the margin, it is a pane with a narrow rail of five icons down its right edge: Overview, History, Explorer, Git and Usage. Hover the rail and it widens to show each tab's name. It shows how Claude read your request and what it is doing, and it lets you move around a long chat without scrolling. The Guide button at the foot of the rail opens this guide at its start, or keeps your place if it is already open. The Worlds button under it, or alt+w, opens the guide on *Lore*, the first page of *Worlds*. The Settings button under Worlds, or alt+s, opens the settings pane, described under *Other plugins*. If you did not install it, run `~/claudzilla/install.sh --add margin` in a terminal.
 
 To open or close the margin, type `/margin`, or press a tab's key (see the key table). A new session opens it if you left it open, and the first session opens it too; on a terminal under 144 columns it waits for room (110 once you have opened it yourself); a tab key shows it at any width. In the fullscreen layout, on a terminal 110 columns or wider, it docks beside the chat; otherwise it opens over the prompt. It opens on the Overview tab; click a tab's icon or name, or press its key, to switch. Each tab key opens the margin on that tab, switches to it when another tab shows, and closes the margin when that tab already shows. The key letter is underlined in the tab name on the widened rail. On macOS, alt is the Option key, and your terminal must send it as Meta; see [Option key shortcuts on macOS](https://code.claude.com/docs/en/terminal-config#enable-option-key-shortcuts-on-macos).
 
@@ -458,13 +458,15 @@ The [ballot README](https://github.com/HT0710/claudzilla/blob/main/plugins/ballo
 ### Other plugins
 <!-- topic: plugins -->
 
-If you installed them, three more plugins also run.
+If you installed them, four more plugins also run.
 
 **folio** draws the reply's frame and divider lines at your chat's width, so they never wrap, and links file paths to the margin.
 
 **herald** toasts claudzilla update progress, usage limits passing 50, 75 and 90%, and when to compact. When another open session ends a turn with no background agents still running, or waits on a permission or a question, it toasts that for 10 seconds, such as `! claudzilla-35 waits on you · Bash permission · ⎇ main`. It also names each interactive session once, after its first clear answer with no background agents still running, as `<project>-<task>` such as `claudzilla-debug-flaky-test`, names it again after `/clear` or `/claudzilla handoff`, and keeps any name you set with `/rename`. The new name first shows as a `~~~ known as claudzilla-debug-flaky-test ~~~` line under that answer, or under a later one when a turn or a background shell is still running, and takes effect with your next prompt, so no `/rename` row appears. On sign-ins where Claude Code's built-in `cc-plugin-sec-default` guard skips plugin prompt hooks, such as Team, herald renames with `/rename` right away instead, and the `known as` line takes the place of the `Session renamed to:` row under it. `{"herald":{"names":"nickname"}}` gives a one-word nickname instead, such as `claudzilla-kickstand`, and `{"herald":{"names":"off"}}` turns naming off. To change how long a herald toast shows, or turn one off, put its kind under `herald` in `~/.claude/claudzilla.json`, such as `{"herald":{"waiting":0}}`. The kinds and their times are in [CONFIGURATION.md](https://github.com/HT0710/claudzilla/blob/main/CONFIGURATION.md#guard-hook-config).
 
 **ledger** pauses Claude's first edit of a file that another live session edited in the last 30 minutes, and tells that session.
+
+**chamberlain** opens the settings pane. Press alt+s, click the Settings button under Worlds in the margin rail, or type `/claudzilla-settings`. The pane docks in the side panel beside the chat until you press Escape, twice if you clicked the list. It lists every claudzilla setting with all its choices on the row. Click a choice to save it, or click the list once and each key press saves one value. A pane edit never writes a committed file: a value shared with your project goes to `.claude/claudzilla.local.json`, and a default for all projects goes to `~/.claude/claudzilla.json`. Lists, such as the guard's word lists, stay file edits.
 
 For the names and what each one does, see [BESTIARY.md](https://github.com/HT0710/claudzilla/blob/main/BESTIARY.md).
 
@@ -908,6 +910,10 @@ Every part of claudzilla is a creature with a name. Most come from the print sho
 - **byline:** a quiet scribe who sits at the end of every commit and PR. It scrubs Claude's session links and the "Generated with Claude Code" line before anyone reads them.
   - **Habit:** it hunts `Claude-Session:` lines and `claude.ai/code/session_…` links in the trailer Claude writes, and eats them before they reach a commit or PR.
   - **First seen:** v1.0, then called attribution.
+- **chamberlain:** the court officer who keeps the household's arrangements. Ring for it with alt+s or the Settings button in the margin rail, and it lays out every claudzilla setting beside the chat, each with all its choices.
+  - **Habit:** it saves one value per click or key press, and only to a file your project never commits.
+  - **Quirk:** it leaves lists, such as the guard's word lists, to you as file edits.
+  - **First seen:** v1.11.
 - **folio:** a typesetter who lives in the chat. Before every reply it measures the page and sets the frame to fit, so not one line wraps, and it turns file paths into doors to the margin.
   - **Habit:** it draws every code block as a card with Copy, and a shell block also gets Run. The first click arms Run, the second runs it, and the output streams into the card.
   - **Habit:** in the fullscreen layout, finished tool calls fold into rows such as `◼ Ran (1 command)`, strung along a `│` rail.
