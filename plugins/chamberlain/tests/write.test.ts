@@ -16,6 +16,9 @@ test('targetFor', () => {
   expect(targetFor(SUBJ, 'default')).toBe('machine')
   expect(targetFor(SUBJ, 'local')).toBe('local')
   expect(targetFor(SUBJ, 'shared')).toBe('local')
+  // allowMain is for one repo; a value already in the machine file is still edited there.
+  expect(targetFor(row('rulesGuard.allowMain'), 'default')).toBe('local')
+  expect(targetFor(row('rulesGuard.allowMain'), 'machine')).toBe('machine')
 })
 
 test('setValue creates, prunes and keeps siblings', () => {
