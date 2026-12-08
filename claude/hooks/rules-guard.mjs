@@ -30,7 +30,7 @@ const FLAG = {
   emoji: "decorative emoji",
   brInTable: "<br> in table cell",
   boxAlign: "diagram box edge misaligned",
-  tableWidth: "table wider than terminal",
+  tableWidth: "table wider than the chat",
   intentReport: `skipped the side panel report (\`mcp__margin__intent\`)`,
 };
 const INTENT_TOOL = "mcp__margin__intent";
