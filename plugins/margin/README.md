@@ -1,6 +1,6 @@
 # margin
 
-A side pane that opens on its Overview tab, at session start as the last session left it (open the first time; under 144 columns it waits for room, 110 once you have opened it yourself; a tab key shows it at any width); the History tab lists this chat's prompts, newest first. A narrow rail of five icons runs down the pane's right edge: Overview, History, Explorer, Git and Usage. Hover it to widen it and show each tab's name. A Guide button at the foot of the rail opens primer's pane at its start, or keeps its place if it is already open. A Worlds button under it opens the pane on the `lore` topic and hides first when the pane is short. Without primer, both show a toast.
+A side pane that opens on its Overview tab, at session start as the last session left it (open the first time; under 144 columns it waits for room, 110 once you have opened it yourself; a tab key shows it at any width); the History tab lists this chat's prompts, newest first. A narrow rail of five icons runs down the pane's right edge: Overview, History, Explorer, Git and Usage. Hover it to widen it and show each tab's name. A Guide button at the foot of the rail opens primer's pane at its start, or keeps its place if it is already open. A Worlds button under it opens the pane on the `lore` topic, and a Settings button under that opens chamberlain's settings pane. On a short pane, Settings hides first, then Worlds. Without primer, Guide and Worlds show a toast; without chamberlain, Settings does.
 
 <img src="../../.github/assets/overview.gif" alt="The Overview tab during a fix: sketching a route, then ASK, TAKE and steps that tick off one by one, a named subagent under one of them, until done" width="720">
 
@@ -33,7 +33,7 @@ claudzilla's `install.sh` installs it. Without claudzilla:
 
 ## Open it
 
-`/margin` toggles the pane. A tab key (alt+o Overview, alt+h History, alt+e Explorer, alt+g Git, alt+u Usage) opens it on that tab, switches to the tab when another shows, and closes it when that tab already shows. The rail's Guide and Worlds buttons have keys too: alt+i and alt+w, from primer. claudzilla's `install.sh` binds them unless you bound a key or gave its command another key. Without claudzilla, add this to `~/.claude/keybindings.json`:
+`/margin` toggles the pane. A tab key (alt+o Overview, alt+h History, alt+e Explorer, alt+g Git, alt+u Usage) opens it on that tab, switches to the tab when another shows, and closes it when that tab already shows. The rail's Guide, Worlds and Settings buttons have keys too: alt+i and alt+w from primer, and alt+s from chamberlain. claudzilla's `install.sh` binds them unless you bound a key or gave its command another key. Without claudzilla, add this to `~/.claude/keybindings.json`:
 
 ```json
 {
@@ -45,7 +45,8 @@ claudzilla's `install.sh` installs it. Without claudzilla:
       "alt+g": "command:margin-git",
       "alt+u": "command:margin-usage",
       "alt+i": "command:claudzilla",
-      "alt+w": "command:claudzilla-worlds"
+      "alt+w": "command:claudzilla-worlds",
+      "alt+s": "command:claudzilla-settings"
     } }
   ]
 }
