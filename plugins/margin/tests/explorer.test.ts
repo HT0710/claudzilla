@@ -2682,6 +2682,9 @@ test('a Claude Edit reruns the status once the count changes', async ($, on) => 
   await $.tool.call({ tool: 'Edit', file_path: '/repo/a.ts' } as any)
   await ui.redraw()
   expect(statusRuns()).toBe(2)
+  // The draw keeps the last marks while the new status runs, then redraws once it lands.
+  await clock.advance(0)
+  await ui.redraw()
   expect(await rightOf(ui, 'a.ts')).toEqual([{ text: 'M', color: STATUS.M }])
 })
 
@@ -3535,6 +3538,9 @@ test('a Claude Edit reruns the scan once the count changes', async ($, on) => {
   await $.tool.call({ tool: 'Edit', file_path: '/repo/src/b.ts' } as any)
   await ui.redraw()
   expect(shRuns()).toBe(2)
+  // The draw keeps the last ages while the new scan runs, then redraws once it lands.
+  await clock.advance(0)
+  await ui.redraw()
   expect(await ageCell(ui, 'src')).toBe('now')
 })
 
@@ -3546,6 +3552,30 @@ test('refresh reruns the scan', async ($, on) => {
   await ui.redraw()
   expect(shRuns()).toBe(2)
   expect(await ageCell(ui, 'src')).toBe(' 5m')
+})
+
+test('a folder page draws while the git status and age scan run, then shows them once they settle', async ($, on) => {
+  hostOk(on)
+  const ui = await aged($, on, srcTree, '400 src/b.ts\n')
+  await ui.redraw()
+  statusOut.out = ' M src/b.ts\0'
+  ages.out = '990 src/b.ts\n'
+  await $.tool.call({ tool: 'Edit', file_path: '/repo/src/b.ts' } as any)
+  hold.status = []
+  hold.ages = []
+  await Promise.race([ui.redraw(), new Promise((_, no) => setTimeout(() => no(new Error('draw waited on git status or the age scan')), 500))])
+  expect(await ageCell(ui, 'src')).toBe('10m')
+  await waitFor(() => hold.ages!.length > 0)
+  hold.status.splice(0).forEach(release => release())
+  hold.ages.splice(0).forEach(release => release())
+  hold.status = undefined
+  hold.ages = undefined
+  await clock.advance(0)
+  await ui.redraw()
+  await clock.advance(0)
+  await ui.redraw()
+  expect(await ageCell(ui, 'src')).toBe('now')
+  expect((await piecesOf(ui, 'src')).at(-1)?.text).toBe('●')
 })
 
 test('a subfolder page reuses the cached ancestor scan', async ($, on) => {
