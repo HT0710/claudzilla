@@ -398,6 +398,21 @@ def gh_reads_only(arguments):
     return not any(word in FIELDS or word.startswith(tuple(f + "=" for f in FIELDS[2:])) for word in arguments)
 
 
+GH_WORD = re.compile(r"(?:^|[;&|(\n`]|\$\()\s*(?:(?:[A-Za-z_]\w*=(?:\"[^\"]*\"|'[^']*'|\S*)|" + "|".join(PREFIXES) +
+                     r")\s+)*gh\s+(\S+)(?:\s+(\S+))?")
+
+
+def unparsable_gh_write(command):
+    """True when raw text holds a gh call that is not plainly read-only; used when it cannot be tokenized."""
+    for sub, action in GH_WORD.findall(command):
+        if sub in ("--version", "version", "help", "--help") or (sub == "auth" and action in ("token", "status")):
+            continue
+        if sub != "api" and gh_reads_only([sub, action]):
+            continue
+        return True
+    return False
+
+
 def gh_problem(assignments, arguments, exported, rows):
     """(why it is refused, the login to suggest, the notice for the user) for one gh call."""
     sub, action = (arguments + ["", ""])[:2]
@@ -448,6 +463,12 @@ def main():
     try:
         calls, gh_calls = git_calls(command), calls_of(command, "gh")
     except ValueError:
+        # git is backed by the git hooks (chain.sh); gh has no hook, so an unparsable gh write is refused.
+        if table_rows() and unparsable_gh_write(command):
+            print("Blocked (gh command): it cannot be parsed (for example an escaped backtick in a quoted body), so its "
+                  "repository and account cannot be checked. Write the body to a file and pass --body-file <path>, and "
+                  'keep -R owner/repo and GH_TOKEN="$(gh auth token --user <login>)" on the call.', file=sys.stderr)
+            return 2
         return 0
     rows = table_rows()
     if not rows:

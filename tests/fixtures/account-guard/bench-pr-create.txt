@@ -1,0 +1,15 @@
+gh pr create --base main --head feature/bench-account --title "feat: add run export to tool" --body "**Why:** \`tool.js\` had no \`run\` entry point for callers to import.
+
+**Changes:**
+- Export \`run\`, a function returning an empty array.
+
+**Impact:**
+- Additive export. Existing \`name\` export and its callers are unchanged.
+
+**Not covered:** \`run\` is a stub and does no work yet.
+
+**Test plan:**
+- [x] \`node --check tool.js\` → rc 0
+- [ ] No test suite in the repo, so behaviour of \`run\` is not exercised
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)" 2>&1 | tail -5

@@ -14,7 +14,7 @@
 #   - for a git commit or push, tells the user which email and remote the current repository uses; for a gh call,
 #     which account a gh write acts as on which repository.
 # Defence in depth behind the git hooks (chain.sh): a value passed through a variable or
-# backticks is not caught here, and is caught there. Exit 2 refuses; exit 0 passes; bad input or no jq passes.
+# backticks is not caught here, and is caught there. Exit 2 refuses; exit 0 passes; bad input or no jq passes, and so does an unparsable git command.
 set -uo pipefail
 
 # No identity table: this machine never set the guard up, so it stays off.

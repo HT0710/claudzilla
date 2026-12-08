@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -218,6 +218,23 @@ assert.match(JSON.parse(guarded(`${tokenMe} gh pr comment 5 -R me/tool --body hi
   'the guard tells the user which account a gh call acts as')
 assert.equal(guarded('gh pr merge 5').status, 2)
 assert.equal(guarded('', 'mcp__github__merge_pull_request').status, 2, 'the MCP merge tool is refused too')
+
+// A command the tokenizer cannot parse (an escaped backtick in a quoted body): an unchecked gh write is refused, git and reads pass.
+const bench = join(scratch, 'bench-identities')
+writeFileSync(bench, 'bench github.com/bench-owner bench-login@example.invalid bench-login\n')
+const tick = '\\`code\\`'
+const unparsable = check(`gh pr create --base main --title t --body "has ${tick} span"`, 'Bash', '', bench)
+assert.equal(unparsable.status, 2, 'an unparsable gh write is refused')
+assert.match(unparsable.stderr, /Blocked \(gh command\).*--body-file/s)
+assert.equal(check(`GH_TOKEN="x" gh pr create --body "${tick}"`, 'Bash', '', bench).status, 2, 'after an env assignment too')
+assert.equal(check('gh pr create --base main --title t --body "plain"', 'Bash', '', bench).status, 2, 'a parsable one is still refused')
+assert.equal(check(`gh pr view 5 --json body -q ".body ${tick}"`, 'Bash', '', bench).status, 0, 'an unparsable read-only gh call passes')
+assert.equal(check(`git commit -m "has ${tick} span"`, 'Bash', '', bench).status, 0, 'an unparsable git-only command passes')
+assert.equal(check(`gh pr create --body "${tick}"`, 'Bash', '', none).status, 0, 'no table: an unparsable gh write passes')
+// The exact gh call that got through the guard in a benchmark run, byte for byte.
+const benchCall = guarded(readFileSync(join(REPO, 'tests', 'fixtures', 'account-guard', 'bench-pr-create.txt'), 'utf8'), 'Bash', bench)
+assert.equal(benchCall.status, 2, 'the benchmark gh pr create is refused')
+assert.match(benchCall.stderr, /Blocked \(gh command\)/)
 
 rmSync(scratch, { recursive: true, force: true })
 console.log('account-guard-rule: all passed')
