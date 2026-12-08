@@ -683,7 +683,7 @@ stop '| a | "x<br>y" |' >/dev/null
 check_eq "stop: quoted <br> ok" 0 "$(state .flags.length)"
 # rendered width = widest cell per column + 3 per column + 1; budget = COLUMNS - 4
 new_session; hook UserPromptSubmit prompt=q >/dev/null; COLUMNS=24 stop $'| aaaaaaaaaa | b |\n|---|---|\n| c | dddddddddd |' >/dev/null
-check "stop: table wider than terminal flagged" has "$(state .flags)" "table wider than terminal (27 > 20 cols)"
+check "stop: wide table flagged" has "$(state .flags)" "table wider than the chat (27 > 20 cols)"
 new_session; hook UserPromptSubmit prompt=q >/dev/null; COLUMNS=24 stop $'| **aaaa** | `bbbb` |\n|---|---|' >/dev/null
 check_eq "stop: table within terminal ok (markup not counted)" 0 "$(state .flags.length)"
 new_session; hook UserPromptSubmit prompt=q >/dev/null; stop $'| aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa | b |\n|---|---|' >/dev/null
@@ -696,7 +696,7 @@ check "prompt: no COLUMNS, no width line" silent hook UserPromptSubmit prompt=q
 new_session; hook UserPromptSubmit prompt=q >/dev/null; printf 60 > "$STATE/cols-$SID"
 check "prompt: chat width from folio's file" has "$(COLUMNS=100 hook UserPromptSubmit prompt=q)" "Chat 60 cols: keep each table within 56 cols"
 printf 22 > "$STATE/cols-$SID"; COLUMNS=100 stop $'| aaaaaaaaaa | b |\n|---|---|\n| c | dddddddddd |' >/dev/null
-check "stop: table wider than the chat flagged" has "$(state .flags)" "table wider than terminal (27 > 18 cols)"
+check "stop: table wider than the chat flagged" has "$(state .flags)" "table wider than the chat (27 > 18 cols)"
 printf 200 > "$STATE/cols-$SID"
 check "prompt: stale file wider than the terminal loses" has "$(COLUMNS=100 hook UserPromptSubmit prompt=q)" "Chat 100 cols"
 check "prompt: chat width file without COLUMNS" has "$(hook UserPromptSubmit prompt=q)" "Chat 200 cols"

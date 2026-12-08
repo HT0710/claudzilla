@@ -87,7 +87,7 @@ An example; some values are not the defaults. Defaults: `subjectMax` 50, `commit
 
 `trace` (machine file only): `false` stops the local trace in `~/.claude/claudzilla-trace/` (mode 0700, files 0600, secrets masked, 7 days / 50 MB kept, never uploaded) from the next session start. `/claudzilla report` then drafts from the conversation and a snapshot built on the spot.
 
-`tableWidth`: each prompt tells Claude the terminal width (`COLUMNS`, which Claude Code passes to hooks), and a reply whose table renders wider gets flagged.
+`tableWidth`: each prompt tells Claude the chat width (folio's width, else `COLUMNS`, which Claude Code passes to hooks), and a reply whose table renders wider gets flagged.
 
 `tldr`: a reply over `tldrMinLines` with a table, heading or `---` but no `**TL;DR**` label gets flagged, and so does a label on any other reply.
 
