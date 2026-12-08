@@ -50,6 +50,7 @@ curl -fsSL https://raw.githubusercontent.com/HT0710/claudzilla/main/install.sh |
 | `folio` | response dividers, code cards |
 | `margin` | side panel |
 | `ballot` | suggested next steps |
+| `chamberlain` | settings pane |
 | `herald` | update and usage notices |
 | `byline` | commit credit |
 | `ledger` | pause an edit to a file another session edited |

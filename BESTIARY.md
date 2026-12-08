@@ -14,9 +14,9 @@ Each plugin installs as its own part, except `primer`, which always installs. Pi
 | `byline` | Strips Claude session links and the "Generated with Claude Code" line from the commit and PR text Claude writes. |
 | `chamberlain` | Opens a settings pane in the side panel that lists every claudzilla setting with all its choices and saves one value per key press. A chamberlain is the court officer who keeps the household's arrangements. |
 | `folio` | Draws the reply's frame and divider lines at the chat's live width, so they never wrap, and links file paths to the margin. |
-| `herald` | Toasts claudzilla update progress, usage limits passing 50, 75 and 90%, when to compact, and when another open session finishes or waits on you. |
+| `herald` | Toasts claudzilla update progress, usage limits passing 50, 75 and 90%, when to compact, and when another open session finishes or waits on you. Names each session after its first task. |
 | `ledger` | Pauses Claude's first edit of a file that another live session edited in the last 30 minutes, and tells that session. |
-| `margin` | Shows a side pane with what Claude plans and does, this chat's prompts, a file view and git. |
+| `margin` | Shows a side pane with what Claude plans and does, this chat's prompts, a file view, git, and where the context and money went. |
 | `primer` | Serves the guide in [GUIDE.md](GUIDE.md) one section at a time with `/claudzilla [topic]`, plus `/claudzilla report`, `/claudzilla compact` and `/claudzilla handoff`. |
 
 ## Scouts (agents)
