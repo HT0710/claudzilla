@@ -227,7 +227,7 @@ claudzilla: no terminal to ask which parts to install.
 Claude: ask the user with AskUserQuestion: "Full (recommended)" or "Custom".
   Full: run $REPO/install.sh --full
   Custom: one AskUserQuestion call with three multiSelect questions, ticked = install:
-    Screen: hud margin ballot
+    Screen: hud margin ballot chamberlain
     Replies: caveman ponytail folio
     Background: rtk herald byline ledger
   Then run $REPO/install.sh --full --remove <unticked parts, comma-separated> (all ticked: --full).
@@ -236,6 +236,7 @@ Parts:
   hud - statusline
   margin - side panel
   ballot - suggested next steps
+  chamberlain - settings pane
   caveman - terse replies
   ponytail - smallest-change coding
   folio - response dividers
@@ -258,14 +259,14 @@ menu() {
     read -r ans <&3 || true; [ "${ans:-1}" = 2 ] && mode=2
   fi
   if [ "$mode" = 2 ]; then
-    for g in "Screen:hud margin ballot" "Replies:caveman ponytail folio" "Background:rtk herald byline ledger"; do
+    for g in "Screen:hud margin ballot chamberlain" "Replies:caveman ponytail folio" "Background:rtk herald byline ledger"; do
       echo "${g%%:*}"
       for p in ${g#*:}; do n=$((n+1)); case "$on" in *" $p "*) echo "  $n) [x] $p" ;; *) echo "  $n) [ ] $p" ;; esac; done
     done
     printf 'numbers to toggle, space separated (Enter keeps these): '
     read -r ans <&3 || true
     n=0
-    for p in hud margin ballot caveman ponytail folio rtk herald byline ledger; do
+    for p in hud margin ballot chamberlain caveman ponytail folio rtk herald byline ledger; do
       n=$((n+1)); case " $ans " in *" $n "*) case "$on" in *" $p "*) on="${on/ $p / }" ;; *) on="$on $p " ;; esac ;; esac
     done
   else on=" $ALL_PARTS "; fi
@@ -277,7 +278,7 @@ menu() {
 picked() { case " $PICKED " in *" $1 "*) ;; *) return 1 ;; esac; }
 
 # alt+o/h/e/g/u open the margin tabs, alt+k focuses the band (the ballot card),
-# alt+i toggles the guide, alt+w opens it on Worlds. Each is left alone if the user chose: the key under
+# alt+i toggles the guide, alt+w opens it on Worlds, alt+s opens the settings pane. Each is left alone if the user chose: the key under
 # any alias in Chat or Global (null unbinds), the action on another key, or a
 # symlink (a dotfiles tool owns it).
 keybindings() {
@@ -289,7 +290,7 @@ let j={bindings:[]};
 if(fs.existsSync(dst))try{j=JSON.parse(fs.readFileSync(dst,"utf8"))}catch{process.exit(2)}
 if(!isObj(j)||!Array.isArray(j.bindings)||!j.bindings.every(b=>isObj(b)&&isObj(b.bindings)))process.exit(2);
 const chat=j.bindings.filter(b=>b.context==="Chat");
-const keys=[["o","command:margin-overview","margin"],["h","command:margin-history","margin"],["e","command:margin-explorer","margin"],["g","command:margin-git","margin"],["u","command:margin-usage","margin"],["k","abovePrompt:focus","ballot"],["i","command:claudzilla","primer"],["w","command:claudzilla-worlds","primer"]],msg=[];
+const keys=[["o","command:margin-overview","margin"],["h","command:margin-history","margin"],["e","command:margin-explorer","margin"],["g","command:margin-git","margin"],["u","command:margin-usage","margin"],["k","abovePrompt:focus","ballot"],["i","command:claudzilla","primer"],["w","command:claudzilla-worlds","primer"],["s","command:claudzilla-settings","chamberlain"]],msg=[];
 for(const b of j.bindings)if(["Chat","Global"].includes(b.context))for(const x in b.bindings)if(b.bindings[x]==="command:panel"){b.bindings[x]="command:margin";msg.push(`${x} -> command:margin`)}
 // File tab renamed Explorer: alt+l moves to alt+e unless the user has an alt+e; the command renames on any key
 const altE=j.bindings.some(b=>["Chat","Global"].includes(b.context)&&Object.keys(b.bindings).some(x=>/^(alt|opt|option|meta)\+e$/i.test(x)));
@@ -312,11 +313,11 @@ console.log(msg.join(", "))' "$dst" "$tmp" "$PICKED") || rc=$?
     0) if [ -L "$dst" ]; then rm -f "$tmp"; verb=add; case "$added" in *"->"*) ;; *) verb=remove ;; esac
          if grep -q 'command:margin-file' "$dst"; then echo "claudzilla: $dst is a symlink - rename command:margin-file to command:margin-explorer and move it from alt+l to alt+e yourself (see CONFIGURATION.md)" >&2
          elif grep -qE 'command:panel|"command:margin"|"alt\+[gq]": *"command:claudzilla"' "$dst"; then echo "claudzilla: $dst is a symlink - move alt+h to command:margin-history and /claudzilla to alt+i yourself (see CONFIGURATION.md)" >&2
-         else echo "claudzilla: $dst is a symlink - $verb alt+o/h/e/g/u (margin tabs), alt+k (card focus), alt+i (/claudzilla) and alt+w (/claudzilla-worlds) yourself (see CONFIGURATION.md)" >&2; fi
+         else echo "claudzilla: $dst is a symlink - $verb alt+o/h/e/g/u (margin tabs), alt+k (card focus), alt+i (/claudzilla), alt+w (/claudzilla-worlds) and alt+s (/claudzilla-settings) yourself (see CONFIGURATION.md)" >&2; fi
        else [ -f "$dst" ] && save keybindings.json
          mv "$tmp" "$dst"; echo "keybindings: $added"; fi ;;
     3) ;;
-    *) rm -f "$tmp"; echo "claudzilla: $dst unreadable - add alt+o/h/e/g/u (margin tabs), alt+k (card focus), alt+i (/claudzilla) and alt+w (/claudzilla-worlds) yourself (see CONFIGURATION.md)" >&2 ;;
+    *) rm -f "$tmp"; echo "claudzilla: $dst unreadable - add alt+o/h/e/g/u (margin tabs), alt+k (card focus), alt+i (/claudzilla), alt+w (/claudzilla-worlds) and alt+s (/claudzilla-settings) yourself (see CONFIGURATION.md)" >&2 ;;
   esac
 }
 
