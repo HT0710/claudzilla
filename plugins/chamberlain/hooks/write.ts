@@ -20,7 +20,9 @@ export async function display($: EngineInterface, target: Layer): Promise<string
 const ORDER: Layer[] = ['local', 'shared', 'machine']
 
 export function targetFor(row: Row, from: Layer | 'default'): Layer {
-  if (row.machineOnly || from === 'machine' || from === 'default') return 'machine'
+  if (row.machineOnly || from === 'machine') return 'machine'
+  // allowMain is for one repo: in the machine file it would let Claude commit to main everywhere.
+  if (from === 'default' && row.path !== 'rulesGuard.allowMain') return 'machine'
   return 'local'
 }
 
