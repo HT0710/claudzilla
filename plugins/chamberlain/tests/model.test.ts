@@ -57,3 +57,12 @@ test('rowsFrom: counts and section order', () => {
   expect(SMALL_TABLE.every(s => rows.some(r => r.path === s.path && r.section === s.section))).toBe(true)
   expect([...new Set(rows.map(r => r.section))]).toEqual(['STATUS LINE', 'EXPERIMENTAL', 'HERALD', 'FOLIO', 'RULES GUARD'])
 })
+test('rowsFrom: stage from the current release', () => {
+  const stage = (release: string) => Object.fromEntries(rowsFrom(DESCRIBE, EXPERIMENTAL, release).filter(r => r.section === 'EXPERIMENTAL').map(r => [r.path.slice(13), r.stage?.word]))
+  expect(stage('v1.11.0')).toEqual({ baton: 'trial', bursar: 'new', chancery: 'trial', steward: 'proven' })
+  expect(stage('v1.12.3')).toEqual({ baton: 'trial', bursar: 'trial', chancery: 'proven', steward: 'proven' })
+  // 1.10 sorts after 1.9 by number, not by text.
+  expect(stage('v1.10.0')).toMatchObject({ baton: 'new', chancery: 'new', steward: 'proven' })
+  expect(rowsFrom(DESCRIBE, EXPERIMENTAL, '').every(r => r.stage === undefined)).toBe(true)
+  expect(row('experimental.steward').stage).toBeUndefined()
+})

@@ -12,7 +12,7 @@ const views = (over: Record<string, unknown> = {}) =>
     const value = r.path in over ? over[r.path] : r.default
     return [r.path, { value, from: 'default', start: value, writes: '', link: '' } satisfies View]
   }))
-const props = (over: Record<string, unknown> = {}): BodyProps => ({ rows, views: views(over), palette: { label: '', faint: '', muted: '', lit: '', card: '' }, version: '', split: 10, saved: null, refused: null, ack: 0, wheel: { seq: 0, by: 0 } })
+const props = (over: Record<string, unknown> = {}): BodyProps => ({ rows, views: views(over), palette: { label: '', faint: '', muted: '', lit: '', card: '', fix: '' }, version: '', split: 10, saved: null, refused: null, ack: 0, wheel: { seq: 0, by: 0 } })
 const at = (sel: string, o: Partial<State> = {}): State => ({ sel, off: 0, seq: 0, edits: [], note: null, ...o })
 const go = (p: BodyProps, s: State, ...inputs: Input[]) => inputs.reduce((st, i) => step(p, st, i), s)
 const kinds = (kind: string) => rows.filter(r => r.kind === kind)

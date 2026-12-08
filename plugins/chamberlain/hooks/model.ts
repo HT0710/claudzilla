@@ -11,8 +11,9 @@ export type Row = {
   description: string
   applies: string
   machineOnly: boolean
+  stage?: { word: 'new' | 'trial' | 'proven'; since: string; defaultSince: string | null }
 }
-export type Experimental = { id: string; description: string; on: boolean; default: boolean }
+export type Experimental = { id: string; description: string; on: boolean; default: boolean; since?: string; defaultSince?: string | null }
 
 export const SECTIONS: Section[] = ['STATUS LINE', 'EXPERIMENTAL', 'HERALD', 'FOLIO', 'RULES GUARD']
 
@@ -74,9 +75,24 @@ export function resolve(row: Row, layers: Record<Layer, unknown>): { value: unkn
   return { value: row.default, from: 'default' }
 }
 
-export function rowsFrom(describe: Omit<Row, 'section'>[], experimental: Experimental[]): Row[] {
+// 'v1.11.0' -> [1, 11]; compared as numbers, so 1.10 is after 1.9.
+const releaseOf = (v: string) => /^v?(\d+)\.(\d+)/.exec(v)?.slice(1).map(Number) as [number, number] | undefined
+const before = (a: [number, number], b: [number, number]) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1])
+
+// No stage when the release or the feature's own releases are unknown.
+function stageOf(e: Experimental, release: string): Pick<Row, 'stage'> {
+  const now = releaseOf(release)
+  const first = e.since ? releaseOf(e.since) : undefined
+  if (!now || !first || !e.since) return {}
+  const defaultSince = e.defaultSince ?? null
+  const dflt = defaultSince ? releaseOf(defaultSince) : undefined
+  const word = !before(first, now) && !before(now, first) ? 'new' : dflt && before(dflt, now) ? 'proven' : 'trial'
+  return { stage: { word, since: e.since, defaultSince } }
+}
+
+export function rowsFrom(describe: Omit<Row, 'section'>[], experimental: Experimental[], release = ''): Row[] {
   const rows: Row[] = [
-    ...experimental.map((e): Row => ({ path: `experimental.${e.id}`, section: 'EXPERIMENTAL', kind: 'bool', default: e.default, description: e.description, applies: 'next session', machineOnly: true })),
+    ...experimental.map((e): Row => ({ path: `experimental.${e.id}`, section: 'EXPERIMENTAL', kind: 'bool', default: e.default, description: e.description, applies: 'next session', machineOnly: true, ...stageOf(e, release) })),
     ...describe.map((d): Row => ({ ...d, section: 'RULES GUARD' })),
     ...SMALL_TABLE,
   ]
