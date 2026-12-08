@@ -114,7 +114,15 @@ function readGit($: EngineInterface) {
 }
 // Kept until a tool call or a prompt may have changed the repo, or the tab is picked again: a chat
 // scroll or a drag redraws the pane many times a second. `signal`: the draw that started the runs.
-let gitRead: { key: string; signal: AbortSignal; runs: ReturnType<typeof readGit> } | undefined
+// `lost`: settled with a run unanswered while its draw was already dropped, so it says nothing about the repo.
+let gitRead: { key: string; signal: AbortSignal; runs: ReturnType<typeof readGit>; settled: boolean; lost?: boolean; redraw?: boolean } | undefined
+// The last read not lost, a failed one included: a draw takes it while the next read is still going, a slow git never holds the tab.
+let lastGit: { key: string; runs: Awaited<ReturnType<typeof readGit>> } | undefined
+function startRead($: EngineInterface, key: string, signal: AbortSignal) {
+  const read: NonNullable<typeof gitRead> = { key, signal, runs: readGit($), settled: false }
+  void read.runs.then(runs => ((read.settled = true), (read.lost = runs.some(run => !run) && read.signal.aborted)), () => { read.settled = true })
+  return read
+}
 // One page of COMMITS from its first, with a page more: a window of up to PAGE rows starting in the
 // page fits whole. Kept as gitRead is, per page.
 function readLog($: EngineInterface, page: number) {
@@ -187,7 +195,7 @@ async function readOp($: EngineInterface, dir: string, names: string[], branch: 
 }
 // For `pick`: an importer cannot assign these.
 export function resetGitReads() {
-  gitRead = logRead = opRead = prRead = wcRead = branchRead = treeRead = undefined
+  gitRead = lastGit = logRead = opRead = prRead = wcRead = branchRead = treeRead = undefined
 }
 
 export type GitCtx = TabCtx & {
@@ -202,14 +210,29 @@ export async function draw($: EngineInterface, ctx: GitCtx): Promise<TabDraw> {
   const Client = 'Client' in ctx.el ? ctx.el.Client : undefined
   const { props } = ctx
   const drawn: Zone[] = []
-  const key = `${await $.session.id()}:${await read($, submitted)}:${await read($, toolCalls)}`
-  if (gitRead?.key !== key) gitRead = { key, signal: ctx.signal, runs: readGit($) }
-  let runs = await gitRead.runs
-  // A draw dropped mid-read (a newer one began, the pane closed) takes the git runs still going down
-  // with it: any of them unanswered, the draw on screen reads again.
-  if (runs.some(run => !run) && gitRead.signal.aborted && !ctx.signal.aborted) {
-    gitRead = { key, signal: ctx.signal, runs: readGit($) }
+  const readKey = `${await $.session.id()}:${await read($, submitted)}:${await read($, toolCalls)}`
+  if (gitRead?.key !== readKey) gitRead = startRead($, readKey, ctx.signal)
+  // A lost read is read again here, so the draw below can still take the last read.
+  else if (gitRead.lost && !ctx.signal.aborted && lastGit) gitRead = startRead($, readKey, ctx.signal)
+  let runs: Awaited<ReturnType<typeof readGit>>
+  // Dependents are cached by key: a draw from the last read keeps that read's key, so they are not recomputed from stale runs.
+  let key = readKey
+  if (!gitRead.settled && lastGit) {
+    ;({ runs, key } = lastGit)
+    if (!gitRead.redraw) {
+      gitRead.redraw = true
+      void gitRead.runs.then(() => $.ui.invalidate('ui.render'))
+    }
+  } else {
     runs = await gitRead.runs
+    // A draw dropped mid-read (a newer one began, the pane closed) takes the git runs still going down
+    // with it: any of them unanswered, the draw on screen reads again.
+    if (runs.some(run => !run) && gitRead.signal.aborted && !ctx.signal.aborted) {
+      gitRead = startRead($, readKey, ctx.signal)
+      runs = await gitRead.runs
+    }
+    // A read that failed for real is kept too: a `cd` out of the repo must not bring the old repo's rows back.
+    if (!gitRead.lost) lastGit = { key: readKey, runs }
   }
   const [status, diff, unpushed, count, remote, gitDir, stash, refs, worktreeRun] = runs
   const now = await $.clock.now()
