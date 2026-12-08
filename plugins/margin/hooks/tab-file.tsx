@@ -103,16 +103,19 @@ const finds = latestOf()
 const statuses = latestOf()
 // Edit reads count apart from loads, so a press never drops a load.
 const edits = latestOf()
-// The last git status run, kept while the root and the tool-call count stay the same.
-let statusCache: { key: string; changes: Promise<{ path: string; xy: string }[] | undefined>; settled: boolean; at?: string; redraw?: Promise<unknown> } | undefined
+// The last git status run, kept while the root and the tool-call count stay the same. `signal` is the starting draw's.
+let statusCache: { key: string; signal: AbortSignal; changes: Promise<{ path: string; xy: string }[] | undefined>; settled: boolean; thrown?: boolean; at?: string; redraw?: Promise<unknown> } | undefined
 let lastMarks: TreeMarks | undefined
-// Age scans by page folder, kept while the tool-call count stays the same.
-type AgeRun = { run: Promise<Scan | undefined>; settled: boolean; redraw?: boolean }
+// Age scans by page folder, kept while the tool-call count stays the same. `signal` is the starting draw's.
+type AgeRun = { run: Promise<Scan | undefined>; signal: AbortSignal; settled: boolean; thrown?: boolean; redraw?: boolean }
 const scanSeq = new Map<string, number>()
 const pageAges = new Map<string, AgeRun>()
 let pageAgesCalls: number | undefined
 // Each page's last landed scan, drawn while a newer one runs: a scan takes ~0.5 s on a WSL /mnt drive.
 const lastAges = new Map<string, Scan>()
+// As tab-git's gitRead: the engine drops a draw once a newer one starts and its runs throw. Only a run that threw is
+// run again, by a live draw; one that answered, even with a failure, is kept.
+const retry = (run: { thrown?: boolean; signal: AbortSignal }, signal: AbortSignal) => !!run.thrown && run.signal.aborted && !signal.aborted
 // Blank cells between the header's centre (path, field, notice) and its buttons.
 const GAP = 2
 // A row icon's colour name (explorer-tree.ts) to the colour the Git tab draws that name in.
@@ -299,11 +302,15 @@ async function relistPage($: EngineInterface): Promise<void> {
 }
 
 // The age scan for a page: one run per page, a subfolder page reuses a whole ancestor scan, and a capped one is never reused.
-async function scanFor($: EngineInterface, page: string): Promise<Scan | undefined> {
+async function scanFor($: EngineInterface, page: string, signal: AbortSignal): Promise<Scan | undefined> {
   const calls = await read($, toolCalls)
   if (calls !== pageAgesCalls) (pageAges.clear(), (pageAgesCalls = calls))
   const own = pageAges.get(page)
-  if (own) return landedOr($, page, own)
+  if (own && !retry(own, signal)) {
+    const scan = await landedOr($, page, own)
+    // It threw while this draw waited on it: run it again.
+    return retry(own, signal) ? scanFor($, page, signal) : scan
+  }
   for (const [folder, one] of [...pageAges]) {
     if (!page.startsWith(`${folder}/`)) continue
     const scan = await one.run
@@ -315,8 +322,8 @@ async function scanFor($: EngineInterface, page: string): Promise<Scan | undefin
   const run = scanAges($, page).then(r => {
     if (scanSeq.get(page) === n) return r
     return undefined
-  })
-  const one: AgeRun = { run, settled: false }
+  }, () => ((one.thrown = true), undefined))
+  const one: AgeRun = { run, signal, settled: false }
   pageAges.set(page, one)
   void run.then(r => ((one.settled = true), r && lastAges.set(page, r)))
   return landedOr($, page, one)
@@ -335,12 +342,12 @@ function landedOr($: EngineInterface, page: string, one: AgeRun): Promise<Scan |
 // Marks for the tree below `root`, with every listed folder known so a submodule takes a dot; none outside a repo.
 // With `at`, an unsettled status returns the last settled marks and redraws once it lands, if that file is still shown.
 // The redraw rides a timer because a state write is denied while a render is dispatching.
-async function statusFor($: EngineInterface, root: string, at?: string): Promise<TreeMarks | undefined> {
+async function statusFor($: EngineInterface, root: string, signal: AbortSignal, at?: string): Promise<TreeMarks | undefined> {
   const key = `${root}:${await read($, toolCalls)}:${state.loaded?.mtimeMs}`
-  if (statusCache?.key !== key) {
+  if (statusCache?.key !== key || retry(statusCache, signal)) {
     const n = statuses.begin()
-    const run = gitStatus($, root).then(r => (statuses.isLatest(n) ? r : undefined))
-    const cache = { key, changes: run, settled: false } as NonNullable<typeof statusCache>
+    const run = gitStatus($, root).then(r => (statuses.isLatest(n) ? r : undefined), () => ((cache.thrown = true), undefined))
+    const cache = { key, signal, changes: run, settled: false } as NonNullable<typeof statusCache>
     statusCache = cache
     void run.then(() => (cache.settled = true))
   }
@@ -352,6 +359,8 @@ async function statusFor($: EngineInterface, root: string, at?: string): Promise
     return lastMarks
   }
   const changes = await cache.changes
+  // It threw: the last marks stand, and a live draw runs it again.
+  if (cache.thrown) return retry(cache, signal) ? statusFor($, root, signal, at) : lastMarks
   const dirs = new Set<string>()
   for (const [folder, entries] of state.listed) for (const e of entries) if (e.kind === 'dir') dirs.add(`${folder}/${e.name}`)
   return (lastMarks = changes && treeMarks(root, changes, dirs))
@@ -887,7 +896,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   let fileMark: string | undefined
   let inRepo = false
   if (place.kind === 'file' && state.root && place.path.startsWith(`${state.root}/`)) {
-    const status = await statusFor($, state.root, place.path)
+    const status = await statusFor($, state.root, ctx.signal, place.path)
     inRepo = !!status
     fileMark = status?.files.get(place.path)
     if (current(state.nav).path !== place.path) return draw($, ctx)
@@ -972,9 +981,9 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     }
     const inRoot = !!state.root && (place.path === state.root || place.path.startsWith(`${state.root}/`))
     // Once marks have been drawn, a running status keeps them and redraws when it lands; the first draw waits.
-    const marks = inRoot ? await statusFor($, state.root!, lastMarks ? place.path : undefined) : undefined
+    const marks = inRoot ? await statusFor($, state.root!, ctx.signal, lastMarks ? place.path : undefined) : undefined
     if (stale()) return draw($, ctx)
-    const scan = hits ? undefined : await scanFor($, place.path)
+    const scan = hits ? undefined : await scanFor($, place.path, ctx.signal)
     const now = await $.clock.now()
     if (stale()) return draw($, ctx)
     // A file's letter, or a closed folder's dot.
@@ -1057,7 +1066,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     const now = await $.clock.now()
     const { today, earlier } = recentSplit(viewedList(), now, state.recent.text)
     const inRoot = !!state.root && (place.path === state.root || place.path.startsWith(`${state.root}/`))
-    const marks = inRoot ? await statusFor($, state.root!) : undefined
+    const marks = inRoot ? await statusFor($, state.root!, ctx.signal) : undefined
     const open = current(state.nav).path
     rowHover.acts = {}
     const putRecent = (path: string, at: number, lit: boolean) => {

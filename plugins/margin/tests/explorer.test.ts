@@ -11,7 +11,7 @@ import { fieldPad, refOf } from '../hooks/tab-file'
 import { resetRecent } from '../hooks/explorer-recent'
 import { fileKey } from '../hooks/git-data'
 import { FLASH, LIT, STATUS, mixHex } from '../hooks/kit'
-import { ages, clock, diffOut, statusOut, gutterRows, disk, props, chevron, tapTree, treeRow, explorer, explorerRoot, failList, hold, lists, mountPane, launch, open, pathText, ran, reads, runs, lines, listed, setup, sets, store, textOf, tree, waitFor } from './explorer-helpers'
+import { reject, ages, clock, diffOut, statusOut, gutterRows, disk, props, chevron, tapTree, treeRow, explorer, explorerRoot, failList, hold, lists, mountPane, launch, open, pathText, ran, reads, runs, lines, listed, setup, sets, store, textOf, tree, waitFor } from './explorer-helpers'
 
 test('tokenize: a keyword, a string, a comment and a number', () => {
   expect(tokenize('const s = "a" // x 42')).toEqual([
@@ -2688,6 +2688,21 @@ test('a Claude Edit reruns the status once the count changes', async ($, on) => 
   expect(await rightOf(ui, 'a.ts')).toEqual([{ text: 'M', color: STATUS.M }])
 })
 
+// A run a dropped draw took down is run again by the live draw (live-checked: no harness draw is dropped).
+test('a git status that cannot start is run once per change, not on every draw', async ($, on) => {
+  hostOk(on)
+  const ui = await marked($, on, { '/repo': [{ name: 'a.ts', kind: 'file' }] }, '')
+  await ui.redraw()
+  statusOut.out = ' M a.ts\0'
+  reject.status = 1
+  await $.tool.call({ tool: 'Edit', file_path: '/repo/a.ts' } as any)
+  for (let i = 0; i < 3; i++) (await ui.redraw(), await clock.advance(0))
+  await ui.redraw()
+  expect(reject.status).toBe(0)
+  expect(statusRuns()).toBe(2)
+  expect(await rightOf(ui, 'a.ts')).toEqual([])
+})
+
 test('outside a repo the tree shows no letters', async ($, on) => {
   await setup($, on)
   tree.set('/repo', [{ name: 'a.ts', kind: 'file' }])
@@ -3542,6 +3557,33 @@ test('a Claude Edit reruns the scan once the count changes', async ($, on) => {
   await clock.advance(0)
   await ui.redraw()
   expect(await ageCell(ui, 'src')).toBe('now')
+})
+
+test('an age scan that cannot start is run once per change, not on every draw', async ($, on) => {
+  hostOk(on)
+  const ui = await aged($, on, srcTree, '400 src/b.ts\n')
+  await ui.redraw()
+  reject.ages = 1
+  await $.tool.call({ tool: 'Edit', file_path: '/repo/src/b.ts' } as any)
+  for (let i = 0; i < 3; i++) (await ui.redraw(), await clock.advance(0))
+  await ui.redraw()
+  expect(reject.ages).toBe(0)
+  expect(shRuns()).toBe(2)
+  expect(await ageCell(ui, 'src')).toBe('   ')
+})
+
+test('a first age scan that cannot start is run once, not on every draw', async ($, on) => {
+  await setup($, on)
+  await clock.advance(1_000_000)
+  for (const [path, list] of Object.entries(srcTree)) tree.set(path, list)
+  ages.out = '400 src/b.ts\n'
+  reject.ages = 1
+  runs.length = 0
+  const ui = await mountPane($)
+  for (let i = 0; i < 3; i++) (await ui.redraw(), await clock.advance(0))
+  await ui.redraw()
+  expect(shRuns()).toBe(1)
+  expect(await ageCell(ui, 'src')).toBe('   ')
 })
 
 test('refresh reruns the scan', async ($, on) => {
