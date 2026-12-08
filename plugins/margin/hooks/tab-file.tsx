@@ -104,12 +104,15 @@ const statuses = latestOf()
 // Edit reads count apart from loads, so a press never drops a load.
 const edits = latestOf()
 // The last git status run, kept while the root and the tool-call count stay the same.
-let statusCache: { key: string; changes: Promise<{ path: string; xy: string }[] | undefined>; settled: boolean; redraw?: Promise<unknown> } | undefined
+let statusCache: { key: string; changes: Promise<{ path: string; xy: string }[] | undefined>; settled: boolean; at?: string; redraw?: Promise<unknown> } | undefined
 let lastMarks: TreeMarks | undefined
 // Age scans by page folder, kept while the tool-call count stays the same.
+type AgeRun = { run: Promise<Scan | undefined>; settled: boolean; redraw?: boolean }
 const scanSeq = new Map<string, number>()
-const pageAges = new Map<string, Promise<Scan | undefined>>()
+const pageAges = new Map<string, AgeRun>()
 let pageAgesCalls: number | undefined
+// Each page's last landed scan, drawn while a newer one runs: a scan takes ~0.5 s on a WSL /mnt drive.
+const lastAges = new Map<string, Scan>()
 // Blank cells between the header's centre (path, field, notice) and its buttons.
 const GAP = 2
 // A row icon's colour name (explorer-tree.ts) to the colour the Git tab draws that name in.
@@ -300,10 +303,10 @@ async function scanFor($: EngineInterface, page: string): Promise<Scan | undefin
   const calls = await read($, toolCalls)
   if (calls !== pageAgesCalls) (pageAges.clear(), (pageAgesCalls = calls))
   const own = pageAges.get(page)
-  if (own) return own
-  for (const [folder, run] of [...pageAges]) {
+  if (own) return landedOr($, page, own)
+  for (const [folder, one] of [...pageAges]) {
     if (!page.startsWith(`${folder}/`)) continue
-    const scan = await run
+    const scan = await one.run
     if (scan && !scan.capped) return scan
   }
   const n = (scanSeq.get(page) ?? 0) + 1
@@ -313,8 +316,20 @@ async function scanFor($: EngineInterface, page: string): Promise<Scan | undefin
     if (scanSeq.get(page) === n) return r
     return undefined
   })
-  pageAges.set(page, run)
-  return run
+  const one: AgeRun = { run, settled: false }
+  pageAges.set(page, one)
+  void run.then(r => ((one.settled = true), r && lastAges.set(page, r)))
+  return landedOr($, page, one)
+}
+
+// A running scan of a page scanned before gives that last scan, and redraws once this one lands if the page is still shown.
+function landedOr($: EngineInterface, page: string, one: AgeRun): Promise<Scan | undefined> {
+  if (one.settled || !lastAges.has(page)) return one.run
+  if (!one.redraw) {
+    one.redraw = true
+    void one.run.then(() => void $.clock.after(0, () => (current(state.nav).path === page ? void update($, file, () => placeOf()) : undefined)))
+  }
+  return Promise.resolve(lastAges.get(page))
 }
 
 // Marks for the tree below `root`, with every listed folder known so a submodule takes a dot; none outside a repo.
@@ -329,11 +344,14 @@ async function statusFor($: EngineInterface, root: string, at?: string): Promise
     statusCache = cache
     void run.then(() => (cache.settled = true))
   }
-  if (at && !statusCache.settled) {
-    statusCache.redraw ??= statusCache.changes.then(() => void $.clock.after(0, () => (current(state.nav).path === at ? void update($, file, () => placeOf()) : undefined)))
+  const cache = statusCache
+  if (at && !cache.settled) {
+    // The redraw checks the place that asked last.
+    cache.at = at
+    cache.redraw ??= cache.changes.then(() => void $.clock.after(0, () => (current(state.nav).path === cache.at ? void update($, file, () => placeOf()) : undefined)))
     return lastMarks
   }
-  const changes = await statusCache.changes
+  const changes = await cache.changes
   const dirs = new Set<string>()
   for (const [folder, entries] of state.listed) for (const e of entries) if (e.kind === 'dir') dirs.add(`${folder}/${e.name}`)
   return (lastMarks = changes && treeMarks(root, changes, dirs))
@@ -953,7 +971,8 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       all = treeRows(place.path, state.expanded, state.listed)
     }
     const inRoot = !!state.root && (place.path === state.root || place.path.startsWith(`${state.root}/`))
-    const marks = inRoot ? await statusFor($, state.root!) : undefined
+    // Once marks have been drawn, a running status keeps them and redraws when it lands; the first draw waits.
+    const marks = inRoot ? await statusFor($, state.root!, lastMarks ? place.path : undefined) : undefined
     if (stale()) return draw($, ctx)
     const scan = hits ? undefined : await scanFor($, place.path)
     const now = await $.clock.now()
