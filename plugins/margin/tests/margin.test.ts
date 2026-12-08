@@ -6,7 +6,7 @@ import { fileKey } from '../hooks/git-data'
 import { DIMMED, clock, hoverOf, readersOf, rowHovers } from '../hooks/kit'
 import { duration } from '../hooks/footer'
 
-import { EMPTY_USED, ICON, RAIL_COLUMNS, WIDE, railTop, dayLabel, gitWeb, gone, hang, inView, keepNewest, lastRowIds, litPrompt, nearestCommandId, nearestId, needles, ordered, parseSummary, parseTopics, pinHolds, readStamps, recordUse, resetScrollState, SKILL_ROW, resetUsed, stampPattern, useOf, bashPaths, wrapLines, zoneWindow } from '../hooks/register'
+import { EMPTY_USED, ICON, RAIL_COLUMNS, WIDE, railRows, railTop, dayLabel, gitWeb, gone, hang, inView, keepNewest, lastRowIds, litPrompt, nearestCommandId, nearestId, needles, ordered, parseSummary, parseTopics, pinHolds, readStamps, recordUse, resetScrollState, SKILL_ROW, resetUsed, stampPattern, useOf, bashPaths, wrapLines, zoneWindow } from '../hooks/register'
 import { modelName } from '../hooks/tab-overview'
 import { pathText } from './explorer-helpers'
 
@@ -949,31 +949,42 @@ test('the rail group sits in the middle, 10 rows with the blank after each tab',
   expect(railTop(3)).toBe(0)
 })
 
-test('the Guide and Worlds buttons sit above the rail bottom corner and are no tabs', async ($, on) => {
+test('the rail buttons hide from the bottom: Settings, then Worlds, then Guide', () => {
+  expect(railRows(19, 10, 5)).toEqual({ guide: 15, worlds: 16, settings: 17 })
+  expect(railRows(18, 10, 5)).toEqual({ guide: 15, worlds: 16, settings: -1 })
+  expect(railRows(17, 10, 5)).toEqual({ guide: 15, worlds: -1, settings: -1 })
+  expect(railRows(16, 10, 5)).toEqual({ guide: -1, worlds: -1, settings: -1 })
+})
+
+test('the Guide, Worlds and Settings buttons sit above the rail bottom corner and are no tabs', async ($, on) => {
   noHistory(on)
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
   const last = props.scroll.bodyRows - 2
-  expect((await textsUnder(ui, `rail:${last - 2}`)).map(t => t.text).join('')).toContain(ICON.Guide)
-  expect((await textsUnder(ui, `rail:${last - 1}`)).map(t => t.text).join('')).toContain(ICON.Worlds)
+  expect((await textsUnder(ui, `rail:${last - 3}`)).map(t => t.text).join('')).toContain(ICON.Guide)
+  expect((await textsUnder(ui, `rail:${last - 2}`)).map(t => t.text).join('')).toContain(ICON.Worlds)
+  expect((await textsUnder(ui, `rail:${last - 1}`)).map(t => t.text).join('')).toContain(ICON.Settings)
   expect((await ui.find({ type: 'Text', text: ` ${ICON.Guide} ` }))?.props.inverse).toBeFalsy()
   expect((await ui.find({ type: 'Text', text: ` ${ICON.Worlds} ` }))?.props.inverse).toBeFalsy()
-  expect((await wideRows(ui)).rows.at(-3)).toContain('Guide')
-  expect((await wideRows(ui)).rows.at(-2)).toContain('Worlds')
+  expect((await wideRows(ui)).rows.at(-4)).toContain('Guide')
+  expect((await wideRows(ui)).rows.at(-3)).toContain('Worlds')
+  expect((await wideRows(ui)).rows.at(-2)).toContain('Settings')
 })
 
-// 14 body rows leave room under Usage for one button: the Guide stays, Worlds hides.
-test('a pane with room for one button draws the Guide but not Worlds', async ($, on) => {
+// 14 body rows leave room under Usage for one button: the Guide stays, Worlds and Settings hide.
+test('a pane with room for one button draws the Guide but not Worlds or Settings', async ($, on) => {
   noHistory(on)
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: 14 } }, requestId: 'margin' })
   expect(await ui.find({ key: 'guide' })).toBeDefined()
   expect(await ui.find({ key: 'worlds' })).toBeUndefined()
+  expect(await ui.find({ key: 'settings' })).toBeUndefined()
 })
 
-test('a pane with room for two buttons draws both', async ($, on) => {
+test('a pane with room for two buttons draws Guide and Worlds', async ($, on) => {
   noHistory(on)
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: 16 } }, requestId: 'margin' })
   expect(await ui.find({ key: 'guide' })).toBeDefined()
   expect(await ui.find({ key: 'worlds' })).toBeDefined()
+  expect(await ui.find({ key: 'settings' })).toBeUndefined()
 })
 
 for (const key of ['Worlds', 'wide:Worlds'])
@@ -986,6 +997,25 @@ for (const key of ['Worlds', 'wide:Worlds'])
     expect(asked).toEqual(['lore'])
     expect((await ui.find({ type: 'Text', text: ICON.Overview }))?.props.inverse).toBe(true)
   })
+
+// chamberlain's own press hook answers a Settings press before this onPress; the test engine cannot drive that cross-plugin chain.
+for (const key of ['Settings', 'wide:Settings']) {
+  test(`a press on ${key} toasts when no press hook opens Settings`, async ($, on) => {
+    noHistory(on)
+    const toasts: string[] = []
+    on('ui.toast', (_$, e: any) => (toasts.push(e.text), { value: undefined }) as any)
+    const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
+    await ui.press({ key })
+    expect(toasts).toEqual(['Could not open Settings: is chamberlain installed?'])
+  })
+}
+
+test('basic glyphs draw s for the Settings button', async ($, on) => {
+  noHistory(on)
+  on('fs.exists', (_, e) => ({ value: String((e as any).path ?? '').endsWith('.claudzilla-basic-glyphs') }))
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
+  expect((await textsUnder(ui, 'settings')).map(t => t.text).join('').trim()).toBe('s')
+})
 
 test('the rail and the widened rail end their last row with ├', async ($, on) => {
   noHistory(on)

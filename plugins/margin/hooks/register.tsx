@@ -36,12 +36,25 @@ const TABS = RAIL
 const KEYS: Record<RailTab, string> = { Overview: 'o', History: 'h', Explorer: 'e', Git: 'g', Usage: 'u' }
 // The Guide and Worlds buttons on the rail's bottom rows: primer's pane, not margin tabs.
 const GUIDE = /^(wide:)?(Guide|Worlds)$/
+const SETTINGS = /^(wide:)?Settings$/
+// chamberlain's press hook opens the pane; a press that reaches the button's onPress found no chamberlain.
+const noSettings = ($: EngineInterface) => $.ui.toast('Could not open Settings: is chamberlain installed?')
 const openGuide = async ($: EngineInterface, topic?: string) => {
   try {
     await $.primer.open(topic ? { topic } : {})
   } catch (err) {
     // A missing noun throws TypeError; any other failure is primer's to report.
     if (err instanceof TypeError) $.ui.toast('Could not open the Guide: is primer installed?')
+  }
+}
+// The Guide, Worlds and Settings rows; -1 hides one. The lowest hides first, and a blank row stays under the last tab.
+export const railRows = (inner: number, top: number, span: number) => {
+  const all = inner > top + span + 3
+  const both = inner > top + span + 2
+  return {
+    guide: all ? inner - 4 : both ? inner - 3 : inner > top + span + 1 ? inner - 2 : -1,
+    worlds: all ? inner - 3 : both ? inner - 2 : -1,
+    settings: all ? inner - 2 : -1,
   }
 }
 // The border column and the 3 columns of a tab's cell.
@@ -1471,7 +1484,7 @@ export const register: Register = (on, options) => {
     // A tab press closes it whole and switches.
     // The open row's own Button (`open:`) closes the whole modal through its onPress.
     if (modalOpen() && !/^([ms]|open):/.test(e.element ?? '')) {
-      const isTab = TABS.some(one => e.element === one || e.element === `wide:${one}`) || GUIDE.test(e.element ?? '')
+      const isTab = TABS.some(one => e.element === one || e.element === `wide:${one}`) || GUIDE.test(e.element ?? '') || SETTINGS.test(e.element ?? '')
       await setModal($, m => (m?.sub && !isTab ? { ...m, sub: undefined } : null))
       if (!isTab) return { element: e.element }
     }
@@ -1812,10 +1825,8 @@ export const register: Register = (on, options) => {
     const top = railTop(inner)
     // The rail's last row ends it with ├, unless a short pane puts a tab there.
     const cornerRow = inner >= top + SPAN ? inner - 1 : -1
-    // Hidden when a short pane leaves no blank row between the last tab and the Guide row; Worlds, under it, hides first.
-    const both = inner > top + SPAN + 2
-    const guideRow = both ? inner - 3 : inner > top + SPAN + 1 ? inner - 2 : -1
-    const worldsRow = both ? inner - 2 : -1
+    // Hidden when a short pane leaves no blank row between the last tab and the Guide row; Settings, then Worlds, hide first.
+    const { guide: guideRow, worlds: worldsRow, settings: settingsRow } = railRows(inner, top, SPAN)
     // A modal hides the rules' rows from the person: nothing joins.
     const joined = new Set(modalShown ? [] : out.rules)
     // A rail cell lit by a hovered scope shows ┤ over its │.
@@ -1841,6 +1852,12 @@ export const register: Register = (on, options) => {
             <Box key="worlds" width={RAIL_COLUMNS - 1}>
               <Button key="Worlds" plain onPress={() => openGuide($, 'lore')}>
                 <Text color="claude">{` ${basic ? 'w' : ICON.Worlds} `}</Text>
+              </Button>
+            </Box>
+          ) : row === settingsRow ? (
+            <Box key="settings" width={RAIL_COLUMNS - 1}>
+              <Button key="Settings" plain onPress={() => noSettings($)}>
+                <Text color="claude">{` ${basic ? 's' : ICON.Settings} `}</Text>
               </Button>
             </Box>
           ) : !one ? (
@@ -1884,6 +1901,15 @@ export const register: Register = (on, options) => {
               {border}
               <Button key="wide:Worlds" plain onPress={() => openGuide($, 'lore')}>
                 <Text color="claude">{[` ${basic ? 'w' : ICON.Worlds} `, <Text underline>W</Text>, 'orlds'.padEnd(WIDE - 5)]}</Text>
+              </Button>
+            </Box>
+          )
+        if (row === settingsRow)
+          return (
+            <Box key="wide-row:settings" width={WIDE}>
+              {border}
+              <Button key="wide:Settings" plain onPress={() => noSettings($)}>
+                <Text color="claude">{[` ${basic ? 's' : ICON.Settings} `, <Text underline>S</Text>, 'ettings'.padEnd(WIDE - 5)]}</Text>
               </Button>
             </Box>
           )

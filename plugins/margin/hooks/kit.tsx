@@ -120,7 +120,7 @@ export function mixHex(a: string, b: string, t: number): string {
 }
 export const fade = (_color?: unknown) => DIMMED
 // Rail icons; register.tsx swaps them for key letters in basic glyphs.
-export const ICON = { Overview: '\uEA70', History: '\uEA82', Explorer: '\uEAF0', Git: '\uE702', Usage: '\uEB03', Guide: '\uEAA4', Worlds: '\uEB01' }
+export const ICON = { Overview: '\uEA70', History: '\uEA82', Explorer: '\uEAF0', Git: '\uE702', Usage: '\uEB03', Guide: '\uEAA4', Worlds: '\uEB01', Settings: '\uEB51' }
 // A pill's caps are Texts coloured as its background, so they halve with it.
 export const PILL_CAPS = new Set(['\ue0b6', '\ue0b4'])
 export const fadeBg = (color: unknown) => {
