@@ -102,7 +102,7 @@ const DESCRIBE = {
   "rules.emoji": flagDesc("decorative emoji"),
   "rules.brInTable": flagDesc("<br> in a table cell"),
   "rules.boxAlign": flagDesc("a misaligned diagram box edge"),
-  "rules.tableWidth": flagDesc("a table wider than the terminal"),
+  "rules.tableWidth": flagDesc("a table wider than the chat"),
   subjectMax: "Longest commit subject, in characters.",
   tldrMinLines: "Lines outside code blocks before a reply with a table or heading needs a TL;DR label.",
   allowMain: "Lets Claude commit to main or master, for a solo repo.",
@@ -535,7 +535,7 @@ function onPrompt(d) {
   // Every prompt: a one-time line would not survive /compact, and resizes need no tracking.
   const cols = termCols(d.session_id);
   if (cfg.rules.tableWidth !== "off" && cols)
-    lines.push(`Terminal ${cols} cols: keep each table within ${cols - TABLE_MARGIN} cols; wider → fewer columns, shorter cells, or bullets.`);
+    lines.push(`Chat ${cols} cols: keep each table within ${cols - TABLE_MARGIN} cols; wider → fewer columns, shorter cells, or bullets.`);
   // The panel mod's own prompt hooks are skipped by the sec-default guard, and its rule in the tool's text fades over a
   // long chat. A call seen once means the tool exists and intent reports are on.
   // A first reply that skips the report left no call to see, and the reminder never came: the settings say it first.

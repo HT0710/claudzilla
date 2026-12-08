@@ -287,7 +287,7 @@ export const DESCRIBE: Omit<Row, 'section'>[] = [
    "off"
   ],
   "default": "flag",
-  "description": "A reply with a table wider than the terminal gets flagged on your next prompt.",
+  "description": "A reply with a table wider than the chat gets flagged on your next prompt.",
   "applies": "now",
   "machineOnly": false
  },
