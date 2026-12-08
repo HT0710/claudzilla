@@ -264,6 +264,7 @@ check_eq "keys: fresh alt+u opens usage" '"command:margin-usage"' "$(key "$K" Ch
 check_eq "keys: fresh alt+k focuses band" '"abovePrompt:focus"' "$(key "$K" Chat alt+k)"
 check_eq "keys: fresh alt+i opens guide" '"command:claudzilla"' "$(key "$K" Chat alt+i)"
 check_eq "keys: fresh alt+w opens worlds" '"command:claudzilla-worlds"' "$(key "$K" Chat alt+w)"
+check_eq "keys: fresh alt+s opens settings" '"command:claudzilla-settings"' "$(key "$K" Chat alt+s)"
 K=$(new_home); mkdir -p "$K/.claude"
 echo '{"bindings":[{"context":"Global","bindings":{"ctrl+t":"app:toggleTodos"}},{"context":"Chat","bindings":{"ctrl+e":"chat:externalEditor"}}]}' > "$K/.claude/keybindings.json"
 run_install "$K"
@@ -292,7 +293,7 @@ for own in '{"bindings":[{"context":"Chat","bindings":{"alt+k":null}}]}' \
   check "keys: alt+k left alone: $own" [ "$(n "$K/.claude/keybindings.json" abovePrompt:focus)" -eq "$(n "$K/k0" abovePrompt:focus)" ]
   check_eq "keys: alt+h still added: $own" '"command:margin-history"' "$(key "$K" Chat alt+h)"
 done
-K=$(new_home); mkdir -p "$K/.claude"; echo '{"bindings":[{"context":"Chat","bindings":{"alt+o":null,"alt+h":null,"alt+e":null,"alt+g":null,"alt+u":null,"alt+k":null,"alt+i":null,"alt+w":null}}]}' | tee "$K/k0" > "$K/.claude/keybindings.json"; run_install "$K"
+K=$(new_home); mkdir -p "$K/.claude"; echo '{"bindings":[{"context":"Chat","bindings":{"alt+o":null,"alt+h":null,"alt+e":null,"alt+g":null,"alt+u":null,"alt+k":null,"alt+i":null,"alt+w":null,"alt+s":null}}]}' | tee "$K/k0" > "$K/.claude/keybindings.json"; run_install "$K"
 check "keys: all own, file untouched" cmp -s "$K/.claude/keybindings.json" "$K/k0"
 for own in '{"bindings":[{"context":"Chat","bindings":"x"}]}' '{bad'; do
   K=$(new_home); mkdir -p "$K/.claude"; printf '%s\n' "$own" | tee "$K/k0" > "$K/.claude/keybindings.json"; run_install "$K"; rc=$?
@@ -348,6 +349,7 @@ inst "$A" --add margin
 check_eq "add: stacks" '["hud","margin"]' "$(q "$A/.claude/claudzilla.json" .install.only)"
 check_eq "add: alt+h with margin" '"command:margin-history"' "$(key "$A" Chat alt+h)"
 check_eq "add: no alt+k without picks" undefined "$(key "$A" Chat alt+k)"
+check_eq "add: no alt+s without chamberlain" undefined "$(key "$A" Chat alt+s)"
 inst "$A" --remove hud
 check "remove: hud unlinked" [ ! -e "$A/.claude/hud" ]
 check_eq "remove: statusLine gone" undefined "$(q "$A/.claude/settings.json" .statusLine)"
@@ -716,9 +718,10 @@ check "font: margin without hud still writes the basic marker" [ -f "$G/.claude/
 
 sec_menu() {
 # symlinked keybindings.json on a removal: the warning says remove, not add
-K=$(new_home); mkdir -p "$K/dots"; inst "$K"; echo '{"bindings":[{"context":"Chat","bindings":{"alt+h":"command:margin-history","alt+k":"abovePrompt:focus","alt+i":"command:claudzilla","alt+w":"command:claudzilla-worlds"}}]}' > "$K/dots/kb.json"
+K=$(new_home); mkdir -p "$K/dots"; inst "$K"; echo '{"bindings":[{"context":"Chat","bindings":{"alt+h":"command:margin-history","alt+k":"abovePrompt:focus","alt+i":"command:claudzilla","alt+w":"command:claudzilla-worlds","alt+s":"command:claudzilla-settings"}}]}' > "$K/dots/kb.json"
 rm -f "$K/.claude/keybindings.json"; ln -s "$K/dots/kb.json" "$K/.claude/keybindings.json"; inst "$K" --remove margin
 check "keys: symlink on removal says remove" grep -q 'symlink - remove' "$K/install.log"
+check "keys: symlink warning lists alt+s" grep -q 'alt+s (/claudzilla-settings)' "$K/install.log"
 # bad flag with no terminal: the flag error, not the ask-the-user stop
 K=$(new_home); notty env -u CLAUDE_CONFIG_DIR -u WSL_DISTRO_NAME -u CLAUDZILLA_TTY HOME="$K" CLAUDZILLA_OFFLINE=1 bash "$REPO/install.sh" --bogus >"$K/install.log" 2>&1 </dev/null; rc=$?
 check "bad flag no tty: exit 1, flag error, no change" bash -c "[ $rc -eq 1 ] && grep -q \"unknown flag '--bogus'\" '$K/install.log' && ! grep -q AskUserQuestion '$K/install.log' && [ ! -e '$K/.claude' ]"
@@ -731,7 +734,7 @@ for fl in "--remove hud" "--uninstall --yes"; do
   check "bad settings ($fl): no temp base left" bash -c "! ls -a '$K/.claude' | grep -q 'claudzilla\$'"
 done
 # --- menu / Claude run ---
-M=$(new_home); printf '2\n7 6\n' > "$M/ans"; clean_env HOME="$M" CLAUDZILLA_OFFLINE=1 CLAUDZILLA_TTY="$M/ans" bash "$REPO/install.sh" >"$M/install.log" 2>&1
+M=$(new_home); printf '2\n8 7\n' > "$M/ans"; clean_env HOME="$M" CLAUDZILLA_OFFLINE=1 CLAUDZILLA_TTY="$M/ans" bash "$REPO/install.sh" >"$M/install.log" 2>&1
 check_eq "menu: custom skip saved" '["rtk","folio"]' "$(q "$M/.claude/claudzilla.json" .install.skip)"
 C=$(new_home); notty env -u CLAUDE_CONFIG_DIR -u WSL_DISTRO_NAME -u CLAUDZILLA_TTY HOME="$C" CLAUDZILLA_OFFLINE=1 bash "$REPO/install.sh" >"$C/install.log" 2>&1 </dev/null; rc=$?
 check "claude run: exit 2" [ "$rc" -eq 2 ]
@@ -775,7 +778,7 @@ check "plugins: re-run with all picked: no uninstall call" bash -c "! grep -q 'p
 S=$(new_stub); H=$(new_home); seedbase "$H"; pinst "$H" "$S" --remove margin
 check "plugins: kept part still installed" grep -q 'plugin install ballot@claudzilla' "$S/log"
 check "plugins: removed panel not installed" bash -c "! grep -q 'plugin install margin@claudzilla' '$S/log'"
-S=$(new_stub); H=$(new_home); pinst "$H" "$S" --remove rtk,caveman,ponytail,folio,margin,ballot,herald,byline,ledger
+S=$(new_stub); H=$(new_home); pinst "$H" "$S" --remove rtk,caveman,ponytail,folio,margin,ballot,chamberlain,herald,byline,ledger
 check "plugins: only core+hud installs just superpowers and primer" [ "$(grep 'plugin install' "$S/log")" = $'plugin install superpowers@claude-plugins-official\nplugin install primer@claudzilla' ]
 check "plugins: unpicked third-party not recorded-uninstalled" bash -c "! grep -q 'plugin uninstall caveman' '$S/log'"
 check "plugins: primer keeps the claudzilla marketplace added" grep -q "marketplace add $REPO" "$S/log"
@@ -878,7 +881,7 @@ S=$(new_stub); H=$(new_home); inst "$H"; mkdir -p "$H/.local/bin"; echo x > "$H/
 echo '{"files":[],"rcLines":[],"plugins":["ponytail@ponytail"],"marketplaces":["ponytail"],"winFonts":[],"wtFont":[]}' > "$H/.claude/.claudzilla-installed.json"
 clean_env HOME="$H" CLAUDZILLA_OFFLINE=0 PATH="$S:$PATH" bash "$REPO/install.sh" --uninstall --yes >"$H/install.log" 2>&1; rc=$?
 check "uninstall plugins: exit 0" [ "$rc" -eq 0 ]
-check "uninstall plugins: claudzilla plugins removed" bash -c "for p in margin ballot herald byline folio ledger; do grep -q \"plugin uninstall \$p@claudzilla\" '$S/log' || exit 1; done"
+check "uninstall plugins: claudzilla plugins removed" bash -c "for p in margin ballot chamberlain herald byline folio ledger; do grep -q \"plugin uninstall \$p@claudzilla\" '$S/log' || exit 1; done"
 check "uninstall plugins: claudzilla marketplace removed" grep -q 'plugin marketplace remove claudzilla' "$S/log"
 check "uninstall plugins: recorded third-party removed" bash -c "grep -q 'plugin uninstall ponytail@ponytail' '$S/log' && grep -q 'plugin marketplace remove ponytail' '$S/log'"
 check "uninstall plugins: unrecorded third-party kept" bash -c "! grep -qE 'uninstall (caveman|superpowers)|remove (caveman|claude-plugins-official)' '$S/log'"
