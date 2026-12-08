@@ -125,8 +125,8 @@ const keywordRe = (list) =>
 // Gates cleared by skills saved in state: with no usable state dir they could never clear, so they only remind.
 const STATEFUL = ["pushVerify", "prSkill"];
 const stateOk = () => { try { return !!stateDir(); } catch { return false; } };
-const hitter = (cfg, hits) => (id, why) => {
-  if (why && cfg.rules[id] !== "off") hits.push({ why, level: cfg.rules[id] === "deny" && STATEFUL.includes(id) && !stateOk() ? "remind" : cfg.rules[id] });
+const hitter = (cfg, hits) => (id, why, ask) => {
+  if (why && cfg.rules[id] !== "off") hits.push({ why, level: ask ? "ask" : cfg.rules[id] === "deny" && STATEFUL.includes(id) && !stateOk() ? "remind" : cfg.rules[id] });
 };
 
 // Mentions inside `code` or quotes are not claims or triggers.
@@ -190,11 +190,13 @@ const out = (event, fields) => {
   process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: event, ...fields } })}\n`);
 };
 const deny = (reason) => out("PreToolUse", { permissionDecision: "deny", permissionDecisionReason: reason });
-// null when git fails or times out, so a failed look never reads as nothing lost.
+// null when git fails or times out, so a failed look never reads as nothing lost. `gitTimedOut`: the last run was killed at the timeout.
+let gitTimedOut = false;
 function gitOut(cwd, ...args) {
+  gitTimedOut = false;
   try {
     return execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"] });
-  } catch { return null; }
+  } catch (e) { gitTimedOut = !!e.signal; return null; }
 }
 const git = (cwd, ...args) => gitOut(cwd, ...args)?.trim() ?? "";
 function gitOk(cwd, ...args) {
@@ -488,8 +490,12 @@ const stagedEnv = (staged) => staged.map((f) => f.split("/").pop())
 function checkCommit(dir, cmd, hit, cfg, branch) {
   hit("sessionLink", SESSION_RE.test(cmd) && WHY.sessionLink);
   hit("mainCommit", !cfg.allowMain && ["main", "master"].includes(branch ?? git(dir, "symbolic-ref", "--short", "HEAD")) && WHY.mainCommit);
-  const staged = git(dir, "--no-optional-locks", "diff", "--cached", "--name-only").split("\n").filter(Boolean);
-  hit("envStaged", stagedEnv(staged) && WHY.envStaged);
+  const list = gitOut(dir, "--no-optional-locks", "diff", "--cached", "--name-only");
+  // Timed out, not "not a repo" (that fails at once): the top-level run may have timed out too on a slow drive.
+  const unknown = list === null && gitTimedOut;
+  const staged = (list ?? "").split("\n").filter(Boolean);
+  // Unknown staged set: hold the commit, a failed look must not read as no .env.
+  hit("envStaged", unknown ? "Could not list staged files (git timed out): check no .env file is staged before committing (git.md:21)." : stagedEnv(staged) && WHY.envStaged, unknown);
   hit("commitSubject", subjectProblem(cmd, cfg));
   hit("commitBody", bodyProblem(commitMessage(cmd, dir), staged.length));
 }

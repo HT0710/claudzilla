@@ -459,6 +459,15 @@ touch .env .env.example; git add .env.example
 check "commit: .env.example allowed" silent sh_ 'git commit -m "fix: x"'
 git add .env
 check "commit: .env staged -> deny" denied "$(sh_ 'git commit -m "fix: x"')"
+# A git that hangs on the staged list, as on a slow /mnt/c repo: a timeout is not "nothing staged".
+mkdir -p "$TMP/slowgit"
+printf '#!/bin/sh\ncase " $* " in *" diff --cached "*) sleep 5;; esac\nexec %s "$@"\n' "$(command -v git)" > "$TMP/slowgit/git"
+chmod +x "$TMP/slowgit/git"
+check "commit: staged list timed out -> ask" asked "$(PATH="$TMP/slowgit:$PATH" sh_ 'git commit -m "fix: x"')"
+mkdir -p "$TMP/slowergit"
+printf '#!/bin/sh\ncase " $* " in *" diff --cached "*|*" rev-parse "*) sleep 5;; esac\nexec %s "$@"\n' "$(command -v git)" > "$TMP/slowergit/git"
+chmod +x "$TMP/slowergit/git"
+check "commit: top level and staged list both timed out -> ask" asked "$(PATH="$TMP/slowergit:$PATH" sh_ 'git commit -m "fix: x"')"
 git reset -q
 check "worktree: inside repo -> deny" denied "$(sh_ 'git worktree add .worktrees/x -b feat/y')"
 check "worktree: sibling allowed" silent sh_ "git worktree add ../$(basename "$R")-y -b feat/y"
