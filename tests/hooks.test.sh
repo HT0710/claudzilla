@@ -515,7 +515,8 @@ check_eq "subagent: Bash edit leaves turn unedited" false "$(state .edited)"
 hook PostToolUse tool_name=Skill tool_input.skill=superpowers:verification-before-completion >/dev/null
 hook PreToolUse tool_name=Bash 'tool_input.command=npm test' agent_id=a1 >/dev/null
 check_eq "subagent: command is not the main chat's check" false "$(state .checked)"
-check "subagent: push still checked" denied "$(cd "$R" && hook PreToolUse tool_name=Bash 'tool_input.command=git push' agent_id=a1)"
+check "subagent: push waits for its own verify" denied "$(cd "$R" && hook PreToolUse tool_name=Bash 'tool_input.command=git push' agent_id=a2)"
+check_eq "subagent: push after its own verify and check" "" "$(cd "$R" && hook PreToolUse tool_name=Bash 'tool_input.command=git push' agent_id=a1)"
 S=$(repo); spec="$S/docs/superpowers/specs/x.md"
 hook PreToolUse tool_name=Write tool_input.file_path="$spec" >/dev/null
 hook PreToolUse tool_name=Write tool_input.file_path="$spec" >/dev/null
