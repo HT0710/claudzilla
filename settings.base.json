@@ -191,7 +191,8 @@
     "ballot@claudzilla": true,
     "herald@claudzilla": true,
     "primer@claudzilla": true,
-    "ledger@claudzilla": true
+    "ledger@claudzilla": true,
+    "chamberlain@claudzilla": true
   },
   "extraKnownMarketplaces": {
     "claude-plugins-official": {

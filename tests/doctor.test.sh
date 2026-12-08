@@ -148,7 +148,7 @@ sid() { ( cd "$TMP/home/proj" && HOME="$TMP/home" CLAUDE_CONFIG_DIR="$CFG" TMPDI
 bump_margin() { stale_margin; edit "$(IP)" "j.plugins['margin@claudzilla'][0].gitCommitSha='$(git -C "$CL" rev-parse HEAD)'"; }
 
 fixture; hook '{"session_id":"s1"}' >/dev/null
-check "note: --hook writes doctor-<sid>.json with one record per claudzilla entry" js "$(cat "$SD/doctor-s1.json")" 'r.length==7&&r.every(x=>x.id.endsWith("@claudzilla")&&x.sha)'
+check "note: --hook writes doctor-<sid>.json with one record per claudzilla entry" js "$(cat "$SD/doctor-s1.json")" 'r.length==8&&r.every(x=>x.id.endsWith("@claudzilla")&&x.sha)'
 cp "$SD/doctor-s1.json" "$TMP/note1"; bump_margin; hook '{"session_id":"s1"}' >/dev/null
 check "note: a second run keeps the first record" cmp -s "$SD/doctor-s1.json" "$TMP/note1"
 out=$(sid s1 --json)
