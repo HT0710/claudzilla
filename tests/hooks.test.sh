@@ -403,6 +403,9 @@ check "hold: discard deny level still denies" denied "$(sh_ 'git reset --hard')"
 check "hold: forcePush deny level still denies" denied "$(sh_ 'git push -f')"
 rm -rf .claude; cd "$R"
 check "commit: on main -> deny" denied "$(sh_ 'git commit -m "fix: x"')"
+# A reftable repo's HEAD file names `.invalid`, not the branch.
+RT=$(mktemp -d "$REPOS/rt.XXXX"); git -C "$RT" init -q --ref-format=reftable -b main
+check "commit: on main in a reftable repo -> deny" denied "$(cd "$RT" && sh_ 'git commit -m "fix: x"')"
 mkdir -p .claude; printf '{"rulesGuard":{"allowMain":true}}' > .claude/claudzilla.local.json
 check "commit: main with allowMain allowed" silent sh_ 'git commit -m "fix: x"'
 rm -rf .claude; git switch -q -c feat/x
@@ -487,15 +490,19 @@ check "commit: .env.example allowed" silent sh_ 'git commit -m "fix: x"'
 git add .env
 check "commit: .env staged -> deny" denied "$(sh_ 'git commit -m "fix: x"')"
 # A git that hangs on the staged list, as on a slow /mnt/c repo: a timeout is not "nothing staged".
-mkdir -p "$TMP/slowgit"
+mkdir -p "$TMP/slowgit" "$TMP/countgit"
 printf '#!/bin/sh\ncase " $* " in *" diff --cached "*) sleep 5;; esac\nexec %s "$@"\n' "$(command -v git)" > "$TMP/slowgit/git"
-chmod +x "$TMP/slowgit/git"
+printf '#!/bin/sh\necho "$*" >> %s\nexec %s "$@"\n' "$TMP/gitcalls" "$(command -v git)" > "$TMP/countgit/git"
+chmod +x "$TMP/slowgit/git" "$TMP/countgit/git"
 check "commit: staged list timed out -> ask" asked "$(PATH="$TMP/slowgit:$PATH" sh_ 'git commit -m "fix: x"')"
 mkdir -p "$TMP/slowergit"
 printf '#!/bin/sh\ncase " $* " in *" diff --cached "*|*" rev-parse "*) sleep 5;; esac\nexec %s "$@"\n' "$(command -v git)" > "$TMP/slowergit/git"
 chmod +x "$TMP/slowergit/git"
 check "commit: top level and staged list both timed out -> ask" asked "$(PATH="$TMP/slowergit:$PATH" sh_ 'git commit -m "fix: x"')"
 git reset -q
+# Each git run costs 25-110 ms on a WSL /mnt/c repo: one rev-parse and the staged list cover a commit.
+: > "$TMP/gitcalls"; PATH="$TMP/countgit:$PATH" sh_ 'git commit -m "fix: x"' >/dev/null
+check "commit: at most 2 git runs" [ "$(wc -l < "$TMP/gitcalls")" -le 2 ]
 check "worktree: inside repo -> deny" denied "$(sh_ 'git worktree add .worktrees/x -b feat/y')"
 check "worktree: sibling allowed" silent sh_ "git worktree add ../$(basename "$R")-y -b feat/y"
 check "worktree: ~/ sibling allowed" [ -z "$(HOME="${R%/*}" sh_ "git worktree add ~/$(basename "$R")-y -b feat/y")" ]
