@@ -3,7 +3,7 @@
 // a DEFAULT_ON feature is on until it is set to false.
 //   node experimental.mjs          SessionStart hook: print enabled feature text
 //   node experimental.mjs --subagent <SubagentStart|SessionStart>   print the SUBAGENT-set features in their own string
-//   node experimental.mjs --list   print [{id, description, on}] as JSON
+//   node experimental.mjs --list   print [{id, description, on, default}] as JSON
 //   node experimental.mjs --set <id> on|off   write experimental.<id> to claudzilla.json
 import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -42,7 +42,7 @@ export function features() {
       let text;
       try { text = readFileSync(join(DIR, `${id}.md`), "utf8").trimEnd(); } catch { return []; }
       const description = text.split("\n").slice(1).find((l) => l.trim()) ?? "";
-      return [{ id, description, text, on: isOn(id, state) }];
+      return [{ id, description, text, on: isOn(id, state), default: DEFAULT_ON.has(id) }];
     });
 }
 
@@ -77,7 +77,7 @@ function setFeature(id, state) {
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.argv[2] === "--list") {
-    console.log(JSON.stringify(features().map(({ id, description, on }) => ({ id, description, on }))));
+    console.log(JSON.stringify(features().map(({ id, description, on, default: d }) => ({ id, description, on, default: d }))));
   } else if (process.argv[2] === "--set") {
     const [, , , id, state, extra] = process.argv;
     if (!id || !["on", "off"].includes(state) || extra !== undefined) fail(4, "Use: --set <id> on|off");
