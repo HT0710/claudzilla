@@ -159,6 +159,18 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // /clear fires no session.start but does run the SessionStart settings hooks, which reload the experiments (settings.base.json);
+  // herald and folio read their settings at session.start only, so their rows keep the notice.
+  on('session.end', async ($, e, next) => {
+    if (e.reason === 'clear' && files) {
+      const now = await readFiles($)
+      for (const r of rows) if (r.section === 'EXPERIMENTAL') start[r.path] = resolve(r, now.layers).value
+      await refresh($)
+      $.ui.invalidate('ui.render')
+    }
+    return next(e)
+  })
+
   // The press hook's `$` opens as the person; an open through `$.chamberlain.open` is not the person's.
   on('ui.press', { plugin: 'margin', requestId: 'margin' }, async ($, e, next) => {
     if (!/^(wide:)?Settings$/.test(e.element ?? '')) return next(e)
