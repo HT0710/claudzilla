@@ -3,7 +3,20 @@ import type { EngineInterface } from 'claude-code'
 import { resolve } from './model'
 import type { Layer, Row } from './model'
 
-export const FILE: Record<Layer, string> = { machine: '~/.claude/claudzilla.json', shared: '.claude/claudzilla.json', local: '.claude/claudzilla.local.json' }
+export const FILE: Record<Exclude<Layer, 'machine'>, string> = { shared: '.claude/claudzilla.json', local: '.claude/claudzilla.local.json' }
+
+export async function configDir($: EngineInterface): Promise<string> {
+  return (await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)) || `${(await $.env.get('HOME').catch(() => undefined)) ?? ''}/.claude`
+}
+
+// The file as the person reads it: home written as ~, a folder outside home absolute.
+export async function display($: EngineInterface, target: Layer): Promise<string> {
+  if (target !== 'machine') return FILE[target]
+  const home = (await $.env.get('HOME').catch(() => undefined)) ?? ''
+  const file = `${await configDir($)}/claudzilla.json`
+  return home && file.startsWith(`${home}/`) ? `~${file.slice(home.length)}` : file
+}
+
 const ORDER: Layer[] = ['local', 'shared', 'machine']
 
 export function targetFor(row: Row, from: Layer | 'default'): Layer {
@@ -86,8 +99,7 @@ export async function save($: EngineInterface, row: Row, value: unknown, layers:
   try {
     let file: string
     if (target === 'machine') {
-      const dir = (await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)) || `${(await $.env.get('HOME').catch(() => undefined)) ?? ''}/.claude`
-      file = `${dir}/claudzilla.json`
+      file = `${await configDir($)}/claudzilla.json`
     } else {
       const top = await run('git', '-C', cwd, 'rev-parse', '--show-toplevel')
       if (top.exitCode !== 0) return { refused: `${cwd} is not in a git repository, so the edit is refused.` }
@@ -126,8 +138,8 @@ export async function save($: EngineInterface, row: Row, value: unknown, layers:
       await run('rm', '-f', tmp)
       return { refused: `Could not write ${dest}.` }
     }
-    return { saved: FILE[target] }
+    return { saved: await display($, target) }
   } catch (err) {
-    return { refused: `Could not write ${FILE[target]}: ${(err as Error).message}` }
+    return { refused: `Could not write ${await display($, target)}: ${(err as Error).message}` }
   }
 }

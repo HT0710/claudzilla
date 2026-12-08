@@ -6,9 +6,9 @@ import { DESCRIBE, EXPERIMENTAL } from './fixtures'
 
 const ok = (stdout = '', exitCode = 0) => ({ value: { exitCode, stdout, stderr: '' } }) as any
 
-function host(on: Parameters<TestBody>[1]) {
+function host(on: Parameters<TestBody>[1], env: Record<string, string> = { CLAUDE_CONFIG_DIR: '/cfg' }) {
   const files: Record<string, string> = {}
-  on('env.get', (_, e: any) => ({ value: e.name === 'CLAUDE_CONFIG_DIR' ? '/cfg' : undefined }) as any)
+  on('env.get', (_, e: any) => ({ value: env[e.name] }) as any)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('process.run', (_, e: any) => {
@@ -82,7 +82,7 @@ test('a refused edit is acknowledged, and a later good edit clears its notice', 
   expect(files['/cfg/claudzilla.json']).toBeUndefined()
   await ui.post({ edits: [{ seq: 1, path: 'hud.layout', value: 'bogus' }, { seq: 2, path: 'folio.hideEditDiff', value: false }] })
   expect(await ui.find({ in: 'body', type: 'Text', text: /cannot be set to/ })).toBeUndefined()
-  expect(await ui.find({ in: 'body', type: 'Text', text: /saved to ~\/.claude\/claudzilla.json/ })).toBeDefined()
+  expect(await ui.find({ in: 'body', type: 'Text', text: /saved to \/cfg\/claudzilla.json/ })).toBeDefined()
 })
 test('alt+s in the pane closes it after saving the unacked edits', async ($, on) => {
   const files = host(on)
@@ -380,4 +380,30 @@ test('a /clear clears the next-session notice for an experiment, not for a plugi
   await $.session.end({ reason: 'clear', sessionId: 's2', resume: { id: 's2' } })
   await ui.redraw()
   expect(await notice()).toBeDefined()
+})
+// The writes line is the detail's only link; its text starts with the href.
+const writes = async (ui: Awaited<ReturnType<typeof mount>>) => (await ui.find({ in: 'body', type: 'Link' }))?.text?.replace(/^file:\/\/\S*#L\d+/, '')
+test('the writes line and the saved note name the real config folder, home as ~', async ($, on) => {
+  host(on, { CLAUDE_CONFIG_DIR: '/home/u/.claude-openrouter', HOME: '/home/u' })
+  await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
+  const ui = await mount($)
+  await ui.resize({ columns: 100, rows: 40 })
+  expect(await writes(ui)).toBe('~/.claude-openrouter/claudzilla.json')
+  expect(await ui.find({ in: 'body', type: 'Text', text: 'Read only from ~/.claude-openrouter/claudzilla.json.' })).toBeDefined()
+  await ui.key({ key: 'right' })
+  expect(await ui.find({ in: 'body', type: 'Text', text: /saved to ~\/\.claude-openrouter\/claudzilla\.json/ })).toBeDefined()
+})
+test('a folder outside home shows as an absolute path, and no folder var means ~/.claude', async ($, on) => {
+  host(on, { CLAUDE_CONFIG_DIR: '/etc/cz', HOME: '/home/u' })
+  await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
+  const ui = await mount($)
+  await ui.resize({ columns: 100, rows: 40 })
+  expect(await writes(ui)).toBe('/etc/cz/claudzilla.json')
+})
+test('with no CLAUDE_CONFIG_DIR the writes line says ~/.claude', async ($, on) => {
+  host(on, { HOME: '/home/u' })
+  await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
+  const ui = await mount($)
+  await ui.resize({ columns: 100, rows: 40 })
+  expect(await writes(ui)).toBe('~/.claude/claudzilla.json')
 })

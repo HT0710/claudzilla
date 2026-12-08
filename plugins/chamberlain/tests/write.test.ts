@@ -113,7 +113,7 @@ test('save refuses a non-object parent and never writes', async () => {
 
 test('save follows a dangling symlink to its target', async () => {
   const w = world({}, { links: { '/cfg/claudzilla.json': '../dot/claudzilla.json' } })
-  expect(await save(w.$, row('hud.layout'), 'compact', layers({}), '/proj')).toEqual({ saved: '~/.claude/claudzilla.json' })
+  expect(await save(w.$, row('hud.layout'), 'compact', layers({}), '/proj')).toEqual({ saved: '/cfg/claudzilla.json' })
   expect(JSON.parse(w.files['/dot/claudzilla.json'] as string)).toEqual({ hud: { layout: 'compact' } })
   expect(w.writes).toContain('/dot/.claudzilla.json.claudzilla')
 })

@@ -157,7 +157,7 @@ export function detailRows(row: Row, view: View, width: number): Array<{ label: 
     const { word, since, defaultSince } = row.stage
     out.push({ label: 'stage', text: `${word}: since v${since}, ${defaultSince ? `on by default since v${defaultSince}` : 'off by default'}` })
   }
-  if (row.machineOnly) out.push({ label: '', text: 'Read only from ~/.claude/claudzilla.json.' })
+  if (row.machineOnly) out.push({ label: '', text: `Read only from ${view.writes}.` })
   if (view.from === 'shared') out.push({ label: '', text: 'Set in the shared file. An edit goes to the local file.' })
   if (list) out.push({ label: '', text: row.noun === 'phrase' ? NOTE_LIST.replace('word', 'phrase') : NOTE_LIST })
   return out
