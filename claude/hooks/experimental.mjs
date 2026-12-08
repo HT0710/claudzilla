@@ -3,7 +3,7 @@
 // a DEFAULT_ON feature is on until it is set to false.
 //   node experimental.mjs          SessionStart hook: print enabled feature text
 //   node experimental.mjs --subagent <SubagentStart|SessionStart>   print the SUBAGENT-set features in their own string
-//   node experimental.mjs --list   print [{id, description, on, default}] as JSON
+//   node experimental.mjs --list   print [{id, description, on, default, since, defaultSince}] as JSON
 //   node experimental.mjs --set <id> on|off   write experimental.<id> to claudzilla.json
 import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -14,6 +14,13 @@ const HERE = dirname(realpathSync(fileURLToPath(import.meta.url)));
 const DIR = join(HERE, "..", "experimental");
 const ID = /^[a-z][A-Za-z0-9]*$/;
 const DEFAULT_ON = new Set(["steward", "chancery"]);
+// Release each feature first shipped in, and the one it became on by default in (null: still off by default).
+const RELEASES = {
+  steward: { since: "1.8", defaultSince: "1.9" },
+  chancery: { since: "1.10", defaultSince: "1.11" },
+  baton: { since: "1.10", defaultSince: null },
+  bursar: { since: "1.11", defaultSince: null },
+};
 // Subagents pay for every spawn, so only these reach them; each gets its own SessionStart string, under the 10,000-char cap.
 const SUBAGENT = new Set(["bursar"]);
 
@@ -77,7 +84,7 @@ function setFeature(id, state) {
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.argv[2] === "--list") {
-    console.log(JSON.stringify(features().map(({ id, description, on, default: d }) => ({ id, description, on, default: d }))));
+    console.log(JSON.stringify(features().map(({ id, description, on, default: d }) => ({ id, description, on, default: d, ...RELEASES[id] }))));
   } else if (process.argv[2] === "--set") {
     const [, , , id, state, extra] = process.argv;
     if (!id || !["on", "off"].includes(state) || extra !== undefined) fail(4, "Use: --set <id> on|off");
