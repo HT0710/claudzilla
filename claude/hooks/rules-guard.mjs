@@ -77,6 +77,67 @@ const PARAMS = {
   coldCompact: [(v) => typeof v === "number" && v >= 0, "expected number >= 0 (0 = never auto compact)"],
   trace: [(v) => typeof v === "boolean", "expected true or false"],
 };
+// Pane text per setting, in the order the settings pane lists them.
+const flagDesc = (t) => `A reply with ${t} gets flagged on your next prompt.`;
+const DESCRIBE = {
+  "rules.forcePush": "A force push waits for your Yes in a permission prompt that lists the remote commits it would drop.",
+  "rules.discard": "reset --hard, clean and stash drop wait for your Yes, listing the changed files, removed files or stash entry they would lose.",
+  "rules.pushVerify": "A push or new PR waits until verification ran this turn, followed by a check such as tests or a build.",
+  "rules.prSkill": "Opening or editing a PR waits until the pr skill ran.",
+  "rules.mainCommit": "A commit on main or master is held: branch first. allowMain turns it off for a solo repo.",
+  "rules.commitSubject": "A commit subject longer than subjectMax, or without one of commitTypes, is held.",
+  "rules.sessionLink": "A commit or PR text that holds a Claude session link is held.",
+  "rules.envStaged": "A commit with a .env file staged is held.",
+  "rules.worktreePath": "git worktree add inside the repo is held; worktrees go at ../<repo>-<slug>.",
+  "rules.quoteGlob": "In zsh, an unquoted * or ? in --include= and similar is refused, because zsh stops before grep runs.",
+  "rules.debugTrigger": "A prompt that reports a bug reminds Claude to start systematic debugging.",
+  "rules.reviewTrigger": "A prompt that quotes review feedback reminds Claude to use receiving-code-review.",
+  "rules.debugGate": "On a debug turn, Claude proposes the fix and waits for your go.",
+  "rules.commitBody": "On git commit, Claude is reminded about long body lines, a Verify line with no result, or a missing Why.",
+  "rules.releaseSync": "Each gh pr merge in a repo with a release/* branch reminds Claude to rebase the newest release branch onto main.",
+  "rules.doneClaim": 'A "done" with no check after the last edit: now sends the reply back for a check, flag adds a note on the next prompt.',
+  "rules.specExclude": "Specs and plans under docs/chancery/ or docs/superpowers/ are added to .git/info/exclude when the repo tracks none.",
+  "rules.tldr": flagDesc("a table or heading over tldrMinLines lines and no TL;DR label"),
+  "rules.nextLabel": flagDesc("a plain Next: or Picks: label, not bold"),
+  "rules.emoji": flagDesc("decorative emoji"),
+  "rules.brInTable": flagDesc("<br> in a table cell"),
+  "rules.boxAlign": flagDesc("a misaligned diagram box edge"),
+  "rules.tableWidth": flagDesc("a table wider than the terminal"),
+  subjectMax: "Longest commit subject, in characters.",
+  tldrMinLines: "Lines outside code blocks before a reply with a table or heading needs a TL;DR label.",
+  allowMain: "Lets Claude commit to main or master, for a solo repo.",
+  reviewNudge: "Shows the weekly /rule-review summary at startup.",
+  autoUpdate: "At startup, fast-forwards the clone to the newest release tag and re-runs install.sh. preview follows the newest release branch.",
+  trace: "Keeps the local trace in ~/.claude/claudzilla-trace/, used by /claudzilla report.",
+  compactNudge: "Context size, in tokens, past which a finished step ends with a Compact line. 0 turns it off.",
+  coldCompact: "Times compactNudge past which herald compacts on its own before the cache goes cold. 0 never does.",
+  commitTypes: "Conventional Commits types a subject may start with.",
+  "keywords.debug": "Phrases that make a prompt count as a bug report for debugTrigger.",
+  "keywords.review": "Phrases that make a prompt count as review feedback for reviewTrigger.",
+};
+const RANGE = {
+  subjectMax: { min: 1, max: 200, step: 1 },
+  tldrMinLines: { min: 1, max: 100, step: 1 },
+  compactNudge: { min: 0, max: 1000000, step: 10000 },
+  coldCompact: { min: 0, max: 10, step: 0.5 },
+};
+const NEXT_SESSION = ["reviewNudge", "autoUpdate", "compactNudge", "coldCompact", "trace"];
+const MACHINE_ONLY = ["autoUpdate", "trace"];
+
+// One row per setting for the settings pane; `rulesGuard.` prefixes each path.
+function describeSettings() {
+  return Object.entries(DESCRIBE).map(([key, description]) => {
+    const [group, id] = key.split(".");
+    const row = { path: `rulesGuard.${key}` };
+    if (id && group === "rules") Object.assign(row, { kind: "choice", choices: LEVELS[id], default: DEFAULTS.rules[id] });
+    else if (id) Object.assign(row, { kind: "list", noun: "phrase", default: DEFAULTS.keywords[id] });
+    else if (key === "autoUpdate") Object.assign(row, { kind: "choice", choices: [true, "preview", false], default: DEFAULTS[key] });
+    else if (key === "commitTypes") Object.assign(row, { kind: "list", noun: "word", default: DEFAULTS[key] });
+    else if (RANGE[key]) Object.assign(row, { kind: "number", range: RANGE[key], default: DEFAULTS[key] });
+    else Object.assign(row, { kind: "bool", default: DEFAULTS[key] });
+    return { ...row, description, applies: NEXT_SESSION.includes(key) ? "next session" : "now", machineOnly: MACHINE_ONLY.includes(key) };
+  });
+}
 const words = (v) => Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string" && x.trim() !== "");
 
 function applyLayer(cfg, rg, file, warnings) {
@@ -1198,6 +1259,10 @@ const HANDLERS = { UserPromptSubmit: onPrompt, PreToolUse: onPreTool, PostToolUs
 
 // Runs as a hook only when executed; rule-review imports the checks.
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.argv.includes("--describe")) {
+    process.stdout.write(JSON.stringify(describeSettings()));
+    process.exit(0);
+  }
   let raw = "";
   process.stdin.setEncoding("utf8");
   for await (const chunk of process.stdin) raw += chunk;
@@ -1223,5 +1288,5 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
 
 export {
   CLAIM_RE, CONFIG_DIR, DEFAULTS, HEREDOC_RE, MACHINE_PROMPT, MSG, SESSION_RE, VERIFY, WHY,
-  commitSubject, expand, firedRules, forceFlag, formatFlags, ghPr, git, gitParse, keywordRe, loadConfig, mcpPr, nudge, prDescribes, proseOf, notWork, subjectProblem, triggerText, unchecked, unquote, writes,
+  commitSubject, describeSettings, expand, firedRules, forceFlag, formatFlags, ghPr, git, gitParse, keywordRe, loadConfig, mcpPr, nudge, prDescribes, proseOf, notWork, subjectProblem, triggerText, unchecked, unquote, writes,
 };

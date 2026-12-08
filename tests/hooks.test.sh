@@ -1362,4 +1362,12 @@ check "close: machine prompt between, row logged" has "$(head -1 "$ELOG")" '"fir
 printf '{"experimental":{"bursar":false}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json" "$ELOG"
 
+D=$(node "$RG" --describe </dev/null)
+q() { node -e 'const a=JSON.parse(process.argv[1]).find(r=>r.path===process.argv[2]);process.stdout.write(String(a?.[process.argv[3]]))' "$D" "$1" "$2"; }
+check "describe: 34 rows" eq "$(node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).length))' "$D")" 34
+check "describe: discard default" eq "$(q rulesGuard.rules.discard default)" ask
+check "describe: autoUpdate machine only" eq "$(q rulesGuard.autoUpdate machineOnly)" true
+check "describe: autoUpdate applies" eq "$(q rulesGuard.autoUpdate applies)" "next session"
+check "describe: every DEFAULTS key has a row" eq "$(node --input-type=module -e "import { DEFAULTS, describeSettings } from '$RG'; const p = new Set(describeSettings().map(r => r.path)); const want = [...Object.keys(DEFAULTS.rules).map(k => 'rulesGuard.rules.' + k), ...Object.keys(DEFAULTS).filter(k => k !== 'rules' && k !== 'keywords').map(k => 'rulesGuard.' + k), 'rulesGuard.keywords.debug', 'rulesGuard.keywords.review']; process.stdout.write(String(want.every(w => p.has(w))))")" true
+
 summary hooks
