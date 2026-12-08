@@ -1190,20 +1190,38 @@ When the last thread held, the tamer walked through the shop one more time. Ther
 
 Rumours already ride ahead of the next one: a room for settings, and a tab that counts what each session spends.
 
-#### v1.11, The Measure of the Beast *(coming soon, title not final)*
+#### v1.11, The Measure of the Beast
 
-This chapter is not yet written. Only rumours drift back from the fog, and some of these tracks may lead nowhere.
+The tamer had ridden a whole season without knowing what it cost. So the first request of the new season was plain.
 
-Word is that margin may open a tab for counting. What a session spends in coin, tokens and time, and how much is left in the 5-hour and weekly wells, might sit there side by side.
+"Show me what I spend," the tamer said. "And show me what is left."
 
-Claude itself may learn to feel the weight. Each prompt could carry one short line about its context and both wells, so the cost gate speaks up before a run that will not fit.
+margin opened a fifth door in its rail and called it Usage. Behind it sat a grid of what fills the context, a list of where the coin went, and menus that open when the pointer rests on them. It sorts every reply by its cause: agents, chat, cache re-reads and compaction.
 
-A court officer, perhaps called chamberlain, has been seen with a ring of keys. Some say it will keep a room where every claudzilla setting can be turned, each one marked with the file it came from.
+Seeing the bill was not enough. Claude had to feel it too. Each prompt now carries one short Usage line with the dollars that buy one percent of the 5-hour and weekly wells. A job that cannot fit in what remains must ask first, even a small one. Four direct Opus calls asked at 95% of the 5-hour well and went on at 30%.
 
-folio's thread may grow longer and run beside Claude's whole reply, so a turn reads as one line from the question to the last tool row. Long prompts, such as a handoff note, might fold away until pressed.
+The cost rule then got a house of its own. Subagents never read the main chat's rules, so a spawned job could spend freely and say nothing. The tamer moved the rule into an experiment called bursar, which also speaks to every subagent as it wakes.
 
-A newcomer's first night may get a lantern: one toast in the first session, pointing at the guide and at a tour.
+bursar learned to guess, and then to be checked. Claude states an estimate before a long job, and margin draws a cost meter and a time meter beside it. The guesses were too short. Halving Claude's own time guess still left long jobs under the 10 minute ask level. In a replay of 40 past turns, anchoring on the job type caught 5 more of 20 long jobs than halving did, and lost none. The tamer took the job types. A guess within 10% under a level now counts as over it, so nobody lands just beneath the line.
 
-Out on the road, one new scout is rumoured, one to write plans, and taster has arrived to check changes live. The beast's own colours may take its name.
+"Where do I turn all this on?" the tamer asked next.
 
-And chancery, asleep since v1.10, may wake for good, if its trials show it designs as well as the old way.
+The court sent its officer at last. chamberlain keeps a pane opened by `/claudzilla-settings`, with a button on the rail and a key on alt+s. It lists every setting with its choices, and it saves one key per edit, never to a file your project commits. Each experiment shows its default and a stage word, new, trial or proven, so a tamer sees how well tested a thing is before trusting it.
+
+Until then, a setting meant editing JSON by hand, with the key, the file and the choices to remember. That was the trouble the pane was built to end.
+
+herald found a better name for sessions. The old nickname told nothing, so sessions now get a task title such as `claudzilla-debug-flaky-test`. The nickname stays one setting away, and `off` stops the naming. herald waits until a session's background agents finish, and names it again after `/clear` or a handoff.
+
+folio's thread grew, as the rumours said. The rail now runs beside the whole reply, so a turn reads as one line from the question to the last row. Long prompt cards, such as a handoff note, fold away in fullscreen, and the text sent to the model stays the same. Agent rows open the agent's own view.
+
+Out on the road, two new habits grew in the guard. In zsh, an unquoted glob in `grep --include=*.ts` stops with "no matches found" before grep runs. At least 40 searches hit it in 19 days, so the quoteGlob rule now refuses it and shows the quoted flag. And a new scout, taster, joined atlas. It checks live changes in its own tmux server. In a replay of 4 past checks it matched the old results 6 times in 6, for about $0.02 a check against $0.16.
+
+Subagents had been quietly breaking the guard. Their tool calls reached it under the main chat's session id, and could erase a skill the chat had just recorded, so a verified push was denied. Now each subagent keeps its own record, so its own checks clear its own push.
+
+Two old names changed as well. The pane called Guide became Primer, because it was the only pane not named after its plugin. The beast's colours took their own name, so the theme is now `custom:claudzilla`.
+
+Last came chancery, asleep since v1.10. A trace of 22 blueprint sessions and 48 brainstorming sessions settled it. blueprint reached a plan in 3 turns against 7, with fewer questions. The tamer woke chancery for everyone. `/claudzilla experimental chancery off` puts it back to sleep.
+
+Then the gate came, as it always does. Small fixes filled the last days: the status line learned to draw without `Digest::SHA`, and chamberlain learned to keep `allowMain` in the one repo it was meant for.
+
+Rumours already ride ahead of the next chapters: a notebook that holds the tamer's notes between sessions, replies so long they need a map, and a ride where one session speaks to another on a different machine. Some of these tracks may lead nowhere.
