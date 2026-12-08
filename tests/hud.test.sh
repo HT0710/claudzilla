@@ -739,6 +739,11 @@ AH=$(perl -MDigest::SHA=sha256_hex -e 'print substr(sha256_hex($ARGV[0]),0,8)' "
 adump=$(CLAUDE_CONFIG_DIR="$AUD" TMPDIR="$AUT" HUD_DUMP=1 perl "$HUD/hud.pl" <<<"$full")
 check_eq "acct: id is the 8-hex hash of the accountUuid" "$AH" "$(key acct "$adump")"
 check_eq "acct: tier read from oauthAccount" default_claude_max_5x "$(key tier "$adump")"
+# Split-Perl distros can lack Digest::SHA: the status line still draws, with no account id.
+NOSHA="$TMP/nosha"; mkdir -p "$NOSHA/Digest" "$TMP/noshatmp"; echo 'die "no Digest::SHA\n";' > "$NOSHA/Digest/SHA.pm"
+nodump=$(PERL5LIB="$NOSHA" CLAUDE_CONFIG_DIR="$AUD" TMPDIR="$TMP/noshatmp" HUD_DUMP=1 perl "$HUD/hud.pl" <<<"$full" 2>/dev/null)
+check_eq "acct: no Digest::SHA still draws the status line" default_claude_max_5x "$(key tier "$nodump")"
+check_eq "acct: no Digest::SHA leaves no account id" "" "$(key acct "$nodump")"
 AND="$TMP/accfg-nest"; mkdir -p "$AND"
 printf '{"oauthAccount":{"ccOnboardingFlags":{"a":true},"accountUuid":"%s","emailAddress":"a@b.test","ccOnboardingFlags2":{"b":"}"},"organizationRateLimitTier":"default_claude_max_5x"}}' "$UU" > "$AND/.claude.json"
 ndump=$(CLAUDE_CONFIG_DIR="$AND" TMPDIR="$AUT" HUD_DUMP=1 perl "$HUD/hud.pl" <<<"$full")

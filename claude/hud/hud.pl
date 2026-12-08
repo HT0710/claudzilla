@@ -4,7 +4,6 @@
 # "minimal" draws one row: place and model left, meters right.
 use strict; use warnings;
 use Fcntl qw(:flock O_RDWR O_WRONLY O_CREAT O_TRUNC);
-use Digest::SHA ();
 # stdin, files and `git` output are UTF-8 bytes: dec() decodes them, so non-ASCII paths aren't encoded twice.
 # Invalid bytes (a branch name git allows) become U+FFFD, quietly: a statusline has no stderr reader.
 binmode STDOUT, ':utf8';
@@ -366,7 +365,8 @@ sub gather {
         my $parsed = defined $acct && $acct !~ /"oauthAccount"\s*:/ ? json_parse($acct) : undef;
         my $oa = defined $acct && $acct =~ /"oauthAccount"\s*:\s*(\{(?:[^{}"]++|"(?:[^"\\]|\\.)*"|(?1))*\})/s ? json_parse($1) : undef;
         my $uuid = str(dig($oa, 'accountUuid'));
-        if (length($uuid // '')) { utf8::encode($uuid); $out{acct} = substr(Digest::SHA::sha256_hex($uuid), 0, 8) }
+        # split-Perl distros may lack Digest::SHA: no account id then, but the line still draws
+        if (length($uuid // '') && eval { require Digest::SHA; 1 }) { utf8::encode($uuid); $out{acct} = substr(Digest::SHA::sha256_hex($uuid), 0, 8) }
         my $tier = str(dig($oa, 'organizationRateLimitTier'));
         $out{tier} = $tier if length($tier // '');
         $acct_api = ref $parsed eq 'HASH' && !exists $parsed->{oauthAccount} ? 1 : 0;
