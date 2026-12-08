@@ -69,7 +69,10 @@ fresh; conf '{"experimental":{"alpha":true}}'; mkdir -p "$TMP/cfg/hooks"; ln -s 
 check "hook: runs through a symlink" [ "$(node "$TMP/cfg/hooks/experimental.mjs")" = "$(node "$SCRIPT")" -a -n "$(node "$SCRIPT")" ]
 
 fresh; conf '{"experimental":{"alpha":true}}'
-check_eq "list: ids, descriptions, state" '[{"id":"alpha","description":"First feature.","on":true},{"id":"beta","description":"Second feature.","on":false},{"id":"empty","description":"","on":false}]' "$(node "$SCRIPT" --list)"
+check_eq "list: ids, descriptions, state" '[{"id":"alpha","description":"First feature.","on":true,"default":false},{"id":"beta","description":"Second feature.","on":false,"default":false},{"id":"empty","description":"","on":false,"default":false}]' "$(node "$SCRIPT" --list)"
+
+fresh; cp "$REPO/claude/experimental/steward.md" "$REPO/claude/experimental/chancery.md" "$FEAT/"
+check_eq "list: default marks steward and chancery only" 'alpha:false steward:true chancery:true' "$(node "$SCRIPT" --list | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));const d=Object.fromEntries(l.map(f=>[f.id,f.default]));process.stdout.write(["alpha","steward","chancery"].map(i=>i+":"+d[i]).join(" "))')"
 
 fresh; rm -rf "$FEAT"
 out=$(node "$SCRIPT" --list); rc=$?
@@ -179,8 +182,8 @@ check "session: bursar off prints no bursar text" not has "$(node "$SCRIPT")" 'B
 LIMIT=10000
 RF="$REPO/claude/experimental"
 fresh; rm -rf "$TMP/rcfg"; mkdir -p "$TMP/rcfg"
-check_eq "repo: steward listed and on by default" y "$(has "$(CLAUDE_CONFIG_DIR="$TMP/rcfg" node "$REPO/claude/hooks/experimental.mjs" --list)" '{"id":"steward","description":"Picks, per task, whether to delegate to a subagent and at which model and effort.","on":true}')"
-check_eq "repo: baton listed and off by default" y "$(has "$(CLAUDE_CONFIG_DIR="$TMP/rcfg" node "$REPO/claude/hooks/experimental.mjs" --list)" '{"id":"baton","description":"Offers a fresh session with a handoff note at a finished step once context passes compactNudge.","on":false}')"
+check_eq "repo: steward listed and on by default" y "$(has "$(CLAUDE_CONFIG_DIR="$TMP/rcfg" node "$REPO/claude/hooks/experimental.mjs" --list)" '{"id":"steward","description":"Picks, per task, whether to delegate to a subagent and at which model and effort.","on":true,"default":true}')"
+check_eq "repo: baton listed and off by default" y "$(has "$(CLAUDE_CONFIG_DIR="$TMP/rcfg" node "$REPO/claude/hooks/experimental.mjs" --list)" '{"id":"baton","description":"Offers a fresh session with a handoff note at a finished step once context passes compactNudge.","on":false,"default":false}')"
 each_under_limit() {
   local d="$TMP/allcfg" ids main sub
   rm -rf "$d"; mkdir -p "$d"
