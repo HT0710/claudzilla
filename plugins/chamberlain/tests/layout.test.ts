@@ -181,3 +181,31 @@ test('a number keeps its range in place when selected', () => {
   const picked = rowLayout(row('rulesGuard.subjectMax'), st(50, { selected: true }), 65)
   expect(plain.text.indexOf('1 to 200')).toBe(picked.text.indexOf('1 to 200'))
 })
+
+const staged = rowsFrom(DESCRIBE, EXPERIMENTAL, 'v1.11.0')
+const srow = (id: string) => staged.find(r => r.path === `experimental.${id}`) as Row
+test('experiment row: stage word between the name and the choices, in its role colour', () => {
+  const l = rowLayout(srow('baton'), st(true), 65)
+  expect(l.text.startsWith('  baton      trial')).toBe(true)
+  expect(style(l, 'trial')).toBe('warning')
+  expect(style(rowLayout(srow('bursar'), st(true), 65), 'new')).toBe('fix')
+  expect(style(rowLayout(srow('steward'), st(true), 65), 'proven')).toBe('success')
+  expect(rowLayout(srow('chancery'), st(true), 65).text.startsWith('  chancery   trial')).toBe(true)
+})
+test('experiment row width does not change on select, and a narrow row drops the stage', () => {
+  for (const id of ['baton', 'bursar', 'steward']) {
+    const a = rowLayout(srow(id), st(true), 65)
+    const b = rowLayout(srow(id), st(true, { selected: true, start: false }), 65)
+    expect(a.text.length).toBe(b.text.length)
+    expect(a.spans.find(s => s.choice === 0)?.col).toBe(b.spans.find(s => s.choice === 0)?.col)
+  }
+  expect(rowLayout(srow('baton'), st(true), 22).text).not.toContain('trial')
+})
+test('detail: stage line for an experiment', () => {
+  const text = (id: string) => detailRows(srow(id), view({ value: true }), 65).find(d => d.label === 'stage')?.text
+  expect(text('steward')).toBe('proven: since v1.8, on by default since v1.9')
+  expect(text('baton')).toBe('trial: since v1.10, off by default')
+  expect(text('bursar')).toBe('new: since v1.11, off by default')
+  expect(text('chancery')).toBe('trial: since v1.10, on by default since v1.11')
+  expect(detailRows(row('herald.names'), view({ value: 'task' }), 65).some(d => d.label === 'stage')).toBe(false)
+})

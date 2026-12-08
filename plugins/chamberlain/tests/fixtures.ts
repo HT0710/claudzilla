@@ -438,24 +438,32 @@ export const EXPERIMENTAL = [
   "id": "baton",
   "description": "Offers a fresh session with a handoff note at a finished step once context passes compactNudge.",
   "on": true,
-  "default": false
+  "default": false,
+  "since": "1.10",
+  "defaultSince": null
  },
  {
   "id": "bursar",
   "description": "Estimates a job's cost before it starts, and asks first when the job is costly.",
   "on": true,
-  "default": false
+  "default": false,
+  "since": "1.11",
+  "defaultSince": null
  },
  {
   "id": "chancery",
   "description": "Designs a feature with the `blueprint` skill instead of `superpowers:brainstorming`, and keeps each job's papers in `docs/chancery/`.",
   "on": true,
-  "default": true
+  "default": true,
+  "since": "1.10",
+  "defaultSince": "1.11"
  },
  {
   "id": "steward",
   "description": "Picks, per task, whether to delegate to a subagent and at which model and effort.",
   "on": true,
-  "default": true
+  "default": true,
+  "since": "1.8",
+  "defaultSince": "1.9"
  }
 ]

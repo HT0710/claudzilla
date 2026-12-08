@@ -11,7 +11,7 @@ import type { Row, Section } from './model'
 // `wheelSeq`: the last props.wheel the window took.
 export type S = State & { hover?: { row: string; choice?: number }; card?: string; wheelSeq?: number }
 
-const OWN = { claude: 'claude', text: 'text', plain: undefined, warning: 'warning' } as const
+const OWN = { claude: 'claude', text: 'text', plain: undefined, warning: 'warning', success: 'success' } as const
 
 const viewOf = (row: Row, views: Record<string, View>): View => views[row.path] ?? { value: row.default, from: 'default', start: row.default, writes: '', link: '' }
 const valueText = (v: unknown) => (v === true ? 'on' : v === false ? 'off' : String(v))
@@ -53,7 +53,7 @@ const Body = (props: BodyProps, surface: ClientSurface<S>) => {
   const [above, below] = [rowsIn(all.slice(0, off)), rowsIn(all.slice(off + height))]
   // The lit row: the pointer's after a hover, else the selected one.
   const sel = props.rows.find(r => r.path === (state.hover?.row ?? state.sel))
-  const colour = (s: Span['style']) => (s === 'label' ? palette.label : s === 'faint' ? palette.faint : s === 'muted' ? palette.muted : OWN[s])
+  const colour = (s: Span['style']) => (s === 'label' ? palette.label : s === 'faint' ? palette.faint : s === 'muted' ? palette.muted : s === 'fix' ? palette.fix : OWN[s])
   // The selected look: the key row, or after a hover only a number whose value is under the pointer.
   const looksSelected = (row: Row, st: S) =>
     st.hover ? st.hover.row === row.path && st.hover.choice !== undefined && row.kind === 'number' : row.path === st.sel

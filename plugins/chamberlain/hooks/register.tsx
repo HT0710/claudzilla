@@ -83,8 +83,8 @@ function load($: EngineInterface): Promise<void> {
       const out = await $.process.run(['node', `${dir}/hooks/${name}`, flag]).catch(() => undefined)
       try { return out?.exitCode === 0 ? JSON.parse(out.stdout) : [] } catch { return [] }
     }
-    rows = rowsFrom((await script('rules-guard.mjs', '--describe')) as Omit<Row, 'section'>[], (await script('experimental.mjs', '--list')) as Experimental[])
     version = await readVersion($, dir)
+    rows = rowsFrom((await script('rules-guard.mjs', '--describe')) as Omit<Row, 'section'>[], (await script('experimental.mjs', '--list')) as Experimental[], version)
     files = await readFiles($)
     start = Object.fromEntries(rows.map(r => [r.path, resolve(r, (files as Files).layers).value]))
     await refresh($)
@@ -99,7 +99,7 @@ async function bodyProps($: EngineInterface): Promise<BodyProps> {
   return {
     rows,
     views,
-    palette: { label: palette.shared.label, faint: palette.shared.faint, muted: palette.shared.muted, lit: palette.shared.lit, card: palette.margin.card },
+    palette: { label: palette.shared.label, faint: palette.shared.faint, muted: palette.shared.muted, lit: palette.shared.lit, card: palette.margin.card, fix: palette.margin.types.fix },
     version,
     split: clampSplit(list, max),
     saved,

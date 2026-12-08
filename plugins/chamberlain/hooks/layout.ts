@@ -5,7 +5,7 @@ export type View = { value: unknown; from: Layer | 'default'; start: unknown; wr
 export type BodyProps = {
   rows: Row[]
   views: Record<string, View>
-  palette: { label: string; faint: string; muted: string; lit: string; card: string }
+  palette: { label: string; faint: string; muted: string; lit: string; card: string; fix: string }
   version: string
   split: number
   saved: string | null
@@ -16,13 +16,16 @@ export type BodyProps = {
 }
 export type Entry = { kind: 'title'; section: string } | { kind: 'gap' } | { kind: 'rule' } | { kind: 'row'; row: Row }
 // `plain`: the terminal's own colour, as margin draws its list text.
-export type Style = 'label' | 'claude' | 'text' | 'plain' | 'faint' | 'muted' | 'warning'
+export type Style = 'label' | 'claude' | 'text' | 'plain' | 'faint' | 'muted' | 'warning' | 'success' | 'fix'
 export type Span = { text: string; col: number; style: Style; bold?: boolean; choice?: number }
 export type RowLayout = { text: string; spans: Span[] }
 
 export const NARROW = 55
 export const NAME_COL = 2
 export const VALUE_COL = 26
+export const STAGE_COL = 13
+const STAGE_W = 6
+const STAGE_STYLE = { new: 'fix', trial: 'warning', proven: 'success' } as const
 // The widest value cell, `‹ 1000000 ›`: a narrow row moves its values left to keep it.
 const VALUE_W = 11
 export const HINTS = ['↑↓ move', '←→ change', '⏎ toggle', 'esc close']
@@ -75,7 +78,9 @@ export function rowLayout(row: Row, state: { value: unknown; start: unknown; sel
   const { value, start, selected, pending } = state
   const changed = !same(value, start)
   const valueCol = Math.min(VALUE_COL, Math.max(NAME_COL + 2, width - 2 - VALUE_W))
-  const fits = valueCol - NAME_COL - 1
+  // The stage word sits between the name and the choices when both fit; a row without it keeps the full name room.
+  const staged = row.stage && STAGE_COL + STAGE_W < valueCol ? row.stage : undefined
+  const fits = (staged ? STAGE_COL : valueCol) - NAME_COL - 1
   const full = nameOf(row)
   const name: Span = { text: full.length <= fits ? full : `${full.slice(0, fits - 1)}…`, col: NAME_COL, style: 'plain' }
   const room = width - 3 - valueCol + 1
@@ -114,7 +119,8 @@ export function rowLayout(row: Row, state: { value: unknown; start: unknown; sel
     if (roomy && total <= room) spans = centred(all, all.map(() => 5))
     else spans = centred([at >= 0 ? (all[at] as Omit<Span, 'col'>) : { text: label(value), style: now, bold: true }], [])
   }
-  return compose([name, ...spans], width)
+  const stage: Span[] = staged ? [{ text: staged.word, col: STAGE_COL, style: STAGE_STYLE[staged.word] }] : []
+  return compose([name, ...stage, ...spans], width)
 }
 
 export const choiceAt = (layout: RowLayout, x: number): number | undefined =>
@@ -147,6 +153,10 @@ export function detailRows(row: Row, view: View, width: number): Array<{ label: 
   }
   out.push({ label: list ? 'edit in' : 'writes', text: view.writes, ...(view.link && { link: view.link }) })
   out.push({ label: 'applies', text: row.applies })
+  if (row.stage) {
+    const { word, since, defaultSince } = row.stage
+    out.push({ label: 'stage', text: `${word}: since v${since}, ${defaultSince ? `on by default since v${defaultSince}` : 'off by default'}` })
+  }
   if (row.machineOnly) out.push({ label: '', text: 'Read only from ~/.claude/claudzilla.json.' })
   if (view.from === 'shared') out.push({ label: '', text: 'Set in the shared file. An edit goes to the local file.' })
   if (list) out.push({ label: '', text: row.noun === 'phrase' ? NOTE_LIST.replace('word', 'phrase') : NOTE_LIST })
