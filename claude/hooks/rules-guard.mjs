@@ -97,7 +97,7 @@ function applyLayer(cfg, rg, file, warnings) {
 function loadConfig(dir) {
   const cfg = structuredClone(DEFAULTS), warnings = [];
   const files = [join(CONFIG_DIR, "claudzilla.json")];
-  const top = dir ? git(dir, "rev-parse", "--show-toplevel") : "";
+  const top = dir ? repoOf(dir).top : "";
   if (top) files.push(join(top, ".claude", "claudzilla.json"), join(top, ".claude", "claudzilla.local.json"));
   for (const f of files) {
     let text;
@@ -199,6 +199,20 @@ function gitOut(cwd, ...args) {
   } catch (e) { gitTimedOut = !!e.signal; return null; }
 }
 const git = (cwd, ...args) => gitOut(cwd, ...args)?.trim() ?? "";
+// One git run per folder per hook process (a run costs 25-110 ms on WSL /mnt/c); the branch is read from HEAD, so an unborn branch still has a top.
+const repos = new Map();
+function repoOf(dir) {
+  if (!repos.has(dir)) {
+    const [top = "", gd = ""] = (gitOut(dir, "rev-parse", "--show-toplevel", "--absolute-git-dir") ?? "").split("\n");
+    let branch = "";
+    // No git dir: a relative HEAD would read the hook's own folder. shortcut: a rev-parse timeout leaves no branch, so mainCommit stays quiet; hold it as envStaged does if that bites.
+    if (gd) try { branch = readFileSync(join(gd, "HEAD"), "utf8").match(/^ref: refs\/heads\/(.+)/)?.[1].trim() ?? ""; } catch {}
+    // A reftable repo's HEAD file is a stub naming `.invalid`; only git knows the branch there.
+    if (branch === ".invalid") branch = git(dir, "symbolic-ref", "--short", "HEAD");
+    repos.set(dir, { top: top.trim(), branch });
+  }
+  return repos.get(dir);
+}
 function gitOk(cwd, ...args) {
   try { execFileSync("git", ["-C", cwd, ...args], { timeout: 2000, stdio: "ignore" }); return true; } catch { return false; }
 }
@@ -489,7 +503,7 @@ const stagedEnv = (staged) => staged.map((f) => f.split("/").pop())
 
 function checkCommit(dir, cmd, hit, cfg, branch) {
   hit("sessionLink", SESSION_RE.test(cmd) && WHY.sessionLink);
-  hit("mainCommit", !cfg.allowMain && ["main", "master"].includes(branch ?? git(dir, "symbolic-ref", "--short", "HEAD")) && WHY.mainCommit);
+  hit("mainCommit", !cfg.allowMain && ["main", "master"].includes(branch ?? repoOf(dir).branch) && WHY.mainCommit);
   const list = gitOut(dir, "--no-optional-locks", "diff", "--cached", "--name-only");
   // Timed out, not "not a repo" (that fails at once): the top-level run may have timed out too on a slow drive.
   const unknown = list === null && gitTimedOut;
@@ -625,10 +639,10 @@ function checkGit(t, cwd, cmd, s, hits, branches, stale) {
     if (lost !== null) hit("discard", cond && held("discard", () => lost === false ? lostWork(dir, sub, a) ?? (OVERWRITES.includes(sub) ? "\n  not listed: it may overwrite untracked files" : "") : lost));
   };
   const isBranch = (x) => gitOk(dir, "rev-parse", "--verify", "-q", `refs/heads/${x}`);
-  const root = () => git(dir, "rev-parse", "--show-toplevel") || dir;
+  const root = () => repoOf(dir).top || dir;
   const moveTo = (b) => {
     const r = root();
-    branches.set(r, { cur: b, prev: branches.get(r)?.cur ?? git(dir, "symbolic-ref", "--short", "HEAD") });
+    branches.set(r, { cur: b, prev: branches.get(r)?.cur ?? repoOf(dir).branch });
   };
   // `-` = the branch checked out before this one.
   const prev = () => a.includes("-") && (branches.get(root())?.prev ?? git(dir, "rev-parse", "--abbrev-ref", "@{-1}"));
