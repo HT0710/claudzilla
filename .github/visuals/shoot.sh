@@ -9,7 +9,7 @@ SPEEDS="$REPO/.github/visuals/speeds.txt"
 # shellcheck source=lib.sh
 . "$REPO/.github/visuals/lib.sh"
 DEMO="$HOME/acme-api"
-SHOTS="statusline statusline-compact statusline-minimal ballot margin edits primer run fix guard verify"
+SHOTS="statusline statusline-compact statusline-minimal ballot margin edits primer chamberlain run fix guard verify"
 
 # ask PROMPT SECS: send PROMPT, wait until its turn ends: a "✻ Sautéed for 21s · done 5:03 am" line
 # not on screen before (a long reply scrolls the prompt itself away).
@@ -129,7 +129,8 @@ shot_ballot() {
 shot_margin() {
   local d="$WORK/overview" l="$WORK/filelink" f ok at
   rm -rf "$d" "$l"
-  start "$DEMO" 130 42 && margin_want on || return 1
+  # 50 rows: at 42 the prompt row scrolls off before the subagent row reads done, so no frame holds both.
+  start "$DEMO" 130 50 && margin_want on || return 1
   frames "$d" 300 & f=$!
   sleep 1
   # A subagent in the turn: its row shows on the Overview and in folio's fold.
@@ -176,7 +177,10 @@ shot_margin() {
   click $(locate $'\ue702') && wait_for 'COMMITS' 8 && sleep 1 && grab "$WORK/git.ansi" 0 "$end" &&
     cols "$WORK/git.ansi" $((c + 1)) && still "$WORK/git.ansi" "$A/git.png" || return 1
   click $(locate $'\uea82') && sleep 2 && grab "$WORK/history.ansi" 0 "$end" &&
-    cols "$WORK/history.ansi" $((c + 1)) && still "$WORK/history.ansi" "$A/history.png"
+    cols "$WORK/history.ansi" $((c + 1)) && still "$WORK/history.ansi" "$A/history.png" || return 1
+  # alt+u: the Usage tab once its read lands; while loading the window size shows as ░░.
+  tm send-keys -t "$SHOT" M-u && wait_for 'used of [^░ ]' 20 && wait_for 'Breakdown' 20 && sleep 2 &&
+    grab "$WORK/usage.ansi" 0 "$end" && cols "$WORK/usage.ansi" $((c + 1)) && still "$WORK/usage.ansi" "$A/usage.png"
 }
 
 # folio's edit rows: two edits fold into one row; a click opens its tree of files.
@@ -242,6 +246,19 @@ shot_primer() {
   sleep 1
   [ "$ok" = 0 ] && cols "$WORK/primer.ansi" $((at + 1)) && cols "$WORK/worlds.ansi" $((at + 1)) &&
     still "$WORK/primer.ansi" "$A/primer.png" && still "$WORK/worlds.ansi" "$A/worlds.png"
+}
+
+# chamberlain's settings pane alone, as alt+s opens it; no turn.
+shot_chamberlain() {
+  local at end ok
+  start "$DEMO" 130 42 && margin_want off || return 1
+  tm send-keys -t "$SHOT" M-s
+  wait_for 'STATUS LINE' 15 && sleep 1.5; ok=$?
+  at=$(dock_col); end=$(($(tm capture-pane -t "$SHOT" -p | grep -n '^─\{20,\}' | head -1 | cut -d: -f1) - 2))
+  [ "$ok" = 0 ] && [ -n "$at" ] && [ "$end" -gt 0 ] && grab "$WORK/chamberlain.ansi" 0 "$end"; ok=$?
+  # Close it: the dock must be free for finish to bring the panel back.
+  tm send-keys -t "$SHOT" Escape; sleep 1
+  [ "$ok" = 0 ] && cols "$WORK/chamberlain.ansi" $((at + 1)) && still "$WORK/chamberlain.ansi" "$A/chamberlain.png"
 }
 
 # folio's code cards: Run on the shell block (arm, run, output streams in), then Copy on the json block.

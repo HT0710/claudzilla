@@ -17,5 +17,7 @@ overview.gif: plugins/margin/hooks/register.tsx plugins/margin/hooks/footer.tsx 
 git.png: plugins/margin/hooks/register.tsx plugins/margin/hooks/footer.tsx plugins/margin/hooks/kit.tsx plugins/margin/hooks/palette.ts plugins/margin/hooks/tab-git.tsx plugins/margin/hooks/git-data.ts
 history.png: plugins/margin/hooks/register.tsx plugins/margin/hooks/footer.tsx plugins/margin/hooks/kit.tsx plugins/margin/hooks/palette.ts plugins/margin/hooks/tab-history.tsx
 explorer.png: plugins/margin/hooks/register.tsx plugins/margin/hooks/footer.tsx plugins/margin/hooks/kit.tsx plugins/margin/hooks/palette.ts plugins/margin/hooks/tab-file.tsx plugins/margin/hooks/explorer-*
+usage.png: plugins/margin/hooks/register.tsx plugins/margin/hooks/footer.tsx plugins/margin/hooks/kit.tsx plugins/margin/hooks/palette.ts plugins/margin/hooks/tab-usage.tsx plugins/margin/hooks/usage-math.ts plugins/margin/hooks/meters.ts
+chamberlain.png: plugins/chamberlain/hooks claude/hooks/experimental.mjs
 primer.png: plugins/primer/hooks GUIDE.md
 worlds.png: plugins/primer/hooks GUIDE.md
