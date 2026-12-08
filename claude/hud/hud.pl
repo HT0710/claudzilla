@@ -310,9 +310,11 @@ sub or_spend {
             if (is_num($us) && is_num($mo) && $us >= 0 && $mo >= 0) {
                 @$n{qw(at usage monthly)} = ($T, sprintf('%.6f', $us), sprintf('%.6f', $mo));
                 # usage_daily runs on the UTC day, so the local day counts from the first all-time usage read after local midnight; kid tells keys apart without storing one
-                require Digest::SHA;
-                my ($day, $kid) = (spend_date($T) =~ tr/-//dr, unpack('N', Digest::SHA::sha256($key)));
-                @$n{qw(base bday kid)} = ($n->{usage}, $day, $kid) if ($n->{bday} // 0) != $day || ($n->{kid} // -1) != $kid || $n->{usage} < ($n->{base} // 0);
+                # without Digest::SHA only the day's base is skipped: the fetch still saves, so the 60 s back-off holds
+                if (eval { require Digest::SHA; 1 }) {
+                    my ($day, $kid) = (spend_date($T) =~ tr/-//dr, unpack('N', Digest::SHA::sha256($key)));
+                    @$n{qw(base bday kid)} = ($n->{usage}, $day, $kid) if ($n->{bday} // 0) != $day || ($n->{kid} // -1) != $kid || $n->{usage} < ($n->{base} // 0);
+                }
             }
             or_save($file, $n);
             POSIX::_exit(0);

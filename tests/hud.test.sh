@@ -297,6 +297,10 @@ check_eq "or: refetched monthly" 77.100000 "$(key monthly "$(cat "$d/claudzilla-
 check "or: key never in curl argv" bash -c "! grep -q sk-or-test '$FC/argv'"
 check "or: key sent on stdin" grep -q 'Authorization: Bearer sk-or-test' "$FC/stdin"
 check_eq "or: cache is private" 600 "$(perl -e 'printf "%o", (stat shift)[2] & 0777' "$d/claudzilla-or-key.tsv")"
+# Without Digest::SHA the fetch still saves, so the 60 s back-off holds; only the day's base is skipped.
+ORNOSHA="$TMP/ornosha"; mkdir -p "$ORNOSHA/Digest"; echo 'die "no Digest::SHA\n";' > "$ORNOSHA/Digest/SHA.pm"
+d=$(seedS); PL="$PL:$ORNOSHA" or_kv "$d" >/dev/null
+check "or: no Digest::SHA still saves the fetch" or_wait "$d" "$(printf 'at\t%s' $T0)"
 d=$(seedS); FAKE_USAGE=0.00005 or_kv "$d" >/dev/null; or_wait "$d" "$(printf 'at\t%s' $T0)"
 check_eq "or: tiny usage keeps the billed month" 77.10 "$(usd spend_month "$(AT=$((T0+1)) or_kv "$d")")"
 
