@@ -6,7 +6,7 @@ import { href } from './href'
 import { resolve, rowsFrom, valid } from './model'
 import type { Experimental, Layer, Row } from './model'
 import { readPalette } from './palette'
-import { FILE, lineOf, save, targetFor } from './write'
+import { configDir, display, lineOf, save, targetFor } from './write'
 
 const PANE = 'chamberlain'
 // The list takes what the rest leaves: header 2, rule 1, footer 1, and the detail at most 11
@@ -37,9 +37,6 @@ let queue: Promise<unknown> = Promise.resolve()
 let wheel: BodyProps['wheel'] = { seq: 0, by: 0 }
 let wheelSent = 0
 
-const configDir = async ($: EngineInterface) =>
-  (await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)) || `${(await $.env.get('HOME').catch(() => undefined)) ?? ''}/.claude`
-
 async function readFiles($: EngineInterface): Promise<Files> {
   const cwd = await $.session.cwd().catch(() => '')
   const top = cwd ? await $.process.run(['git', '-C', cwd, 'rev-parse', '--show-toplevel']).catch(() => undefined) : undefined
@@ -60,7 +57,7 @@ async function refresh($: EngineInterface) {
   for (const row of rows) {
     const { value, from } = resolve(row, files.layers)
     const target = targetFor(row, from)
-    views[row.path] = { value, from, start: start[row.path] ?? value, writes: FILE[target], link: files.paths[target] ? href(files.paths[target], lineOf(files.texts[target], row.path)) : '' }
+    views[row.path] = { value, from, start: start[row.path] ?? value, writes: await display($, target), link: files.paths[target] ? href(files.paths[target], lineOf(files.texts[target], row.path)) : '' }
   }
 }
 
