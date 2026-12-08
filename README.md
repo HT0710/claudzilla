@@ -70,7 +70,7 @@ Answer first, evidence cited, one fix proposed, nothing edited until you say go,
 ### Answers you can scan
 - **Terse replies:** TL;DR first, tables over prose, every claim backed by a `file:line` or a command, or marked unverified.
 
-  <img src=".github/assets/answer.png" alt="Claude Code with claudzilla answering why a test fails: TL;DR first, then a cause table citing file:line and the real test output" width="720">
+  <img src=".github/assets/answer.png" alt="Claude Code with claudzilla answering why a test fails: TL;DR first, then cause bullets citing file:line and the real test output" width="720">
 
 - **Plain docs and commits:** docs, commits, PRs, issues and memory get full sentences, one idea per bullet; chat replies stay terse.
 
@@ -151,6 +151,14 @@ Margin History tab: this chat's prompts, newest first, with rewind and latest.
 Margin Explorer tab: a read-only file browser; folders expand in place.
 
 <img src=".github/assets/explorer.png" alt="The margin's Explorer tab: the acme-api folder page with auth expanded to token.js and token.test.js" width="523">
+
+Margin Usage tab: what fills the context window, and what the session cost at API list prices.
+
+<img src=".github/assets/usage.png" alt="The margin's Usage tab: a grid of 100 squares for the context window with its legend, then SPENT for the session and a Breakdown by model" width="523">
+
+Chamberlain pane: `/claudzilla-settings` or alt+s, every claudzilla setting with its choices on its row.
+
+<img src=".github/assets/chamberlain.png" alt="The chamberlain settings pane: rows grouped under STATUS LINE, EXPERIMENTAL and HERALD, each with its choices, and the picked row's description below" width="523">
 
 Primer pane: `/claudzilla` or alt+i, topics beside a section.
 
