@@ -1,7 +1,7 @@
 // Vigil: warns Claude when a fact in its context may be stale. Loaded by rules-guard only when experimental.vigil is on.
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 const HOUR_MS = 3600000;
 export const AGE_LIMIT_MS = HOUR_MS;
@@ -162,11 +162,121 @@ export function vigilPrompt(d, { reply, machine, dir }) {
     }
     return s.snap.engine?.v === ABSENT ? { ...s, snap: { ...s.snap, engine: { v: engine, seen: now } } } : s;
   });
+  if (Object.keys(read(dir, d.session_id).pending ?? {}).length) update(dir, d.session_id, (s) => {
+    if (s.snap) acceptPending(s, fingerprints(reposOf(d, s), { cfgDir, memDir: memoryDir(transcript), transcript }), now);
+    return s;
+  });
   // Esc skips the Stop hook, so the last reply's time counts too.
   const { stopMs } = read(dir, d.session_id), replyMs = Date.parse(reply?.timestamp);
   const last = Math.max(stopMs || 0, replyMs || 0), gap = Date.now() - last;
   return last && gap >= AGE_LIMIT_MS ? [`Gap: ${Math.floor(gap / HOUR_MS)}h since your last reply.`] : [];
 }
-export function vigilPreTool(d, dir) { return { notes: [] }; }
-export function vigilPostTool(d, dir) {}
-export function vigilStop(d, dir) { update(dir, d.session_id, (s) => ({ ...s, stopMs: Date.now() })); }
+const GIT_HEAD = new Set(["commit", "merge", "rebase", "reset", "cherry-pick", "revert", "am"]);
+const WRITE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+const SHELLS = new Set(["bash", "sh", "zsh"]);
+
+// The real path of a .md file directly in the memory folder, else null; the file itself may not exist yet.
+function memFile(memDir, p) {
+  try {
+    if (!p.endsWith(".md")) return null;
+    const dir = realpathSync(dirname(p));
+    return dir === realpathSync(memDir) ? join(dir, basename(p)) : null;
+  } catch { return null; }
+}
+
+const branchOf = (r) => /^ref:\s*refs\/heads\/(.+)$/m.exec(text(join(r.gitdir, "HEAD")) ?? "")?.[1].trim();
+
+function gitKeys(r, sub, a) {
+  const top = r.top, cur = branchOf(r), head = `head:${top}`, curRef = cur ? [`ref:${top}:${cur}`] : [];
+  const remotes = [`remote:${top}:*`, `fetch:${top}`];
+  const flagArg = (...fl) => { const i = a.findIndex((x) => fl.includes(x)); return i >= 0 && a[i + 1] ? [`ref:${top}:${a[i + 1]}`] : []; };
+  if (sub === "switch") return [head, ...flagArg("-c", "-C", "--create", "--force-create")];
+  if (sub === "checkout") return [head, ...flagArg("-b", "-B")];
+  if (sub === "worktree" && a[0] === "add") return [`worktrees:${top}`, head, ...flagArg("-b", "-B")];
+  if (GIT_HEAD.has(sub)) return [head, ...curRef, ...a.filter((x) => x.includes("/")).map((x) => `remote:${top}:${x}`)];
+  if (sub === "tag") return [head];
+  if (sub === "branch") {
+    const flag = a.find((x) => /^-[dDmM]$|^--(delete|move)$/.test(x));
+    if (flag) return [...a.filter((x) => !x.startsWith("-")).map((x) => `ref:${top}:${x}`), ...(/m|M|move/.test(flag) ? [head, ...curRef] : [])];
+    const made = a.find((x) => !x.startsWith("-"));
+    if (made && !a.some((x) => ["-l", "--list", "--show-current"].includes(x))) return [`ref:${top}:${made}`];
+    return a.includes("--show-current") ? [head, `ref:${top}:*`, `remote:${top}:*`, `worktrees:${top}`] : [];
+  }
+  if (sub === "pull") return [head, ...curRef, ...remotes];
+  if (sub === "fetch" || sub === "push") return remotes;
+  if (sub === "worktree") return a[0] === "list" ? [head, `ref:${top}:*`, `remote:${top}:*`, `worktrees:${top}`] : ["add", "remove", "prune"].includes(a[0]) ? [`worktrees:${top}`, head] : [];
+  if (["status", "log", "diff", "show", "rev-parse", "for-each-ref", "symbolic-ref"].includes(sub)) return [head, `ref:${top}:*`, `remote:${top}:*`, `worktrees:${top}`];
+  return [];
+}
+
+// Keys ending in * match by prefix. repo is null for keys not tied to one repo.
+export function refreshPlan(cmd, cwd, memDir) {
+  const plan = [], { expand, gitParse, home } = deps;
+  for (const t of expand(cmd)) {
+    if (t[0] === "cd" && t[1]) { cwd = resolve(cwd, home(t[1])); continue; }
+    if (memDir) plan.push({ repo: null, keys: t.map((w) => memFile(memDir, resolve(cwd, home(w)))).filter(Boolean).map((f) => `memory:${basename(f)}`) });
+    if (t[0] === "git") {
+      const { dir, sub, a } = gitParse(t, cwd), repo = repoOf(dir);
+      if (repo) plan.push({ repo, keys: gitKeys(repo, sub, a) });
+    } else if (/(^|\/)install\.sh$/.test(SHELLS.has(t[0]) ? t[1] ?? "" : t[0])) plan.push({ repo: null, keys: ["link:*", "config:*"] });
+  }
+  return plan;
+}
+
+const matches = (k, pat) => (pat.endsWith("*") ? k.startsWith(pat.slice(0, -1)) : k === pat);
+
+// A missing current key counts as absent.
+function refresh(s, fp, pats, now) {
+  const keys = new Set([...Object.keys(fp), ...Object.keys(s.snap)]);
+  for (const k of keys) {
+    if (!pats.some((p) => matches(k, p))) continue;
+    s.snap[k] = { v: fp[k] ?? ABSENT, seen: now };
+    if (s.noted) delete s.noted[k];
+  }
+}
+
+function acceptPending(s, fp, now) {
+  for (const p of Object.keys(s.pending ?? {})) {
+    const k = `memory:${p.slice(p.lastIndexOf("/") + 1)}`;
+    if ((fp[k] ?? ABSENT) === s.snap[k]?.v) continue;
+    refresh(s, fp, [k], now);
+    delete s.pending[p];
+  }
+}
+
+const ctxOf = (d) => ({ cfgDir: deps.CONFIG_DIR, memDir: memoryDir(d.transcript_path), transcript: d.transcript_path });
+
+export function vigilPreTool(d, dir) {
+  const memDir = memoryDir(d.transcript_path), p = d.tool_input?.file_path ?? d.tool_input?.notebook_path;
+  const f = WRITE_TOOLS.has(d.tool_name) && memDir && typeof p === "string" ? memFile(memDir, resolve(p)) : null;
+  if (f) update(dir, d.session_id, (s) => ({ ...s, pending: { ...s.pending, [f]: true } }));
+  return { notes: [] };
+}
+
+export function vigilPostTool(d, dir) {
+  // A failed call carries its error text as a string.
+  if (typeof d.tool_response === "string") return;
+  const ctx = ctxOf(d), now = Date.now(), cwd = d.cwd ?? process.cwd();
+  update(dir, d.session_id, (s) => {
+    if (!s.snap) return s;
+    const plan = d.tool_name === "Bash" ? refreshPlan(String(d.tool_input?.command ?? ""), cwd, ctx.memDir) : [];
+    const fp = fingerprints([...reposOf(d, s), ...plan.map((e) => e.repo)], ctx);
+    refresh(s, fp, plan.flatMap((e) => e.keys), now);
+    acceptPending(s, fp, now);
+    return s;
+  });
+}
+
+export function vigilStop(d, dir) {
+  const now = Date.now();
+  update(dir, d.session_id, (s) => {
+    s.stopMs = now;
+    if (!s.snap) return s;
+    const fp = fingerprints(reposOf(d, s), ctxOf(d));
+    acceptPending(s, fp, now);
+    // Changes made since the last tool call stay unaccepted.
+    for (const [k, v] of Object.entries(fp)) if (s.snap[k]?.v === v) s.snap[k].seen = now;
+    delete s.pending;
+    return s;
+  });
+}
