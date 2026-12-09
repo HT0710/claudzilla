@@ -1560,8 +1560,9 @@ vgit "$V2" switch -qc topic
 check_eq "own switch: head:R names the new branch" "topic|$V2new" "$(vs "x.snap['head:$V2'].v")"
 new_session; (cd "$V2" && hook UserPromptSubmit prompt=hi >/dev/null)
 vgit "$V2" branch other; vgit "$V2" commit -q --allow-empty -m ext
-(cd "$V2" && hook PostToolUse tool_name=Bash "tool_input.command=git failing-cmd" tool_response=boom >/dev/null)
-check "failed call (string tool_response): no refresh" [ "$(vs "x.snap['head:$V2'].v")" != "topic|$(git -C "$V2" rev-parse HEAD)" ]
+(cd "$V2" && hook PostToolUseFailure tool_name=Bash "tool_input.command=git status" "error=Exit code 1" >/dev/null)
+check_eq "failed Bash call: PostToolUseFailure refreshes head" "topic|$(git -C "$V2" rev-parse HEAD)" "$(vs "x.snap['head:$V2'].v")"
+vgit "$V2" commit -q --allow-empty -m ext2
 (cd "$V2" && hook PostToolUse tool_name=Bash "tool_input.command=git status" >/dev/null)
 check_eq "read-only: git status refreshes head" "topic|$(git -C "$V2" rev-parse HEAD)" "$(vs "x.snap['head:$V2'].v")"
 check_eq "read-only: git status refreshes ref keys" "$(git -C "$V2" rev-parse other)" "$(vs "x.snap['ref:$V2:other'].v")"
@@ -1615,6 +1616,81 @@ check_eq "switch -c refreshes ref:R:newb" "$(git -C "$V2" rev-parse newb)" "$(vs
 vgit "$V2" branch newc
 (cd "$V2" && hook PostToolUse tool_name=Bash "tool_input.command=git branch newc" >/dev/null)
 check_eq "branch <b> refreshes ref:R:newc" "$(git -C "$V2" rev-parse newc)" "$(vs "x.snap['ref:$V2:newc'].v")"
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
+
+# --- vigil: read record, repos, FETCH_HEAD age ---
+printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+VRD="$TMP/vrd"; mkdir -p "$VRD/memory"; echo hi > "$VRD/f.txt"; echo m > "$VRD/memory/n.md"; : > "$VRD/t.jsonl"
+vr() { vs "(x.reads||[]).filter(r=>r.key==='$1').length"; }
+vrun() { (cd "$V2" && hook PostToolUse tool_name=Bash "tool_input.command=$1" "transcript_path=$VRD/t.jsonl" "${@:2}" >/dev/null); }
+new_session; (cd "$V2" && hook UserPromptSubmit prompt=hi "transcript_path=$VRD/t.jsonl" >/dev/null)
+vrun "cat $VRD/f.txt"
+check_eq "read: cat of a file records file:<path> with its mtime" "$(stat -c %Y "$VRD/f.txt")" "$(vs "String(x.reads.find(r=>r.key==='file:$VRD/f.txt').v).slice(0,10)")"
+echo r > "$VRD/r1.txt"; echo r > "$VRD/r2.txt"
+vrun "rtk read $VRD/r1.txt"
+check_eq "read: rtk read of a file records it like cat" 1 "$(vr "file:$VRD/r1.txt")"
+vrun "rtk read $VRD/r2.txt --max-lines 5"
+check_eq "read: rtk read with --max-lines records the file" 1 "$(vr "file:$VRD/r2.txt")"
+echo r > "$VRD/rl"
+vrun "cd $VRD && while read -r rl; do :; done < /dev/null"
+check_eq "read: the shell builtin read records no file" 0 "$(vr "file:$VRD/rl")"
+vrun "cat $VRD/gone.txt"
+check_eq "read: cat of a missing path records nothing" 0 "$(vr "file:$VRD/gone.txt")"
+vrun "cat $VRD/memory/n.md"
+check_eq "read: cat of a memory file records no file: key" 0 "$(vs "(x.reads||[]).filter(r=>r.key.startsWith('file:')&&r.key.endsWith('n.md')).length")"
+echo c > "$VRD/c.txt"
+vrun "cd $VRD && cat c.txt"
+check_eq "read: a relative path resolves after cd (file never read by absolute path)" 1 "$(vr "file:$VRD/c.txt")"
+vrun "cat $VRD/f.txt"
+check_eq "read: a repeat read keeps one entry per key" 1 "$(vr "file:$VRD/f.txt")"
+vrun "gh pr view 60"
+check_eq "read: gh pr view 60 records pr:60" 1 "$(vr pr:60)"
+check_eq "read: gh records tool:gh" 1 "$(vr tool:gh)"
+vrun "curl -s https://x.example/rest/api/issue/ABC-123"
+check_eq "read: a curl GET naming a ticket key records ticket:<KEY>" 1 "$(vr ticket:ABC-123)"
+vrun "curl -X POST -d x https://x.example/issue/WRT-9"
+check_eq "read: a curl POST records no ticket" 0 "$(vr ticket:WRT-9)"
+for m in "-XPOST" "--request=POST" "-d@f" "-X POST"; do vrun "curl $m https://x.example/issue/ABC-1"; done
+check_eq "read: curl -XPOST, --request=POST, -d@file, -X POST record no ticket" 0 "$(vr ticket:ABC-1)"
+vrun "curl -X GET https://x.example/issue/ABC-2"
+check_eq "read: curl -X GET records ticket:ABC-2" 1 "$(vr ticket:ABC-2)"
+vrun "aws ec2 describe-instances --instance-ids i-0123456789abcdef0"
+check_eq "read: aws ec2 describe-instances naming an instance id records cloud:<id>" 1 "$(vr cloud:i-0123456789abcdef0)"
+V3=$(repo); vrun "git -C $V3 status"
+check_eq "repos: git -C <other repo> status adds that repo to repos" "$V3" "$(vs "x.repos.map(r=>r.top).filter(t=>t==='$V3')[0]")"
+vrun "git -C $V3 log origin/main"
+check_eq "read: git read naming origin/ records origin:<top>" 1 "$(vr "origin:$V3")"
+vrun "cat /tmp/vrd-nonexistent-$$"
+check_eq "read: a missing /tmp path records no tmp:" 0 "$(vr "tmp:/tmp/vrd-nonexistent-$$")"
+echo x > "/tmp/vrd-$$"; vrun "cat /tmp/vrd-$$"
+check_eq "read: an existing /tmp path records tmp:<path> as exists" exists "$(vs "x.reads.find(r=>r.key==='tmp:/tmp/vrd-$$').v")"; rm -f "/tmp/vrd-$$"
+sleep 30 & vp=$!; vrun "ps -p $vp"
+check_eq "read: ps <pid> records pid:<n> as alive" alive "$(vs "x.reads.find(r=>r.key==='pid:$vp').v")"; kill $vp 2>/dev/null
+new_session; (cd "$V2" && hook UserPromptSubmit prompt=hi >/dev/null)
+(cd "$V2" && hook PostToolUseFailure tool_name=Bash "tool_input.command=cat $VRD/f.txt" "error=Exit code 1" "transcript_path=$VRD/t.jsonl" >/dev/null)
+check_eq "read: a failed call records nothing" 0 "$(vr "file:$VRD/f.txt")"
+mkdir -p "$CLAUDE_CONFIG_DIR/sessions"
+printf '{"pid":4242,"sessionId":"other-sid","cwd":"/p","name":"vpeer-one"}' > "$CLAUDE_CONFIG_DIR/sessions/4242.json"
+printf '{"pid":4243,"sessionId":"other-sid2","name":"vpeer-two"}' > "$CLAUDE_CONFIG_DIR/sessions/4243.json"
+(cd "$V2" && hook PostToolUse tool_name=ListAgents "tool_response.listing=Peer sessions (1):
+  vpeer-one [b19363]  ·  interactive  ·  idle" >/dev/null)
+check_eq "read: a ListAgents result naming a peer records peer:<name>" 1 "$(vr peer:vpeer-one)"
+check_eq "read: a peer not in the result records nothing" 0 "$(vr peer:vpeer-two)"
+check_eq "read: peer v is <sessionId>|<cwd>" "other-sid|/p" "$(vs "x.reads.find(r=>r.key==='peer:vpeer-one').v")"
+printf '{"pid":4242,"sessionId":"other-sid","cwd":"/p","name":"vpeer-one","status":"busy","updatedAt":2}' > "$CLAUDE_CONFIG_DIR/sessions/4242.json"
+(cd "$V2" && hook PostToolUse tool_name=ListAgents "tool_response.listing=vpeer-one [b19363]" >/dev/null)
+check_eq "read: busy/updatedAt churn keeps the peer value" "other-sid|/p" "$(vs "x.reads.find(r=>r.key==='peer:vpeer-one').v")"
+printf '{"pid":4242,"sessionId":"new-sid","cwd":"/p","name":"vpeer-one"}' > "$CLAUDE_CONFIG_DIR/sessions/4242.json"
+(cd "$V2" && hook PostToolUse tool_name=ListAgents "tool_response.listing=vpeer-one [b19363]" >/dev/null)
+check_eq "read: a new sessionId changes the peer value" "new-sid|/p" "$(vs "x.reads.find(r=>r.key==='peer:vpeer-one').v")"
+rm -f "$CLAUDE_CONFIG_DIR/sessions/4242.json" "$CLAUDE_CONFIG_DIR/sessions/4243.json"
+vage() { node --input-type=module -e 'import * as v from "'"$VIG"'"; const r = v.repoOf(process.argv[1]); const a = v.fetchAgeMs(r); process.stdout.write(a === null ? "null" : a > 0 && a < 60000 ? "fresh" : a > 3600000 ? "old" : String(a))' "$1"; }
+VF=$(repo); vgit "$VF" worktree add -q -b fw "$REPOS/fw-$$"
+check_eq "fetch age: no FETCH_HEAD gives null" null "$(vage "$VF")"
+touch -d '3 hours ago' "$VF/.git/FETCH_HEAD"
+check_eq "fetch age: the clone's FETCH_HEAD gives its age" old "$(vage "$VF")"
+touch "$VF/.git/worktrees/fw-$$/FETCH_HEAD"
+check_eq "fetch age: the worktree's FETCH_HEAD, when newer, gives the age" fresh "$(vage "$REPOS/fw-$$")"
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
 summary hooks
