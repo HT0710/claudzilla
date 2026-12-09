@@ -600,6 +600,14 @@ An experimental feature is new behaviour that may change or be removed. Most are
   - **Meters:** margin's Overview tab shows the estimate as cost and time meters. They stay blue within the estimate, turn orange past it and red at 2.5 times it. Until Claude's report brings the estimate, the row reads `sizing the job…`.
   - **Feedback:** when a finished turn ran under half or over twice its estimate, and the estimate or the real cost reached the notice level, the next prompt gets a `Previous estimate off` line. Each estimated turn's estimate and actual go to `claudzilla-estimate.jsonl`, except a turn that stopped to ask, and `/claudzilla cost` shows the median.
   - **Off:** with Bursar off, none of this applies, and Claude has no cost gate.
+- **Vigil** (`vigil`): off by default; run `/claudzilla experimental vigil on`. Claude is warned when a fact it read, such as git state or a memory file, may have changed.
+  - **When it applies:** the rule text applies from the next session or after `/clear`. Notes and blocks start at the next tool call.
+  - **Gap:** a prompt typed 1 hour or more after Claude's last reply gets `Gap: Nh since your last reply.`
+  - **Notes:** a prompt gets at most 5 vigil lines, the Gap and compact lines included, then `…and N more`.
+  - **Blocks:** a git write is denied when the state it relies on changed since Claude last saw it. So is a Bash write to a memory file that changed.
+  - **Clearing:** a read lifts the block: `git status` or `git branch --show-current` for git, `cat` for a memory file.
+  - **Edit and Write:** these never block, because Claude Code already refuses an Edit to a file changed since its last Read.
+  - **Compact:** the first prompt after `/compact` says where HEAD was at Claude's last reply, and when the summary was written if known.
 - **Steward** (`steward`, called `agentRouting` before v1.9): on by default from v1.9; run `/claudzilla experimental steward off` to turn it off. Claude decides for each task whether to hand the work to a subagent. It picks the cheapest model and effort that does the job. Tracing code across files, such as following calls or imports, goes to a search subagent from the first step.
   - **Search limit:** with the feature on, the third search in one turn without a subagent call is refused with a note to delegate. Reads of a known file and a grep inside one known file stay allowed. Rewriting a search counts too: `cat`, `head` or `tail` over a glob piped to `grep`, `sed` or `awk`; `sed`, `awk` or `git ls-files` with a glob; `git ls-files`, `ls -R`, or `ls` over a glob or 2 or more paths, piped to `grep`; and `tree`. The limit starts or stops at the next tool call, while the rule text applies from the next session. Scripts that run without the Agent tool: set `EVAL_ROUTING=off`, or turn the feature off.
   - **Superpowers skills:** subagent-driven development and parallel agents use a fixed model and effort per role. Implementers run on Sonnet, and the final review and stuck fixes run on Opus.
@@ -957,6 +965,9 @@ Every part of claudzilla is a creature with a name. Most come from the print sho
   - **Habit:** the third inline search in a turn with no subagent call is refused, so a long lookup goes to a scout such as atlas.
   - **Taming:** it still counts as a wild one, so `/claudzilla experimental steward off` puts it back to sleep.
   - **First seen:** v1.8, then called agent routing.
+- **vigil:** asleep by default. Awake, it keeps the night watch: it warns Claude when git state or a memory file changed since it last looked, and holds a git write or memory write until Claude checks again.
+  - **Taming:** `/claudzilla experimental vigil on` wakes it.
+  - **First seen:** v1.12.
 
 #### Summons (skills)
 
