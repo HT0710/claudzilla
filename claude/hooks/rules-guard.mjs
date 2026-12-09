@@ -2,7 +2,7 @@
 // Enforces claudzilla rules (claude/rules/*.md) at the moment they apply.
 // Fails open: a guardrail, not security.
 import { execFileSync } from "node:child_process";
-import { appendFileSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -573,7 +573,15 @@ function onPrompt(d) {
     if (cfg.rules.debugTrigger === "remind" && keywordRe(cfg.keywords.debug).test(bare)) { s.debug = true; lines.push(nudge("debugTrigger")); }
     if (cfg.rules.reviewTrigger === "remind" && keywordRe(cfg.keywords.review).test(bare)) lines.push(MSG.reviewTrigger);
   }
-  if (lines.length) out("UserPromptSubmit", { additionalContext: lines.join("\n") });
+  // herald leaves the session name here: a title through this hook shows no chat row, where /rename shows its echo.
+  let sessionTitle = "";
+  try {
+    const file = join(stateDir(), `title-${String(d.session_id).replace(/[^\w-]/g, "")}`);
+    sessionTitle = readFileSync(file, "utf8").trim();
+    unlinkSync(file);
+  } catch { /* no title waiting */ }
+  if (lines.length || sessionTitle)
+    out("UserPromptSubmit", { ...(lines.length && { additionalContext: lines.join("\n") }), ...(sessionTitle && { sessionTitle }) });
   save(d.session_id, s);
 }
 

@@ -22,7 +22,7 @@ const until = async (done: () => boolean) => {
 // The test's `$` has no `process`, so the watch is driven the way a session drives it: through session.start.
 // The update FIND gets `found`; other runs (git, the waiting append and trim) are recorded and answer `main`.
 // Spawns route by path: the waiting tail takes `wait`, any other the update `pieces`.
-function session(on: On, pieces: Piece[], opts: { found?: ReturnType<typeof ran>; wait?: (Piece | Promise<unknown>)[]; append?: ReturnType<typeof ran> } = {}) {
+function session(on: On, pieces: Piece[], opts: { found?: ReturnType<typeof ran>; wait?: (Piece | Promise<unknown>)[]; append?: ReturnType<typeof ran>; noState?: boolean } = {}) {
   const seen = { toasts: [] as string[], argv: [] as readonly string[], ran: false, spawned: false, runs: [] as (readonly string[])[], waitSpawns: 0, id: 's1', timeouts: [] as unknown[] }
   on('clock.now', () => ({ value: S * 1000 }))
   on('process.run', (_, e) => {
@@ -30,6 +30,8 @@ function session(on: On, pieces: Piece[], opts: { found?: ReturnType<typeof ran>
       seen.ran = true
       return opts.found ?? FOUND
     }
+    // The private state dir check, as folio and herald run it.
+    if (e.argv[0] === 'sh' && e.argv[2]?.includes('claudzilla-rules-')) return opts.noState ? ran(1, '') : ran(0, '/state')
     seen.runs.push(e.argv)
     if (opts.append && e.argv[0] === 'sh' && e.argv.at(-2)?.endsWith('waiting.events')) return opts.append
     return ran(0, 'main\n')
@@ -918,7 +920,7 @@ for (const [name, drop] of [
 
 // Waiting lines: a session with config dir /cfg, HOME /home/u, cwd /proj and the given files.
 const SESS = { '/cfg/sessions/s1.json': '{"sessionId":"s1","name":"claudzilla-35"}' }
-function waitSession(on: On, files: Record<string, string> = { ...SESS }, opts: { wait?: (Piece | Promise<unknown>)[]; pieces?: Piece[]; home?: string; probe?: string } = {}) {
+function waitSession(on: On, files: Record<string, string> = { ...SESS }, opts: { wait?: (Piece | Promise<unknown>)[]; pieces?: Piece[]; home?: string; probe?: string; noState?: boolean } = {}) {
   const seen = session(on, opts.pieces ?? [], opts)
   let lists = 0
   on('env.get', (_, e: any) => ({ value: e.name === 'CLAUDE_CONFIG_DIR' ? '/cfg' : e.name === 'HOME' ? ('home' in opts ? opts.home : '/home/u') : e.name === 'CLAUDZILLA_PROBE' ? opts.probe : undefined }) as any)
@@ -1339,16 +1341,16 @@ test('freeName: a random fallback name not taken, none when all are', () => {
 
 // Naming: waitSession plus the model, the rename command and the transcript.
 const SESS_DERIVED = { '/cfg/sessions/s1.json': '{"sessionId":"s1","name":"claudzilla-b8","nameSource":"derived"}' }
-function naming(on: On, opts: { replies?: string[]; files?: Record<string, string>; probe?: string; root?: string; messages?: any[]; hold?: Promise<unknown>; rejectRename?: boolean; store?: Record<string, unknown> } = {}) {
+function naming(on: On, opts: { replies?: string[]; files?: Record<string, string>; probe?: string; root?: string; messages?: any[]; hold?: Promise<unknown>; rejectRename?: boolean; noState?: boolean; store?: Record<string, unknown> } = {}) {
   // Nicknames unless a test sets its own names: most naming tests predate the task default.
   const files: Record<string, string> = { '/cfg/claudzilla.json': '{"herald":{"names":"nickname"}}', ...(opts.files ?? SESS_DERIVED) }
   const store = new Map(Object.entries(opts.store ?? {}))
   on('store.get', (_, e: any) => ({ value: store.get(e.key) }) as any)
   on('store.set', (_, e: any) => (store.set(e.key, e.value), { value: undefined }) as any)
   on('store.delete', (_, e: any) => (store.delete(e.key), { value: undefined }) as any)
-  const w = waitSession(on, files, { probe: opts.probe })
-  const out = { prompts: [] as string[], renames: [] as string[], origins: [] as unknown[], placed: [] as string[], answers: 0, settled: 0, files, store }
-  const written = new Map<string, string>()
+  const w = waitSession(on, files, { probe: opts.probe, noState: opts.noState })
+  const out = { prompts: [] as string[], renames: [] as string[], origins: [] as unknown[], placed: [] as string[], answers: 0, settled: 0, files, store, written: new Map<string, string>() }
+  const written = out.written
   on('session.end', () => ({ sessionId: 's1' }) as any)
   on('fs.write', (_, e: any) => (written.set(e.path, e.text), { value: undefined }) as any)
   on('session.messages', () => ({ value: opts.messages ?? [{ role: 'user', text: 'We need to rename sessions', toolUses: [] }, { role: 'assistant', text: 'Naming rules.', toolUses: [] }] }) as any)
@@ -1637,11 +1639,43 @@ test("a typed /rename while the name waits: the prompt sends no title and the ru
   expect(await rule($, w.placed[0]!)).toBeUndefined()
 })
 
-test('a prompt whose classic hook never ran (a guard skipped it): the next turn renames with /rename, as herald', async ($, on) => {
+test('a prompt whose classic hook never ran (a guard skipped it): the title goes to rules-guard, with a rule row and no /rename', async ($, on) => {
   const w = naming(on, { replies: ['Juliet', 'Murphy'] })
   await $.session.start(start)
+  await $.prompt.submit({ text: 'first', wait: false, origin: { kind: 'composer' } } as any)
   await done($)
   await until(() => w.placed.length === 1)
+  expect(w.written.get('/state/title-s1')).toBe('claudzilla-juliet')
+  expect(w.renames).toEqual([])
+  expect(await rule($, w.placed[0]!)).toMatch(/known as claudzilla-juliet/)
+  expect(await output($, 'claudzilla-juliet')).toBeUndefined()
+})
+
+test('the next turn end finds rules-guard applied the title: no /rename, traced as guard', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet', 'Murphy'] })
+  await $.session.start(start)
+  await $.prompt.submit({ text: 'first', wait: false, origin: { kind: 'composer' } } as any)
+  await done($)
+  await until(() => w.placed.length === 1)
+  expect(w.written.get('/state/title-s1')).toBe('claudzilla-juliet')
+  await $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } } as any)
+  w.files['/cfg/sessions/s1.json'] = JSON.stringify({ sessionId: w.seen.id, name: 'claudzilla-juliet', nameSource: 'hook' })
+  await done($)
+  await until(() => !w.store.has('title:s1'))
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.renames).toEqual([])
+  expect(w.prompts.length).toBe(1)
+  await $.session.end({ reason: 'other', sessionId: 's1', resume: false } as any)
+  expect(w.trace().filter(e => e.event === 'name.apply').map(e => e.data)).toEqual([{ via: 'guard' }])
+})
+
+test('the next turn end finds the title not applied (no rules-guard): /rename runs, as herald', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet', 'Murphy'] })
+  await $.session.start(start)
+  await $.prompt.submit({ text: 'first', wait: false, origin: { kind: 'composer' } } as any)
+  await done($)
+  await until(() => w.placed.length === 1)
+  expect(w.written.get('/state/title-s1')).toBe('claudzilla-juliet')
   await $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } } as any)
   await done($)
   await until(() => w.settled === 1)
@@ -1652,11 +1686,11 @@ test('a prompt whose classic hook never ran (a guard skipped it): the next turn 
   expect(w.prompts.length).toBe(1)
   await done($)
   for (let i = 0; i < 5; i++) await tick()
-  expect(w.prompts.length).toBe(1)
+  expect(w.renames).toEqual(['claudzilla-juliet'])
 })
 
-test('a guard skips every prompt hook: the name applies with /rename right after the pick, with no rule row, after a handoff too', async ($, on) => {
-  const w = naming(on, { replies: ['Juliet', 'Murphy'] })
+test('a guard skips the prompt hook and the state dir check fails: /rename right after the pick, as before', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet', 'Murphy'], noState: true })
   await $.session.start(start)
   await $.prompt.submit({ text: 'first', wait: false, origin: { kind: 'composer' } } as any)
   await done($)
@@ -1664,12 +1698,30 @@ test('a guard skips every prompt hook: the name applies with /rename right after
   expect(w.renames).toEqual(['claudzilla-juliet'])
   expect(w.origins).toEqual([{ kind: 'plugin', name: 'herald' }])
   expect(w.placed).toEqual([])
+  expect(w.written.has('/state/title-s1')).toBe(false)
+})
+
+test('a guard skips every prompt hook: the title file is written for the new id after a handoff too, with no /rename', async ($, on) => {
+  const w = naming(on, { replies: ['Juliet', 'Murphy'] })
+  await $.session.start(start)
+  await $.prompt.submit({ text: 'first', wait: false, origin: { kind: 'composer' } } as any)
+  await done($)
+  await until(() => w.written.get('/state/title-s1') === 'claudzilla-juliet')
   await $.command.run(clear({ kind: 'plugin', name: 'primer' }))
   await $.prompt.submit({ text: 'note', wait: false, origin: { kind: 'composer' } } as any)
   await done($)
-  await until(() => w.settled === 3)
-  expect(w.renames).toEqual(['claudzilla-juliet', '', 'claudzilla-murphy'])
-  expect(w.placed).toEqual([])
+  await until(() => w.written.get('/state/title-s2') === 'claudzilla-murphy')
+  expect(w.renames).toEqual([''])
+})
+
+test("a person's /rename empties the title file, so rules-guard can't overwrite it", async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'] })
+  await $.session.start(start)
+  await $.prompt.submit({ text: 'first', wait: false, origin: { kind: 'composer' } } as any)
+  await done($)
+  await until(() => w.written.get('/state/title-s1') === 'claudzilla-juliet')
+  await $.command.run({ command: 'rename', args: 'keepme', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })
+  expect(w.written.get('/state/title-s1')).toBe('')
 })
 
 // The row a /rename prints under its echo, as the engine raises it.
@@ -1679,7 +1731,7 @@ const output = async ($: any, args: string, isErrored = false) => {
 }
 
 test("herald's own /rename shows the rule in place of the engine's output row; any other rename keeps the engine's", async ($, on) => {
-  const w = naming(on, { replies: ['Juliet'] })
+  const w = naming(on, { noState: true, replies: ['Juliet'] })
   await $.session.start(start)
   await $.prompt.submit({ text: 'first', wait: false, origin: { kind: 'composer' } } as any)
   await done($)
@@ -1690,7 +1742,7 @@ test("herald's own /rename shows the rule in place of the engine's output row; a
 })
 
 test('a refused /rename leaves the rule; the accepted retry keeps the engine row, so the rule shows once', async ($, on) => {
-  const opts = { replies: ['Juliet'], rejectRename: true }
+  const opts = { replies: ['Juliet'], rejectRename: true, noState: true }
   const w = naming(on, opts)
   await $.session.start(start)
   await $.prompt.submit({ text: 'first', wait: false, origin: { kind: 'composer' } } as any)
@@ -1705,7 +1757,7 @@ test('a refused /rename leaves the rule; the accepted retry keeps the engine row
 })
 
 test('a guard skips the prompt hook and /rename is refused: the rule shows the name, and the next turn tries once more', async ($, on) => {
-  const w = naming(on, { replies: ['Juliet', 'Murphy'], rejectRename: true })
+  const w = naming(on, { noState: true, replies: ['Juliet', 'Murphy'], rejectRename: true })
   await $.session.start(start)
   await $.prompt.submit({ text: 'first', wait: false, origin: { kind: 'composer' } } as any)
   await done($)
