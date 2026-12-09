@@ -16,7 +16,7 @@ import { OPEN_EDITOR_SH, SHOW_IN_FOLDER_SH, cleanLine, gitDiff, gitStatus, listD
 import type { Loaded } from './explorer-load'
 import { back, current, forward, navStart, remember, setView, visit } from './explorer-nav'
 import type { Nav } from './explorer-nav'
-import { tokenize } from './explorer-tokens'
+import { tokensFor } from './explorer-tokens'
 import type { Token } from './explorer-tokens'
 import { guideFolders, iconOf, itemsText, langOf, rowScopeOf, scopeOf, treeRows } from './explorer-tree'
 import type { Listing } from './explorer-tree'
@@ -1141,10 +1141,10 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       const del = at.kind === 'del'
       const n = del ? 0 : at.index + 1
       let tokens: Token[] | undefined
-      if (del) tokens = tokenize(at.text)
+      if (del) tokens = tokensFor(place.path, at.text)
       else {
         tokens = state.tokens.get(at.index)
-        if (!tokens) state.tokens.set(at.index, (tokens = tokenize(lines[at.index]!)))
+        if (!tokens) state.tokens.set(at.index, (tokens = tokensFor(place.path, lines[at.index]!)))
       }
       const on = !del && findOpen ? state.find!.spans.get(n) : undefined
       const slice = sliceTokens(tokens, state.wrap ? seg * C : state.col, C, on && hitsOf(lines[n - 1]!, on.map(m => ({ ...m, current: m.index === state.find!.current }))))
