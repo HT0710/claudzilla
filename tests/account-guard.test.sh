@@ -147,6 +147,32 @@ answers "  and puts credential.sh first, drops the old copy, keeps gh's" "$helpe
 bash "$here/setup.sh" > /dev/null 2>&1
 answers "  and a second run changes nothing" "$(git config --file "$HOME/.gitconfig" --get-all "$key" | tr '\n' '|')" "$helpers"
 
+echo "== setup.sh keeps the user's generic helper, and --undo"
+cat > "$t/gen.sh" <<'EOF'
+#!/bin/sh
+[ "$1" = get ] && printf 'username=gen\npassword=x\n'
+exit 0
+EOF
+chmod +x "$t/gen.sh"
+# The generic helper sits above the github.com section, as in a usual ~/.gitconfig: git then drops it at the reset.
+{ printf '[credential]\n\thelper = %s\n' "$t/gen.sh"; cat "$HOME/.gitconfig"; } > "$t/gitconfig.new" && mv "$t/gitconfig.new" "$HOME/.gitconfig"
+bash "$here/setup.sh" > /dev/null 2>"$t/err"; passes "setup.sh runs with a generic helper set" $?
+answers "  and git still logs in as the generic helper for an owner not in the table" \
+  "$(printf 'protocol=https\nhost=github.com\npath=other-owner/x\n\n' | git credential fill 2>/dev/null | sed -n 's/^username=//p')" gen
+helpers="$(git config --file "$HOME/.gitconfig" --get-all "$key" | tr '\n' '|')"
+bash "$here/setup.sh" > /dev/null 2>&1
+answers "  and a second run keeps the same helper list" "$(git config --file "$HOME/.gitconfig" --get-all "$key" | tr '\n' '|')" "$helpers"
+git init -q -b main "$t/u1"; git -C "$t/u1" config user.name x; git -C "$t/u1" config user.email x@example.invalid
+printf '#!/bin/sh\nexit 1\n' > "$t/u1/.git/hooks/pre-commit"; chmod +x "$t/u1/.git/hooks/pre-commit"
+bash "$here/setup.sh" --undo > /dev/null 2>"$t/err"; passes "setup.sh --undo runs" $?
+[ -z "$(git config --file "$HOME/.gitconfig" core.hooksPath)" ] && ok "  and unsets core.hooksPath" || bad "  core.hooksPath still set"
+answers "  and leaves gh's helper and drops the reset, credential.sh and the generic copy" \
+  "$(git config --file "$HOME/.gitconfig" --get-all "$key" | tr '\n' '|')" "!/usr/bin/gh auth git-credential|"
+[ -z "$(git config --file "$HOME/.gitconfig" credential.https://github.com.useHttpPath)" ] && ok "  and unsets useHttpPath" || bad "  useHttpPath still set"
+[ ! -e "$HOME/.config/git/hooks/_chain" ] && [ ! -e "$HOME/.config/git/hooks/pre-push" ] && ok "  and removes _chain and its links" || bad "  hook links remain"
+git -C "$t/u1" commit -q --allow-empty -m x 2>/dev/null; [ $? -ne 0 ] && ok "  and the repository's own pre-commit refuses a commit again" || bad "  the repository's own hook was skipped"
+bash "$here/setup.sh" --undo > /dev/null 2>"$t/err"; passes "  and a second --undo is a no-op" $?
+
 echo "== rule check"
 node "$repo_dir/tests/account-guard-rule.mjs" > "$t/rule.out" 2>&1; passes "account-guard-rule.mjs passes" $?
 

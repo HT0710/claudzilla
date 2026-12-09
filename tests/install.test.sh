@@ -1032,6 +1032,16 @@ V5=$(new_home); v15 "$V5"; inst "$V5" --remove margin
 check_eq "old ids: an unpicked renamed plugin is not left enabled" undefined "$(q "$V5/.claude/settings.json" '.enabledPlugins["margin@claudzilla"]')"
 V6=$(new_home); v15 "$V6"; inst "$V6" --uninstall --yes
 check "old ids: uninstall from v1.5 leaves no claudzilla plugin enabled" bash -c "! grep -q '@claudzilla' '$V6/.claude/settings.json'"
+# account-guard: dropping the part, or uninstalling, also undoes the git side setup.sh wrote
+export GIT_CONFIG_NOSYSTEM=1; unset GIT_CONFIG_GLOBAL GIT_CONFIG_COUNT GIT_DIR
+hp() { git config --file "$1/.gitconfig" core.hooksPath || true; }
+ag() { mkdir -p "$1/.config/claudzilla"; echo "bench-env github.com/bench-owner bench-login@example.invalid bench-login" > "$1/.config/claudzilla/git-identities"; inst "$1"; }
+W=$(new_home); ag "$W"
+check_eq "account-guard: install sets core.hooksPath" "$W/.config/git/hooks" "$(hp "$W")"
+inst "$W" --remove account-guard
+check_eq "account-guard: --remove unsets core.hooksPath" "" "$(hp "$W")"
+W2=$(new_home); ag "$W2"; inst "$W2" --uninstall --yes
+check_eq "account-guard: --uninstall unsets core.hooksPath" "" "$(hp "$W2")"
 }
 
 SECTIONS=$(declare -F | sed -n 's/^declare -f \(sec_\)/\1/p')   # every sec_* function, so a new one cannot be left out

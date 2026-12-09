@@ -8,8 +8,7 @@
 #   2. credential.sh as git's first credential helper for https://github.com, ahead of the helpers already there
 #      (gh's), with useHttpPath on: git then logs in to a table owner's repository as the table's account, whatever
 #      account gh has active. `gh auth setup-git` rewrites the list without it: run install.sh again after that.
-# Undo: git config --global --unset core.hooksPath, and
-# git config --global --unset credential.https://github.com.helper <this folder>/credential.sh.
+# Undo: bash setup.sh --undo. Idempotent; install.sh --remove account-guard and --uninstall run it.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 hooks="$HOME/.config/git/hooks"
@@ -18,6 +17,30 @@ hook_names="applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-c
   post-commit pre-rebase post-checkout post-merge pre-push pre-receive update proc-receive post-receive post-update
   pre-auto-gc post-rewrite sendemail-validate
   p4-changelist p4-prepare-changelist p4-post-changelist p4-pre-submit"
+
+# Generic helpers git would use for github.com if the reset entry did not drop them: system, then global.
+generic_helpers() { { git config --system --get-all credential.helper || true; git config --global --get-all credential.helper || true; } | grep -v '^$' || true; }
+has_line() { printf '%s\n' "${@:2}" | grep -qxF -- "$1"; }
+
+if [ "${1:-}" = --undo ]; then
+  path_key=core.hooksPath
+  [ "$(git config --global "$path_key" || true)" != "$hooks" ] || git config --global --unset "$path_key"
+  mapfile -t generic < <(generic_helpers)
+  mapfile -t helpers < <(git config --global --get-all "$helper_key" || true)
+  git config --global --unset-all "$helper_key" || true
+  for found in "${helpers[@]}"; do
+    [ -n "$found" ] && [[ "$found" != */credential.sh ]] || continue
+    ! has_line "$found" "${generic[@]}" || continue
+    git config --global --add "$helper_key" "$found"
+  done
+  git config --global --unset credential.https://github.com.useHttpPath || true
+  for link in "$hooks"/*; do
+    [ "$(readlink "$link" 2>/dev/null)" != _chain ] || rm "$link"
+  done
+  case "$(readlink "$hooks/_chain" 2>/dev/null)" in */account-guard/chain.sh) rm "$hooks/_chain" ;; esac
+  echo "account-guard: git hooks and credential helper undone"
+  exit 0
+fi
 
 existing="$(git config --global core.hooksPath || true)"
 [ -z "$existing" ] || [ "$existing" = "$hooks" ] ||
@@ -40,14 +63,18 @@ git config --global core.hooksPath "$hooks"
 credential="$here/credential.sh"
 mapfile -t helpers < <(git config --global --get-all "$helper_key" || true)
 # Index 0 is the reset entry "", which drops helpers set at system level, so this helper sits at index 1.
-if [ "${helpers[1]:-}" != "$credential" ]; then
+want=("" "$credential")
+for found in "${helpers[@]}"; do
+  # An older copy of this helper is replaced, not kept behind the new one.
+  [ -z "$found" ] || [[ "$found" == */credential.sh ]] || want+=("$found")
+done
+# The reset also drops the user's own generic helpers for github.com, so they come back after the specific ones.
+while IFS= read -r found; do
+  [[ "$found" == */credential.sh ]] || has_line "$found" "${want[@]}" || want+=("$found")
+done < <(generic_helpers)
+if [ "$(printf '%s\n' "${helpers[@]}")" != "$(printf '%s\n' "${want[@]}")" ]; then
   git config --global --unset-all "$helper_key" || true
-  git config --global --add "$helper_key" ""
-  git config --global --add "$helper_key" "$credential"
-  for found in "${helpers[@]}"; do
-    # An older copy of this helper is replaced, not kept behind the new one.
-    [ -z "$found" ] || [[ "$found" == */credential.sh ]] || git config --global --add "$helper_key" "$found"
-  done
+  for found in "${want[@]}"; do git config --global --add "$helper_key" "$found"; done
 fi
 git config --global credential.https://github.com.useHttpPath true
 echo "account-guard: git hooks in $hooks (core.hooksPath), credential helper $credential"

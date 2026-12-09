@@ -215,6 +215,9 @@ fs.writeFileSync(out,JSON.stringify(j,null,2)+"\n")' "$f" "$tmp" "$ALL_PARTS" "$
 
 unlink_part() {  # $1: part; drops its links only while they still point into this repo
   local f
+  if [ "$1" = account-guard ] && [ -f "$DEST/hooks/account-guard/setup.sh" ]; then
+    bash "$DEST/hooks/account-guard/setup.sh" --undo >/dev/null || echo "claudzilla: account-guard git undo failed - run: bash $DEST/hooks/account-guard/setup.sh --undo" >&2
+  fi
   for f in $(node -p '(require(process.argv[1])[process.argv[2]].links||[]).join(" ")' "$REPO/parts.json" "$1"); do
     case "$(readlink "$DEST/$f" 2>/dev/null || true)" in "$REPO/claude/"*) rm -f "$DEST/$f" ;; esac
   done
@@ -224,7 +227,7 @@ unlink_part() {  # $1: part; drops its links only while they still point into th
 account_guard() {
   local table="${CLAUDZILLA_GIT_IDENTITIES:-$HOME/.config/claudzilla/git-identities}"
   if [ ! -r "$table" ]; then echo "account-guard: no identity table at $table, so the guard stays off"; return 0; fi
-  bash "$DEST/hooks/account-guard/setup.sh" || echo "claudzilla: account-guard git setup failed - git hooks and credential helper unchanged" >&2
+  bash "$DEST/hooks/account-guard/setup.sh" || echo "claudzilla: account-guard git setup failed - run install.sh again, or bash $DEST/hooks/account-guard/setup.sh --undo to put git back" >&2
 }
 
 # Claude's Bash tool has no terminal: print what Claude should ask, change nothing.
