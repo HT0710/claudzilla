@@ -569,12 +569,12 @@ def main():
         # The git hooks (chain.sh) check a git call's account but never its branch, so an unparsable push is refused
         # too; gh has no hook, so an unparsable gh write is refused.
         if table_rows() and GIT_PUSH_WORD.search(command):
-            print("Blocked (git command): it cannot be parsed (for example an escaped backtick in a quoted string), so "
+            print("Blocked (git command): it cannot be parsed (for example an unclosed quote), so "
                   "its branch cannot be checked. Run the push as a command of its own, without backticks or escapes.",
                   file=sys.stderr)
             return 2
         if table_rows() and unparsable_gh_write(command):
-            print("Blocked (gh command): it cannot be parsed (for example an escaped backtick in a quoted body), so its "
+            print("Blocked (gh command): it cannot be parsed (for example an unclosed quote), so its "
                   "repository and account cannot be checked. Write the body to a file and pass --body-file <path>, and "
                   'keep -R owner/repo and GH_TOKEN="$(gh auth token --user <login>)" on the call.', file=sys.stderr)
             return 2
