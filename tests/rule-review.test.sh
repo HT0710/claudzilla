@@ -105,6 +105,13 @@ check_eq "bad subject: slip" 1 "$(rule commitSubject slips)"
 reset_proj; session a '[["user","go"],["bash","git commit -m \"fix: x\"",{branch:"main"}]]'; scan
 check_eq "commit on main: slip" 1 "$(rule mainCommit slips)"
 check_eq "good subject: no slip" 0 "$(rule commitSubject slips)"
+# The guard skips the subject check in a scratch repo under TMPDIR, so a bad subject that ran there is no slip.
+reset_proj; session a "[[\"user\",\"go\",{cwd:\"$TMP/s\"}],[\"bash\",\"git commit -m \\\"update stuff\\\"\"]]"; scan
+check_eq "bad subject in a scratch repo: no slip" 0 "$(rule commitSubject slips)"
+reset_proj; session a "[[\"user\",\"go\"],[\"bash\",\"cd $TMP/s && git commit -m \\\"update stuff\\\"\"]]"; scan
+check_eq "bad subject after cd into a scratch repo: no slip" 0 "$(rule commitSubject slips)"
+reset_proj; session a "[[\"user\",\"go\"],[\"bash\",\"cd /srv/repo && git commit -m \\\"update stuff\\\"\"]]"; scan
+check_eq "bad subject after cd into a real repo: slip" 1 "$(rule commitSubject slips)"
 reset_proj; session a '[["user","go"],["skill","superpowers:verification-before-completion"],["bash","gh pr create --fill"]]'; scan
 check_eq "pr without pr skill: slip" 1 "$(rule prSkill slips)"
 check_eq "pr: pushVerify applies" 1 "$(rule pushVerify applies)"

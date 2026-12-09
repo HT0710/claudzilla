@@ -3,7 +3,8 @@
 //   node scan.mjs [--days N] [--dir PATH] [--save [--background] | --issue [--brief] | --share | --nudge]
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CLAIM_RE, CONFIG_DIR, DEFAULTS, HEREDOC_RE, MACHINE_PROMPT, SESSION_RE, VERIFY,
@@ -22,6 +23,9 @@ const NOT_ASKED = /^(?:<(?:local-command-|bash-)|\[Request interrupted|This sess
 const PERSISTS = /\bgit\b[^\n;&|]*?\bcommit\b|\bgh\s+(?:pr|issue)\s+(?:create|edit|comment)\b/;
 const BODY = /(?:^|\s)(?:-[a-zA-Z]*m|--message|-b|--body)(?:\s+|=)("(?:[^"\\]|\\.)*"|'[^']*')/;
 const TELLS = /\b(?:delve|seamless|robust|leverag|comprehensive)\w*|\bit['’]s worth noting\b/i;
+// rules-guard's scratch repo by path alone: one under TMPDIR, with HOME not under it. The repo is often gone by scan time.
+const TMP = tmpdir() + sep;
+const scratchPath = (p) => !(homedir() + sep).startsWith(TMP) && (p + sep).startsWith(TMP);
 // Tell word, arrow, dash as a connector, nested parentheses, or a paragraph or bullet over 60 words;
 // tables and code don't count. 60, not the rule's 40: slack so only clear run-ons count.
 function writingSlip(text) {
@@ -128,9 +132,11 @@ function scan(root, days) {
       if (c.pr) { countPr(c.pr, c); continue; }
       // After cd, -C or a switch/checkout in the same command the branch may differ from the
       // transcript's; unknown, so not counted (an in-repo `cd sub` under-counts, the safe side).
-      let moved = false;
+      let moved = false, where = c.cwd;
       for (const seg of expand(c.cmd)) {
         if (seg[0] === "cd" || (seg[0] === "git" && ["switch", "checkout"].includes(gitParse(seg, ".").sub))) moved = true;
+        // A cd to a plain path is followed; any other leaves the folder unknown (null).
+        if (seg[0] === "cd") where = /^[^$`~]+$/.test(seg[1] ?? "") && (where || seg[1].startsWith("/")) ? resolve(where ?? "/", seg[1]) : null;
         if (seg[0] === "git") {
           const { dir, sub, a } = gitParse(seg, ".");
           if (sub === "push") {
@@ -147,7 +153,9 @@ function scan(root, days) {
               if (ran && ["main", "master"].includes(c.branch)) add("mainCommit", "slips");
             }
             if (ran && SESSION_RE.test(c.cmd)) add("sessionLink", "slips");
-            if (commitSubject(c.cmd) != null) {
+            // The guard skips the subject check in a scratch repo; a repo unknown after a cd isn't counted.
+            const repo = where === null ? null : resolve(where ?? "/", dir);
+            if (repo !== null && !scratchPath(repo) && commitSubject(c.cmd) != null) {
               add("commitSubject", "applies");
               if (ran && subjectProblem(c.cmd, cfg)) add("commitSubject", "slips");
             }
