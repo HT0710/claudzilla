@@ -40,7 +40,7 @@ export function update(dir, sid, fn) {
   finally { try { rmdirSync(lock); } catch { /* already gone */ } }
 }
 
-const ABSENT = "absent", TAIL_BYTES = 65536;
+const ABSENT = "absent", TAIL_BYTES = 65536, COMPACT_TAIL_BYTES = 1048576;
 const text = (p) => { try { return readFileSync(p, "utf8").trim(); } catch { return null; } };
 const stamp = (p, opts = {}) => { try { const s = statSync(p, { bigint: true }); return `${s.mtimeNs}${opts.size ? `:${s.size}` : ""}`; } catch { return ABSENT; } };
 const abs = (base, p) => (isAbsolute(p) ? p : resolve(base, p));
@@ -95,20 +95,29 @@ function headOf(r, packed) {
   return `${ref.replace(/^refs\/heads\//, "")}|${sha}`;
 }
 
-function engineOf(transcript) {
+// The newest transcript-tail row that `pick` maps to a value, else ABSENT.
+function tailFind(transcript, pick, bytes = TAIL_BYTES) {
   let fd;
   try {
     fd = openSync(transcript, "r");
-    const size = statSync(transcript).size, n = Math.min(size, TAIL_BYTES), buf = Buffer.alloc(n);
+    const size = statSync(transcript).size, n = Math.min(size, bytes), buf = Buffer.alloc(n);
     readSync(fd, buf, 0, n, size - n);
     const rows = buf.toString("utf8").split("\n");
     for (let i = rows.length - 1; i >= 0; i--) {
-      const m = /"version":"([^"]+)"/.exec(rows[i]);
-      if (m) return m[1];
+      const v = pick(rows[i]);
+      if (v !== undefined) return v;
     }
   } catch { /* unreadable transcript */ } finally { if (fd !== undefined) try { closeSync(fd); } catch { /* ignore */ } }
   return ABSENT;
 }
+
+const engineOf = (transcript) => tailFind(transcript, (row) => /"version":"([^"]+)"/.exec(row)?.[1]);
+
+// The newest compact_boundary row's time as epoch ms; ABSENT without one, NaN without a timestamp.
+const compactAt = (transcript) => tailFind(transcript, (row) => {
+  if (!row.includes("compact_boundary")) return undefined;
+  try { const o = JSON.parse(row); return o.subtype === "compact_boundary" ? Date.parse(o.timestamp) : undefined; } catch { return undefined; }
+}, COMPACT_TAIL_BYTES);
 
 export function fingerprints(repos, { cfgDir, memDir, transcript } = {}) {
   const fp = {};
@@ -188,11 +197,10 @@ function readNow(key) {
   return null;
 }
 
-const branchName = (v) => (v.startsWith("detached|") ? null : v.split("|")[0]);
+export const branchName = (v) => (v.startsWith("detached|") ? null : v.includes("|") ? v.slice(0, v.lastIndexOf("|")) : v);
 
 // Which keys differ from what Claude last saw, as note lines. The caller stores `noted`.
-export function changes(s, fp, now, scope) {
-  void scope;
+export function changes(s, fp, now, room = NOTE_CAP) {
   const snap = s.snap ?? {}, noted = { ...s.noted }, differ = new Map();
   for (const k of new Set([...Object.keys(fp), ...Object.keys(snap)])) {
     const cur = fp[k] ?? ABSENT, was = snap[k]?.v ?? ABSENT;
@@ -229,7 +237,7 @@ export function changes(s, fp, now, scope) {
     if (fact) add(d.seen ?? firstSeen, fact);
   }
   if (mem.length) lines.push(`Changed since you last saw it at ${hhmm(Math.min(...mem.map(([, t]) => t ?? firstSeen)))}: ${mem.length} memory file${mem.length > 1 ? "s" : ""} changed (${mem.map(([f]) => f).join(", ")}).`);
-  const notes = lines.length > NOTE_CAP ? [...lines.slice(0, NOTE_CAP), `…and ${lines.length - NOTE_CAP} more`] : lines;
+  const notes = lines.length > room ? [...lines.slice(0, room), `…and ${lines.length - room} more`] : lines;
   return { notes, noted };
 }
 
@@ -245,27 +253,28 @@ export function vigilPrompt(d, { reply, machine, dir }) {
     }
     return s.snap.engine?.v === ABSENT ? { ...s, snap: { ...s.snap, engine: { v: engine, seen: now } } } : s;
   });
-  if (Object.keys(read(dir, d.session_id).pending ?? {}).length) update(dir, d.session_id, (s) => {
-    if (s.snap) acceptPending(s, fingerprints(reposOf(d, s), { cfgDir, memDir: memoryDir(transcript), transcript }), now);
-    return s;
-  });
   // Esc skips the Stop hook, so the last reply's time counts too.
   const { stopMs } = read(dir, d.session_id), replyMs = Date.parse(reply?.timestamp);
   const last = Math.max(stopMs || 0, replyMs || 0), gap = Date.now() - last;
   const lines = last && gap >= AGE_LIMIT_MS ? [`Gap: ${Math.floor(gap / HOUR_MS)}h since your last reply.`] : [];
-  if (snap) lines.push(...noteChanges(d, dir, "prompt"));
+  if (reply === "compact") {
+    const head = snap?.[`head:${repoOf(d.cwd ?? process.cwd())?.top}`]?.v ?? "", cut = head.lastIndexOf("|");
+    const at = head.slice(0, cut), sha = head.slice(cut + 1), t = transcript ? compactAt(transcript) : NaN;
+    if (sha && sha !== ABSENT) lines.push(`After /compact: HEAD at your last reply was ${sha.slice(0, 7)}${at === "detached" ? ", detached" : ` on ${at}`}.${t > 0 ? ` The summary was written at ${hhmm(t)}.` : ""}`);
+  }
+  if (snap) lines.push(...noteChanges(d, dir, Math.max(NOTE_CAP - lines.length, 0)));
   return lines;
 }
 
 // Notes for what changed since Claude last saw it; each change notes once.
-function noteChanges(d, dir, scope) {
+function noteChanges(d, dir, room) {
   let notes = [];
   update(dir, d.session_id, (s) => {
     if (!s.snap) return s;
     const now = Date.now(), fp = fingerprints(reposOf(d, s), ctxOf(d));
     acceptPending(s, fp, now);
     fillNewRepos(s, fp, now);
-    const r = changes(s, fp, now, scope);
+    const r = changes(s, fp, now, room);
     notes = r.notes;
     return { ...s, noted: r.noted };
   });
@@ -498,7 +507,6 @@ const ago = (ms) => { const h = Math.floor(ms / HOUR_MS); return h >= 1 ? `${h}h
 function blockOf(e, snap, fp, d) {
   const was = (k) => snap[k], cur = (k) => fp[k] ?? ABSENT;
   const differs = (k) => was(k) && was(k).v !== cur(k);
-  const at = (k) => hhmm(was(k).seen ?? Date.now());
   if (e.kind === "memory") {
     const k = `memory:${basename(e.file)}`;
     if (snap[k] === undefined ? cur(k) !== ABSENT : differs(k)) return `Blocked: ${e.file} changed since you last saw it at ${hhmm(snap[k]?.seen ?? Date.now())}. Run cat ${e.file} with Bash, then retry.`;
@@ -544,7 +552,7 @@ export function vigilPreTool(d, dir) {
     const key = `file:${resolve(p)}`;
     update(dir, d.session_id, (s) => ({ ...s, ...(f && { pending: { ...s.pending, [f]: true } }), reads: (s.reads ?? []).filter((r) => r.key !== key) }));
   }
-  const noteList = noteChanges(d, dir, "tool"), notes = [...noteList], res = { notes };
+  const noteList = noteChanges(d, dir), notes = [...noteList], res = { notes };
   const entries = stateChanges(d.tool_name, d.tool_input, d.cwd ?? process.cwd(), memDir);
   if (!entries.length) return res;
   const ok = update(dir, d.session_id, (s) => {
