@@ -26,3 +26,9 @@ export function tokenize(line: string): Token[] {
   push(line.slice(at), 'plain')
   return out
 }
+
+/** A line's runs for the file at `path`: prose files stay plain, because an apostrophe or a word like `if` is no code there. */
+export function tokensFor(path: string, line: string): Token[] {
+  if (!/\.(txt|log)$/i.test(path)) return tokenize(line)
+  return line ? [{ text: line, kind: 'plain' }] : []
+}
