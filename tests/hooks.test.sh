@@ -364,6 +364,20 @@ check "lossy: stash clear in a worktree under TMPDIR -> ask" asked "$(cd "$W" &&
 printf 4 > a.txt
 check "lossy: TMPDIR above HOME is no scratch dir" asked "$(HOME="$Q" TMPDIR="${Q%/*}" sh_ 'git checkout -- a.txt')"
 check "quiet: checkout -- path still quiet when clean" [ -z "$(git checkout -q -- a.txt; sh_ 'git checkout -- a.txt')" ]
+# A commit before `-- paths`, as a red-green check does: nothing to lose when every path is clean and tracked.
+check "quiet: checkout <commit> -- clean path" silent sh_ 'git checkout other -- a.txt'
+check "quiet: checkout HEAD -- clean path" silent sh_ 'git checkout HEAD -- a.txt'
+printf 5 > a.txt
+check "lossy: checkout <commit> -- changed path -> ask" asked "$(sh_ 'git checkout other -- a.txt')"
+git update-index --assume-unchanged a.txt; printf 6 > a.txt
+check "lossy: checkout <commit> -- assume-unchanged edit -> ask" asked "$(sh_ 'git checkout other -- a.txt')"
+git update-index --no-assume-unchanged a.txt; git checkout -q -- a.txt
+printf mine > n.txt; echo n.txt >> .git/info/exclude
+check "lossy: checkout <commit> -- ignored file -> ask" asked "$(sh_ 'git checkout other -- n.txt')"
+rm n.txt; mkdir sub; git -C sub init -q; printf w > sub/f.txt
+check "lossy: checkout <commit> -- nested repo -> ask" asked "$(sh_ 'git checkout other -- sub')"
+check "lossy: checkout <commit> -- file in nested repo -> ask" asked "$(sh_ 'git checkout other -- sub/f.txt')"
+rm -rf sub
 cd "$back"
 check "hold: stash drop names the entry" has "$(sh_ 'git stash drop')" 'stash@{0}: WIP on main'
 check "hold: cd ~/ resolves to home" has "$(cd "$TMP" && HOME="${B%/*}" sh_ "cd ~/${B##*/} && git stash drop")" 'stash@{0}: WIP on main'
