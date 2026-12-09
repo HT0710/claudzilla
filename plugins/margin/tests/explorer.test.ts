@@ -5,7 +5,7 @@ import { CUT, OPEN_EDITOR_SH, SHOW_IN_FOLDER_SH, cleanLine, gitArgs, gitDiff, gi
 import { markCells } from '../hooks/explorer-find'
 import { cellsOf, codeRow, expandTabs, fileWindow, layoutFor, layoutOf, lineAt, rowAt, sliceTokens, thumbOf, toneRows } from '../hooks/explorer-layout'
 import { MAX_HISTORY, back, current, forward, navStart, remember, visit } from '../hooks/explorer-nav'
-import { tokenize } from '../hooks/explorer-tokens'
+import { tokenize, tokensFor } from '../hooks/explorer-tokens'
 import { guideFolders, iconOf, itemsText, langOf, rowScopeOf, scopeOf, sortListing, treeRows } from '../hooks/explorer-tree'
 import { fieldPad, refOf } from '../hooks/tab-file'
 import { resetRecent } from '../hooks/explorer-recent'
@@ -44,6 +44,13 @@ test('tokenize: a hash inside a word does not start a comment', () => {
   const kinds = tokenize('this.#count; return x')
   expect(kinds.find(t => t.text === 'return')?.kind).toBe('keyword')
   expect(kinds.some(t => t.kind === 'comment')).toBe(false)
+})
+
+test('tokensFor: a .txt or .log line stays one plain run, code still colours', () => {
+  expect(tokensFor('notes.txt', "I don't know if this works")).toEqual([{ text: "I don't know if this works", kind: 'plain' }])
+  expect(tokensFor('RUN.LOG', 'done # 3')).toEqual([{ text: 'done # 3', kind: 'plain' }])
+  expect(tokensFor('notes.txt', '')).toEqual([])
+  expect(tokensFor('a.ts', 'const s = "a"')).toEqual(tokenize('const s = "a"'))
 })
 
 const text = (tokens: { text: string }[]) => tokens.map(t => t.text).join('')
