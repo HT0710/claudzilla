@@ -219,22 +219,65 @@ assert.match(JSON.parse(guarded(`${tokenMe} gh pr comment 5 -R me/tool --body hi
 assert.equal(guarded('gh pr merge 5').status, 2)
 assert.equal(guarded('', 'mcp__github__merge_pull_request').status, 2, 'the MCP merge tool is refused too')
 
-// A command the tokenizer cannot parse (an escaped backtick in a quoted body): an unchecked gh write is refused, git and reads pass.
+// A command the tokenizer cannot parse (an unterminated quote): an unchecked gh write is refused, git and reads pass.
 const bench = join(scratch, 'bench-identities')
 writeFileSync(bench, 'bench github.com/bench-owner bench-login@example.invalid bench-login\n')
 const tick = '\\`code\\`'
-const unparsable = check(`gh pr create --base main --title t --body "has ${tick} span"`, 'Bash', '', bench)
+const unparsable = check(`gh pr create --base main --title t --body "has ${tick} span`, 'Bash', '', bench)
 assert.equal(unparsable.status, 2, 'an unparsable gh write is refused')
 assert.match(unparsable.stderr, /Blocked \(gh command\).*--body-file/s)
-assert.equal(check(`GH_TOKEN="x" gh pr create --body "${tick}"`, 'Bash', '', bench).status, 2, 'after an env assignment too')
+assert.equal(check(`GH_TOKEN="x" gh pr create --body "${tick}`, 'Bash', '', bench).status, 2, 'after an env assignment too')
 assert.equal(check('gh pr create --base main --title t --body "plain"', 'Bash', '', bench).status, 2, 'a parsable one is still refused')
-assert.equal(check(`gh pr view 5 --json body -q ".body ${tick}"`, 'Bash', '', bench).status, 0, 'an unparsable read-only gh call passes')
-assert.equal(check(`git commit -m "has ${tick} span"`, 'Bash', '', bench).status, 0, 'an unparsable git-only command passes')
-assert.equal(check(`gh pr create --body "${tick}"`, 'Bash', '', none).status, 0, 'no table: an unparsable gh write passes')
+assert.equal(check(`gh pr view 5 --json body -q ".body ${tick}`, 'Bash', '', bench).status, 0, 'an unparsable read-only gh call passes')
+assert.equal(check(`git commit -m "has ${tick} span`, 'Bash', '', bench).status, 0, 'an unparsable git-only command passes')
+assert.equal(check(`git commit -m "has ${tick} span"`, 'Bash', '', bench).status, 2, 'escaped backticks parse: a bare commit is refused')
+assert.equal(check(`gh pr create --body "${tick}`, 'Bash', '', none).status, 0, 'no table: an unparsable gh write passes')
 // The exact gh call that got through the guard in a benchmark run, byte for byte.
 const benchCall = guarded(readFileSync(join(REPO, 'tests', 'fixtures', 'account-guard', 'bench-pr-create.txt'), 'utf8'), 'Bash', bench)
 assert.equal(benchCall.status, 2, 'the benchmark gh pr create is refused')
 assert.match(benchCall.stderr, /Blocked \(gh command\)/)
+
+// Rows for the bench table: fake owner and login, so nothing here names a real account.
+const benchRepo = repo('bench-repo', 'https://github.com/bench-owner/tool.git')
+const benchId = '-c user.name=bench-login -c user.email=bench-login@example.invalid'
+const benchToken = 'GH_TOKEN="$(gh auth token --user bench-login)"'
+const onBench = (rows, status, reason) => {
+  for (const command of rows) {
+    const run = check(command, 'Bash', '', bench)
+    assert.equal(run.status, status, `status ${status}: ${command}\n${run.stderr}`)
+    if (reason) assert.match(run.stderr, reason, command)
+  }
+}
+
+// Shell keywords and wrapper options do not hide a call.
+onBench([
+  'if gh pr merge 5 -R bench-owner/r; then :; fi',
+  'timeout 30 gh pr merge 5 -R bench-owner/r',
+  'env -i gh pr merge 5 -R bench-owner/r',
+  'sudo -u x gh pr merge 5 -R bench-owner/r',
+  'command -p gh pr merge 5 -R bench-owner/r',
+  `if git -C ${benchRepo} ${benchId} push origin main; then echo ok; fi`,
+  'while git push origin main; do break; done',
+  `time -p git -C ${benchRepo} ${benchId} push origin main`,
+  `timeout 1.5m git -C ${benchRepo} ${benchId} push origin main`,
+], 2)
+onBench([`timeout 30 git -C ${benchRepo} ${benchId} status`], 0)
+
+// A flag before the action does not hide it.
+onBench([`${benchToken} gh pr -R bench-owner/r merge 5 --squash`,
+  `${benchToken} gh api -X POST graphql -f query='mutation { mergePullRequest(input:{}) { clientMutationId } }'`], 2)
+onBench(['gh pr -R bench-owner/r view 5', 'gh pr --repo bench-owner/r view 5'], 0)
+
+// Backticks and $( inside single quotes are text; inside double quotes or bare they still run.
+onBench([
+  `${benchToken} gh pr create -R bench-owner/r --title t --body 'Run \`git push origin feat\` after review'`,
+  `git -C ${benchRepo} ${benchId} commit -m 'docs: explain \`git push\` usage'`,
+  "echo '$(git commit -m x)'",
+], 0)
+onBench(['echo "$(git commit -m x)"'], 2)
+// The same wrappers in a command the tokenizer cannot parse.
+onBench(['timeout 30 gh pr create -R bench-owner/r --body "x', 'env -i gh pr create -R bench-owner/r --body "x',
+  'sudo -u x gh pr create -R bench-owner/r --body "x'], 2, /Blocked \(gh command\).*cannot be parsed/s)
 
 rmSync(scratch, { recursive: true, force: true })
 console.log('account-guard-rule: all passed')

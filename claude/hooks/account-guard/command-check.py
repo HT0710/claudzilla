@@ -32,10 +32,12 @@ import sys
 
 TABLE = os.environ.get("CLAUDZILLA_GIT_IDENTITIES") or os.path.expanduser("~/.config/claudzilla/git-identities")
 SEPARATORS = set(";&|()\n`")
-HEADS = {"&&", "||", ";", "|", "(", "$(", "\n", "&", "|&", "{", "then", "do", "else", "!", "`"}
+HEADS = {"&&", "||", ";", "|", "(", "$(", "\n", "&", "|&", "{", "then", "do", "else", "!", "`", "if", "elif", "while", "until"}
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 # Words that run the command after them: a git call behind one is still a git call.
-PREFIXES = {"rtk", "command", "exec", "env", "time", "sudo", "nohup"}
+PREFIXES = {"rtk", "command", "exec", "env", "time", "sudo", "nohup", "timeout"}
+# Options of a prefix word that take a value, which is not the command.
+WRAPPER_VALUES = {"sudo": "ughCp", "env": "uCS", "time": "of", "timeout": "sk"}
 GITHUB = {"github.com", "ssh.github.com", "www.github.com"}
 
 
@@ -114,6 +116,37 @@ def is_separator_run(token):
 UNQUOTED_SUBSTITUTION = re.compile(r"(?<![\w\"'=])([A-Za-z_][A-Za-z0-9_]*)=\$\(([^()\"'`]*)\)")
 
 
+def substitutions(text):
+    """The inner text of each $(...) and `...` that runs: not in single quotes, not backslash-escaped."""
+    found, index, quote = [], 0, None
+    while index < len(text):
+        char = text[index]
+        if char == "\\" and quote != "'":
+            index += 2
+            continue
+        if quote == "'":
+            quote = None if char == "'" else quote
+        elif char == "'" and quote is None:
+            quote = "'"
+        elif char == '"':
+            quote = None if quote == '"' else '"'
+        elif text.startswith("$(", index):
+            depth, end = 1, index + 2
+            while end < len(text) and depth:
+                depth += (text[end] == "(") - (text[end] == ")")
+                end += 1
+            found.append(text[index + 2:end - 1 if depth == 0 else end])
+            index = end
+            continue
+        elif char == "`":
+            end = text.find("`", index + 1)
+            end = len(text) if end < 0 else end
+            found.append(text[index + 1:end])
+            index = end
+        index += 1
+    return found
+
+
 def calls_of(command, program):
     """(assignments, arguments) of each call of `program` at a command's head; an absolute path to it counts too."""
     command = UNQUOTED_SUBSTITUTION.sub(r'\1="$(\2)"', without_heredoc_bodies(command))
@@ -122,20 +155,31 @@ def calls_of(command, program):
     lexer.whitespace_split = True
     tokens = list(lexer)
     calls, head, assignments = [], True, []
+    # A substitution inside a quoted word is a command of its own: "$(git …)", "`git …`".
+    for inner in substitutions(command):
+        calls.extend(calls_of(inner, program))
+    wrapper, takes_value = None, False
     for index, token in enumerate(tokens):
-        # A substitution inside a quoted word is a command of its own: "$(git …)", "`git …`".
-        for inner in re.findall(r"\$\(([^)]*)|`([^`]*)`", token):
-            inner = inner[0] or inner[1]
-            calls.extend(calls_of(inner, program))
         if token in HEADS or token.endswith("$(") or is_separator_run(token):
-            head, assignments = True, []
+            head, assignments, wrapper, takes_value = True, [], None, False
             continue
         if not head:
             continue
         if ASSIGNMENT.match(token):
             assignments.append(token)
             continue
+        if takes_value:
+            takes_value = False
+            continue
+        if wrapper and token.startswith("-"):
+            takes_value = len(token) == 2 and token[1] in WRAPPER_VALUES.get(wrapper, "")
+            continue
+        if wrapper == "timeout":
+            wrapper = None  # the duration
+            continue
+        wrapper = None
         if token in PREFIXES or (token == "proxy" and index and tokens[index - 1] == "rtk"):
+            wrapper = token
             continue
         if token == program or (token.startswith("/") and token.rsplit("/", 1)[-1] == program):
             end = next((later for later in range(index + 1, len(tokens)) if tokens[later] in HEADS), len(tokens))
@@ -373,11 +417,27 @@ GH_READS = {"pr": {"view", "list", "status", "diff", "checks"}, "issue": {"view"
             "gist": {"view", "list"}, "org": {"list"}, "extension": {"list"}, "alias": {"list"}, "config": {"get", "list"},
             "project": {"view", "list", "field-list", "item-list"}}
 FIELDS = ("-f", "-F", "--field", "--raw-field", "--input")
+API_VALUE_OPTIONS = {"-X", "--method", "-H", "--header", "-f", "-F", "--field", "--raw-field", "--input", "-q", "--jq",
+                     "-t", "--template", "--hostname", "-p", "--preview", "--cache"}
+
+
+def sub_action(arguments):
+    """(command, action) of a gh call: the action is the first word after the command that is not a flag or a flag's value."""
+    sub, skip = (arguments[:1] or [""])[0], False
+    values = API_VALUE_OPTIONS if sub == "api" else {"-R", "--repo"}
+    for word in arguments[1:]:
+        if skip:
+            skip = False
+        elif word in values:
+            skip = True
+        elif not word.startswith("-"):
+            return sub, word
+    return sub, ""
 
 
 def gh_reads_only(arguments):
     """True for a gh call that cannot change anything on GitHub; anything not recognised counts as a write."""
-    sub, action = (arguments + ["", ""])[:2]
+    sub, action = sub_action(arguments)
     if sub in ("search", "status", "browse"):
         return True
     if sub != "api":
@@ -398,8 +458,14 @@ def gh_reads_only(arguments):
     return not any(word in FIELDS or word.startswith(tuple(f + "=" for f in FIELDS[2:])) for word in arguments)
 
 
-GH_WORD = re.compile(r"(?:^|[;&|(\n`]|\$\()\s*(?:(?:[A-Za-z_]\w*=(?:\"[^\"]*\"|'[^']*'|\S*)|" + "|".join(PREFIXES) +
-                     r")\s+)*gh\s+(\S+)(?:\s+(\S+))?")
+def _wrapper_pattern(word):
+    values = WRAPPER_VALUES.get(word)
+    options = (rf"-[{values}]\s+\S+|" if values else "") + r"-\S+"
+    return rf"{word}(?:\s+(?:{options}))*" + (r"(?:\s+[\d.]+[smhd]?)?" if word == "timeout" else "")
+
+
+GH_WORD = re.compile(r"(?:^|[;&|(\n`]|\$\()\s*(?:(?:[A-Za-z_]\w*=(?:\"[^\"]*\"|'[^']*'|\S*)|" +
+                     "|".join(_wrapper_pattern(word) for word in sorted(PREFIXES)) + r")\s+)*gh\s+(\S+)(?:\s+(\S+))?")
 
 
 def unparsable_gh_write(command):
@@ -415,7 +481,7 @@ def unparsable_gh_write(command):
 
 def gh_problem(assignments, arguments, exported, rows):
     """(why it is refused, the login to suggest, the notice for the user) for one gh call."""
-    sub, action = (arguments + ["", ""])[:2]
+    sub, action = sub_action(arguments)
     if sub in ("", "--version", "version", "help", "--help") or (sub == "auth" and action in ("token", "status")):
         return None, None, None
     if (sub, action) in (("pr", "merge"), ("repo", "delete")) or (sub == "auth" and action in AUTH_CHANGES) or \
