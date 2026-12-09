@@ -156,6 +156,11 @@ const reposOf = (d, state) => [repoOf(d.cwd ?? process.cwd()), ...(state.repos ?
 function fillNewRepos(s, fp, now) {
   for (const top of Object.keys(fp).filter((k) => k.startsWith("head:")).map((k) => k.slice(5))) {
     if (s.snap[`head:${top}`]) continue;
+    // A linked worktree reached by our own call: its creation is not a foreign change to the clone.
+    const r = repoOf(top);
+    for (const other of Object.keys(s.snap).filter((k) => k.startsWith("head:") && k !== `head:${top}`).map((k) => k.slice(5))) {
+      if (repoOf(other)?.common === r?.common && fp[`worktrees:${other}`] !== undefined) s.snap[`worktrees:${other}`] = { v: fp[`worktrees:${other}`], seen: now };
+    }
     for (const k of Object.keys(fp)) {
       if ([`head:${top}`, `fetch:${top}`, `worktrees:${top}`].includes(k) || k.startsWith(`ref:${top}:`) || k.startsWith(`remote:${top}:`)) s.snap[k] ??= { v: fp[k], seen: now };
     }
@@ -284,10 +289,10 @@ const branchOf = (r) => /^ref:\s*refs\/heads\/(.+)$/m.exec(text(join(r.gitdir, "
 function gitKeys(r, sub, a) {
   const top = r.top, cur = branchOf(r), head = `head:${top}`, curRef = cur ? [`ref:${top}:${cur}`] : [];
   const remotes = [`remote:${top}:*`, `fetch:${top}`];
-  const flagArg = (...fl) => { const i = a.findIndex((x) => fl.includes(x)); return i >= 0 && a[i + 1] ? [`ref:${top}:${a[i + 1]}`] : []; };
-  if (sub === "switch") return [head, ...flagArg("-c", "-C", "--create", "--force-create")];
-  if (sub === "checkout") return [head, ...flagArg("-b", "-B")];
-  if (sub === "worktree" && a[0] === "add") return [`worktrees:${top}`, head, ...flagArg("-b", "-B")];
+  const flagArg = (re) => { const i = a.findIndex((x) => re.test(x)); return i >= 0 && a[i + 1] ? [`ref:${top}:${a[i + 1]}`] : []; };
+  if (sub === "switch") return [head, ...curRef.map((k) => `?${k}`), ...flagArg(/^-[a-zA-Z]*[cC]$|^--(force-)?create$/)];
+  if (sub === "checkout") return [head, ...curRef.map((k) => `?${k}`), ...flagArg(/^-[a-zA-Z]*[bB]$/)];
+  if (sub === "worktree" && a[0] === "add") return [`worktrees:${top}`, head, ...flagArg(/^-[bB]$/)];
   if (GIT_HEAD.has(sub)) return [head, ...curRef, ...a.filter((x) => x.includes("/")).map((x) => `remote:${top}:${x}`)];
   if (sub === "tag") return [head];
   if (sub === "branch") {
@@ -317,11 +322,26 @@ function* segments(cmd, cwd) {
   }
 }
 
+// Memory files a segment names; a redirect glued to its target (`>>f.md`) counts.
+const memTokens = (memDir, cur, t) => t.map((w) => memFile(memDir, resolve(cur, deps.home(w.replace(/^\d*>>?/, ""))))).filter(Boolean);
+
+// Memory files a segment writes: a redirect target, or a file argument of sed/perl -i or tee.
+function memWrites(memDir, cur, t) {
+  const at = (w) => memFile(memDir, resolve(cur, deps.home(w))), out = [];
+  t.forEach((w, i) => {
+    const m = /^\d*>>?(.*)$/.exec(w);
+    if (m) { const f = at(m[1] || t[i + 1] || ""); if (f) out.push(f); }
+  });
+  const inplace = (t[0] === "sed" || t[0] === "perl") && t.some((w) => /^-[A-Za-z]*i|^--in-place/.test(w));
+  if (inplace || t[0] === "tee") for (const w of t.slice(1)) if (!w.startsWith("-")) { const f = at(w); if (f) out.push(f); }
+  return out;
+}
+
 // Keys ending in * match by prefix. repo is null for keys not tied to one repo.
 export function refreshPlan(cmd, cwd, memDir) {
   const plan = [], { gitParse, home } = deps;
   for (const { t, cwd: cur } of segments(cmd, cwd)) {
-    if (memDir) plan.push({ repo: null, keys: t.map((w) => memFile(memDir, resolve(cur, home(w)))).filter(Boolean).map((f) => `memory:${basename(f)}`) });
+    if (memDir) plan.push({ repo: null, keys: memTokens(memDir, cur, t).map((f) => `memory:${basename(f)}`) });
     if (t[0] === "git") {
       const { dir, sub, a } = gitParse(t, cur), repo = repoOf(dir);
       if (repo) plan.push({ repo, keys: gitKeys(repo, sub, a) });
@@ -430,11 +450,113 @@ function acceptPending(s, fp, now) {
 
 const ctxOf = (d) => ({ cfgDir: deps.CONFIG_DIR, memDir: memoryDir(d.transcript_path), transcript: d.transcript_path });
 
+const GIT_STATE = new Set(["commit", "push", "merge", "rebase", "reset", "switch", "checkout", "branch", "tag", "worktree", "cherry-pick", "revert", "am", "pull"]);
+const BRANCH_FLAG = /^-[dDmM]$|^--(delete|move)$/;
+const CLOUD_READ = /^(describe|get|list|show|head)-/;
+
+function gitEntry(t, cur) {
+  const { dir, sub, a } = deps.gitParse(t, cur), repo = repoOf(dir);
+  if (!repo || !GIT_STATE.has(sub) || (sub === "checkout" && a.includes("--"))) return null;
+  if (sub === "worktree" && !["add", "remove", "prune", "move", "lock", "unlock", "repair"].includes(a[0])) return null;
+  if (sub === "tag" && !(a.some((x) => /^-[a-zA-Z]*d|^--delete$/.test(x)) || (a.some((x) => !x.startsWith("-")) && !a.some((x) => /^-[a-zA-Z]*l|^--list$/.test(x))))) return null;
+  const flag = a.find((x) => BRANCH_FLAG.test(x));
+  if (sub === "branch" && !flag) return null;
+  const now = branchOf(repo), top = repo.top, names = a.filter((x) => !x.startsWith("-"));
+  let branches = GIT_HEAD.has(sub) || sub === "pull" ? [now] : [];
+  if (sub === "branch") branches = [...names, ...(/m|M|move/.test(flag) && names.length < 2 ? [now] : [])];
+  const named = names.filter((x) => x.includes("/")).map((x) => `remote:${top}:${x}`);
+  // push and pull check only the remote-tracking refs of the branches they write.
+  const written = [now, ...names.slice(1).flatMap((x) => x.replace(/^\+/, "").split(":"))].filter(Boolean);
+  const remote = sub === "push" || sub === "pull" ? [...written.map((b) => `remote:${top}:*/${b}`), ...named] : ["merge", "rebase", "reset"].includes(sub) ? named : [];
+  const origin = ["merge", "rebase", "pull", "cherry-pick", "reset"].includes(sub) ? a.some((w) => /(^|[^\w])origin\//.test(w)) : sub === "push";
+  return { kind: "git", repo, sub, branches: branches.filter(Boolean), remoteKeys: remote, origin };
+}
+
+// One entry per state-changing segment of the call, else [].
+export function stateChanges(tool, input, cwd, memDir) {
+  if (tool === "SendMessage") return [{ kind: "message" }];
+  if (tool !== "Bash") return [];
+  const out = [], cmd = String(input?.command ?? "");
+  for (const { t, cwd: cur } of segments(cmd, cwd)) {
+    if (t[0] === "git") { const e = gitEntry(t, cur); if (e) out.push(e); }
+    if (memDir) for (const file of memWrites(memDir, cur, t)) out.push({ kind: "memory", file });
+    const a = t.slice(1), words = a.filter((w) => !w.startsWith("-")), ids = [];
+    if (t[0] === "gh" && t[1] === "pr" && ["merge", "edit", "close"].includes(t[2])) {
+      const n = t.slice(3).find((w) => /^\d+$/.test(w));
+      out.push({ kind: "gh", fact: n ? `pr:${n}` : "tool:gh" });
+    } else if ((t[0] === "aws" && words[1] && !CLOUD_READ.test(words[1])) || (t[0] === "curl" && curlWrites(a))) {
+      for (const w of t) { for (const k of w.match(TICKET) ?? []) ids.push(`ticket:${k}`); const m = CLOUD_ID.exec(w); if (m) ids.push(`cloud:${m[0]}`); }
+      out.push({ kind: t[0] === "aws" ? "cloud" : "ticket", facts: ids.length ? ids : [`tool:${t[0]}`] });
+    }
+  }
+  return out;
+}
+
+const ago = (ms) => { const h = Math.floor(ms / HOUR_MS); return h >= 1 ? `${h}h` : `${Math.floor(ms / 60000)} min`; };
+
+// The first key that differs from what Claude last saw, as deny text, else null.
+function blockOf(e, snap, fp, d) {
+  const was = (k) => snap[k], cur = (k) => fp[k] ?? ABSENT;
+  const differs = (k) => was(k) && was(k).v !== cur(k);
+  const at = (k) => hhmm(was(k).seen ?? Date.now());
+  if (e.kind === "memory") {
+    const k = `memory:${basename(e.file)}`;
+    if (snap[k] === undefined ? cur(k) !== ABSENT : differs(k)) return `Blocked: ${e.file} changed since you last saw it at ${hhmm(snap[k]?.seen ?? Date.now())}. Run cat ${e.file} with Bash, then retry.`;
+    return null;
+  }
+  if (e.kind !== "git") return null;
+  const top = e.repo.top, folder = basename(top), head = `head:${top}`;
+  if (!snap[head]) return null;
+  const keys = [head, `worktrees:${top}`, ...e.branches.map((b) => `ref:${top}:${b}`), ...e.remoteKeys.flatMap((k) => (k.includes("*") ? [...new Set([...Object.keys(fp), ...Object.keys(snap)])].filter((x) => { const [a, b] = k.split("*"); return x.startsWith(a) && x.endsWith(b); }) : [k]))];
+  const k = keys.find((x) => (snap[x] ? differs(x) : cur(x) !== ABSENT));
+  if (!k) return null;
+  const read = repoOf(d.cwd ?? process.cwd())?.top === top ? "" : ` -C ${top}`;
+  const tail = (detail, cmd) => `Blocked: ${detail.fact} changed since you last saw it at ${hhmm(snap[k]?.seen ?? Date.now())}, ${detail.why}. Run git${read} ${cmd}, then retry.`;
+  if (k === head) {
+    const a = branchName(snap[k].v), b = branchName(cur(k));
+    const why = cur(k) === ABSENT ? "the repo is gone" : a === null || b === null || a !== b ? `from ${a ?? "detached"} to ${b ?? "detached"}` : `${b} has new commits`;
+    return tail({ fact: `the branch in ${folder}`, why }, "branch --show-current");
+  }
+  const name = k.split(":").slice(2).join(":");
+  if (k.startsWith("worktrees:")) return tail({ fact: `the worktree list of ${folder}`, why: "a worktree was added or removed" }, "status");
+  return tail({ fact: `${k.startsWith("ref:") ? "branch" : "remote ref"} ${name} in ${folder}`, why: "it moved" }, "status");
+}
+
+// Reminders for what Claude read long ago; only when nothing blocked.
+function remindersOf(entries, s, now) {
+  const parts = [], reads = Object.fromEntries((s.reads ?? []).map((r) => [r.key, r.at]));
+  const old = (k) => (reads[k] !== undefined && now - reads[k] > AGE_LIMIT_MS ? ago(now - reads[k]) : null);
+  for (const e of entries) {
+    for (const k of e.kind === "gh" ? [e.fact] : e.facts ?? []) { const t = old(k); if (t) parts.push(`${k} was last read ${t} ago`); }
+    if (e.kind === "git" && e.origin) {
+      const age = fetchAgeMs(e.repo);
+      if (age !== null && age > AGE_LIMIT_MS) parts.push(`${basename(e.repo.top)} was last fetched ${ago(age)} ago`);
+    }
+  }
+  return parts.length ? [`Reminder: ${parts.join("; ")}.`] : [];
+}
+
 export function vigilPreTool(d, dir) {
   const memDir = memoryDir(d.transcript_path), p = d.tool_input?.file_path ?? d.tool_input?.notebook_path;
   const f = WRITE_TOOLS.has(d.tool_name) && memDir && typeof p === "string" ? memFile(memDir, resolve(p)) : null;
-  if (f) update(dir, d.session_id, (s) => ({ ...s, pending: { ...s.pending, [f]: true } }));
-  return { notes: noteChanges(d, dir, "tool") };
+  if (WRITE_TOOLS.has(d.tool_name) && typeof p === "string") {
+    // Our own write is not a change: drop the Bash read of the same file.
+    const key = `file:${resolve(p)}`;
+    update(dir, d.session_id, (s) => ({ ...s, ...(f && { pending: { ...s.pending, [f]: true } }), reads: (s.reads ?? []).filter((r) => r.key !== key) }));
+  }
+  const noteList = noteChanges(d, dir, "tool"), notes = [...noteList], res = { notes };
+  const entries = stateChanges(d.tool_name, d.tool_input, d.cwd ?? process.cwd(), memDir);
+  if (!entries.length) return res;
+  const ok = update(dir, d.session_id, (s) => {
+    if (!s.snap) return s;
+    const fp = fingerprints([...reposOf(d, s), ...entries.map((e) => e.repo)], ctxOf(d));
+    for (const e of entries) { const b = blockOf(e, s.snap, fp, d); if (b) { res.deny = b; return s; } }
+    notes.push(...remindersOf(entries, s, Date.now()));
+    return s;
+  });
+  // A lock timeout never blocks.
+  if (!ok) { delete res.deny; res.notes = noteList; }
+  return res;
 }
 
 // failed: a PostToolUseFailure event; it refreshes what the command touched but records no reads.
@@ -447,7 +569,9 @@ export function vigilPostTool(d, dir, failed = false) {
     const plan = d.tool_name === "Bash" ? refreshPlan(String(d.tool_input?.command ?? ""), cwd, ctx.memDir) : [];
     const fp = fingerprints([...reposOf(d, s), ...plan.map((e) => e.repo)], ctx);
     fillNewRepos(s, fp, now);
-    refresh(s, fp, plan.flatMap((e) => e.keys), now);
+    // A "?" key is refreshed only when new to the snapshot: switching to a branch must not accept a foreign move of it.
+    const keep = (k) => !k.startsWith("?") || !s.snap[k.slice(1)] || s.snap[k.slice(1)].v === ABSENT;
+    refresh(s, fp, plan.flatMap((e) => e.keys).filter(keep).map((k) => k.replace(/^\?/, "")), now);
     acceptPending(s, fp, now);
     return s;
   });
