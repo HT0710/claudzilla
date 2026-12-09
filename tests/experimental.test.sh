@@ -75,7 +75,7 @@ fresh; cp "$REPO/claude/experimental/steward.md" "$REPO/claude/experimental/chan
 check_eq "list: default marks steward and chancery only" 'alpha:false steward:true chancery:true' "$(node "$SCRIPT" --list | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));const d=Object.fromEntries(l.map(f=>[f.id,f.default]));process.stdout.write(["alpha","steward","chancery"].map(i=>i+":"+d[i]).join(" "))')"
 
 fresh; rm -f "$FEAT"/*.md; cp "$REPO"/claude/experimental/*.md "$FEAT/"
-check_eq "list: releases per feature" 'baton:1.10:null bursar:1.11:null chancery:1.10:1.11 steward:1.8:1.9' "$(node "$SCRIPT" --list | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(l.map(f=>f.id+":"+f.since+":"+f.defaultSince).join(" "))')"
+check_eq "list: releases per feature" 'baton:1.10:null bursar:1.11:null chancery:1.10:1.11 steward:1.8:1.9 vigil:1.12:null' "$(node "$SCRIPT" --list | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(l.map(f=>f.id+":"+f.since+":"+f.defaultSince).join(" "))')"
 check_eq "list: every feature has since, defaultSince set exactly when default" 'true' "$(node "$SCRIPT" --list | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(String(l.length>0&&l.every(f=>/^\d+\.\d+$/.test(f.since)&&(f.defaultSince===null)===!f.default&&(f.default?/^\d+\.\d+$/.test(f.defaultSince):true))))')"
 
 fresh; rm -rf "$FEAT"
@@ -205,6 +205,15 @@ names_fallback() { grep -qF '`atlas`' "$AR" && grep -qF 'Explore' "$AR"; }
 names_taster() { grep -qF '`taster`' "$AR"; }
 has_authority() { grep -qF 'counts as the user asking' "$AR" && grep -qF 'authorize setting `effort`' "$AR"; }
 check "size: each SessionStart string under 10,000" each_under_limit
+own_vigil() {
+  local d="$TMP/owncfg" a b c
+  rm -rf "$d"; mkdir -p "$d"; printf '{"experimental":{"vigil":true}}' >"$d/claudzilla.json"
+  a=$(CLAUDE_CONFIG_DIR="$d" node "$REPO/claude/hooks/experimental.mjs" --subagent SessionStart | ctx) || return 1
+  b=$(CLAUDE_CONFIG_DIR="$d" node "$REPO/claude/hooks/experimental.mjs" --subagent SubagentStart)
+  c=$(CLAUDE_CONFIG_DIR="$d" node "$REPO/claude/hooks/experimental.mjs")
+  [[ "$a" == *'# Vigil'* ]] && [ -z "$b" ] && [[ "$c" != *'# Vigil'* ]]
+}
+check "own: vigil in --subagent SessionStart only" own_vigil
 sget() { node -e 'const s=require(process.argv[1]).hooks;process.stdout.write(JSON.stringify(eval(process.argv[2])))' "$REPO/settings.base.json" "$1" 2>/dev/null; }
 jq1() { node -e 'process.stdout.write(JSON.stringify(process.argv[1]))' "$1"; }
 CMD='node "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/experimental.mjs" --subagent'
@@ -212,6 +221,8 @@ check_eq "settings: SubagentStart runs --subagent SubagentStart" "[1,null,$(jq1 
 check_eq "settings: own SessionStart entry runs --subagent SessionStart" "[\"startup|clear|compact\",$(jq1 "$CMD SessionStart"),5]" "$(sget 'const g=s.SessionStart.find(g=>g.hooks.some(h=>h.command.endsWith("--subagent SessionStart")));[g.matcher,g.hooks[0].command,g.hooks[0].timeout]')"
 check "repo: chancery listed and on by default" [ "$(CLAUDE_CONFIG_DIR="$TMP/rcfg" node "$REPO/claude/hooks/experimental.mjs" --list | node -e 'const f=JSON.parse(require("fs").readFileSync(0,"utf8")).find(f=>f.id==="chancery");process.stdout.write(String(f&&f.on===true))')" = true ]
 check "repo: bursar listed and off by default" [ "$(CLAUDE_CONFIG_DIR="$TMP/rcfg" node "$REPO/claude/hooks/experimental.mjs" --list | node -e 'const f=JSON.parse(require("fs").readFileSync(0,"utf8")).find(f=>f.id==="bursar");process.stdout.write(String(f&&f.on===false))')" = true ]
+check "repo: vigil listed and off by default" [ "$(CLAUDE_CONFIG_DIR="$TMP/rcfg" node "$REPO/claude/hooks/experimental.mjs" --list | node -e 'const f=JSON.parse(require("fs").readFileSync(0,"utf8")).find(f=>f.id==="vigil");process.stdout.write(String(f&&f.on===false&&f.default===false))')" = true ]
+check_eq "settings: rules-guard sees Bash, ListAgents and SendMessage after a tool, SendMessage before" '["Skill|Bash|ListAgents|SendMessage",true]' "$(sget 'const rg=g=>g.hooks.some(h=>/rules-guard/.test(h.command));[s.PostToolUse.find(rg).matcher,s.PreToolUse.some(g=>g.matcher==="SendMessage"&&rg(g))]')"
 check "repo: every feature starts with a title line" titled
 check "repo: every feature file name is a valid id" valid_names
 check "steward feature: no machine-only parts" no_machine_parts

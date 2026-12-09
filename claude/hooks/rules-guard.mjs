@@ -1296,6 +1296,7 @@ function traceEvent(d, before, ts) {
 }
 
 let isOn = () => false;
+let vig = null;
 let turnUsd = () => { throw new Error("cost-trace unavailable"); };
 let estimateLogPath = () => "";
 let priceOf = () => undefined;
@@ -1310,11 +1311,18 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   let raw = "";
   process.stdin.setEncoding("utf8");
   for await (const chunk of process.stdin) raw += chunk;
-  try { ({ write: traceWrite } = await import("./trace.mjs")); } catch { /* run untraced */ }
+  let d = {}, bad;
   try { ({ isOn } = await import("./experimental.mjs")); } catch { /* experiments stay off */ }
+  try { d = JSON.parse(raw) ?? {}; } catch (e) { bad = e; }
+  const vigilOn = isOn("vigil");
+  // Without vigil, a Bash, ListAgents or SendMessage call has nothing here: skip the trace import too.
+  if (!vigilOn && ((d.hook_event_name === "PostToolUse" && d.tool_name !== "Skill") || (d.hook_event_name === "PreToolUse" && d.tool_name === "SendMessage"))) process.exit(0);
+  try { ({ write: traceWrite } = await import("./trace.mjs")); } catch { /* run untraced */ }
   let session;
   try {
-    const d = JSON.parse(raw);
+    if (bad) throw bad;
+    if (vigilOn)
+      try { vig = await import("./vigil.mjs"); vig.init({ expand, gitParse, writes, home, MACHINE_PROMPT, CONFIG_DIR }); } catch { vig = null; /* vigil stays off */ }
     if (d.hook_event_name === "UserPromptSubmit" && isOn("bursar"))
       try { ({ turnUsd, estimateLogPath, priceOf } = await import("./cost-trace.mjs")); } catch { /* spend untracked */ }
     session = d.session_id;
