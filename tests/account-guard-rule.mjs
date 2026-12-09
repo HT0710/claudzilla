@@ -230,6 +230,15 @@ assert.equal(check(`GH_TOKEN="x" gh pr create --body "${tick}`, 'Bash', '', benc
 assert.equal(check('gh pr create --base main --title t --body "plain"', 'Bash', '', bench).status, 2, 'a parsable one is still refused')
 assert.equal(check(`gh pr view 5 --json body -q ".body ${tick}`, 'Bash', '', bench).status, 0, 'an unparsable read-only gh call passes')
 assert.equal(check(`git commit -m "has ${tick} span`, 'Bash', '', bench).status, 0, 'an unparsable git-only command passes')
+// An unparsable push is refused: the git hooks check its account but never its branch.
+for (const command of ['git push origin main && echo "pushed', 'echo hi; FOO=1 timeout 30 git -C /x push origin feat "y', 'echo $(git push origin main "z'])
+{
+  const run = check(command, 'Bash', '', bench)
+  assert.equal(run.status, 2, `refused: ${command}`)
+  assert.match(run.stderr, /Blocked \(git command\).*cannot be parsed/s, command)
+}
+assert.equal(check('git push origin main && echo "pushed', 'Bash', '', none).status, 0, 'no table: an unparsable push passes')
+assert.equal(check('git fetch origin "x', 'Bash', '', bench).status, 0, 'an unparsable git call that is not a push passes')
 assert.equal(check(`git commit -m "has ${tick} span"`, 'Bash', '', bench).status, 2, 'escaped backticks parse: a bare commit is refused')
 assert.equal(check(`gh pr create --body "${tick}`, 'Bash', '', none).status, 0, 'no table: an unparsable gh write passes')
 // The exact gh call that got through the guard in a benchmark run, byte for byte.

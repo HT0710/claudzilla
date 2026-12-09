@@ -497,8 +497,10 @@ def _wrapper_pattern(word):
     return rf"{word}(?:\s+(?:{options}))*" + (r"(?:\s+[\d.]+[smhd]?)?" if word == "timeout" else "")
 
 
-GH_WORD = re.compile(r"(?:^|[;&|(\n`]|\$\()\s*(?:(?:[A-Za-z_]\w*=(?:\"[^\"]*\"|'[^']*'|\S*)|" +
-                     "|".join(_wrapper_pattern(word) for word in sorted(PREFIXES)) + r")\s+)*gh\s+(\S+)(?:\s+(\S+))?")
+CALL_HEAD = (r"(?:^|[;&|(\n`]|\$\()\s*(?:(?:[A-Za-z_]\w*=(?:\"[^\"]*\"|'[^']*'|\S*)|" +
+             "|".join(_wrapper_pattern(word) for word in sorted(PREFIXES)) + r")\s+)*")
+GH_WORD = re.compile(CALL_HEAD + r"gh\s+(\S+)(?:\s+(\S+))?")
+GIT_PUSH_WORD = re.compile(CALL_HEAD + r"git\b[^;&|\n]*\bpush\b")
 
 
 def unparsable_gh_write(command):
@@ -564,7 +566,13 @@ def main():
     try:
         calls, gh_calls = git_calls(command), calls_of(command, "gh")
     except ValueError:
-        # git is backed by the git hooks (chain.sh); gh has no hook, so an unparsable gh write is refused.
+        # The git hooks (chain.sh) check a git call's account but never its branch, so an unparsable push is refused
+        # too; gh has no hook, so an unparsable gh write is refused.
+        if table_rows() and GIT_PUSH_WORD.search(command):
+            print("Blocked (git command): it cannot be parsed (for example an escaped backtick in a quoted string), so "
+                  "its branch cannot be checked. Run the push as a command of its own, without backticks or escapes.",
+                  file=sys.stderr)
+            return 2
         if table_rows() and unparsable_gh_write(command):
             print("Blocked (gh command): it cannot be parsed (for example an escaped backtick in a quoted body), so its "
                   "repository and account cannot be checked. Write the body to a file and pass --body-file <path>, and "
