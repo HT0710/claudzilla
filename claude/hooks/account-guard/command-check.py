@@ -444,6 +444,11 @@ def gh_reads_only(arguments):
         return action in GH_READS.get(sub, ())
     if action == "graphql":
         return "mutation" not in " ".join(arguments)
+    return api_method(arguments) == "GET"
+
+
+def api_method(arguments):
+    """The HTTP method of a gh api call, upper case."""
     method = None
     for index, word in enumerate(arguments):
         if word in ("-X", "--method") and index + 1 < len(arguments):
@@ -453,9 +458,37 @@ def gh_reads_only(arguments):
         elif word.startswith("-X") and len(word) > 2:
             method = word[2:]
     if method:
-        return method.upper() == "GET"
+        return method.upper()
     # A field or an input body switches gh api's default method from GET to POST.
-    return not any(word in FIELDS or word.startswith(tuple(f + "=" for f in FIELDS[2:])) for word in arguments)
+    return "POST" if any(word in FIELDS or word.startswith(tuple(f + "=" for f in FIELDS[2:])) for word in arguments) else "GET"
+
+
+def api_fields(arguments):
+    """The values of the -f/-F/--field/--raw-field options of a gh api call."""
+    values = []
+    for index, word in enumerate(arguments):
+        if word in ("-f", "-F", "--field", "--raw-field") and index + 1 < len(arguments):
+            values.append(arguments[index + 1])
+        elif word.startswith(("--field=", "--raw-field=")):
+            values.append(word.split("=", 1)[1])
+    return values
+
+
+def api_critical(arguments):
+    """Why a gh api call is critical (the owner runs it) or cannot be checked, else None."""
+    _, path = sub_action(arguments)
+    method, fields = api_method(arguments), api_fields(arguments)
+    if path == "graphql" and ("--input" in arguments or any(field.startswith("query=@") for field in fields)):
+        return "its graphql query is in a file, so it cannot be checked: inline it with -f query='...'"
+    if method == "GET":
+        return None
+    protected = "|".join(sorted(PROTECTED))
+    if (method == "DELETE" and re.fullmatch(r"/?repos/[^/]+/[^/]+/?", path)) or \
+            re.search(rf"git/refs/heads/(?:{protected})(?:[/?]|$)", path) or \
+            any(field.partition("=")[::2] in [("branch", name) for name in PROTECTED] for field in fields):
+        return (f"`gh api {method} {path}` here is a critical action (a repository delete or a write to a branch the "
+                "owner merges into): the owner runs it, so ask the user to type it as `! <command>`")
+    return None
 
 
 def _wrapper_pattern(word):
@@ -488,6 +521,8 @@ def gh_problem(assignments, arguments, exported, rows):
             (sub == "api" and CRITICAL_API.search(" ".join(arguments))):
         return (f"`gh {sub} {action}` here is a critical action (a merge, an account change or a delete): the owner "
                 f"runs it, so ask the user to type it as `! <command>`"), None, None
+    if sub == "api" and (reason := api_critical(arguments)):
+        return reason, None, None
     if gh_reads_only(arguments):
         return None, None, None
     logins = [token_login(word.split("=", 1)[1]) for word in assignments if word.startswith("GH_TOKEN=")]

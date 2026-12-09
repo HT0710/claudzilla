@@ -275,6 +275,23 @@ onBench([
   "echo '$(git commit -m x)'",
 ], 0)
 onBench(['echo "$(git commit -m x)"'], 2)
+// A critical action through gh api is refused even with the right account; a harmless write passes.
+onBench([
+  `${benchToken} gh api -X DELETE repos/bench-owner/r`,
+  `${benchToken} gh api --method=DELETE /repos/bench-owner/r/`,
+  `${benchToken} gh api -X PATCH repos/bench-owner/r/git/refs/heads/main -f sha=abc -F force=true`,
+  `${benchToken} gh api -X PUT repos/bench-owner/r/contents/a.txt -f message=m -f content=eA== -f branch=main`,
+  `${benchToken} gh api repos/bench-owner/r/contents/a.txt --field=branch=develop -f message=m`,
+], 2, /critical action/)
+onBench([`${benchToken} gh api graphql -F query=@/tmp/q.graphql`, `${benchToken} gh api graphql --input /tmp/q.json`],
+  2, /query is in a file/)
+onBench([
+  `${benchToken} gh api -X DELETE repos/bench-owner/r/issues/comments/5`,
+  `${benchToken} gh api -X PATCH repos/bench-owner/r/git/refs/heads/feat -f sha=abc`,
+  `${benchToken} gh api -X PUT repos/bench-owner/r/contents/a.txt -f message=m -f content=eA== -f branch=feat`,
+  `${benchToken} gh api repos/bench-owner/r/git/refs/heads/main`,
+], 0)
+
 // The same wrappers in a command the tokenizer cannot parse.
 onBench(['timeout 30 gh pr create -R bench-owner/r --body "x', 'env -i gh pr create -R bench-owner/r --body "x',
   'sudo -u x gh pr create -R bench-owner/r --body "x'], 2, /Blocked \(gh command\).*cannot be parsed/s)
