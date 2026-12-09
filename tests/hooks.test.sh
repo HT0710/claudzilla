@@ -2113,4 +2113,67 @@ hook PreToolUse tool_name=Agent "transcript_path=$WARN_T" > /dev/null
 check "bursar warn: Bursar off, Agent leaves no trace row" [ ! -e "$CLAUDE_CONFIG_DIR/claudzilla-trace/$SID.rules-guard.jsonl" ]
 printf '{"experimental":{"bursar":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
+# --- bursar end: flags at Stop ---
+warn_turn 0.8 3 425000 7
+hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T" > /dev/null
+warn_seen
+hook Stop last_assistant_message=hi "transcript_path=$WARN_T" > /dev/null
+check "bursar end: flag when the line fired and no new estimate came" has "$(state .flags)" "passed the estimate and sent no new one"
+
+warn_turn 0.8 3 425000 7
+hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T" > /dev/null
+warn_seen
+warn_rep 0.9 3
+hook Stop last_assistant_message=hi "transcript_path=$WARN_T" > /dev/null
+check "bursar end: no flag with a new estimate after the line" lacks "$(state .flags)" "passed the estimate"
+
+warn_turn 0.8 3 425000 7
+hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T" > /dev/null
+warn_pad
+warn_rep 0.9 3
+hook Stop last_assistant_message=hi "transcript_path=$WARN_T" > /dev/null
+check "bursar end: new estimate past the read window gets no false flag" lacks "$(state .flags)" "passed the estimate"
+
+warn_turn 0.8 3 425000 7
+hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T" > /dev/null
+hook Stop last_assistant_message=hi "transcript_path=$WARN_T" > /dev/null
+check "bursar end: no flag when the line was never delivered" lacks "$(state .flags)" "passed the estimate"
+
+warn_turn 0.8 3 425000 7
+hook Stop last_assistant_message=hi "transcript_path=$WARN_T" > /dev/null
+check "bursar end: no flag when the line never fired" lacks "$(state .flags)" "passed the estimate"
+
+new_session; rep "{$R}" > "$WARN_T"; hook UserPromptSubmit prompt=q "transcript_path=$WARN_T" > /dev/null
+warn_rep 1 12; warn_rep 6 12; tool >> "$WARN_T"
+hook Stop last_assistant_message=hi "transcript_path=$WARN_T" > /dev/null
+check "bursar end: last estimate above the ask level, tool after it" has "$(state .flags)" 'went on with a new ~$6.00 estimate above the ask level without asking'
+
+new_session; rep "{$R}" > "$WARN_T"; hook UserPromptSubmit prompt=q "transcript_path=$WARN_T" > /dev/null
+warn_rep 1 12; warn_rep 6 12
+hook Stop last_assistant_message=hi "transcript_path=$WARN_T" > /dev/null
+check "bursar end: no tool after the last estimate, no ask flag" lacks "$(state .flags)" "went on with"
+
+new_session; rep "{$R}" > "$WARN_T"; hook UserPromptSubmit prompt=q "transcript_path=$WARN_T" > /dev/null
+warn_rep 6 12; tool >> "$WARN_T"; warn_rep 7 12; tool >> "$WARN_T"
+hook Stop last_assistant_message=hi "transcript_path=$WARN_T" > /dev/null
+check "bursar end: first-estimate ask flag is kept" has "$(state .flags)" 'started a ~$6.00 job above the ask level without asking'
+check "bursar end: no second ask flag for the same turn" lacks "$(state .flags)" "went on with"
+
+# the previous turn's last estimate covers the new ask check (same session)
+new_session; rep "{$R}" > "$WARN_T"; hook UserPromptSubmit prompt=q "transcript_path=$WARN_T" > /dev/null
+warn_rep 5 12; hook Stop last_assistant_message=hi "transcript_path=$WARN_T" > /dev/null
+hook UserPromptSubmit prompt=q2 "transcript_path=$WARN_T" > /dev/null
+warn_rep 1 12; warn_rep 6 12; tool >> "$WARN_T"
+hook Stop last_assistant_message=hi "transcript_path=$WARN_T" > /dev/null
+check "bursar end: previous last estimate covers the new ask check" lacks "$(state .flags)" "went on with"
+
+# the previous turn's last estimate beyond the head window still covers
+new_session; rep "{$R}" > "$WARN_T"; hook UserPromptSubmit prompt=q "transcript_path=$WARN_T" > /dev/null
+warn_rep 5 12; warn_pad; warn_rep 20 12
+hook Stop last_assistant_message=hi "transcript_path=$WARN_T" > /dev/null
+hook UserPromptSubmit prompt=q2 "transcript_path=$WARN_T" > /dev/null
+warn_rep 1 12; warn_rep 12 12; tool >> "$WARN_T"
+hook Stop last_assistant_message=hi "transcript_path=$WARN_T" > /dev/null
+check "bursar end: previous last estimate past the head window covers the ask check" lacks "$(state .flags)" "went on with"
+
 summary hooks
