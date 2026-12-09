@@ -2,7 +2,7 @@
 // Experimental features: claude/experimental/<id>.md, off until claudzilla.json sets experimental.<id> to true;
 // a DEFAULT_ON feature is on until it is set to false.
 //   node experimental.mjs          SessionStart hook: print enabled feature text
-//   node experimental.mjs --subagent <SubagentStart|SessionStart>   print the SUBAGENT-set features in their own string
+//   node experimental.mjs --subagent <SubagentStart|SessionStart>   print the SUBAGENT-set features (SessionStart also the OWN-set) in their own string
 //   node experimental.mjs --list   print [{id, description, on, default, since, defaultSince}] as JSON
 //   node experimental.mjs --set <id> on|off   write experimental.<id> to claudzilla.json
 import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -20,9 +20,12 @@ const RELEASES = {
   chancery: { since: "1.10", defaultSince: "1.11" },
   baton: { since: "1.10", defaultSince: null },
   bursar: { since: "1.11", defaultSince: null },
+  vigil: { since: "1.12", defaultSince: null },
 };
 // Subagents pay for every spawn, so only these reach them; each gets its own SessionStart string, under the 10,000-char cap.
 const SUBAGENT = new Set(["bursar"]);
+// Own SessionStart string keeps the main one under the 10,000-char cap; never reaches subagents.
+const OWN = new Set(["vigil"]);
 
 export function enabled() {
   try {
@@ -93,13 +96,13 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     try {
       const event = process.argv[3];
       const text = ["SubagentStart", "SessionStart"].includes(event)
-        ? features().filter((f) => SUBAGENT.has(f.id) && f.on && f.text).map((f) => f.text).join("\n\n")
+        ? features().filter((f) => (SUBAGENT.has(f.id) || (event === "SessionStart" && OWN.has(f.id))) && f.on && f.text).map((f) => f.text).join("\n\n")
         : "";
       if (text) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } }));
     } catch { /* never fail a spawn */ }
   } else {
     try {
-      const text = features().filter((f) => !SUBAGENT.has(f.id) && f.on && f.text).map((f) => f.text).join("\n\n");
+      const text = features().filter((f) => !SUBAGENT.has(f.id) && !OWN.has(f.id) && f.on && f.text).map((f) => f.text).join("\n\n");
       if (text) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: text } }));
     } catch { /* never fail a session */ }
   }

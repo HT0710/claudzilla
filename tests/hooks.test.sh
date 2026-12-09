@@ -1434,4 +1434,31 @@ FX="$REPO/plugins/chamberlain/tests/fixtures.ts"
 fx() { node --input-type=module -e "import { DESCRIBE, EXPERIMENTAL } from '$FX'; process.stdout.write(JSON.stringify(process.argv[1] === 'd' ? DESCRIBE : EXPERIMENTAL.map(({ id, description, default: d, since, defaultSince }) => ({ id, description, default: d, since, defaultSince }))))" "$1"; }
 check "chamberlain fixtures: describe snapshot matches rules-guard --describe" eq "$(fx d)" "$(node "$RG" --describe)"
 check "chamberlain fixtures: experimental snapshot matches experimental.mjs --list" eq "$(fx e)" "$(node "$REPO/claude/hooks/experimental.mjs" --list | node -e 'process.stdout.write(JSON.stringify(JSON.parse(require("fs").readFileSync(0)).map(({ id, description, default: d, since, defaultSince }) => ({ id, description, default: d, since, defaultSince }))))')"
+# --- vigil: flag-gated module, matchers, state file ---
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"; rm -rf "$TD"
+new_session; silent hook PostToolUse tool_name=Bash tool_input.command='git status'
+check "vigil flag off: Bash PostToolUse writes no trace line" [ ! -s "$TD/$SID.rules-guard.jsonl" ]
+new_session; silent hook PreToolUse tool_name=SendMessage tool_input.to=peer
+check "vigil flag off: SendMessage PreToolUse writes no trace line" [ ! -s "$TD/$SID.rules-guard.jsonl" ]
+printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+new_session
+check "vigil flag on: a hook call exits 0 with no output (no import cycle)" silent hook UserPromptSubmit prompt=hello
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
+VD="$TMP/vigil-state"; mkdir -p "$VD"
+vrace=$(node --input-type=module -e '
+import { update, read } from "'"$REPO"'/claude/hooks/vigil.mjs";
+import { spawn } from "node:child_process";
+const [dir, sid] = ["'"$VD"'", "v1"];
+let bad = 0;
+const run = (k) => new Promise((r) => spawn(process.execPath, ["--input-type=module", "-e",
+  `import { update } from "'"$REPO"'/claude/hooks/vigil.mjs"; process.exit(update(${JSON.stringify(dir)}, ${JSON.stringify(sid)}, (s) => ({ ...s, ${JSON.stringify(k)}: 1 })) ? 0 : 3)`]).on("exit", r));
+for (let i = 0; i < 20; i++) {
+  update(dir, sid, () => ({}));
+  const [a, b] = await Promise.all([run("a" + i), run("b" + i)]);
+  const s = read(dir, sid);
+  if (a || b || !s["a" + i] || !s["b" + i]) bad++;
+}
+process.stdout.write(String(bad));')
+check_eq "vigil: 20 rounds of two parallel writers keep both keys" 0 "$vrace"
+
 summary hooks
