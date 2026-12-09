@@ -478,6 +478,11 @@ check "body: line over 72 -> remind" has "$(sh_ "git commit -m \"fix: x\" -m \"$
 check "body: long line is not a deny" not denied "$(sh_ "git commit -m \"fix: x\" -m \"$LONG\"")"
 check "body: heredoc long line -> remind" has "$(sh_ $'git commit -F - <<\'EOF\'\nfix: x\n\n'"$LONG"$'\nEOF')" "over 72 columns"
 check "body: long trailer skipped" silent sh_ "git commit -m \"fix: x\" -m \"Co-Authored-By: $LONG\""
+# A throwaway repo under TMPDIR is never pushed: subject and body go unchecked, as discards there go unheld.
+S2=$(mktemp -d "$TMP/scratch.XXXX"); git -C "$S2" init -q -b feat/x
+check "commit: scratch repo subject skipped" not denied "$(cd "$S2" && sh_ 'git commit -q --allow-empty -m a')"
+check "commit: scratch repo body skipped" not has "$(cd "$S2" && sh_ "git commit -m \"fix: x\" -m \"$LONG\"")" "over 72 columns"
+check "commit: scratch repo still checks session links" denied "$(cd "$S2" && sh_ $'git commit -m "fix: x\n\nClaude-Session: abc"')"
 check "body: Verify with no result -> remind" has "$(sh_ $'git commit -m "fix: x\n\nVerify: ran the tests"')" "Verify:"
 check "body: Verify with pass count quiet" silent sh_ $'git commit -m "fix: x\n\nVerify: bash tests/hooks.test.sh, 12 pass"'
 check "body: Verify not run quiet" silent sh_ $'git commit -m "fix: x\n\nVerify: not run"'
