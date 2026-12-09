@@ -13,6 +13,8 @@ t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
 export HOME="$t/home" GIT_CONFIG_NOSYSTEM=1 CLAUDZILLA_GIT_IDENTITIES="$t/identities" GIT_TERMINAL_PROMPT=0
 mkdir -p "$HOME" "$t/hooks" "$t/bin"
 for v in "${!GIT_@}"; do case "$v" in GIT_CONFIG_NOSYSTEM|GIT_TERMINAL_PROMPT) ;; *) unset "$v" ;; esac; done
+# A system helper git is told to skip, as on a macOS runner with osxkeychain: setup.sh must not copy it.
+printf '[credential]\n\thelper = system-fake\n' > "$t/system.gitconfig"; export GIT_CONFIG_SYSTEM="$t/system.gitconfig"
 cat > "$CLAUDZILLA_GIT_IDENTITIES" <<'EOF'
 # env  host/owner prefix  email  github login
 acme github.com/acme work@example.test work-login

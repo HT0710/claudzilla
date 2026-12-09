@@ -18,8 +18,9 @@ hook_names="applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-c
   pre-auto-gc post-rewrite sendemail-validate
   p4-changelist p4-prepare-changelist p4-post-changelist p4-pre-submit"
 
-# Generic helpers git would use for github.com if the reset entry did not drop them: system, then global.
-generic_helpers() { { git config --system --get-all credential.helper || true; git config --global --get-all credential.helper || true; } | grep -v '^$' || true; }
+# Generic helpers git would use for github.com if the reset entry did not drop them. Read with no scope, outside any
+# repository, because an explicit --system ignores GIT_CONFIG_NOSYSTEM.
+generic_helpers() { { git -C / config --get-all credential.helper || true; } | grep -v '^$' || true; }
 has_line() { printf '%s\n' "${@:2}" | grep -qxF -- "$1"; }
 
 if [ "${1:-}" = --undo ]; then
