@@ -1365,19 +1365,38 @@ test('a handoff shows its ask after the fold line', async ($, on) => {
   expect(await textOf(ui, 'p1')).toBe('▸ 3 more lines')
 })
 
-test('a handoff ask of 13 lines shows 10, and its hidden lines join N', async ($, on) => {
+const lineRows = (n: number) => Array.from({ length: n }, (_, i) => `line ${i + 1}`)
+
+test('a handoff ask of 14 lines shows 10, and folds the rest under them', async ($, on) => {
   setup(on)
-  const ui = await prompt($, NOTE + ASK + numbered(13), 80, HANDOFF)
-  expect(await texts(ui)).toEqual(['# Handoff from s0', '', "## User's ask", ...Array.from({ length: 10 }, (_, i) => `line ${i + 1}`)])
-  expect(await textOf(ui, 'p1')).toBe('▸ 6 more lines')
+  const ui = await prompt($, NOTE + ASK + numbered(14), 80, HANDOFF)
+  expect(await texts(ui)).toEqual(['# Handoff from s0', '', "## User's ask", ...lineRows(10)])
+  expect(await textOf(ui, 'p1')).toBe('▸ 3 more lines')
+  expect(await textOf(ui, 'ask:p1')).toBe('▸ 4 more lines')
 })
 
-test('a press on a handoff opens the whole note and ask', async ($, on) => {
+test("a press on a handoff's note fold opens only the note", async ($, on) => {
   setup(on)
-  const ui = await prompt($, NOTE + ASK + 'fix the test', 80, HANDOFF)
+  const ui = await prompt($, NOTE + ASK + numbered(14), 80, HANDOFF)
   await click(ui, 'fold:p1')
-  expect(await texts(ui)).toEqual(['# Handoff from s0', 'n1', 'n2', 'n3', '', "## User's ask", '', 'fix the test'])
+  expect(await texts(ui)).toEqual(['# Handoff from s0', 'n1', 'n2', 'n3', '', "## User's ask", ...lineRows(10)])
   expect(await textOf(ui, 'p1')).toBe('▾ fold')
+  expect(await textOf(ui, 'ask:p1')).toBe('▸ 4 more lines')
+})
+
+test("a press on a handoff's ask fold opens only the ask", async ($, on) => {
+  setup(on)
+  const ui = await prompt($, NOTE + ASK + numbered(14), 80, HANDOFF)
+  await click(ui, 'ask:p1')
+  expect(await texts(ui)).toEqual(['# Handoff from s0', '', "## User's ask", ...lineRows(14)])
+  expect(await textOf(ui, 'ask:p1')).toBe('▾ fold')
+  expect(await textOf(ui, 'p1')).toBe('▸ 3 more lines')
+})
+
+test('a handoff with a one-line note and a long ask has only the ask fold', async ($, on) => {
+  setup(on)
+  const ui = await prompt($, '# Handoff from s0' + ASK + numbered(13), 80, HANDOFF)
+  expect(await keys(ui)).toEqual(['ask:p1'])
 })
 
 test('a handoff header wider than the card wraps whole', async ($, on) => {
