@@ -1693,4 +1693,73 @@ touch "$VF/.git/worktrees/fw-$$/FETCH_HEAD"
 check_eq "fetch age: the worktree's FETCH_HEAD, when newer, gives the age" fresh "$(vage "$REPOS/fw-$$")"
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
+# --- vigil: notes at prompt and before tool calls ---
+printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+VN=$(repo); VNM="$TMP/vn"; mkdir -p "$VNM/memory"; echo a > "$VNM/memory/a.md"; echo a > "$VNM/memory/b.md"; echo a > "$VNM/f.txt"; : > "$VNM/t.jsonl"
+vnp() { (cd "$VN" && hook UserPromptSubmit prompt="${1:-hi}" "transcript_path=$VNM/t.jsonl"); }
+vnb() { (cd "$VN" && hook PreToolUse tool_name=Bash "tool_input.command=${1:-echo hi}" "transcript_path=$VNM/t.jsonl"); }
+new_session; vnp >/dev/null
+out=$(vnp again)
+check_eq "note: no change gives no vigil line" 0 "$(grep -c 'Changed since' <<<"$out")"
+vgit "$VN" switch -qc topic; (cd "$VN" && hook Stop last_assistant_message=hi "transcript_path=$VNM/t.jsonl" >/dev/null)
+out=$(vnp next)
+check "note: git switch after Stop puts \"Changed since you last saw it at\" in the next prompt" has "$out" "Changed since you last saw it at"
+check "note: the head note names the repo folder and both branches" has "$out" "$(basename "$VN"): branch changed from main to topic"
+out=$(vnp third)
+check_eq "note: a change is noted once: the second prompt stays silent" 0 "$(grep -c 'Changed since' <<<"$out")"
+out=$(vnb)
+check_eq "note: a change is noted once: a Bash call stays silent" 0 "$(grep -c 'Changed since' <<<"$out")"
+new_session; vnp >/dev/null
+vgit "$VN" branch zz9
+out=$(vnp again)
+check_eq "note: a ref change (row 4) gives no prompt note" 0 "$(grep -c 'Changed since' <<<"$out")"
+new_session; vnp >/dev/null
+echo bb >> "$VNM/memory/a.md"; echo bb >> "$VNM/memory/b.md"; echo bb >> "$VNM/f.txt"
+out=$(vnp again)
+check "note: a memory change gives one line with the count" has "$out" "2 memory files changed (a.md, b.md)"
+check_eq "note: an unread file change gives none" 0 "$(grep -c 'f.txt' <<<"$out")"
+new_session; vnp >/dev/null
+(cd "$VN" && hook PreToolUse tool_name=Edit "tool_input.file_path=$VNM/memory/a.md" "transcript_path=$VNM/t.jsonl" >/dev/null)
+echo cc >> "$VNM/memory/a.md"
+out=$(vnp again)
+check_eq "note: this session's own memory write gives no note" 0 "$(grep -c 'Changed since' <<<"$out")"
+mkdir -p "$CLAUDE_CONFIG_DIR/sessions"
+printf '{"pid":4251,"sessionId":"psid-1","cwd":"/p","name":"vnpeer"}' > "$CLAUDE_CONFIG_DIR/sessions/4251.json"
+new_session; vnp >/dev/null
+(cd "$VN" && hook PostToolUse tool_name=ListAgents "tool_response.listing=vnpeer [b19363]" "transcript_path=$VNM/t.jsonl" >/dev/null)
+printf '{"pid":4251,"sessionId":"psid-2","cwd":"/p","name":"vnpeer"}' > "$CLAUDE_CONFIG_DIR/sessions/4251.json"
+out=$(cd "$VN" && hook PreToolUse tool_name=SendMessage tool_input.to=vnpeer "transcript_path=$VNM/t.jsonl")
+check "note: a peer session file changed since read gives a PreToolUse SendMessage note" has "$out" "peer vnpeer"
+rm -f "$CLAUDE_CONFIG_DIR/sessions/4251.json"
+new_session; vnp >/dev/null
+for i in 1 2 3 4 5 6 7; do echo a > "$VNM/c$i.txt"; done
+(cd "$VN" && hook PostToolUse tool_name=Bash "tool_input.command=cat $VNM/c1.txt $VNM/c2.txt $VNM/c3.txt $VNM/c4.txt $VNM/c5.txt $VNM/c6.txt $VNM/c7.txt" "transcript_path=$VNM/t.jsonl" >/dev/null)
+for i in 1 2 3 4 5 6 7; do echo bb >> "$VNM/c$i.txt"; done
+out=$(vnp again)
+check_eq "cap: 7 changes give 5 lines" 5 "$(grep -o 'Changed since' <<<"$out" | wc -l | tr -d ' ')"
+check "cap: and \"…and 2 more\"" has "$out" "…and 2 more"
+new_session; vnp >/dev/null
+echo bb >> "$VNM/memory/b.md"
+out=$(vnb "echo hi")
+check "flush: a Bash call with no rule hit still carries the note" has "$out" "Changed since you last saw it at"
+check "flush: the note rides additionalContext" has "$out" '"additionalContext"'
+# fix round 1: calls from another directory
+VA=$(repo); VB=$(repo); VAsha=$(git -C "$VA" rev-parse HEAD)
+vcall() { (cd "$1" && hook PreToolUse tool_name=Bash "tool_input.command=echo hi" "transcript_path=$VNM/t.jsonl"); }
+new_session; (cd "$VA" && hook UserPromptSubmit prompt=hi "transcript_path=$VNM/t.jsonl" >/dev/null)
+out=$(vcall "$VB")
+check_eq "cwd: a call from repo B gives no note" 0 "$(grep -c 'Changed since' <<<"$out")"
+check_eq "cwd: repo A's snap stays untouched" "main|$VAsha" "$(vs "x.snap['head:$VA'].v")"
+check_eq "cwd: first call in repo B adds B's head to snap" true "$(vs "x.snap['head:$VB']!==undefined")"
+check_eq "cwd: first call in repo B adds B's ref to snap" true "$(vs "x.snap['ref:$VB:main']!==undefined")"
+out=$(vcall "$VA")
+check_eq "cwd: the next call from repo A gives no note" 0 "$(grep -c 'Changed since' <<<"$out")"
+vgit "$VA" switch -qc elsewhere
+out=$(vcall "$VB")
+check "cwd: a real switch in A is noted from a call in B" has "$out" "branch changed from main to elsewhere"
+check_eq "cwd: the note never says absent" 0 "$(grep -c 'absent' <<<"$out")"
+out=$(vcall "$VA"); out2=$(vcall "$VB")
+check_eq "cwd: the switch notes once across directories" 0 "$(grep -c 'Changed since' <<<"$out$out2")"
+t0=$(date +%s%N); vnp again >/dev/null; t1=$(date +%s%N)
+
 summary hooks

@@ -249,7 +249,15 @@ function ranCheck() {
 }
 // What the handler emitted, for the trace. traceWrite is set in the hook main only: trace.mjs --session-start imports this file.
 let emitted = null, traceWrite = () => {};
+// Vigil notes wait here until the next output: after the deny text on a deny, else before the rule's own lines.
+const pendingNotes = [];
 const out = (event, fields) => {
+  if (pendingNotes.length) {
+    const text = pendingNotes.splice(0).join("\n");
+    fields = event === "PreToolUse" && fields.permissionDecision === "deny"
+      ? { ...fields, permissionDecisionReason: `${fields.permissionDecisionReason}\n${text}` }
+      : { ...fields, additionalContext: fields.additionalContext ? `${text}\n${fields.additionalContext}` : text };
+  }
   emitted = fields;
   process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: event, ...fields } })}\n`);
 };
@@ -1089,7 +1097,7 @@ function excludeSpecs(file, specDir) {
 
 function onPreTool(d) {
   transcript = d.transcript_path;
-  if (vig) vig.vigilPreTool(d, stateDir());
+  if (vig) pendingNotes.push(...vig.vigilPreTool(d, stateDir()).notes);
   const s = load(stateId(d));
   if (d.tool_name === "Bash") {
     const cmd = String(d.tool_input?.command ?? "");
@@ -1334,6 +1342,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     if (h) {
       const before = load(d.session_id), t0 = new Date().toISOString();
       h(d);
+      if (d.hook_event_name === "PreToolUse" && emitted === null && pendingNotes.length) out("PreToolUse", {});
       try { traceEvent(d, before, t0); } catch { /* tracing never breaks the hook */ }
     }
   } catch (e) {
