@@ -1525,6 +1525,7 @@ vgit "$VR" switch -q main
 check_eq "fp: a worktree's head comes from its own gitdir" "wt|$wsha" "$(vk "$(vfp fp "$REPOS/wt-$$" "$VC")" "head:$REPOS/wt-$$")"
 RT=$(repo); mkdir "$RT/.git/reftable"
 check_eq "fp: a reftable repo gives no git keys" 0 "$(node -p 'Object.keys(JSON.parse(process.argv[1])).filter(k=>/^(head|ref|remote|fetch|worktrees):/.test(k)).length' "$(vfp fp "$RT" "$VC")")"
+check_eq "branchName: absent and detached values keep their meaning" "absent|null|main" "$(node --input-type=module -e 'import {branchName} from "'"$VIG"'"; process.stdout.write([branchName("absent"), branchName("detached|abc"), branchName("main|abc")].map(String).join("|"))')"
 check_eq "memory: memoryDir(transcript) is the transcript's folder plus /memory" "/a/b/memory" "$(node --input-type=module -e 'import {memoryDir} from "'"$VIG"'"; process.stdout.write(memoryDir("/a/b/t.jsonl"))')"
 check_eq "memory: no transcript gives empty" "" "$(node --input-type=module -e 'import {memoryDir} from "'"$VIG"'"; process.stdout.write(memoryDir(""))')"
 mkdir -p "$TMP/vm/memory"; echo x > "$TMP/vm/memory/n.md"; printf '{"version":"1.0.0"}\n{"type":"x","version":"2.1.337"}\n{"type":"y"}\n' > "$TMP/vm/t.jsonl"
@@ -1542,6 +1543,55 @@ check_eq "first prompt: empty transcript stores engine absent" absent "$(node -p
 printf '{"type":"user","version":"2.1.337"}\n' > "$TMP/vigil-eng.jsonl"; out=$(hook UserPromptSubmit prompt=again "transcript_path=$TMP/vigil-eng.jsonl")
 check_eq "second prompt: engine first sight sets snap.engine.v silently" 2.1.337 "$(node -p "require('$STATE/vigil-$SID.json').snap.engine.v" 2>/dev/null)"
 check_eq "second prompt: engine first sight adds no vigil line" 0 "$(grep -ci 'vigil\|engine' <<<"$out")"
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
+
+# --- vigil: compact stamp ---
+printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+VK=$(repo); VKsha=$(git -C "$VK" rev-parse HEAD); VKT="$TMP/vigil-compact.jsonl"
+: > "$VKT"; new_session; (cd "$VK" && hook UserPromptSubmit prompt=hi "transcript_path=$VKT" >/dev/null)
+(cd "$VK" && hook Stop last_assistant_message=hi "transcript_path=$VKT" >/dev/null)
+printf '{"type":"system","subtype":"compact_boundary","timestamp":"2026-11-06T03:09:17.471Z"}\n' >> "$VKT"
+out=$(cd "$VK" && hook UserPromptSubmit prompt=next "transcript_path=$VKT")
+check_eq "compact: after a Stop, exactly one stamp line" 1 "$(grep -o 'After /compact' <<<"$out" | wc -l | tr -d ' ')"
+check "compact: snap gives sha7 and branch" has "$out" "After /compact: HEAD at your last reply was ${VKsha:0:7} on main."
+check "compact: timestamp adds the summary time" has "$out" "The summary was written at $(date -d 2026-11-06T03:09:17.471Z +%H:%M)."
+: > "$VKT"; new_session; (cd "$VK" && hook UserPromptSubmit prompt=hi "transcript_path=$VKT" >/dev/null)
+printf '{"type":"system","subtype":"compact_boundary","timestamp":"2026-11-06T03:09:17.471Z"}\n' >> "$VKT"
+printf '{"type":"attachment","x":"%s"}\n' "$(head -c 200000 /dev/zero | tr '\0' x)" >> "$VKT"
+out=$(cd "$VK" && hook UserPromptSubmit prompt=next "transcript_path=$VKT")
+check "compact: summary time found past 200 KB of later rows" has "$out" "The summary was written at $(date -d 2026-11-06T03:09:17.471Z +%H:%M)."
+: > "$VKT"; new_session; (cd "$VK" && hook UserPromptSubmit prompt=hi "transcript_path=$VKT" >/dev/null)
+printf '{"type":"system","subtype":"compact_boundary"}\n' >> "$VKT"
+out=$(cd "$VK" && hook UserPromptSubmit prompt=next "transcript_path=$VKT")
+check "compact: no timestamp still gives the HEAD line" has "$out" "on main."
+check_eq "compact: no timestamp gives no summary sentence" 0 "$(grep -c 'summary was written' <<<"$out")"
+git -C "$VK" checkout -q --detach; : > "$VKT"; new_session; (cd "$VK" && hook UserPromptSubmit prompt=hi "transcript_path=$VKT" >/dev/null)
+printf '{"type":"system","subtype":"compact_boundary"}\n' >> "$VKT"
+out=$(cd "$VK" && hook UserPromptSubmit prompt=next "transcript_path=$VKT")
+check "compact: detached head says detached" has "$out" "was ${VKsha:0:7}, detached."
+git -C "$VK" checkout -q main
+new_session; out=$(cd "$VK" && hook UserPromptSubmit prompt=next "transcript_path=$VKT")
+check_eq "compact: no snap gives no line" 0 "$(grep -c 'After /compact' <<<"$out")"
+: > "$VKT"; new_session; (cd "$VK" && hook UserPromptSubmit prompt=hi "transcript_path=$VKT" >/dev/null)
+printf '{"type":"assistant","timestamp":"2026-11-06T03:09:17.471Z","message":{"usage":{"input_tokens":1,"output_tokens":1},"content":[{"type":"text","text":"hi"}]}}\n' >> "$VKT"
+out=$(cd "$VK" && hook UserPromptSubmit prompt=next "transcript_path=$VKT")
+check_eq "compact: a normal reply gives no line" 0 "$(grep -c 'After /compact' <<<"$out")"
+# branch name with a pipe; cap covers Gap and stamp
+git -C "$VK" checkout -q -b 'a|b'; VKpsha=$(git -C "$VK" rev-parse HEAD)
+: > "$VKT"; new_session; (cd "$VK" && hook UserPromptSubmit prompt=hi "transcript_path=$VKT" >/dev/null)
+printf '{"type":"system","subtype":"compact_boundary"}\n' >> "$VKT"
+out=$(cd "$VK" && hook UserPromptSubmit prompt=next "transcript_path=$VKT")
+check "compact: branch with a pipe keeps the whole name and sha" has "$out" "was ${VKpsha:0:7} on a|b."
+git -C "$VK" checkout -q main
+: > "$VKT"; new_session; (cd "$VK" && hook UserPromptSubmit prompt=hi "transcript_path=$VKT" >/dev/null)
+(cd "$VK" && hook Stop last_assistant_message=hi "transcript_path=$VKT" >/dev/null); vstop 180
+for i in 1 2 3 4 5 6; do echo a > "$VKT.c$i"; done
+(cd "$VK" && hook PostToolUse tool_name=Bash "tool_input.command=cat $VKT.c1 $VKT.c2 $VKT.c3 $VKT.c4 $VKT.c5 $VKT.c6" "transcript_path=$VKT" >/dev/null)
+for i in 1 2 3 4 5 6; do echo bb >> "$VKT.c$i"; done
+printf '{"type":"system","subtype":"compact_boundary"}\n' >> "$VKT"
+out=$(cd "$VK" && hook UserPromptSubmit prompt=next "transcript_path=$VKT")
+check_eq "cap: Gap + stamp + notes give 5 vigil lines" 5 "$(grep -o 'Gap:\|After /compact\|Changed since' <<<"$out" | wc -l | tr -d ' ')"
+check "cap: Gap + stamp + 6 notes give \"…and 3 more\"" has "$out" "…and 3 more"
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
 # --- vigil: own changes, pending own writes, Stop rule ---
