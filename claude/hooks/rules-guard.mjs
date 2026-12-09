@@ -533,6 +533,7 @@ function onPrompt(d) {
   const ctx = reply?.message ? promptTokens(reply.message.usage) : 0;
   const compact = !machine && compactMsg(ctx, cfg.compactNudge, d.transcript_path, isOn("baton"));
   if (compact) lines.push(compact);
+  if (vig) lines.push(...vig.vigilPrompt(d, { reply, machine, dir: stateDir() }));
   if (!machine && isOn("bursar")) {
     const acct = sessionAcct(d.session_id);
     const rec = acct ? accountRecord(acct) : {}, fit = readFit();
@@ -1241,6 +1242,7 @@ function formatFlags(msg, cfg, cols = 0) {
 }
 
 function onStop(d) {
+  if (vig) vig.vigilStop(d, stateDir());
   const s = load(d.session_id);
   const { cfg } = loadConfig(d.cwd ?? process.cwd());
   const msg = String(d.last_assistant_message ?? "");

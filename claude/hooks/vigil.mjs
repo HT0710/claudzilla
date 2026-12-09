@@ -2,6 +2,8 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+const HOUR_MS = 3600000;
+export const AGE_LIMIT_MS = HOUR_MS;
 const LOCK_WAIT_MS = 500, LOCK_STALE_MS = 5000, STEP_MS = 10;
 let deps = {};
 
@@ -37,7 +39,13 @@ export function update(dir, sid, fn) {
   finally { try { rmdirSync(lock); } catch { /* already gone */ } }
 }
 
-export function vigilPrompt(d, { reply, machine, dir }) { return []; }
+export function vigilPrompt(d, { reply, machine, dir }) {
+  if (machine) return [];
+  // Esc skips the Stop hook, so the last reply's time counts too.
+  const { stopMs } = read(dir, d.session_id), replyMs = Date.parse(reply?.timestamp);
+  const last = Math.max(stopMs || 0, replyMs || 0), gap = Date.now() - last;
+  return last && gap >= AGE_LIMIT_MS ? [`Gap: ${Math.floor(gap / HOUR_MS)}h since your last reply.`] : [];
+}
 export function vigilPreTool(d, dir) { return { notes: [] }; }
 export function vigilPostTool(d, dir) {}
-export function vigilStop(d, dir) {}
+export function vigilStop(d, dir) { update(dir, d.session_id, (s) => ({ ...s, stopMs: Date.now() })); }
