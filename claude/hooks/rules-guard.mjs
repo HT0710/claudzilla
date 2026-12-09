@@ -801,7 +801,7 @@ function lostWork(dir, sub, a) {
   const paths = dd !== -1 ? a.slice(dd + 1)
     : sub === "restore" ? a.filter((x, k) => !x.startsWith("-") && !["-s", "--source"].includes(a[k - 1]))
     : a.filter((x) => !x.startsWith("-") && existsSync(resolve(dir, x)));
-  const files = listed(gitOut(dir, "status", "--porcelain", "--untracked-files=no", "--", ...paths));
+  const files = listed(gitOut(dir, "--no-optional-locks", "status", "--porcelain", "--untracked-files=no", "--", ...paths));
   const ref = sub === "reset" && operand(a);
   const n = ref ? Number(git(dir, "rev-list", "--count", "--end-of-options", `${ref}..HEAD`)) : 0;
   return files === null && !n ? null : (files ?? "") + (n ? `\n  ${n} commit${n > 1 ? "s leave" : " leaves"} the branch` : "");
