@@ -1723,6 +1723,15 @@ new_session; vnp >/dev/null
 echo cc >> "$VNM/memory/a.md"
 out=$(vnp again)
 check_eq "note: this session's own memory write gives no note" 0 "$(grep -c 'Changed since' <<<"$out")"
+new_session; vnp >/dev/null
+(cd "$VN" && hook PostToolUse tool_name=Bash "tool_input.command=cat $VNM/f.txt" "transcript_path=$VNM/t.jsonl" >/dev/null)
+echo ee >> "$VNM/f.txt"
+check "note: a file read via Bash then changed by someone else is noted" has "$(vnb)" "f.txt changed"
+new_session; vnp >/dev/null
+(cd "$VN" && hook PostToolUse tool_name=Bash "tool_input.command=cat $VNM/f.txt" "transcript_path=$VNM/t.jsonl" >/dev/null)
+(cd "$VN" && hook PreToolUse tool_name=Edit "tool_input.file_path=$VNM/f.txt" "transcript_path=$VNM/t.jsonl" >/dev/null)
+echo ff >> "$VNM/f.txt"
+check_eq "note: own Edit of a file read via Bash gives no note" 0 "$(grep -c 'f.txt' <<<"$(vnb)")"
 mkdir -p "$CLAUDE_CONFIG_DIR/sessions"
 printf '{"pid":4251,"sessionId":"psid-1","cwd":"/p","name":"vnpeer"}' > "$CLAUDE_CONFIG_DIR/sessions/4251.json"
 new_session; vnp >/dev/null
@@ -1761,5 +1770,185 @@ check_eq "cwd: the note never says absent" 0 "$(grep -c 'absent' <<<"$out")"
 out=$(vcall "$VA"); out2=$(vcall "$VB")
 check_eq "cwd: the switch notes once across directories" 0 "$(grep -c 'Changed since' <<<"$out$out2")"
 t0=$(date +%s%N); vnp again >/dev/null; t1=$(date +%s%N)
+
+# --- vigil: block or remind before actions ---
+printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+VKT="$TMP/vk"; mkdir -p "$VKT/memory"; echo a > "$VKT/memory/a.md"; : > "$VKT/t.jsonl"
+vkmk() { VKO=$(mktemp -d "$REPOS/vko.XXXX"); git init -q --bare -b main "$VKO"; VK=$(repo); git -C "$VK" remote add origin "$VKO"; git -C "$VK" push -q origin main; git -C "$VK" fetch -q origin; VKX=$(mktemp -d "$REPOS/vkx.XXXX"); git clone -q "$VKO" "$VKX"; }
+vkp() { (cd "$VK" && hook UserPromptSubmit prompt="${1:-hi}" "transcript_path=$VKT/t.jsonl"); }
+vkb() { (cd "$VK" && hook PreToolUse tool_name=Bash "tool_input.command=$1" "transcript_path=$VKT/t.jsonl"); }
+vkpost() { (cd "$VK" && hook PostToolUse tool_name=Bash "tool_input.command=$1" "transcript_path=$VKT/t.jsonl" >/dev/null); }
+vkrun() { vkb "$1" >/dev/null; (cd "$VK" && bash -c "$1" >/dev/null 2>&1); vkpost "$1"; }
+blocked() { grep -c 'Blocked:' <<<"$1"; }
+vkmk
+new_session; vkp >/dev/null
+vgit "$VK" switch -qc topic
+out=$(vkb "git merge --ff-only origin/main")
+check "block: another session's branch switch denies git merge" denied "$out"
+check "block: the reason names both branches" has "$out" "from main to topic"
+check "block: the reason names git branch --show-current" has "$out" "Run git branch --show-current, then retry."
+check "block: the reason says when it was last seen" has "$out" "changed since you last saw it at"
+check_eq "block: no deny text names the Read tool" 0 "$(grep -c 'Read' <<<"$out")"
+out=$(vkb "git merge --ff-only origin/main")
+check "block: retry with no read stays denied" denied "$out"
+vkrun "git status"
+check_eq "block: git status then retry is allowed" 0 "$(blocked "$(vkb "git merge --ff-only origin/main")")"
+vgit "$VK" switch -q main
+new_session; vkp >/dev/null; vkb "echo hi" >/dev/null
+vgit "$VK" switch -qc turn1
+check "block: switch in turn 1 after a first call denies git merge" denied "$(vkb "git merge --ff-only origin/main")"
+vgit "$VK" switch -q main
+new_session; vkp >/dev/null
+vkrun "git switch -qc own"
+check_eq "block: own git switch then git merge is allowed" 0 "$(blocked "$(vkb "git merge --ff-only origin/main")")"
+vgit "$VK" switch -q main
+new_session; vkp >/dev/null
+git -C "$VKX" -c user.name=t -c user.email=t@t commit -q --allow-empty -m up; git -C "$VKX" push -q origin main; git -C "$VK" fetch -q origin
+check_eq "block: git commit after another session's fetch is allowed" 0 "$(blocked "$(vkb "git commit -qm x")")"
+check "block: git push after another session's fetch is denied" denied "$(vkb "git push")"
+out=$(vkb "git merge --ff-only origin/main")
+check "block: git merge origin/main after another session's fetch is denied" denied "$out"
+check "block: a remote change is read with git status" has "$out" "Run git status, then retry."
+vkrun "git status"
+check_eq "block: git status clears the remote block" 0 "$(blocked "$(vkb "git push")")"
+git -C "$VK" merge -q --ff-only origin/main
+new_session; vkp >/dev/null
+vgit "$VK" commit -q --allow-empty -m other
+check "block: git commit is denied when the current branch moved" denied "$(vkb "git commit -qm x")"
+vkrun "git status"
+vgit "$VK" branch zz
+new_session; vkp >/dev/null
+vgit "$VK" branch -f zz origin/main
+check_eq "block: a commit on main is allowed when only zz moved" 0 "$(blocked "$(vkb "git commit -qm x")")"
+check "block: git branch -D zz is denied when zz moved" denied "$(vkb "git branch -D zz")"
+vkrun "git branch --show-current"
+check_eq "block: git branch --show-current clears the per-branch block" 0 "$(blocked "$(vkb "git branch -D zz")")"
+vgit "$VK" branch -f zz main
+new_session; vkp >/dev/null
+vgit "$VK" branch -f zz origin/main
+check "block: rtk-wrapped branch is denied when zz moved" denied "$(vkb "git branch -D zz")"
+vkrun "rtk git branch --show-current"
+check_eq "block: rtk git branch --show-current clears the per-branch block" 0 "$(blocked "$(vkb "git branch -D zz")")"
+new_session; vkp >/dev/null
+vgit "$VK" branch -f zz "$(git -C "$VK" rev-list --max-parents=0 HEAD)"
+check "block: rtk proxy git branch is denied when zz moved" denied "$(vkb "rtk proxy git branch -D zz")"
+vkrun "rtk proxy git branch --show-current"
+check_eq "block: rtk proxy git branch --show-current clears the per-branch block" 0 "$(blocked "$(vkb "git branch -D zz")")"
+new_session; vkp >/dev/null
+echo zz >> "$VKT/memory/a.md"
+out=$(vkb "sed -i s/a/b/ $VKT/memory/a.md")
+check "block: sed -i on a changed memory file is denied" denied "$out"
+check "block: the memory reason says to cat the file with Bash" has "$out" "Run cat $VKT/memory/a.md with Bash, then retry."
+check "block: a redirect into a changed memory file is denied" denied "$(vkb "echo q >> $VKT/memory/a.md")"
+check_eq "block: an Edit of a changed memory file is allowed" 0 "$(blocked "$(cd "$VK" && hook PreToolUse tool_name=Edit "tool_input.file_path=$VKT/memory/a.md" "transcript_path=$VKT/t.jsonl")")"
+vkrun "cat $VKT/memory/a.md"
+check_eq "block: deny, cat, retry is allowed" 0 "$(blocked "$(vkb "sed -i s/a/b/ $VKT/memory/a.md")")"
+new_session; vkp >/dev/null
+vkrun "sed -i s/a/b/ $VKT/memory/a.md"
+out=$(vkb "sed -i s/b/c/ $VKT/memory/a.md")
+check_eq "block: own sed -i twice: the second is allowed" 0 "$(blocked "$out")"
+check_eq "block: own sed -i twice: no note" 0 "$(grep -c 'Changed since' <<<"$out")"
+vkrun "echo more >> $VKT/memory/a.md"
+check_eq "block: own redirect write refreshes the memory key" 0 "$(blocked "$(vkb "echo again >> $VKT/memory/a.md")")"
+new_session; vkp >/dev/null
+vgit "$VK" switch -qc stopped
+vkb "echo hi" >/dev/null
+(cd "$VK" && hook Stop last_assistant_message=hi "transcript_path=$VKT/t.jsonl" >/dev/null)
+check "block: a change noted mid-turn keeps its block after Stop" denied "$(vkb "git merge --ff-only origin/main")"
+vgit "$VK" switch -q main
+VO=$(repo); vkmk
+new_session; vkp >/dev/null
+vkpost "git -C $VO status"
+vgit "$VO" switch -qc oth
+out=$(vkb "cd $VO && git merge --ff-only x")
+check "block: cd other && git merge checks repo other" denied "$out"
+check "block: the reason names the other repo's folder" has "$out" "$(basename "$VO")"
+check "block: git -C a status && git -C b merge checks repo b" denied "$(vkb "git -C $VK status && git -C $VO merge x")"
+vkrun "git -C $VO status"
+vgit "$VK" switch -qc vkmoved
+check_eq "block: changed repo only read, unchanged repo written: allowed" 0 "$(blocked "$(vkb "git -C $VK status && git -C $VO switch -q oth")")"
+vgit "$VK" switch -q main
+vkold() { node -e 'const f=process.argv[1],j=JSON.parse(require("fs").readFileSync(f));j.reads=(j.reads||[]).filter(r=>r.key!==process.argv[2]);j.reads.push({key:process.argv[2],at:Date.now()-7200000});require("fs").writeFileSync(f,JSON.stringify(j))' "$STATE/vigil-$SID.json" "$1"; }
+new_session; vkp >/dev/null; vkold pr:60
+out=$(vkb "gh pr merge 60")
+check_eq "remind: gh pr merge 60 with a 2 h old read is allowed" 0 "$(blocked "$out")"
+check "remind: gh pr merge 60 carries a Reminder line" has "$out" "Reminder: pr:60 was last read 2h ago."
+vkold cloud:i-0123456789abcdef0
+out=$(vkb "aws ec2 terminate-instances --instance-ids i-0123456789abcdef0")
+check "remind: aws terminate-instances carries a Reminder line" has "$out" "Reminder: cloud:i-0123456789abcdef0 was last read 2h ago."
+check_eq "remind: aws terminate-instances is allowed" 0 "$(blocked "$out")"
+check_eq "remind: aws describe-instances gives no Reminder" 0 "$(grep -c 'Reminder:' <<<"$(vkb "aws ec2 describe-instances --instance-ids i-0123456789abcdef0")")"
+touch -d '3 hours ago' "$VK/.git/FETCH_HEAD"
+out=$(vkb "git merge origin/main")
+check "remind: git merge origin/main with a 3 h old FETCH_HEAD carries a Reminder line" has "$out" "was last fetched 3h ago."
+check_eq "remind: git merge origin/main with an old FETCH_HEAD is allowed" 0 "$(blocked "$out")"
+rm -f "$VK/.git/FETCH_HEAD"
+check_eq "remind: no FETCH_HEAD gives no Reminder" 0 "$(grep -c 'Reminder:' <<<"$(vkb "git merge origin/main")")"
+VM=$(repo); VK=$VM; : > "$TMP/vkn.jsonl"
+new_session; (cd "$VM" && hook UserPromptSubmit prompt=hi "transcript_path=$TMP/vkn.jsonl" >/dev/null)
+out=$(cd "$VM" && hook PreToolUse tool_name=Bash "tool_input.command=git push; git merge origin/x; echo q >> $TMP/nomem/memory/a.md" "transcript_path=$TMP/vkn.jsonl"); rc=$?
+check_eq "missing paths: no FETCH_HEAD, no memory folder, no creds gives no block" 0 "$(blocked "$out")"
+check_eq "missing paths: and no exception" 0 "$rc"
+vkmk; new_session; vkp >/dev/null
+vgit "$VK" switch -qc locked
+mkdir "$STATE/vigil-$SID.lock"
+check_eq "lock: a held state lock gives no deny" 0 "$(blocked "$(vkb "git merge --ff-only origin/main")")"
+rmdir "$STATE/vigil-$SID.lock"
+check "lock: with the lock free the same call is denied" denied "$(vkb "git merge --ff-only origin/main")"
+# fix round 1
+vkmk; new_session; vkp >/dev/null
+echo zz >> "$VKT/memory/a.md"
+check_eq "block: cat <mem> 2>/dev/null after a foreign change is allowed" 0 "$(blocked "$(vkb "cat $VKT/memory/a.md 2>/dev/null")")"
+check_eq "block: a quoted > in grep on a memory file is allowed" 0 "$(blocked "$(vkb "grep -n 'a -> b' $VKT/memory/a.md")")"
+check_eq "block: cat <mem> > /tmp/x is allowed" 0 "$(blocked "$(vkb "cat $VKT/memory/a.md > /tmp/vkx-$$")")"
+check_eq "block: echo x >> <mem> is still denied" 1 "$(blocked "$(vkb "echo x >> $VKT/memory/a.md")")"
+check_eq "block: sed -i on <mem> is still denied" 1 "$(blocked "$(vkb "sed -i s/a/b/ $VKT/memory/a.md")")"
+check_eq "block: tee <mem> is denied" 1 "$(blocked "$(vkb "echo x | tee $VKT/memory/a.md")")"
+vkrun "cat $VKT/memory/a.md"
+git -C "$VKX" -c user.name=t -c user.email=t@t switch -qc feat; git -C "$VKX" -c user.name=t -c user.email=t@t commit -q --allow-empty -m f; git -C "$VKX" push -q origin feat; git -C "$VK" fetch -q origin
+new_session; vkp >/dev/null
+vkrun "git switch feat"
+check_eq "block: own DWIM git switch feat then git commit is allowed" 0 "$(blocked "$(vkb "git commit -qm x")")"
+vgit "$VK" switch -q main
+new_session; vkp >/dev/null
+VW="$REPOS/vkw-$$"; vgit "$VK" worktree add -q -b wtb "$VW"
+(cd "$VW" && hook PostToolUse tool_name=Bash "tool_input.command=echo hi" "transcript_path=$VKT/t.jsonl" >/dev/null)
+check_eq "block: a worktree our own call reached does not block a clone commit" 0 "$(blocked "$(vkb "git commit -qm x")")"
+new_session; vkp >/dev/null
+vgit "$VK" worktree add -q -b wtc "$REPOS/vkw2-$$"
+check_eq "block: a worktree added by another session denies once" 1 "$(blocked "$(vkb "git commit -qm x")")"
+new_session; vkp >/dev/null
+vgit "$VK" switch -qc foreign2
+check_eq "block: git worktree list after a foreign switch is allowed" 0 "$(blocked "$(vkb "git worktree list")")"
+check_eq "block: git tag -l after a foreign switch is allowed" 0 "$(blocked "$(vkb "git tag -l")")"
+check_eq "block: git tag with no args is allowed" 0 "$(blocked "$(vkb "git tag")")"
+check_eq "block: git tag v1 after a foreign switch is denied" 1 "$(blocked "$(vkb "git tag v1")")"
+check_eq "block: git worktree add after a foreign switch is denied" 1 "$(blocked "$(vkb "git worktree add ../x")")"
+# fix round 2
+vgit "$VK" branch -f feat main
+new_session; vkp >/dev/null
+vgit "$VKX" switch -q feat 2>/dev/null; git -C "$VK" -c user.name=t -c user.email=t@t update-ref refs/heads/feat "$(git -C "$VK" rev-parse origin/feat)"
+vkrun "git switch feat"
+check_eq "block: another session moved existing feat: own switch feat then commit is denied" 1 "$(blocked "$(vkb "git commit -qm x")")"
+# final fix wave
+vkmk
+new_session; vkp >/dev/null
+git -C "$VKX" -c user.name=t -c user.email=t@t switch -qc someone; git -C "$VKX" -c user.name=t -c user.email=t@t commit -q --allow-empty -m s; git -C "$VKX" push -q origin someone; git -C "$VK" fetch -q origin
+check_eq "push: a foreign remote branch appearing does not block push of main" 0 "$(blocked "$(vkb "git push origin main")")"
+check_eq "pull: a foreign remote branch appearing does not block pull" 0 "$(blocked "$(vkb "git pull origin main")")"
+git -C "$VKX" -c user.name=t -c user.email=t@t switch -q main; git -C "$VKX" -c user.name=t -c user.email=t@t commit -q --allow-empty -m up2; git -C "$VKX" push -q origin main; git -C "$VK" fetch -q origin
+check "push: a moved origin/main still denies push of main" denied "$(vkb "git push origin main")"
+new_session; vkp >/dev/null
+vgit "$VK" commit -q --allow-empty -m own
+(cd "$VK" && hook PostToolUseFailure tool_name=Bash "tool_input.command=git commit -qm own && git push" "error=Exit code 1" "transcript_path=$VKT/t.jsonl" >/dev/null)
+check_eq "failed push after an own commit: the next push is allowed" 0 "$(blocked "$(vkb "git push")")"
+echo d > "$VKT/memory/del.md"
+new_session; vkp >/dev/null
+rm "$VKT/memory/del.md"
+check "failed cat: a deleted memory file blocks a write" denied "$(vkb "echo q >> $VKT/memory/del.md")"
+(cd "$VK" && hook PostToolUseFailure tool_name=Bash "tool_input.command=cat $VKT/memory/del.md" "error=Exit code 1" "transcript_path=$VKT/t.jsonl" >/dev/null)
+check_eq "failed cat: the failure refresh clears the block" 0 "$(blocked "$(vkb "echo q >> $VKT/memory/del.md")")"
+
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
 summary hooks
