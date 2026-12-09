@@ -462,6 +462,16 @@ check "commit: -m \$VAR skipped" silent sh_ 'git commit -m "$MSG"'
 check "commit: -m \$(cat file) skipped" silent sh_ 'git commit -m "$(cat /tmp/msg.txt)"'
 check "commit: heredoc subject checked" denied "$(sh_ $'git commit -m "$(cat <<\'EOF\'\nupdate stuff\n\nbody\nEOF\n)"')"
 check "commit: heredoc body not a push" silent sh_ $'git commit -m "$(cat <<\'EOF\'\nfix: ok\n\ngit push later\nEOF\n)"'
+# Only the commit's own -m counts: not a later command, a heredoc body, or a fixup whose subject git writes.
+check "commit: -m of a later command ignored" not denied "$(sh_ 'git commit -q --amend --no-edit && python3 -m pytest -q')"
+check "commit: -m in a later heredoc ignored" not denied "$(sh_ $'git commit -q -F - <<\'EOF\'\nfix: x\nEOF\ncat > r.md <<\'EOF\'\nran python -m pytest\nEOF')"
+check "commit: -m in the message body ignored" not denied "$(sh_ $'git commit -q -F - <<\'EOF\'\nfix: x\n\nevery -m to the end\nEOF')"
+check "commit: --fixup subject is git's" not denied "$(sh_ 'git commit -q --fixup=HEAD -m x')"
+check "commit: multi-line -m subject checked" denied "$(sh_ $'git commit -m "update stuff\n\nbody"')"
+check "commit: -m after a heredoc still checked" denied "$(sh_ $'cat > r.md <<\'EOF\'\nnote\nEOF\ngit commit -m "update stuff"')"
+check "commit: git commit quoted earlier, subject still checked" has "$(sh_ 'echo "run git commit first"; git commit -m "update stuff"')" 'Got: update stuff'
+check "commit: git commit in an earlier heredoc, subject still checked" has "$(sh_ $'cat > n <<\'X\'\nthen git commit\nX\ngit commit -m "update stuff"')" 'Got: update stuff'
+check "commit: heredoc after a line continuation still checked" has "$(sh_ $'git commit -q \\\n  -m "$(cat <<\'X\'\nupdate stuff\nX\n)"')" 'Got: update stuff'
 check "commit: session trailer -> deny" denied "$(sh_ $'git commit -m "fix: x\n\nClaude-Session: abc"')"
 LONG=$(printf 'a%.0s' {1..73})
 check "body: line over 72 -> remind" has "$(sh_ "git commit -m \"fix: x\" -m \"$LONG\"")" "over 72 columns"
