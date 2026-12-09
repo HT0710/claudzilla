@@ -49,7 +49,10 @@ fi
 # its repository and its account (2026-12-07). The check prints the account each gh call acts as.
 notes=""
 if [ "$tool" = Bash ]; then
-  notes="$(python3 -I "$(dirname "$0")/command-check.py" <<< "$input")" || exit 2
+  notes="$(python3 -I "$(dirname "$0")/command-check.py" <<< "$input")"; code=$?
+  [ "$code" -ne 2 ] || exit 2
+  # A crash of the checker is not a refusal: refusing would stop every Bash call.
+  [ "$code" -eq 0 ] || { notes=""; echo "account-guard: the check failed (exit $code), so this command was not checked" >&2; }
 fi
 
 if [ "$tool" = Bash ] && grep -qE '(^|[^[:alnum:]_-])git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+(commit|push)([[:space:]]|$)' <<< "$text"; then

@@ -121,9 +121,9 @@ assert.equal(unnamed.status, 2, `refused with no account named: ${unnamed.stderr
 assert.doesNotMatch(unnamed.stderr, /write it as|user\.name=[^<]/, `no account guessed: ${unnamed.stderr}`)
 
 // Through guard.sh, as Claude Code runs it: a refusal there is a refusal of the call; Write and Edit pass.
-const guarded = (command, tool = 'Bash', identities = table) => spawnSync('bash', [GUARD], {
+const guarded = (command, tool = 'Bash', identities = table, extraEnv = {}) => spawnSync('bash', [GUARD], {
   input: JSON.stringify({ tool_name: tool, tool_input: { command, content: command }, cwd: scratch }),
-  encoding: 'utf8', env: { ...process.env, CLAUDZILLA_GIT_IDENTITIES: identities },
+  encoding: 'utf8', env: { ...process.env, CLAUDZILLA_GIT_IDENTITIES: identities, ...extraEnv },
 })
 assert.equal(guarded('git add .').status, 2)
 assert.equal(guarded('git status').status, 0, 'read-only passes through the guard too')
@@ -304,6 +304,23 @@ onBench([
 // The same wrappers in a command the tokenizer cannot parse.
 onBench(['timeout 30 gh pr create -R bench-owner/r --body "x', 'env -i gh pr create -R bench-owner/r --body "x',
   'sudo -u x gh pr create -R bench-owner/r --body "x'], 2, /Blocked \(gh command\).*cannot be parsed/s)
+
+// A checker that crashes does not refuse the call; only its own exit 2 does.
+const fakeBin = (name, body) => {
+  const dir = join(scratch, name)
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'python3'), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+  return { PATH: `${dir}:${process.env.PATH}` }
+}
+const crashed = guarded('git status', 'Bash', table, fakeBin('bin-crash', 'exit 1'))
+assert.equal(crashed.status, 0, `a crashed checker passes: ${crashed.stderr}`)
+assert.match(crashed.stderr, /account-guard: the check failed \(exit 1\), so this command was not checked/)
+const refusedByCheck = guarded('git status', 'Bash', table, fakeBin('bin-refuse', 'echo Blocked >&2; exit 2'))
+assert.equal(refusedByCheck.status, 2, 'the checker\'s exit 2 still refuses')
+assert.match(refusedByCheck.stderr, /Blocked/)
+const badTable = join(scratch, 'bad-table')
+writeFileSync(badTable, Buffer.from([0x62, 0xff, 0x0a]))
+assert.equal(guarded('git status', 'Bash', badTable).status, 0, 'a table with a non-UTF-8 byte does not refuse every call')
 
 rmSync(scratch, { recursive: true, force: true })
 console.log('account-guard-rule: all passed')
