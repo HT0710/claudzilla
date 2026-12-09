@@ -320,7 +320,7 @@ By default, the guard blocks these and tells Claude what to do instead:
 | add a worktree inside the repository | puts it at `../<repo>-<slug>` |
 | search with an unquoted glob in `--include=` or `--exclude=`, in zsh | escapes the glob, such as `--include=\*.ts` |
 
-On each commit, the guard also reminds Claude, without blocking, when the message body has a line over 72 characters, a `Verify:` line with no result, or more than 2 staged files with no `Why:` or `Impact:` line. Set `commitBody` to `off` to stop it.
+On each commit, the guard also reminds Claude, without blocking, when the message body has a line over 72 characters, a `Verify:` line with no result, or more than 2 staged files with no `Why:` or `Impact:` line. Set `commitBody` to `off` to stop it. In a repo in the temp folder, such as a test repo, the guard checks neither the subject nor the body.
 
 When Claude edited files and its reply says "done", "fixed" or "passing" with no command run after the last edit, the guard sends the reply back: Claude must run a check, such as the tests, and report the output.
 

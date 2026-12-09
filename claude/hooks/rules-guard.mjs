@@ -789,8 +789,10 @@ function checkCommit(dir, cmd, hit, cfg, branch) {
   const staged = (list ?? "").split("\n").filter(Boolean);
   // Unknown staged set: hold the commit, a failed look must not read as no .env.
   hit("envStaged", unknown ? "Could not list staged files (git timed out): check no .env file is staged before committing (git.md:22)." : stagedEnv(staged) && WHY.envStaged, unknown);
-  hit("commitSubject", subjectProblem(cmd, cfg));
-  hit("commitBody", bodyProblem(commitMessage(cmd, dir), staged.length));
+  const subj = subjectProblem(cmd, cfg), body = bodyProblem(commitMessage(cmd, dir), staged.length);
+  const tmp = (subj || body) && scratch(dir);
+  hit("commitSubject", !tmp && subj);
+  hit("commitBody", !tmp && body);
 }
 
 function worktreePath(a) {
