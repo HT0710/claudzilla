@@ -137,15 +137,24 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
   const { Box, Button, Link, Text } = ctx.el
   const { props } = ctx
   const drawn: Zone[] = []
-  const stored = await read($, intent)
+  // One batch, every read before the hover state clears: a press or a second draw in an await would find it empty.
+  const [stored, about, sparks, open, modalNow, usedNow, pointer, following, storedSteps, bursarNow, since, spendNow] = await Promise.all([
+    read($, intent),
+    read($, overview),
+    read($, spawns),
+    read($, expanded),
+    read($, modal),
+    read($, used),
+    read($, rowPointer),
+    read($, stepsFollow),
+    read($, stepsTop),
+    read($, bursar),
+    read($, turnStart),
+    read($, spend),
+  ])
   // Last turn's report is not this turn's: until Claude reports, ASK, TAKE, PLAN and USED hold placeholders.
   const shown = stored.waiting && !stored.agents ? { ...stored, wants: '', take: undefined, steps: [], estimate: undefined } : stored
-  const about = await read($, overview)
-  const sparks = await read($, spawns)
   const agentRows = hang(shown.steps, sparks, shown.turn ?? -1)
-  const open = await read($, expanded)
-  const modalNow = await read($, modal)
-  const usedNow = await read($, used)
   const usedShown = shown.waiting ? (shown.agents ? (usedNow.last ?? {}) : {}) : usedNow.kinds
   const width = props.bodyColumns - 2 * PAD
   // A later read keeps SESSION and TOPIC as they were, its words on their headers; TOPIC's replaces show all.
@@ -197,10 +206,6 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
   const usedEntry = usedKind && usedShown[usedKind]
   // Dim behind what is drawn: a stored modal with nothing to show is not open.
   const dimmed = topicsOpen || !!(usedKind && usedEntry)
-  // Every read before the hover state clears: a press or a second draw in an await would find it empty.
-  const pointer = await read($, rowPointer)
-  const following = await read($, stepsFollow)
-  const storedSteps = await read($, stepsTop)
   const cwd = usedEntry ? await $.session.cwd().catch(() => '') : ''
   const home = usedEntry ? await $.env.get('HOME').catch(() => undefined) : undefined
   const spans = hv.spans
@@ -459,8 +464,6 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
   }
   // The body never scrolls (nothing in it stays pinned): STEPS gets the rows left under TAKE, its cues included.
   // TOPICS' header, zone and divider, ASK, TAKE and their rules, the footer.
-  const bursarNow = await read($, bursar)
-  const since = await read($, turnStart)
   // Last turn's report, back after a stop before Claude reported, ended before this turn began: its meters would run backwards.
   const est = shown.ended && shown.at < since ? undefined : meterEstimate(shown, bursarNow)
   // Bursar asks every report for an estimate: until this turn's report comes, the meter row holds a placeholder.
@@ -541,7 +544,6 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
       footerRow(ctx.el, footerProps, 0, now, width)
     )
   // The footer, pinned at the pane bottom: one place whether a report, TOPIC or both show.
-  const spendNow = await read($, spend)
   const meters = est && since > 0 && meterPieces(
     width,
     { spent: spendNow.turn === shown.turn ? spendNow.usd : null, est: est.usd },
