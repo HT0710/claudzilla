@@ -22,4 +22,5 @@ Reply with a table, one row per hit:
 - `quote` is the exact source text at that line, trimmed to one line.
 - For a trace, order the rows along the call path.
 - Nothing found: say so in one line and name what you searched.
+- List each item the question asks. Give every item a row, or a row "not found: searched <where>". Use "Not checked" only for an item you cannot reach: a missing path, a denied command.
 - No prose before or after the table, except one line for anything you could not check.
