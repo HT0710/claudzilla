@@ -25,6 +25,15 @@ check_eq "plain Bash never counts" no "$(prompt; denied "$(bash_ev 'git status';
 check_eq "search past the free limit denied" yes "$(warm; denied "$(ev PreToolUse Grep)")"
 check_eq "Grep in one file allowed" no "$(warm; denied "$(grepTool "$H")")"
 check_eq "Bash grep in one file allowed" no "$(warm; denied "$(bash_ev "grep -n x $H")")"
+# A variable set earlier in the command to one file is that known file; any other value stays a search.
+check "grep on a \$VAR set to one file allowed" eq "$(warm; denied "$(bash_ev "F=$H; grep -n x \"\$F\""; bash_ev "F=$H; grep -n x \$F"; bash_ev "F=$H; grep -n x \${F}")")" no
+check "grep in \$( ) on a \$VAR set to one file allowed" eq "$(warm; denied "$(bash_ev "T=$H; L=\$(grep -n x \$T | head -1)")")" no
+check_eq "grep after VAR= on one file allowed" no "$(warm; denied "$(bash_ev "LC_ALL=C grep -n x $H")")"
+check_eq "grep by full path on one file allowed" no "$(warm; denied "$(bash_ev "/usr/bin/grep -n x $H")")"
+check "grep on a \$VAR set to a folder denied" eq "$(warm; denied "$(bash_ev 'F=/etc; grep -n x "$F"')")" yes
+check "grep on a \$VAR set by \$( ) denied" eq "$(warm; denied "$(bash_ev 'F=$(ls); grep -n x "$F"')")" yes
+check_eq "xargs grep with one file denied" yes "$(warm; denied "$(bash_ev "ls | xargs grep x $H")")"
+check_eq "listing piped to a prefixed grep denied" yes "$(warm; denied "$(bash_ev 'git ls-files | LC_ALL=C grep foo')")"
 # ~ must reach the repo, and a checkout can sit outside HOME (such as /mnt/c under WSL).
 OLD_HOME=$HOME; HOME=$(dirname "$REPO")
 check_eq "Bash grep on a ~ path allowed" no "$(warm; denied "$(bash_ev "grep -n x ~/${H#"$HOME"/}")")"
