@@ -2004,4 +2004,113 @@ check_eq "failed cat: the failure refresh clears the block" 0 "$(blocked "$(vkb 
 
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
+# --- bursar warn: warning line on watched PreToolUse calls ---
+printf '{"experimental":{"bursar":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+WARN_T="$TMP/warn.jsonl"
+WARN_LINE='Over estimate: spent $1.70, 7 min of ~$0.80, 3 min. Send a full side-panel report with a new estimate for the whole turn.'
+# warn_rep <est usd> <est min>: a full report with a fresh tool_use id, left in WARN_ID
+warn_rep() { WARN_ID="t$RANDOM$RANDOM"; printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"%s","name":"mcp__margin__intent","input":{%s,"estimate":{"usd":%s,"min":%s}}}]}}\n' "$WARN_ID" "$R" "$1" "$2" >> "$WARN_T"; }
+# warn_spent <input tokens> [model]: one finished main-chat request, a minute ago
+warn_spent() { printf '{"type":"assistant","timestamp":"%s","message":{"id":"m%s","model":"%s","stop_reason":"end_turn","usage":{"input_tokens":%s}}}\n' "$(node -e 'console.log(new Date(Date.now() - 60000).toISOString())')" "$RANDOM" "${2:-claude-opus-5-5}" "$1" >> "$WARN_T"; }
+# warn_seen: the delivered-line row the engine writes after a call that got the warning
+warn_seen() { printf '{"type":"attachment","attachment":{"type":"hook_additional_context","content":["%s"],"hookName":"PreToolUse:Bash","hookEvent":"PreToolUse"}}\n' "$WARN_LINE" >> "$WARN_T"; }
+# warn_success: the hook_success row the engine writes for any run, carrying the line in stdout
+warn_success() { printf '{"type":"attachment","attachment":{"type":"hook_success","hookName":"PreToolUse:Bash","stdout":"{\\"additionalContext\\":\\"%s\\"}"}}\n' "$WARN_LINE" >> "$WARN_T"; }
+# warn_age <min>: the turn started <min> minutes ago
+warn_age() { node -e "const f='$STATE/$SID.json', s=JSON.parse(require('fs').readFileSync(f)); s.turn.ms=Date.now()-$1*60000; require('fs').writeFileSync(f, JSON.stringify(s));"; }
+# warn_pad: 1.3 MiB after the newest report, past the 1 MiB read window
+warn_pad() { head -c 1300000 /dev/zero | tr '\0' 'x' >> "$WARN_T"; echo >> "$WARN_T"; }
+# warn_turn <est usd> <est min> <spent tokens> <age min> [model]: new turn, seeded, one estimated report, spend, age
+warn_turn() { new_session; rep "{$R}" > "$WARN_T"; hook UserPromptSubmit prompt=q "transcript_path=$WARN_T" > /dev/null; warn_rep "$1" "$2"; warn_spent "$3" "${5:-}"; warn_age "$4"; }
+
+warn_turn 0.8 3 425000 7
+out=$(hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T")
+check "bursar warn: spend over estimate" has "$out" "$WARN_LINE"
+check "bursar warn: warned id stored" has "$(state .turn.warnedId)" "$WARN_ID"
+warn_seen
+out=$(hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T")
+check "bursar warn: once per estimate" lacks "$out" "Over estimate:"
+warn_rep 0.9 3
+out=$(hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T")
+check "bursar warn: new passed estimate fires again" has "$out" 'spent $1.70, 7 min of ~$0.90, 3 min.'
+check "bursar warn: new id stored" has "$(state .turn.warnedId)" "$WARN_ID"
+
+warn_turn 0.8 3 425000 7
+out=$(hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T")
+out=$(hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T")
+check "bursar warn: no delivered row, the line fires again" has "$out" "$WARN_LINE"
+
+warn_turn 0.8 3 425000 7
+out=$(hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T")
+warn_success
+out=$(hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T")
+check "bursar warn: hook_success row alone is not delivery" has "$out" "$WARN_LINE"
+
+warn_turn 0.8 3 425000 7
+hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T" > /dev/null
+warn_seen
+warn_rep 0.8 3
+out=$(hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T")
+check "bursar warn: same numbers re-sent re-arm the line" has "$out" "$WARN_LINE"
+
+warn_turn 0.8 3 425000 7
+hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T" > /dev/null
+warn_pad
+warn_rep 0.9 3
+out=$(hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T")
+check "bursar warn: new estimate past the read window re-arms" has "$out" 'spent $1.70, 7 min of ~$0.90, 3 min.'
+
+warn_turn 0.8 3 425000 7 claude-foo-1
+out=$(hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T")
+check "bursar warn: unpriced spend counts time only" has "$out" 'Over estimate: spent cost —, 7 min of ~$0.80, 3 min.'
+
+warn_turn 0.8 3 100000 7
+out=$(hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T")
+check "bursar warn: spend under, time over still fires" has "$out" 'Over estimate: spent $0.40, 7 min of ~$0.80, 3 min.'
+
+warn_turn 0.8 3 100000 3.2
+out=$(hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T")
+check "bursar warn: minutes print with one decimal, floor elapsed" has "$out" '3.2 min of ~$0.80, 3 min.'
+
+warn_turn 0.8 3 100000 2
+out=$(hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T")
+check "bursar warn: under the estimate, no line" lacks "$out" "Over estimate:"
+
+for bad in 0 -1 '"2"'; do
+  warn_turn "$bad" 3 425000 7
+  out=$(hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T")
+  check "bursar warn: invalid estimate $bad is no estimate" lacks "$out" "Over estimate:"
+done
+
+new_session; rep "{$R}" > "$WARN_T"; hook UserPromptSubmit prompt=q "transcript_path=$WARN_T" > /dev/null
+warn_spent 425000; warn_age 7
+out=$(hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T")
+check "bursar warn: no estimate, no line" lacks "$out" "Over estimate:"
+
+warn_turn 0.8 3 425000 7
+out=$(hook PreToolUse tool_name=Bash "tool_input.command=ls" agent_id=ag1 "transcript_path=$WARN_T")
+check "bursar warn: subagent call gets no line" lacks "$out" "Over estimate:"
+check_eq "bursar warn: subagent leaves the main warned id" undefined "$(state .turn.warnedId)"
+
+warn_turn 0.8 3 425000 7
+out=$(hook PreToolUse tool_name=Agent "transcript_path=$WARN_T")
+check "bursar warn: Agent call gets the line" has "$out" "$WARN_LINE"
+
+warn_turn 0.8 3 425000 7
+out=$(hook PreToolUse tool_name=Skill tool_input.skill=superpowers:brainstorming "transcript_path=$WARN_T")
+check "bursar warn: denied call is a deny" has "$out" '"permissionDecision":"deny"'
+check "bursar warn: denied call has no line" lacks "$out" "Over estimate:"
+check_eq "bursar warn: denied call sets no warned id" undefined "$(state .turn.warnedId)"
+out=$(hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T")
+check "bursar warn: next allowed call gets the pending line" has "$out" "$WARN_LINE"
+
+warn_turn 0.8 3 425000 7
+printf '{"experimental":{"bursar":false}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+out=$(hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T")
+check "bursar warn: Bursar off, no line" lacks "$out" "Over estimate:"
+new_session
+hook PreToolUse tool_name=Agent "transcript_path=$WARN_T" > /dev/null
+check "bursar warn: Bursar off, Agent leaves no trace row" [ ! -e "$CLAUDE_CONFIG_DIR/claudzilla-trace/$SID.rules-guard.jsonl" ]
+printf '{"experimental":{"bursar":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+
 summary hooks

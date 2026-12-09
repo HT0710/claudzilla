@@ -249,6 +249,7 @@ function ranCheck() {
 }
 // What the handler emitted, for the trace. traceWrite is set in the hook main only: trace.mjs --session-start imports this file.
 let emitted = null, traceWrite = () => {};
+let overWarn = null;
 // Vigil notes wait here until the next output: after the deny text on a deny, else before the rule's own lines.
 const pendingNotes = [];
 const out = (event, fields) => {
@@ -257,6 +258,10 @@ const out = (event, fields) => {
     fields = event === "PreToolUse" && fields.permissionDecision === "deny"
       ? { ...fields, permissionDecisionReason: `${fields.permissionDecisionReason}\n${text}` }
       : { ...fields, additionalContext: fields.additionalContext ? `${text}\n${fields.additionalContext}` : text };
+  }
+  if (overWarn?.line && !overWarn.sent && event === "PreToolUse" && fields.permissionDecision !== "deny" && fields.permissionDecision !== "ask") {
+    fields = { ...fields, additionalContext: fields.additionalContext ? `${fields.additionalContext}\n${overWarn.line}` : overWarn.line };
+    overWarn.sent = true;
   }
   emitted = fields;
   process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: event, ...fields } })}\n`);
@@ -437,7 +442,7 @@ function validEstimate(raw) {
 }
 // A full report is an intent call that is not a ping; toolAfter: another tool ran after the first estimated report.
 function turnTrace(text) {
-  const t = { reports: 0, first: null, last: null, toolAfter: false };
+  const t = { reports: 0, first: null, last: null, lastId: null, toolAfter: false };
   for (const l of text.split("\n")) {
     if (!l.includes('"tool_use"')) continue;
     let row;
@@ -450,10 +455,34 @@ function turnTrace(text) {
       if (!i || (i.wants === undefined && typeof i.now === "number")) continue;
       t.reports++;
       const e = validEstimate(i.estimate);
-      if (e) { t.first ??= e; t.last = e; }
+      if (e) { t.first ??= e; t.last = e; t.lastId = b.id; }
     }
   }
   return t;
+}
+
+// The turn's newest TAIL bytes; a window that starts mid-line leaves a partial first line that turnTrace skips.
+function turnTail(d, s) {
+  try { return readFrom(d.transcript_path, Math.max(s.reportFrom, statSync(d.transcript_path).size - TAIL)) ?? ""; } catch { return ""; }
+}
+
+const delivered = (text) => text.split("\n").some((l) => l.includes('"hook_additional_context"') && l.includes("Over estimate: spent"));
+
+function estimateWarning(d, s) {
+  if (!s.turn || s.reportFrom < 0) return null;
+  const text = turnTail(d, s);
+  const tail = turnTrace(text);
+  const newest = tail.last ? { id: tail.lastId, est: tail.last } : s.turn.seen ?? null;
+  if (!newest) return null;
+  if (newest.id === s.turn.warnedId && delivered(text)) return { newest, line: null, sent: false };
+  const mins = (Date.now() - s.turn.ms) / 60000;
+  let usd = null;
+  try { usd = turnUsd(d.transcript_path, s.turn.ms, Date.now(), s.turn.bytes); } catch { /* spend unknown */ }
+  const over = (usd !== null && usd > newest.est.usd) || mins > newest.est.min;
+  const line = over
+    ? `Over estimate: spent ${usd === null ? "cost —" : `$${usd.toFixed(2)}`}, ${Math.floor(mins * 10) / 10} min of ~$${newest.est.usd.toFixed(2)}, ${Math.round(newest.est.min * 10) / 10} min. Send a full side-panel report with a new estimate for the whole turn.`
+    : null;
+  return { newest, line, sent: false };
 }
 
 // Baton offers count only in the reply's own text blocks, not in a tool input that quotes them.
@@ -1097,9 +1126,10 @@ function excludeSpecs(file, specDir) {
 
 function onPreTool(d) {
   transcript = d.transcript_path;
-  const v = vig?.vigilPreTool(d, stateDir());
+  const v = d.tool_name === "Agent" ? null : vig?.vigilPreTool(d, stateDir());
   if (v?.notes.length) pendingNotes.push(...v.notes);
   if (v?.deny) return deny(v.deny);
+  overWarn = isOn("bursar") && !d.agent_id ? estimateWarning(d, load(stateId(d))) : null;
   const s = load(stateId(d));
   if (d.tool_name === "Bash") {
     const cmd = String(d.tool_input?.command ?? "");
@@ -1331,20 +1361,25 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   const vigilOn = isOn("vigil");
   // Without vigil, a Bash, ListAgents or SendMessage call has nothing here: skip the trace import too.
   if (!vigilOn && (d.hook_event_name === "PostToolUseFailure" || (d.hook_event_name === "PostToolUse" && d.tool_name !== "Skill") || (d.hook_event_name === "PreToolUse" && d.tool_name === "SendMessage"))) process.exit(0);
+  if (d.hook_event_name === "PreToolUse" && d.tool_name === "Agent" && !isOn("bursar")) process.exit(0);
   try { ({ write: traceWrite } = await import("./trace.mjs")); } catch { /* run untraced */ }
   let session;
   try {
     if (bad) throw bad;
     if (vigilOn)
       try { vig = await import("./vigil.mjs"); vig.init({ expand, gitParse, writes, home, MACHINE_PROMPT, CONFIG_DIR }); } catch { vig = null; /* vigil stays off */ }
-    if (d.hook_event_name === "UserPromptSubmit" && isOn("bursar"))
+    if (!d.agent_id && (d.hook_event_name === "UserPromptSubmit" || d.hook_event_name === "PreToolUse") && isOn("bursar"))
       try { ({ turnUsd, estimateLogPath, priceOf } = await import("./cost-trace.mjs")); } catch { /* spend untracked */ }
     session = d.session_id;
     const h = d.session_id && HANDLERS[d.hook_event_name];
     if (h) {
       const before = load(d.session_id), t0 = new Date().toISOString();
       h(d);
-      if (d.hook_event_name === "PreToolUse" && emitted === null && pendingNotes.length) out("PreToolUse", {});
+      if (d.hook_event_name === "PreToolUse" && emitted === null && (pendingNotes.length || (overWarn?.line && !overWarn.sent))) out("PreToolUse", {});
+      if (overWarn) {
+        const st = load(stateId(d));
+        if (st.turn) { st.turn.seen = overWarn.newest; if (overWarn.sent) st.turn.warnedId = overWarn.newest.id; save(stateId(d), st); }
+      }
       try { traceEvent(d, before, t0); } catch { /* tracing never breaks the hook */ }
     }
   } catch (e) {
