@@ -799,6 +799,16 @@ const scratch = (dir) => {
 // Forms whose loss the tracked-change list covers in full; the rest also overwrite untracked files, nested repos or other refs.
 const OVERWRITES = ["reset", "checkout", "restore", "switch"];
 const STASH_REF = /^(?:0|[1-9]\d*|stash@\{(?:0|[1-9]\d*)\})$/;
+// `checkout <ref> -- files` where each path is a tracked file with no change. Status skips ignored files, nested repos and assume-unchanged or skip-worktree edits, so ls-files must tag every path `H`.
+function cleanPaths(dir, a, dd, ops) {
+  const paths = dd === -1 ? [] : a.slice(dd + 1);
+  if (ops.length !== 1 || !paths.length || a.slice(0, dd).some((x) => x.startsWith("-") && x !== "-q" && x !== "--quiet")) return false;
+  try { if (!paths.every((x) => lstatSync(resolve(dir, x)).isFile())) return false; } catch { return false; }
+  const tags = gitOut(dir, "ls-files", "-v", "--error-unmatch", "--", ...paths);
+  if (!tags || tags.split("\n").some((l) => l && !l.startsWith("H "))) return false;
+  if (!gitOk(dir, "rev-parse", "--verify", "-q", "--end-of-options", ops[0])) return false;
+  return gitOut(dir, "--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--", ...paths)?.trim() === "";
+}
 function quietable(dir, sub, a) {
   const dd = a.indexOf("--");
   const ops = (dd === -1 ? a : a.slice(0, dd)).filter((x) => !x.startsWith("-"));
@@ -807,7 +817,7 @@ function quietable(dir, sub, a) {
     // Allowlist: git takes -sREF, bundled -Ws and shortened --sou as a source too.
     case "restore": return a.every((x) => !x.startsWith("-") || ["-S", "-W", "--staged", "--worktree", "-q", "--quiet", "--"].includes(x));
     case "checkout": return !a.some((x) => ["-f", "--force"].includes(x))
-      && ops.every((x) => x === "." || (!gitOk(dir, "rev-parse", "--verify", "-q", x) && existsSync(resolve(dir, x))));
+      && (cleanPaths(dir, a, dd, ops) || ops.every((x) => x === "." || (!gitOk(dir, "rev-parse", "--verify", "-q", x) && existsSync(resolve(dir, x)))));
     case "stash": return a[0] === "clear" || STASH_REF.test(operand(a.slice(1)) ?? "0");
     case "clean": return a.reduce((n, x) => n + (x === "--force" ? 1 : /^-[a-zA-Z]+$/.test(x) ? x.split("f").length - 1 : 0), 0) < 2;
     default: return false;
