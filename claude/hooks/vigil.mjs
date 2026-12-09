@@ -148,7 +148,85 @@ export function fingerprints(repos, { cfgDir, memDir, transcript } = {}) {
   return fp;
 }
 
-const reposOf = (d, state) => [repoOf(d.cwd ?? process.cwd()), ...(state.repos ?? [])].filter(Boolean);
+// Every repo the snapshot knows, so a call from another directory never reads a snap repo as gone.
+const reposOf = (d, state) => [repoOf(d.cwd ?? process.cwd()), ...(state.repos ?? []),
+  ...Object.keys(state.snap ?? {}).filter((k) => k.startsWith("head:")).map((k) => repoOf(k.slice(5)))].filter(Boolean);
+
+// A repo first seen now enters the snapshot silently, like the engine key.
+function fillNewRepos(s, fp, now) {
+  for (const top of Object.keys(fp).filter((k) => k.startsWith("head:")).map((k) => k.slice(5))) {
+    if (s.snap[`head:${top}`]) continue;
+    for (const k of Object.keys(fp)) {
+      if ([`head:${top}`, `fetch:${top}`, `worktrees:${top}`].includes(k) || k.startsWith(`ref:${top}:`) || k.startsWith(`remote:${top}:`)) s.snap[k] ??= { v: fp[k], seen: now };
+    }
+  }
+}
+
+const NOTE_CAP = 5;
+const hhmm = (ms) => { const t = new Date(ms); return `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`; };
+
+// Current value of a read-record key; a gone file, peer, path or process is absent.
+function readNow(key) {
+  const [kind, ...rest] = key.split(":"), id = rest.join(":");
+  if (kind === "file") return stamp(id, { size: true });
+  if (kind === "tmp") return existsSync(id) ? "exists" : ABSENT;
+  if (kind === "pid") { try { process.kill(+id, 0); return "alive"; } catch { return ABSENT; } }
+  if (kind === "peer") {
+    const dir = join(deps.CONFIG_DIR, "sessions");
+    try {
+      for (const f of readdirSync(dir)) {
+        try { const j = JSON.parse(readFileSync(join(dir, f), "utf8")); if (j.name === id) return `${j.sessionId}|${j.cwd}`; } catch { /* unreadable session file */ }
+      }
+    } catch { /* no sessions folder */ }
+    return ABSENT;
+  }
+  return null;
+}
+
+const branchName = (v) => (v.startsWith("detached|") ? null : v.split("|")[0]);
+
+// Which keys differ from what Claude last saw, as note lines. The caller stores `noted`.
+export function changes(s, fp, now, scope) {
+  void scope;
+  const snap = s.snap ?? {}, noted = { ...s.noted }, differ = new Map();
+  for (const k of new Set([...Object.keys(fp), ...Object.keys(snap)])) {
+    const cur = fp[k] ?? ABSENT, was = snap[k]?.v ?? ABSENT;
+    if (cur !== was) differ.set(k, { cur, was, seen: snap[k]?.seen });
+  }
+  for (const r of s.reads ?? []) {
+    if (r.v === undefined) continue;
+    const cur = readNow(r.key);
+    if (cur !== null && cur !== r.v) differ.set(r.key, { cur, was: r.v, seen: r.at });
+  }
+  for (const k of Object.keys(noted)) if (!differ.has(k)) delete noted[k];
+  const fresh = [...differ].filter(([k, d]) => noted[k] !== d.cur);
+  const lines = [], mem = [];
+  const add = (seen, fact) => lines.push(`Changed since you last saw it at ${hhmm(seen ?? now)}: ${fact}.`);
+  const firstSeen = Math.min(now, ...Object.values(snap).map((e) => e.seen).filter(Number.isFinite));
+  for (const [k, d] of fresh) {
+    const [kind, ...rest] = k.split(":"), id = rest.join(":");
+    let fact = null;
+    if (kind === "head") {
+      const folder = basename(id), a = branchName(d.was), b = branchName(d.cur);
+      fact = d.cur === ABSENT ? `${folder}: repo is gone` : d.was === ABSENT ? `${folder}: repo is back`
+        : b === null ? `${folder}: branch is now detached`
+        : a === null || a !== b ? `${folder}: branch changed from ${a ?? "detached"} to ${b}` : `${folder}: ${b} has new commits`;
+    } else if (kind === "memory") { mem.push([id, d.seen]); noted[k] = d.cur; continue; }
+    else if (kind === "link") fact = `link ${id} changed`;
+    else if (kind === "config") fact = `${id} changed`;
+    else if (k === "creds") fact = "the sign-in changed";
+    else if (k === "engine") { if (d.was !== ABSENT && d.cur !== ABSENT) fact = `the engine version changed from ${d.was} to ${d.cur}`; }
+    else if (kind === "file") fact = `${id} changed`;
+    else if (kind === "peer") fact = `peer ${id} changed its session`;
+    else if (kind === "tmp") fact = `${id} no longer exists`;
+    else if (kind === "pid") fact = `process ${id} is gone`;
+    noted[k] = d.cur;
+    if (fact) add(d.seen ?? firstSeen, fact);
+  }
+  if (mem.length) lines.push(`Changed since you last saw it at ${hhmm(Math.min(...mem.map(([, t]) => t ?? firstSeen)))}: ${mem.length} memory file${mem.length > 1 ? "s" : ""} changed (${mem.map(([f]) => f).join(", ")}).`);
+  const notes = lines.length > NOTE_CAP ? [...lines.slice(0, NOTE_CAP), `…and ${lines.length - NOTE_CAP} more`] : lines;
+  return { notes, noted };
+}
 
 export function vigilPrompt(d, { reply, machine, dir }) {
   if (machine) return [];
@@ -169,7 +247,24 @@ export function vigilPrompt(d, { reply, machine, dir }) {
   // Esc skips the Stop hook, so the last reply's time counts too.
   const { stopMs } = read(dir, d.session_id), replyMs = Date.parse(reply?.timestamp);
   const last = Math.max(stopMs || 0, replyMs || 0), gap = Date.now() - last;
-  return last && gap >= AGE_LIMIT_MS ? [`Gap: ${Math.floor(gap / HOUR_MS)}h since your last reply.`] : [];
+  const lines = last && gap >= AGE_LIMIT_MS ? [`Gap: ${Math.floor(gap / HOUR_MS)}h since your last reply.`] : [];
+  if (snap) lines.push(...noteChanges(d, dir, "prompt"));
+  return lines;
+}
+
+// Notes for what changed since Claude last saw it; each change notes once.
+function noteChanges(d, dir, scope) {
+  let notes = [];
+  update(dir, d.session_id, (s) => {
+    if (!s.snap) return s;
+    const now = Date.now(), fp = fingerprints(reposOf(d, s), ctxOf(d));
+    acceptPending(s, fp, now);
+    fillNewRepos(s, fp, now);
+    const r = changes(s, fp, now, scope);
+    notes = r.notes;
+    return { ...s, noted: r.noted };
+  });
+  return notes;
 }
 const GIT_HEAD = new Set(["commit", "merge", "rebase", "reset", "cherry-pick", "revert", "am"]);
 const WRITE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
@@ -339,7 +434,7 @@ export function vigilPreTool(d, dir) {
   const memDir = memoryDir(d.transcript_path), p = d.tool_input?.file_path ?? d.tool_input?.notebook_path;
   const f = WRITE_TOOLS.has(d.tool_name) && memDir && typeof p === "string" ? memFile(memDir, resolve(p)) : null;
   if (f) update(dir, d.session_id, (s) => ({ ...s, pending: { ...s.pending, [f]: true } }));
-  return { notes: [] };
+  return { notes: noteChanges(d, dir, "tool") };
 }
 
 // failed: a PostToolUseFailure event; it refreshes what the command touched but records no reads.
@@ -351,6 +446,7 @@ export function vigilPostTool(d, dir, failed = false) {
     if (!s.snap) return s;
     const plan = d.tool_name === "Bash" ? refreshPlan(String(d.tool_input?.command ?? ""), cwd, ctx.memDir) : [];
     const fp = fingerprints([...reposOf(d, s), ...plan.map((e) => e.repo)], ctx);
+    fillNewRepos(s, fp, now);
     refresh(s, fp, plan.flatMap((e) => e.keys), now);
     acceptPending(s, fp, now);
     return s;
