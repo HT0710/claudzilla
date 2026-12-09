@@ -1544,4 +1544,77 @@ check_eq "second prompt: engine first sight sets snap.engine.v silently" 2.1.337
 check_eq "second prompt: engine first sight adds no vigil line" 0 "$(grep -ci 'vigil\|engine' <<<"$out")"
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
+# --- vigil: own changes, pending own writes, Stop rule ---
+printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+vs() { node -p "const x=require('$STATE/vigil-$SID.json'); const o=$1; typeof o==='object'?JSON.stringify(o):String(o)" 2>/dev/null; }
+vcur() { vk "$(vfp fp "$1" "$CLAUDE_CONFIG_DIR" "${2:-}" "${3:-}")" "$4"; }
+V2=$(repo); V2sha=$(git -C "$V2" rev-parse HEAD)
+new_session; (cd "$V2" && hook UserPromptSubmit prompt=hi >/dev/null)
+vgit "$V2" commit -q --allow-empty -m own; V2new=$(git -C "$V2" rev-parse HEAD)
+check_eq "own commit: before the PostToolUse snap still holds the old head" "main|$V2sha" "$(vs "x.snap['head:$V2'].v")"
+(cd "$V2" && hook PostToolUse tool_name=Bash "tool_input.command=git commit -m own" >/dev/null)
+check_eq "own commit: head:R refreshed" "main|$V2new" "$(vs "x.snap['head:$V2'].v")"
+check_eq "own commit: ref:R:<branch> refreshed" "$V2new" "$(vs "x.snap['$(printf 'ref:%s:main' "$V2")'].v")"
+vgit "$V2" switch -qc topic
+(cd "$V2" && hook PostToolUse tool_name=Bash "tool_input.command=git switch -c topic" >/dev/null)
+check_eq "own switch: head:R names the new branch" "topic|$V2new" "$(vs "x.snap['head:$V2'].v")"
+new_session; (cd "$V2" && hook UserPromptSubmit prompt=hi >/dev/null)
+vgit "$V2" branch other; vgit "$V2" commit -q --allow-empty -m ext
+(cd "$V2" && hook PostToolUse tool_name=Bash "tool_input.command=git failing-cmd" tool_response=boom >/dev/null)
+check "failed call (string tool_response): no refresh" [ "$(vs "x.snap['head:$V2'].v")" != "topic|$(git -C "$V2" rev-parse HEAD)" ]
+(cd "$V2" && hook PostToolUse tool_name=Bash "tool_input.command=git status" >/dev/null)
+check_eq "read-only: git status refreshes head" "topic|$(git -C "$V2" rev-parse HEAD)" "$(vs "x.snap['head:$V2'].v")"
+check_eq "read-only: git status refreshes ref keys" "$(git -C "$V2" rev-parse other)" "$(vs "x.snap['ref:$V2:other'].v")"
+check_eq "read-only: git status refreshes worktrees key" "$(vcur "$V2" "" "" "worktrees:$V2")" "$(vs "x.snap['worktrees:$V2'].v")"
+new_session; (cd "$V2" && hook UserPromptSubmit prompt=hi >/dev/null)
+vgit "$V2" commit -q --allow-empty -m sub
+(cd "$V2" && hook PostToolUse tool_name=Bash "tool_input.command=git commit -m sub" agent_id=a1 >/dev/null)
+check_eq "subagent: PostToolUse with agent_id refreshes head" "topic|$(git -C "$V2" rev-parse HEAD)" "$(vs "x.snap['head:$V2'].v")"
+VM="$TMP/vm4"; mkdir -p "$VM/memory"; echo a > "$VM/memory/n.md"; : > "$VM/t.jsonl"
+new_session; (cd "$V2" && hook UserPromptSubmit prompt=hi "transcript_path=$VM/t.jsonl" >/dev/null)
+(cd "$V2" && hook PreToolUse tool_name=Edit "tool_input.file_path=$VM/memory/n.md" "transcript_path=$VM/t.jsonl" >/dev/null)
+check_eq "memory: Edit records a pending write" true "$(vs "x.pending['$VM/memory/n.md']")"
+echo bb >> "$VM/memory/n.md"
+(cd "$V2" && hook UserPromptSubmit prompt=again "transcript_path=$VM/t.jsonl" >/dev/null)
+check_eq "memory: the next prompt accepts the new mtime" "$(vcur "$V2" "$VM/memory" "" memory:n.md)" "$(vs "x.snap['memory:n.md'].v")"
+check_eq "memory: accepted write clears pending" undefined "$(vs "x.pending&&x.pending['$VM/memory/n.md']")"
+new_session; (cd "$V2" && hook UserPromptSubmit prompt=hi "transcript_path=$VM/t.jsonl" >/dev/null)
+(cd "$V2" && hook PreToolUse tool_name=Edit "tool_input.file_path=$VM/memory/n.md" "transcript_path=$VM/t.jsonl" >/dev/null)
+(cd "$V2" && hook Stop last_assistant_message=hi "transcript_path=$VM/t.jsonl" >/dev/null)
+check_eq "memory: an Edit that never wrote is cleared at Stop" "{}" "$(vs "x.pending||{}")"
+new_session; (cd "$V2" && hook UserPromptSubmit prompt=hi "transcript_path=$VM/t.jsonl" >/dev/null)
+sed -i 's/a/zzz/' "$VM/memory/n.md"
+(cd "$V2" && hook PostToolUse tool_name=Bash "tool_input.command=sed -i s/a/zzz/ $VM/memory/n.md" "transcript_path=$VM/t.jsonl" >/dev/null)
+check_eq "memory: Bash sed -i refreshes memory:<file>" "$(vcur "$V2" "$VM/memory" "" memory:n.md)" "$(vs "x.snap['memory:n.md'].v")"
+new_session; (cd "$V2" && hook UserPromptSubmit prompt=hi >/dev/null)
+oldv=$(vs "x.snap['head:$V2'].v"); vgit "$V2" commit -q --allow-empty -m late
+(cd "$V2" && hook Stop last_assistant_message=hi >/dev/null)
+check_eq "stop: a change after the last tool call keeps the old snap value" "$oldv" "$(vs "x.snap['head:$V2'].v")"
+check_eq "stop: keys equal at Stop get seen = stopMs" "$(vs x.stopMs)" "$(vs "x.snap['creds'].seen")"
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
+
+# fix round 1: path-aware memory keys, created branches, symlinked memory folder
+printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+VM2="$TMP/vm5"; mkdir -p "$VM2/real/memory" "$TMP/vm5other"; ln -sfn "$VM2/real" "$VM2/link"; echo a > "$VM2/real/memory/MEMORY.md"; echo a > "$TMP/vm5other/MEMORY.md"; : > "$VM2/real/t.jsonl"
+vmem() { new_session; (cd "$V2" && hook UserPromptSubmit prompt=hi "transcript_path=$VM2/real/t.jsonl" >/dev/null); echo bb >> "$VM2/real/memory/MEMORY.md"; }
+vmem; (cd "$V2" && hook PostToolUse tool_name=Bash "tool_input.command=cat $TMP/vm5other/MEMORY.md" "transcript_path=$VM2/real/t.jsonl" >/dev/null)
+check "memory: same-named MEMORY.md in another dir does not refresh" [ "$(vs "x.snap['memory:MEMORY.md'].v")" != "$(vcur "$V2" "$VM2/real/memory" "" memory:MEMORY.md)" ]
+(cd "$V2" && hook PostToolUse tool_name=Bash "tool_input.command=git commit -m 'update MEMORY.md'" "transcript_path=$VM2/real/t.jsonl" >/dev/null)
+check "memory: a commit message naming MEMORY.md does not refresh" [ "$(vs "x.snap['memory:MEMORY.md'].v")" != "$(vcur "$V2" "$VM2/real/memory" "" memory:MEMORY.md)" ]
+(cd "$V2" && hook PostToolUse tool_name=Bash "tool_input.command=cat $VM2/link/memory/MEMORY.md" "transcript_path=$VM2/real/t.jsonl" >/dev/null)
+check_eq "memory: cat <memDir>/MEMORY.md (via symlink) refreshes" "$(vcur "$V2" "$VM2/real/memory" "" memory:MEMORY.md)" "$(vs "x.snap['memory:MEMORY.md'].v")"
+new_session; (cd "$V2" && hook UserPromptSubmit prompt=hi "transcript_path=$VM2/real/t.jsonl" >/dev/null)
+(cd "$V2" && hook PreToolUse tool_name=Edit "tool_input.file_path=$VM2/link/memory/MEMORY.md" "transcript_path=$VM2/real/t.jsonl" >/dev/null)
+echo cc >> "$VM2/real/memory/MEMORY.md"
+(cd "$V2" && hook UserPromptSubmit prompt=again "transcript_path=$VM2/real/t.jsonl" >/dev/null)
+check_eq "memory: Edit via symlinked prefix is pending, then accepted" "$(vcur "$V2" "$VM2/real/memory" "" memory:MEMORY.md)" "$(vs "x.snap['memory:MEMORY.md'].v")"
+new_session; (cd "$V2" && hook UserPromptSubmit prompt=hi >/dev/null)
+vgit "$V2" switch -qc newb
+(cd "$V2" && hook PostToolUse tool_name=Bash "tool_input.command=git switch -c newb" >/dev/null)
+check_eq "switch -c refreshes ref:R:newb" "$(git -C "$V2" rev-parse newb)" "$(vs "x.snap['ref:$V2:newb'].v")"
+vgit "$V2" branch newc
+(cd "$V2" && hook PostToolUse tool_name=Bash "tool_input.command=git branch newc" >/dev/null)
+check_eq "branch <b> refreshes ref:R:newc" "$(git -C "$V2" rev-parse newc)" "$(vs "x.snap['ref:$V2:newc'].v")"
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
+
 summary hooks
