@@ -52,6 +52,7 @@ Shape:
   - Paste `git show <base>:REVIEW.md` into the prompt as extra checks, so a PR can't edit its own rules. `<base>` = branch the work merges into (PR base; release gate: `main`), never `BASE_SHA`. Ref missing → fetch first; only `does not exist` counts as none. Base has none → paste the reviewed tip's copy and say so in the prompt. Neither → skip.
   - Add a `### Complexity` section before Assessment: over-engineering only, one line each with `ponytail-review` tags (`delete:` `stdlib:` `native:` `yagni:` `shrink:`), ending `net: -<N> lines possible` or `Lean already.` User types `/ponytail-review` → run that skill as-is.
 - One place, location unknown → up to 2 searches inline; still not found → `atlas` (haiku, low), not `Explore` or inline grep/Read loops. Call paths, or every use, caller or mention across files → `atlas` from the first call; a file the trace reaches is a trace step, not a known file. Known file → inline. Repo has `.codegraph/` → CodeGraph first. Not in agent list → `Explore`.
+- `atlas` brief with 4+ independent items (a trace counts as one) → several `atlas` agents, ≤3 items each, launched in one message.
 
 ## Order — sequence, not trigger
 
