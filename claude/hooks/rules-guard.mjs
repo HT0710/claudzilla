@@ -442,7 +442,7 @@ function validEstimate(raw) {
 }
 // A full report is an intent call that is not a ping; toolAfter: another tool ran after the first estimated report.
 function turnTrace(text) {
-  const t = { reports: 0, first: null, last: null, lastId: null, toolAfter: false };
+  const t = { reports: 0, first: null, last: null, lastId: null, toolAfter: false, toolAfterLast: false };
   for (const l of text.split("\n")) {
     if (!l.includes('"tool_use"')) continue;
     let row;
@@ -450,18 +450,19 @@ function turnTrace(text) {
     const blocks = Array.isArray(row.message?.content) ? row.message.content : [];
     for (const b of blocks) {
       if (b?.type !== "tool_use") continue;
-      if (b.name !== INTENT_TOOL) { if (t.first) t.toolAfter = true; continue; }
+      if (b.name !== INTENT_TOOL) { if (t.first) t.toolAfter = true; if (t.last) t.toolAfterLast = true; continue; }
       const i = b.input;
       if (!i || (i.wants === undefined && typeof i.now === "number")) continue;
       t.reports++;
       const e = validEstimate(i.estimate);
-      if (e) { t.first ??= e; t.last = e; t.lastId = b.id; }
+      if (e) { t.first ??= e; t.last = e; t.lastId = b.id; t.toolAfterLast = false; }
     }
   }
   return t;
 }
 
 // The turn's newest TAIL bytes; a window that starts mid-line leaves a partial first line that turnTrace skips.
+// shortcut: a new estimate followed by over 1 MiB of transcript before the next watched call is missed, so its warning does not fire, and at Stop a turn over 2 MiB can get a false "passed the estimate" flag; scan the turn in chunks when the log shows it.
 function turnTail(d, s) {
   try { return readFrom(d.transcript_path, Math.max(s.reportFrom, statSync(d.transcript_path).size - TAIL)) ?? ""; } catch { return ""; }
 }
@@ -584,7 +585,7 @@ function onPrompt(d) {
     const acct = sessionAcct(d.session_id);
     s.turn = { ms: Date.now(), bytes, stopMs: null, first: null, last: null, toolAfter: false };
     s.levels = levelsOf(ratiosOf(acct, acct ? accountRecord(acct) : {}, readFit())) ?? { notice: 1.65, ask: 5 };
-    s.prevLast = prev.turn?.last ?? null;
+    s.prevLast = prev.turn?.seen?.est ?? prev.turn?.last ?? null;
   }
   // Every prompt: a one-time line would not survive /compact, and resizes need no tracking.
   const cols = termCols(d.session_id);
@@ -1305,10 +1306,17 @@ function onStop(d) {
   if (isOn("bursar") && s.reportFrom >= 0 && s.turn) {
     const t = turnTrace(readFrom(d.transcript_path, s.reportFrom) ?? "");
     Object.assign(s.turn, { first: t.first, last: t.last, toolAfter: t.toolAfter, stopMs: Date.now() });
+    const tailText = turnTail(d, s);
+    const tail = turnTrace(tailText);
+    const newest = tail.last ? { id: tail.lastId, est: tail.last } : s.turn.seen ?? null;
+    if (tail.last) s.turn.seen = newest;
     if (t.reports > 0 && !t.first) flags.push("side panel report without an estimate");
-    // shortcut: readFrom reads at most 1 MiB from the turn start, so a very long turn can lose its last report or toolAfter; switch to a tail read when the log shows missed turns.
-    if (t.first && t.first.usd > s.levels.ask && t.toolAfter && !(s.prevLast && s.prevLast.usd >= (2 / 3) * t.first.usd))
-      flags.push(`started a ~$${t.first.usd.toFixed(2)} job above the ask level without asking`);
+    if (s.turn.warnedId !== undefined && newest?.id === s.turn.warnedId && delivered(tailText)) flags.push("passed the estimate and sent no new one");
+    // shortcut: readFrom reads at most 1 MiB from the turn start, so a very long turn can lose its first report or toolAfter; the last-estimate checks read the tail, and prevLast comes from seen when set, else from the head; switch to a tail read when the log shows missed turns.
+    const askFirst = t.first && t.first.usd > s.levels.ask && t.toolAfter && !(s.prevLast && s.prevLast.usd >= (2 / 3) * t.first.usd);
+    if (askFirst) flags.push(`started a ~$${t.first.usd.toFixed(2)} job above the ask level without asking`);
+    if (!askFirst && tail.last && tail.last.usd > s.levels.ask && tail.toolAfterLast && !(s.prevLast && s.prevLast.usd >= (2 / 3) * tail.last.usd))
+      flags.push(`went on with a new ~$${tail.last.usd.toFixed(2)} estimate above the ask level without asking`);
   }
   if (isOn("bursar") && s.turn) {
     const seen = s.turn.flagged ?? [];
