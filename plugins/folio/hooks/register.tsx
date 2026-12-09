@@ -1586,19 +1586,21 @@ export const register: Register = on => {
     let before = lines
     let after: string[] = []
     let fold: { n: number; rest: string[] } | undefined
+    // A handoff's ask folds on its own, under its first rows, so a long ask shows it goes on.
+    let ask: { rows: string[]; n: number; rest: string[] } | undefined
     if (Client && e.viewport?.isFullscreen) {
       if (sent === 'handoff') {
-        const { note, ask } = splitAsk(p.text)
+        const { note, ask: askText } = splitAsk(p.text)
         const [head, ...more] = tidy(note).split('\n')
         const headRows = wrap(head, room)
         const restRows = more.length ? wrap(more.join('\n'), room) : []
-        const askRows = tidy(ask).trim() ? wrap(tidy(ask), room) : []
+        const askRows = tidy(askText).trim() ? wrap(tidy(askText), room) : []
         const { shown, hidden } = foldLines(askRows, 10)
-        const n = restRows.length + hidden
-        if (n >= 1) {
+        if (restRows.length + hidden >= 1) {
           before = headRows
-          after = lines.slice(headRows.length)
-          fold = { n, rest: askRows.length ? ['', "## User's ask", ...shown] : [] }
+          after = restRows
+          if (restRows.length) fold = { n: restRows.length, rest: [] }
+          if (askRows.length) ask = { rows: ['', "## User's ask", ...shown], n: hidden, rest: askRows.slice(shown.length) }
         }
       } else {
         const { shown, hidden } = foldLines(lines, 10)
@@ -1609,13 +1611,15 @@ export const register: Register = on => {
         }
       }
     }
-    const folded: Piece[] = !fold ? [] : [
-      { text: '▸ ', color: 'promptBorder' }, { text: String(fold.n), color: 'claude' },
-      { text: fold.n === 1 ? ' more line' : ' more lines', color: 'promptBorder' }]
-    const closed = folded.map((x) => x.text).join('')
+    const pieces = (n: number, isOpen: boolean): Piece[] => isOpen ? [{ text: '▾ fold', color: 'promptBorder' }] : [
+      { text: '▸ ', color: 'promptBorder' }, { text: String(n), color: 'claude' },
+      { text: n === 1 ? ' more line' : ' more lines', color: 'promptBorder' }]
+    const most = Math.max(fold?.n ?? 0, ask?.n ?? 0)
+    const closed = most ? pieces(most, false).map((x) => x.text).join('') : ''
     const w = Math.min(Math.max(widest(lines), textCells(closed)), room) + 2 + 2 * PAD
     const off = Math.max(0, columns - w)
     const open = openGroups.has(id)
+    const askOpen = openGroups.has(`ask:${id}`)
     const row = (l: string) => (
       <Box flexDirection="row" paddingLeft={off}>
         <Text color="promptBorder">│</Text>
@@ -1623,21 +1627,24 @@ export const register: Register = on => {
         <Text color="promptBorder">│</Text>
       </Box>
     )
-    const pieces: Piece[] = open && fold ? [{ text: '▾ fold', color: 'promptBorder' }] : folded
+    const foldRow = (key: string, n: number, isOpen: boolean) => Client && (
+      <Box flexDirection="row" paddingLeft={off}>
+        <Text color="promptBorder">│</Text>
+        <Box width={w - 2} paddingX={PAD}>
+          <Client key={key} module="./fold.tsx" width="100%" height={1} props={{ pieces: pieces(n, isOpen), lit: LIT }} />
+        </Box>
+        <Text color="promptBorder">│</Text>
+      </Box>
+    )
     return (
       <Box flexDirection="column" width="100%" marginTop={2} marginBottom={tag ? -1 : 0}>
         <Box paddingLeft={off}><Text color="promptBorder">{'╭' + '─'.repeat(w - 2) + '╮'}</Text></Box>
         {before.map(row)}
-        {Client && fold && (
-          <Box flexDirection="row" paddingLeft={off}>
-            <Text color="promptBorder">│</Text>
-            <Box width={w - 2} paddingX={PAD}>
-              <Client key={`fold:${id}`} module="./fold.tsx" width="100%" height={1} props={{ pieces, lit: LIT }} />
-            </Box>
-            <Text color="promptBorder">│</Text>
-          </Box>
-        )}
+        {fold && foldRow(`fold:${id}`, fold.n, open)}
         {(open ? after : fold?.rest ?? after).map(row)}
+        {ask?.rows.map(row)}
+        {ask && ask.n > 0 && foldRow(`ask:${id}`, ask.n, askOpen)}
+        {askOpen && ask?.rest.map(row)}
         <Text color="promptBorder">{corner + '╌'.repeat(off - 1) + '┴' + '─'.repeat(w - 2) + '╯'}</Text>
         {tag && <Box paddingLeft={Math.max(0, columns - 1 - textCells(tag))}><Text color={FAINT}>{tag}</Text></Box>}
       </Box>
@@ -1930,8 +1937,10 @@ export const register: Register = on => {
     const element = typeof e.element === 'string' ? e.element : ''
     const isPress = !!(e.data as { press?: boolean } | undefined)?.press
     const file = isPress ? element.match(/^file:(.+):(\d+)$/) : null
-    if (isPress && element === `fold:${e.requestId}`) {
-      if (!openGroups.delete(e.requestId)) openGroups.add(e.requestId)
+    if (isPress && (element === `fold:${e.requestId}` || element === `ask:${e.requestId}`)) {
+      // A handoff's ask fold opens apart from its note fold.
+      const key = element.startsWith('ask:') ? element : e.requestId
+      if (!openGroups.delete(key)) openGroups.add(key)
       $.ui.invalidate('ui.render')
     } else if (file) {
       const edit = (bashEdits.get(file[1]!) ?? editOf.get(file[1]!))?.[+file[2]!]
