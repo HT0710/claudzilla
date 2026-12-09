@@ -1097,7 +1097,9 @@ function excludeSpecs(file, specDir) {
 
 function onPreTool(d) {
   transcript = d.transcript_path;
-  if (vig) pendingNotes.push(...vig.vigilPreTool(d, stateDir()).notes);
+  const v = vig?.vigilPreTool(d, stateDir());
+  if (v?.notes.length) pendingNotes.push(...v.notes);
+  if (v?.deny) return deny(v.deny);
   const s = load(stateId(d));
   if (d.tool_name === "Bash") {
     const cmd = String(d.tool_input?.command ?? "");
