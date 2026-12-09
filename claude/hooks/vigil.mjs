@@ -209,18 +209,107 @@ function gitKeys(r, sub, a) {
   return [];
 }
 
+// Each command segment with the directory it runs in, after cd tracking.
+function* segments(cmd, cwd) {
+  for (let t of deps.expand(cmd)) {
+    // rtk hook rewrites commands: `rtk git ...` is git, `rtk read f` is cat f.
+    const rtk = t[0] === "rtk";
+    if (rtk) t = t.slice(1);
+    if (rtk && t[0] === "proxy") t = t.slice(1);
+    if (rtk && t[0] === "read") t = ["cat", ...t.slice(1).filter((w, i, a) => !/^--(max|tail)-lines$/.test(w) && !/^--(max|tail)-lines$/.test(a[i - 1]))];
+    if (t[0] === "cd" && t[1]) { cwd = resolve(cwd, deps.home(t[1])); continue; }
+    yield { t, cwd };
+  }
+}
+
 // Keys ending in * match by prefix. repo is null for keys not tied to one repo.
 export function refreshPlan(cmd, cwd, memDir) {
-  const plan = [], { expand, gitParse, home } = deps;
-  for (const t of expand(cmd)) {
-    if (t[0] === "cd" && t[1]) { cwd = resolve(cwd, home(t[1])); continue; }
-    if (memDir) plan.push({ repo: null, keys: t.map((w) => memFile(memDir, resolve(cwd, home(w)))).filter(Boolean).map((f) => `memory:${basename(f)}`) });
+  const plan = [], { gitParse, home } = deps;
+  for (const { t, cwd: cur } of segments(cmd, cwd)) {
+    if (memDir) plan.push({ repo: null, keys: t.map((w) => memFile(memDir, resolve(cur, home(w)))).filter(Boolean).map((f) => `memory:${basename(f)}`) });
     if (t[0] === "git") {
-      const { dir, sub, a } = gitParse(t, cwd), repo = repoOf(dir);
+      const { dir, sub, a } = gitParse(t, cur), repo = repoOf(dir);
       if (repo) plan.push({ repo, keys: gitKeys(repo, sub, a) });
     } else if (/(^|\/)install\.sh$/.test(SHELLS.has(t[0]) ? t[1] ?? "" : t[0])) plan.push({ repo: null, keys: ["link:*", "config:*"] });
   }
   return plan;
+}
+
+const FILE_READERS = new Set(["cat", "head", "tail", "less", "sed", "grep", "rg", "stat", "wc"]);
+const GIT_READS = new Set(["status", "log", "diff", "show", "rev-parse", "rev-list", "for-each-ref", "symbolic-ref", "branch", "merge-base", "describe", "ls-tree", "cat-file", "blame", "shortlog", "name-rev", "worktree"]);
+const TICKET = /\b[A-Z][A-Z0-9]+-[0-9]+\b/g;
+const CLOUD_ID = /^(?:i|vol|sg|subnet|vpc|ami|snap|eni|rtb|igw|nat)-[0-9a-f]{8,}$|arn:aws[\w-]*:\S+/;
+
+// True when a curl command line sends data or uses a method other than GET or HEAD.
+export function curlWrites(words) {
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (/^(-[dFT]|--(data|form|upload-file|json))/.test(w)) return true;
+    const m = w === "-X" || w === "--request" ? words[i + 1] : /^-X(.+)$/.exec(w)?.[1] ?? /^--request=(.+)$/.exec(w)?.[1];
+    if (m && !/^(GET|HEAD)$/i.test(m)) return true;
+  }
+  return false;
+}
+
+// shortcut: one entry per key, a new read replaces the old; reads are never pruned within a session.
+function note(s, key, now, v) {
+  s.reads = (s.reads ?? []).filter((r) => r.key !== key);
+  s.reads.push(v === undefined ? { key, at: now } : { key, at: now, v });
+}
+
+function recordBash(s, cmd, cwd, memDir, now) {
+  const { gitParse, home } = deps;
+  for (const { t, cwd: cur } of segments(cmd, cwd)) {
+    const a = t.slice(1), words = a.filter((w) => !w.startsWith("-"));
+    if (FILE_READERS.has(t[0])) for (const w of words) {
+      const p = resolve(cur, home(w));
+      try {
+        if (statSync(p).isFile() && !(memDir && memFile(memDir, p))) note(s, `file:${p}`, now, stamp(p, { size: true }));
+      } catch { /* not a file */ }
+    }
+    for (const w of t) if (w.startsWith("/tmp/") && existsSync(w)) note(s, `tmp:${w}`, now, "exists");
+    if (t[0] === "kill" || t[0] === "ps") for (const w of a) {
+      if (!/^\d+$/.test(w) || +w < 2) continue;
+      try { process.kill(+w, 0); note(s, `pid:${w}`, now, "alive"); } catch { /* gone or not ours */ }
+    }
+    if (["gh", "aws", "curl"].includes(t[0])) note(s, `tool:${t[0]}`, now);
+    if (t[0] === "gh") {
+      if (t[1] === "pr" && ["view", "checks", "diff", "status"].includes(t[2])) { const n = t.slice(3).find((w) => /^\d+$/.test(w)); if (n) note(s, `pr:${n}`, now); }
+      if (t[1] === "run" && t[2] === "view") { const n = t.slice(3).find((w) => /^\d+$/.test(w)); if (n) note(s, `run:${n}`, now); }
+    }
+    const readish = t[0] === "curl" ? !curlWrites(a) : a.some((w) => ["get", "view", "show"].includes(w));
+    if (readish) for (const w of t) for (const k of w.match(TICKET) ?? []) note(s, `ticket:${k}`, now);
+    if (t[0] === "aws" && a.some((w) => /^(describe|get|list)-/.test(w))) for (const w of a) { const m = CLOUD_ID.exec(w); if (m) note(s, `cloud:${m[0]}`, now); }
+    if (t[0] === "git") {
+      const { dir, sub, a: ga } = gitParse(t, cur), repo = repoOf(dir);
+      if (!repo) continue;
+      s.repos = [...(s.repos ?? []).filter((r) => r.top !== repo.top), repo];
+      if (GIT_READS.has(sub) && ga.some((w) => /(^|[^\w])origin\//.test(w))) note(s, `origin:${repo.top}`, now);
+    }
+  }
+}
+
+const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// Peers come from the sessions folder: a result naming one by its session file's name counts.
+function recordPeers(s, resp, sid, now) {
+  const dir = join(deps.CONFIG_DIR, "sessions"), out = JSON.stringify(resp ?? "");
+  let files = []; try { files = readdirSync(dir).filter((f) => f.endsWith(".json")); } catch { return; }
+  for (const f of files) {
+    try {
+      const j = JSON.parse(readFileSync(join(dir, f), "utf8"));
+      if (typeof j.name !== "string" || !j.name || j.sessionId === sid) continue;
+      if (new RegExp(`(?<![\\w-])${escRe(j.name)}(?![\\w-])`).test(out)) note(s, `peer:${j.name}`, now, `${j.sessionId}|${j.cwd}`);
+    } catch { /* unreadable session file */ }
+  }
+}
+
+const mtimeMs = (p) => { try { return statSync(p).mtimeMs; } catch { return null; } };
+
+// Age of the newer of the clone's and the worktree's FETCH_HEAD; they differ in a linked worktree.
+export function fetchAgeMs(repo) {
+  const t = [join(repo.common, "FETCH_HEAD"), join(repo.gitdir, "FETCH_HEAD")].map(mtimeMs).filter((x) => x !== null);
+  return t.length ? Date.now() - Math.max(...t) : null;
 }
 
 const matches = (k, pat) => (pat.endsWith("*") ? k.startsWith(pat.slice(0, -1)) : k === pat);
@@ -253,11 +342,12 @@ export function vigilPreTool(d, dir) {
   return { notes: [] };
 }
 
-export function vigilPostTool(d, dir) {
-  // A failed call carries its error text as a string.
-  if (typeof d.tool_response === "string") return;
+// failed: a PostToolUseFailure event; it refreshes what the command touched but records no reads.
+export function vigilPostTool(d, dir, failed = false) {
   const ctx = ctxOf(d), now = Date.now(), cwd = d.cwd ?? process.cwd();
   update(dir, d.session_id, (s) => {
+    if (!failed && d.tool_name === "Bash") recordBash(s, String(d.tool_input?.command ?? ""), cwd, ctx.memDir, now);
+    else if (!failed && d.tool_name === "ListAgents") recordPeers(s, d.tool_response, d.session_id, now);
     if (!s.snap) return s;
     const plan = d.tool_name === "Bash" ? refreshPlan(String(d.tool_input?.command ?? ""), cwd, ctx.memDir) : [];
     const fp = fingerprints([...reposOf(d, s), ...plan.map((e) => e.repo)], ctx);

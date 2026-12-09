@@ -240,6 +240,7 @@ const e=b.hooks.PostToolUse.find(x=>x.hooks.some(y=>/rules-guard/.test(y.command
 for(const f of [".claudzilla-base.json","settings.json"])fs.writeFileSync(h+"/.claude/"+f,JSON.stringify(b))' "$REPO/settings.base.json" "$HV"
 run_install "$HV"
 check_eq "prune: old PostToolUse rules-guard entry replaced by the widened one" '["Skill|Bash|ListAgents|SendMessage"]' "$(q "$HV/.claude/settings.json" '.hooks.PostToolUse.filter(x=>x.hooks.some(h=>/rules-guard/.test(h.command))).map(x=>x.matcher)')"
+check_eq "base: rules-guard hooks PostToolUseFailure for Bash only" '["Bash"]' "$(q "$HV/.claude/settings.json" '.hooks.PostToolUseFailure.filter(x=>x.hooks.some(h=>/rules-guard/.test(h.command))).map(x=>x.matcher)')"
 node -e '
 const fs=require("fs"),s=process.argv[1],d=JSON.parse(fs.readFileSync(s,"utf8"));
 const e=d.hooks.PreToolUse.find(x=>x.matcher==="Bash"&&x.hooks.some(h=>/rules-guard/.test(h.command)));

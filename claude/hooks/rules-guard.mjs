@@ -1281,7 +1281,7 @@ function onStop(d) {
   save(d.session_id, s);
 }
 
-const EVENT = { UserPromptSubmit: "guard.prompt", PreToolUse: "guard.pretool", PostToolUse: "guard.posttool", Stop: "guard.stop" };
+const EVENT = { UserPromptSubmit: "guard.prompt", PreToolUse: "guard.pretool", PostToolUse: "guard.posttool", PostToolUseFailure: "guard.posttool", Stop: "guard.stop" };
 // One entry per handled event: what was decided, which rules fired, which state flags moved.
 function traceEvent(d, before, ts) {
   const text = String(emitted?.additionalContext ?? emitted?.permissionDecisionReason ?? "");
@@ -1304,7 +1304,7 @@ let vig = null;
 let turnUsd = () => { throw new Error("cost-trace unavailable"); };
 let estimateLogPath = () => "";
 let priceOf = () => undefined;
-const HANDLERS = { UserPromptSubmit: onPrompt, PreToolUse: onPreTool, PostToolUse: onPostTool, Stop: onStop };
+const HANDLERS = { UserPromptSubmit: onPrompt, PreToolUse: onPreTool, PostToolUse: onPostTool, PostToolUseFailure: (d) => vig?.vigilPostTool(d, stateDir(), true), Stop: onStop };
 
 // Runs as a hook only when executed; rule-review imports the checks.
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -1320,7 +1320,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   try { d = JSON.parse(raw) ?? {}; } catch (e) { bad = e; }
   const vigilOn = isOn("vigil");
   // Without vigil, a Bash, ListAgents or SendMessage call has nothing here: skip the trace import too.
-  if (!vigilOn && ((d.hook_event_name === "PostToolUse" && d.tool_name !== "Skill") || (d.hook_event_name === "PreToolUse" && d.tool_name === "SendMessage"))) process.exit(0);
+  if (!vigilOn && (d.hook_event_name === "PostToolUseFailure" || (d.hook_event_name === "PostToolUse" && d.tool_name !== "Skill") || (d.hook_event_name === "PreToolUse" && d.tool_name === "SendMessage"))) process.exit(0);
   try { ({ write: traceWrite } = await import("./trace.mjs")); } catch { /* run untraced */ }
   let session;
   try {
