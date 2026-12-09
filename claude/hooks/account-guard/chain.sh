@@ -43,7 +43,8 @@ refuse() { # <reason> <fix command>
 
 # where <url> — host/path of a remote URL: lower case, no scheme, user, password or port; ssh aliases resolved.
 where() {
-  local url="${1,,}" host path resolved
+  local url host path resolved
+  url="$(printf %s "$1" | tr '[:upper:]' '[:lower:]')"
   local ssh_form=yes
   if [[ "$url" =~ ^[a-z][a-z0-9+.-]*:// ]]; then
     [[ "$url" =~ ^(ssh|git\+ssh|ssh\+git):// ]] || ssh_form=no
@@ -71,7 +72,7 @@ env_line() {
   local env prefix email login
   while read -r env prefix email login; do
     case "$env" in '' | '#'*) continue ;; esac
-    case "$1" in "${prefix,,}"/*) echo "$env $email $login"; return 0 ;; esac
+    case "$1" in "$(printf %s "$prefix" | tr '[:upper:]' '[:lower:]')"/*) echo "$env $email $login"; return 0 ;; esac
   done < "$TABLE"
 }
 
@@ -180,7 +181,7 @@ check_push() { # <remote name or url> <url>; the updates in $updates
   done <<< "$updates"
   local again="git -C '$top' push $shown${refs}"
   if [ "$on_github" = yes ]; then
-    case "${url,,}" in
+    case "$(printf %s "$url" | tr '[:upper:]' '[:lower:]')" in
       https://*) login="$(login_for_https "$url")" ;;
       *) login="$(login_for_ssh)" ;;
     esac

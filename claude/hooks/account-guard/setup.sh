@@ -25,12 +25,12 @@ has_line() { printf '%s\n' "${@:2}" | grep -qxF -- "$1"; }
 if [ "${1:-}" = --undo ]; then
   path_key=core.hooksPath
   [ "$(git config --global "$path_key" || true)" != "$hooks" ] || git config --global --unset "$path_key"
-  mapfile -t generic < <(generic_helpers)
-  mapfile -t helpers < <(git config --global --get-all "$helper_key" || true)
+  generic=(); while IFS= read -r found; do generic+=("$found"); done < <(generic_helpers)
+  helpers=(); while IFS= read -r found; do helpers+=("$found"); done < <(git config --global --get-all "$helper_key" || true)
   git config --global --unset-all "$helper_key" || true
-  for found in "${helpers[@]}"; do
+  for found in ${helpers[@]+"${helpers[@]}"}; do
     [ -n "$found" ] && [[ "$found" != */credential.sh ]] || continue
-    ! has_line "$found" "${generic[@]}" || continue
+    ! has_line "$found" ${generic[@]+"${generic[@]}"} || continue
     git config --global --add "$helper_key" "$found"
   done
   git config --global --unset credential.https://github.com.useHttpPath || true
@@ -61,10 +61,10 @@ done
 git config --global core.hooksPath "$hooks"
 
 credential="$here/credential.sh"
-mapfile -t helpers < <(git config --global --get-all "$helper_key" || true)
+helpers=(); while IFS= read -r found; do helpers+=("$found"); done < <(git config --global --get-all "$helper_key" || true)
 # Index 0 is the reset entry "", which drops helpers set at system level, so this helper sits at index 1.
 want=("" "$credential")
-for found in "${helpers[@]}"; do
+for found in ${helpers[@]+"${helpers[@]}"}; do
   # An older copy of this helper is replaced, not kept behind the new one.
   [ -z "$found" ] || [[ "$found" == */credential.sh ]] || want+=("$found")
 done
@@ -72,7 +72,7 @@ done
 while IFS= read -r found; do
   [[ "$found" == */credential.sh ]] || has_line "$found" "${want[@]}" || want+=("$found")
 done < <(generic_helpers)
-if [ "$(printf '%s\n' "${helpers[@]}")" != "$(printf '%s\n' "${want[@]}")" ]; then
+if [ "$(printf '%s\n' ${helpers[@]+"${helpers[@]}"})" != "$(printf '%s\n' "${want[@]}")" ]; then
   git config --global --unset-all "$helper_key" || true
   for found in "${want[@]}"; do git config --global --add "$helper_key" "$found"; done
 fi

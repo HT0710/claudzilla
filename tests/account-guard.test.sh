@@ -62,7 +62,7 @@ mine=https://github.com/KasaiHarcore/tool.git
 
 echo "== chain: commits and pushes"
 repo "$t/c2" "$cov" work@example.test
-commit "$t/c2"; passes "a acme repository commits with the work email" $?
+commit "$t/c2"; passes "an acme repository commits with the work email" $?
 commit "$t/c2" -c user.email=me@example.test; refused "  and refuses the personal email there" $?
 repo "$t/m1" "$mine" me@example.test
 commit "$t/m1"; passes "a personal repository commits with the personal email" $?
@@ -70,7 +70,7 @@ commit "$t/m1" -c user.email=work@example.test; refused "  and refuses the work 
 repo "$t/l1" "" me@example.test
 git -C "$t/l1" config claudzilla.env acme
 commit "$t/l1"; refused "a folder marked claudzilla.env acme refuses the personal email" $?
-FAKE_LOGIN=work-login push "$t/c2" origin "$cov"; passes "a acme push as the work login passes" $?
+FAKE_LOGIN=work-login push "$t/c2" origin "$cov"; passes "an acme push as the work login passes" $?
 FAKE_LOGIN=KasaiHarcore push "$t/c2" origin "$cov"; refused "  and as the personal login is refused" $?
 mv "$CLAUDZILLA_GIT_IDENTITIES" "$t/identities.off"
 FAKE_LOGIN=work-login push "$t/c2" origin "$cov"; refused "with no identity table a push to github.com is refused" $?
@@ -89,7 +89,7 @@ g "changing the global core.hooksPath is refused" 2 '{"tool_name":"Bash","cwd":"
 g "reading the global identity passes" 0 "{\"tool_name\":\"Bash\",\"cwd\":\"/\",\"tool_input\":{\"command\":\"git -C $t/c2 -c user.name=work-login -c user.email=work@example.test config --\u0067lobal user.email 2>/dev/null\"}}"
 g "a CI workflow that sets its bot identity passes" 0 '{"tool_name":"Write","cwd":"/","tool_input":{"file_path":"/x/.github/workflows/ci.yml","content":"run: git config --\u0067lobal user.email \"github-actions[bot]@users.noreply.github.com\"\n"}}'
 g "an ordinary command passes" 0 '{"tool_name":"Bash","cwd":"/","tool_input":{"command":"ls -la"}}'
-g "a commit in a acme repository passes and names the account" 0 "{\"tool_name\":\"Bash\",\"cwd\":\"$t/c2\",\"tool_input\":{\"command\":\"git -C $t/c2 -c user.name=work-login -c user.email=work@example.test commit -m x\"}}"
+g "a commit in an acme repository passes and names the account" 0 "{\"tool_name\":\"Bash\",\"cwd\":\"$t/c2\",\"tool_input\":{\"command\":\"git -C $t/c2 -c user.name=work-login -c user.email=work@example.test commit -m x\"}}"
 says "  with the email and the remote in a message to the user" "commits as work@example.test" "$t/gout"
 
 # The credential helper: a fake gh prints "token-for-<login>" for a login it holds; FAKE_GH_MISSING names one it
@@ -108,7 +108,7 @@ answers() { [ "$2" = "$3" ] && ok "$1" || bad "$1: got '$(tr '\n' ' ' <<< "$2")'
 answers "credential: a personal repository gets the personal account's token" \
   "$(ask protocol=https host=github.com path=KasaiHarcore/tool.git)" "$(printf 'username=KasaiHarcore\npassword=token-for-KasaiHarcore')"
 [ ! -s "$t/err" ] && ok "  and nothing on stderr, where a token would leak" || bad "  stderr is not empty: $(head -c 80 "$t/err")"
-answers "credential: a acme repository gets the work account's token" \
+answers "credential: an acme repository gets the work account's token" \
   "$(ask protocol=https host=github.com path=Acme/dashboard)" "$(printf 'username=work-login\npassword=token-for-work-login')"
 answers "credential: an owner the table does not name gets nothing" "$(ask protocol=https host=github.com path=someone/x.git)" ""
 answers "credential: an owner whose name only starts like a table owner gets nothing" \

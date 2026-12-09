@@ -25,14 +25,14 @@ while IFS='=' read -r key value; do
     path) path="$value" ;;
   esac
 done
-[ "$protocol" = https ] && [ "${host,,}" = github.com ] && [ -n "$path" ] || exit 0
+[ "$protocol" = https ] && [ "$(printf %s "$host" | tr '[:upper:]' '[:lower:]')" = github.com ] && [ -n "$path" ] || exit 0
 [ -r "$TABLE" ] || exit 0
 
-where="github.com/${path,,}"
+where="github.com/$(printf %s "$path" | tr '[:upper:]' '[:lower:]')"
 login=""
 while read -r env prefix _ table_login; do
   case "$env" in '' | '#'*) continue ;; esac
-  case "$where" in "${prefix,,}"/*) login="$table_login"; break ;; esac
+  case "$where" in "$(printf %s "$prefix" | tr '[:upper:]' '[:lower:]')"/*) login="$table_login"; break ;; esac
 done < "$TABLE"
 [ -n "$login" ] || exit 0
 

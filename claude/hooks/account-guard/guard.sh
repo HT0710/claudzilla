@@ -41,7 +41,7 @@ if [ "$tool" = Bash ]; then
     block "this command sets the global git identity (the owner's personal account)."
   done < <(grep -oE -- 'git[[:space:]]+config[[:space:]]+(set[[:space:]]+)?--global[[:space:]]+user\.(name|email)[[:space:]]+[^[:space:]|;&)]+' <<< "$text" |
            sed -E 's/.*user\.(name|email)[[:space:]]+//')
-  grep -qE -- 'git[[:space:]]+config[[:space:]]+((set|unset)[[:space:]]+--global|--global[[:space:]]+--(unset|unset-all|replace-all|add))[[:space:]]+core\.hookspath|git[[:space:]]+config[[:space:]]+--global[[:space:]]+core\.hookspath[[:space:]]+[^-[:space:]|;&)<>]' <<< "${text,,}" &&
+  grep -qE -- 'git[[:space:]]+config[[:space:]]+((set|unset)[[:space:]]+--global|--global[[:space:]]+--(unset|unset-all|replace-all|add))[[:space:]]+core\.hookspath|git[[:space:]]+config[[:space:]]+--global[[:space:]]+core\.hookspath[[:space:]]+[^-[:space:]|;&)<>]' <<< "$(printf %s "$text" | tr '[:upper:]' '[:lower:]')" &&
     block "this command changes git's global core.hooksPath, which switches the machine-wide identity hooks off. To install the pre-commit framework in one repository, run: GIT_CONFIG_GLOBAL=/dev/null pre-commit install"
 fi
 
