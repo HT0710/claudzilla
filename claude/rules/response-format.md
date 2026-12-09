@@ -37,6 +37,7 @@ Goal: the reader follows it, understands it, and is convinced. Lazy reader scans
 - List otherwise: `**label** — sentence` bullets, or a numbered list. One idea per bullet, one line if possible.
   - Nest only for a parent's own details or steps, never as decoration. Numbers only when order matters (steps), at any level; else bullets. Each level picks its own marker; a numbered parent's children are bullets unless they run in order.
 - End with **Next:** — single action. Nothing pending → last line `Nothing pending.`, no `Next:` label. A plain answer to a question may omit it.
+  - Progress report while Claude's own agents or jobs still run, nothing for the user to do → end on the status: no `Next:` line, no `Nothing pending.`.
   - Label is the literal `**Next:**`, and `**Picks:**` the same way; a plain `Next:` doesn't count.
   - `Nothing pending.` only after checking open session work: unpushed commits or no PR on the work branch, open handoff or plan steps, offers made earlier. Any open → it is the Next line.
   - Asks for a reply → one sentence: `say "<word>" and I'll <act>.` Word: `go` unless another fits. Condition first: `once CI passes, say "merge" and I'll merge PR #105.`
