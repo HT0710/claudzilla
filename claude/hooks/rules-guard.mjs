@@ -587,6 +587,7 @@ function onPrompt(d) {
 }
 
 function onPostTool(d) {
+  if (vig) vig.vigilPostTool(d, stateDir());
   if (d.tool_name !== "Skill") return;
   const s = load(stateId(d));
   const name = String(d.tool_input?.skill ?? "");
@@ -1088,6 +1089,7 @@ function excludeSpecs(file, specDir) {
 
 function onPreTool(d) {
   transcript = d.transcript_path;
+  if (vig) vig.vigilPreTool(d, stateDir());
   const s = load(stateId(d));
   if (d.tool_name === "Bash") {
     const cmd = String(d.tool_input?.command ?? "");
