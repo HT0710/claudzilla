@@ -57,18 +57,23 @@ try {
   const many = (a, b) => glob(a, b) || argsOf(a, b).filter(isPath).length >= 2;
   // Every search part is a non-recursive grep whose last word is one existing file: lookups in known files.
   let anySearch = false, prev = null;
+  const vars = new Map();
   const knownFiles = segs.every(([a, b, before]) => {
     const s = bare.slice(a, b);
+    const set = /^\s*(\w+)=(\S+)\s*$/.exec(cmd.slice(a, b));
+    if (set && !/\$\(|`|[*?]/.test(set[2])) vars.set(set[1], set[2]);
     const cd = /^\s*cd\s+(\S+)\s*$/.exec(cmd.slice(a, b));
     if (cd) base = abs(cd[1]);
     const upstream = prev; prev = [a, b];
     const piped = before === "|";
-    if (piped && upstream && /^\s*(grep|rg|awk|sed)\s/.test(s)) {
+    // Env words and a path prefix still run the command; xargs does not strip, it adds files.
+    const run = s.replace(/^(\s*\w+=\S*\s)*\s*(\S*\/)?/, "");
+    if (piped && upstream && /^(grep|rg|awk|sed)\s/.test(run)) {
       const us = bare.slice(...upstream).replace(PREFIX, "");
       // grep -v drops lines and looks for nothing; awk or sed after a listing picks fields, not files.
-      const finder = /^\s*(grep|rg)\s/.test(s) && !/\s-\w*v/.test(s);
+      const finder = /^(grep|rg)\s/.test(run) && !/\s-\w*v/.test(s);
       const lists = /^(git\s+ls-files|tree)\b/.test(us) || /^ls\b/.test(us) && (/\s-\w*R|\s--recursive/.test(us) || many(...upstream));
-      if (finder && lists || /^(cat|head|tail)\b/.test(us) && glob(...upstream) && (finder || /^\s*(awk|sed)\s/.test(s))) { anySearch = true; return false; }
+      if (finder && lists || /^(cat|head|tail)\b/.test(us) && glob(...upstream) && (finder || /^(awk|sed)\s/.test(run))) { anySearch = true; return false; }
     }
     if (!piped && SCAN_START.test(s)) {
       const us = s.replace(PREFIX, "");
@@ -83,12 +88,13 @@ try {
       return true;
     }
     if (!SEARCH_START.test(s)) return true;
-    const plainGrep = /^\s*grep\s/.test(s) && !RECURSIVE.test(s);
+    const plainGrep = /^grep\s/.test(run) && !RECURSIVE.test(s);
     // A grep fed by a pipe filters that output; it searches no files.
     if (plainGrep && piped) return true;
     anySearch = true;
     const words = cmd.slice(a, b).replace(/\s\d*>>?\s*\S+/g, "").trim().split(/\s+/);
-    return plainGrep && isFile(words.pop());
+    const last = words.pop(), ref = /^["']?\$\{?(\w+)\}?["']?$/.exec(last)?.[1];
+    return plainGrep && isFile(vars.get(ref) ?? last);
   });
   const search = (d.tool_name === "Grep" && !isFile(d.tool_input?.path ?? "")) || d.tool_name === "Glob" || (d.tool_name === "Bash" && anySearch && !knownFiles);
   if (d.hook_event_name === "UserPromptSubmit") writeFileSync(file, "");
