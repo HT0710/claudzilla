@@ -819,6 +819,8 @@ export const register: Register = on => {
     queuedRows.add(id)
     displaced.set(id, lastRow)
     lastRow = id
+    // The chat row ends the run above it, as any row does: the calls after it are its own.
+    current = undefined
   }
   const promptBefore = new Map<string, string>()
   // Only composer prompts expand images and attachments; plugin prompts may quote them.
