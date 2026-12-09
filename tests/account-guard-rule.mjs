@@ -301,6 +301,37 @@ onBench([
   `${benchToken} gh api repos/bench-owner/r/git/refs/heads/main`,
 ], 0)
 
+// A keyword is a head only at a head: as an argument it hides nothing. The repo is on a branch that is not protected.
+const benchFeat = repo('bench-feat', 'https://github.com/bench-owner/tool.git')
+spawnSync('git', ['-C', benchFeat, 'checkout', '-q', '-b', 'feat'])
+onBench([
+  `git -C ${benchFeat} ${benchId} push -o if origin HEAD:main`,
+  `git -C ${benchFeat} ${benchId} push -o then origin HEAD:main`,
+  `${benchToken} gh api -X POST repos/bench-owner/r/x -f msg=if -f branch=main`,
+  `${benchToken} gh api -X POST repos/bench-owner/r/x -f msg if -f branch=main`,
+  'if gh pr merge 5 -R bench-owner/r; then :; fi',
+  'while git push origin main; do break; done',
+], 2)
+onBench(['echo if git push origin main', `git -C ${benchFeat} ${benchId} push origin HEAD`], 0)
+
+// A full api URL and every spelling of a field or --input are read like the short forms.
+onBench([
+  `${benchToken} gh api -X DELETE https://api.github.com/repos/bench-owner/r`,
+  `${benchToken} gh api -X DELETE http://api.github.com/repos/bench-owner/r/`,
+  `${benchToken} gh api graphql --input=q.json`,
+  `${benchToken} gh api graphql -fquery=@q.graphql`,
+  `${benchToken} gh api graphql -f query="$(cat m.graphql)"`,
+  `${benchToken} gh api graphql -f 'query=\`cat m.graphql\`'`,
+  `${benchToken} gh api -X POST repos/bench-owner/r/contents/a -fbranch=main`,
+  `${benchToken} gh api -X POST repos/bench-owner/r/contents/a -Fbranch=main`,
+  `${benchToken} gh api -X POST repos/bench-owner/r/contents/a --raw-field=branch=main`,
+], 2)
+onBench([
+  `${benchToken} gh api graphql -f query='{ viewer { login } }'`,
+  `${benchToken} gh api repos/bench-owner/r/pulls`,
+  `${benchToken} gh api https://api.github.com/repos/bench-owner/r/issues/comments/5 -X DELETE`,
+], 0)
+
 // The same wrappers in a command the tokenizer cannot parse.
 onBench(['timeout 30 gh pr create -R bench-owner/r --body "x', 'env -i gh pr create -R bench-owner/r --body "x',
   'sudo -u x gh pr create -R bench-owner/r --body "x'], 2, /Blocked \(gh command\).*cannot be parsed/s)

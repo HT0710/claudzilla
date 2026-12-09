@@ -32,7 +32,9 @@ import sys
 
 TABLE = os.environ.get("CLAUDZILLA_GIT_IDENTITIES") or os.path.expanduser("~/.config/claudzilla/git-identities")
 SEPARATORS = set(";&|()\n`")
-HEADS = {"&&", "||", ";", "|", "(", "$(", "\n", "&", "|&", "{", "then", "do", "else", "!", "`", "if", "elif", "while", "until"}
+# Operators end a call and start a head; a keyword is a head only where one already is, else an ordinary argument.
+HEADS = {"&&", "||", ";", "|", "(", "$(", "\n", "&", "|&", "`"}
+KEYWORDS = {"{", "then", "do", "else", "!", "if", "elif", "while", "until"}
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 # Words that run the command after them: a git call behind one is still a git call.
 PREFIXES = {"rtk", "command", "exec", "env", "time", "sudo", "nohup", "timeout"}
@@ -164,6 +166,9 @@ def calls_of(command, program):
             head, assignments, wrapper, takes_value = True, [], None, False
             continue
         if not head:
+            continue
+        if token in KEYWORDS:
+            assignments, wrapper, takes_value = [], None, False
             continue
         if ASSIGNMENT.match(token):
             assignments.append(token)
@@ -401,7 +406,7 @@ def repo_named(arguments):
             return word[2:]
     if arguments[:1] == ["api"]:
         for word in arguments[1:]:
-            match = re.match(r"^/?repos/([^/\s]+)/([^/?\s]+)", word)
+            match = re.match(r"^/?repos/([^/\s]+)/([^/?\s]+)", api_path(word))
             if match:
                 return f"{match.group(1)}/{match.group(2)}"
     if arguments[:1] == ["repo"]:
@@ -416,9 +421,13 @@ GH_READS = {"pr": {"view", "list", "status", "diff", "checks"}, "issue": {"view"
             "cache": {"list"}, "secret": {"list"}, "variable": {"list", "get"}, "ruleset": {"view", "list", "check"},
             "gist": {"view", "list"}, "org": {"list"}, "extension": {"list"}, "alias": {"list"}, "config": {"get", "list"},
             "project": {"view", "list", "field-list", "item-list"}}
-FIELDS = ("-f", "-F", "--field", "--raw-field", "--input")
 API_VALUE_OPTIONS = {"-X", "--method", "-H", "--header", "-f", "-F", "--field", "--raw-field", "--input", "-q", "--jq",
                      "-t", "--template", "--hostname", "-p", "--preview", "--cache"}
+
+
+def api_path(word):
+    """An api endpoint without a leading https://api.github.com/."""
+    return re.sub(r"^https?://api\.github\.com/", "", word)
 
 
 def sub_action(arguments):
@@ -460,25 +469,38 @@ def api_method(arguments):
     if method:
         return method.upper()
     # A field or an input body switches gh api's default method from GET to POST.
-    return "POST" if any(word in FIELDS or word.startswith(tuple(f + "=" for f in FIELDS[2:])) for word in arguments) else "GET"
+    return "POST" if api_options(arguments) else "GET"
+
+
+def api_options(arguments):
+    """(option, value) of each field or --input of a gh api call, in any spelling: -f v, -fv, --field=v and the like."""
+    found = []
+    for index, word in enumerate(arguments):
+        following = arguments[index + 1] if index + 1 < len(arguments) else ""
+        for option in ("--field", "--raw-field", "--input"):
+            if word == option:
+                found.append((option, following))
+            elif word.startswith(option + "="):
+                found.append((option, word.split("=", 1)[1]))
+        if word in ("-f", "-F"):
+            found.append((word, following))
+        elif word[:2] in ("-f", "-F") and len(word) > 2:
+            found.append((word[:2], word[2:]))
+    return found
 
 
 def api_fields(arguments):
-    """The values of the -f/-F/--field/--raw-field options of a gh api call."""
-    values = []
-    for index, word in enumerate(arguments):
-        if word in ("-f", "-F", "--field", "--raw-field") and index + 1 < len(arguments):
-            values.append(arguments[index + 1])
-        elif word.startswith(("--field=", "--raw-field=")):
-            values.append(word.split("=", 1)[1])
-    return values
+    """The values of the field options of a gh api call."""
+    return [value for option, value in api_options(arguments) if option != "--input"]
 
 
 def api_critical(arguments):
     """Why a gh api call is critical (the owner runs it) or cannot be checked, else None."""
-    _, path = sub_action(arguments)
+    path = api_path(sub_action(arguments)[1])
     method, fields = api_method(arguments), api_fields(arguments)
-    if path == "graphql" and ("--input" in arguments or any(field.startswith("query=@") for field in fields)):
+    # A query read from a file or built by a substitution is not text that can be checked.
+    if path == "graphql" and (any(option == "--input" for option, _ in api_options(arguments)) or any(
+            field.startswith("query=") and (field[6:7] == "@" or "$(" in field or "`" in field) for field in fields)):
         return "its graphql query is in a file, so it cannot be checked: inline it with -f query='...'"
     if method == "GET":
         return None
