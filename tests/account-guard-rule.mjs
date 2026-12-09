@@ -314,6 +314,19 @@ onBench([
 ], 2)
 onBench(['echo if git push origin main', `git -C ${benchFeat} ${benchId} push origin HEAD`], 0)
 
+// A brace group starts a head; an empty query is not inline; ref mutations on a protected branch; -X=V shorthand.
+const refMutation = (name, ref) => `${benchToken} gh api graphql -f query='mutation{${name}(input:{refId:"refs/heads/${ref}",oid:"abc"}){ref{name}}}'`
+onBench([
+  `function f { git push origin main; }`,
+  `${benchToken} gh api graphql -f query=\`cat m.graphql\``,
+  refMutation('updateRef', 'main'),
+  refMutation('deleteRef', 'main'),
+  refMutation('createRef', 'develop'),
+  `${benchToken} gh api -X=DELETE repos/bench-owner/r`,
+  `${benchToken} gh api -X POST repos/bench-owner/r/contents/a -f=branch=main`,
+], 2)
+onBench([refMutation('updateRef', 'feat')], 0)
+
 // A full api URL and every spelling of a field or --input are read like the short forms.
 onBench([
   `${benchToken} gh api -X DELETE https://api.github.com/repos/bench-owner/r`,

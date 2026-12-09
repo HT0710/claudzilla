@@ -33,8 +33,8 @@ import sys
 TABLE = os.environ.get("CLAUDZILLA_GIT_IDENTITIES") or os.path.expanduser("~/.config/claudzilla/git-identities")
 SEPARATORS = set(";&|()\n`")
 # Operators end a call and start a head; a keyword is a head only where one already is, else an ordinary argument.
-HEADS = {"&&", "||", ";", "|", "(", "$(", "\n", "&", "|&", "`"}
-KEYWORDS = {"{", "then", "do", "else", "!", "if", "elif", "while", "until"}
+HEADS = {"&&", "||", ";", "|", "(", "$(", "\n", "&", "|&", "`", "{"}
+KEYWORDS = {"then", "do", "else", "!", "if", "elif", "while", "until"}
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 # Words that run the command after them: a git call behind one is still a git call.
 PREFIXES = {"rtk", "command", "exec", "env", "time", "sudo", "nohup", "timeout"}
@@ -465,7 +465,7 @@ def api_method(arguments):
         elif word.startswith("--method="):
             method = word.split("=", 1)[1]
         elif word.startswith("-X") and len(word) > 2:
-            method = word[2:]
+            method = word[2:].removeprefix("=")
     if method:
         return method.upper()
     # A field or an input body switches gh api's default method from GET to POST.
@@ -485,7 +485,7 @@ def api_options(arguments):
         if word in ("-f", "-F"):
             found.append((word, following))
         elif word[:2] in ("-f", "-F") and len(word) > 2:
-            found.append((word[:2], word[2:]))
+            found.append((word[:2], word[2:].removeprefix("=")))
     return found
 
 
@@ -500,13 +500,16 @@ def api_critical(arguments):
     method, fields = api_method(arguments), api_fields(arguments)
     # A query read from a file or built by a substitution is not text that can be checked.
     if path == "graphql" and (any(option == "--input" for option, _ in api_options(arguments)) or any(
-            field.startswith("query=") and (field[6:7] == "@" or "$(" in field or "`" in field) for field in fields)):
+            field.startswith("query=") and (field[6:7] in ("", "@") or "$(" in field or "`" in field) for field in fields)):
         return "its graphql query is in a file, so it cannot be checked: inline it with -f query='...'"
-    if method == "GET":
-        return None
     protected = "|".join(sorted(PROTECTED))
+    query = " ".join(field for field in fields if field.startswith("query="))
+    ref_write = path == "graphql" and re.search(r"\b(?:create|update|delete)Ref\b", query) and \
+        re.search(rf"refs/heads/(?:{protected})\b", query)
+    if method == "GET" and not ref_write:
+        return None
     if (method == "DELETE" and re.fullmatch(r"/?repos/[^/]+/[^/]+/?", path)) or \
-            re.search(rf"git/refs/heads/(?:{protected})(?:[/?]|$)", path) or \
+            ref_write or re.search(rf"git/refs/heads/(?:{protected})(?:[/?]|$)", path) or \
             any(field.partition("=")[::2] in [("branch", name) for name in PROTECTED] for field in fields):
         return (f"`gh api {method} {path}` here is a critical action (a repository delete or a write to a branch the "
                 "owner merges into): the owner runs it, so ask the user to type it as `! <command>`")
