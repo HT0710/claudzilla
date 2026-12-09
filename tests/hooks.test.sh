@@ -1489,4 +1489,59 @@ check "vigil stop: done-claim nudge returns early" has "$out" "additionalContext
 check "vigil stop: stopMs written despite early return" [ -n "$(node -p "require('$STATE/vigil-$SID.json').stopMs||''" 2>/dev/null)" ]
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
+# --- vigil: fingerprints, repo detection, first snapshot ---
+VIG="$REPO/claude/hooks/vigil.mjs"
+vfp() { node --input-type=module -e 'import * as v from "'"$VIG"'"; const [m, ...a] = process.argv.slice(1); const j = (x) => x && JSON.parse(x); process.stdout.write(JSON.stringify(m === "repo" ? v.repoOf(a[0]) : m === "mem" ? v.memoryDir(a[0]) : v.fingerprints([v.repoOf(a[0])].filter(Boolean), { cfgDir: a[1], memDir: a[2], transcript: a[3] })))' "$@"; }
+vk() { node -e 'const o=JSON.parse(process.argv[1]);process.stdout.write(String(o[process.argv[2]]))' "$1" "$2"; }
+vgit() { git -C "$1" -c user.name=t -c user.email=t@t "${@:2}"; }
+VR=$(repo); VC="$TMP/vcfg"; mkdir -p "$VC"
+fp0=$(vfp fp "$VR" "$VC" "$TMP/none/memory" "$TMP/none.jsonl")
+sha=$(git -C "$VR" rev-parse HEAD)
+check_eq "fp: head on a branch is <branch>|<sha>" "main|$sha" "$(vk "$fp0" "head:$VR")"
+vgit "$VR" switch -qc x
+check "fp: git switch -c x changes head:<top>" [ "$(vk "$(vfp fp "$VR" "$VC")" "head:$VR")" = "x|$sha" ]
+vgit "$VR" switch -q main
+a1=$(git -C "$VR" rev-parse HEAD)
+vgit "$VR" branch b1; vgit "$VR" branch b2; git -C "$VR" pack-refs --all
+check_eq "fp: a branch only in packed-refs gives its sha" "$a1" "$(vk "$(vfp fp "$VR" "$VC")" "ref:$VR:b1")"
+vgit "$VR" commit -q --allow-empty -m two
+s2=$(git -C "$VR" rev-parse HEAD)
+printf '# pack-refs with: peeled fully-peeled sorted\n%s refs/heads/b1\n' "$a1" > "$VR/.git/packed-refs"; k1=$(vk "$(vfp fp "$VR" "$VC")" "ref:$VR:b1")
+printf '# pack-refs with: peeled fully-peeled sorted\n%s refs/heads/b1\n' "$s2" > "$VR/.git/packed-refs"; k2=$(vk "$(vfp fp "$VR" "$VC")" "ref:$VR:b1")
+check "fp: same second: two equal-size packed-refs writes give different values" [ "$k1" != "$k2" ]
+vgit "$VR" checkout -q --detach
+check_eq "fp: detached HEAD gives detached|<sha>" "detached|$s2" "$(vk "$(vfp fp "$VR" "$VC")" "head:$VR")"
+vgit "$VR" switch -q main
+fpn=$(vfp fp "$VR" "$VC" "$TMP/none/memory" "$TMP/none.jsonl")
+check_eq "fp: no FETCH_HEAD gives absent|absent" "absent|absent" "$(vk "$fpn" "fetch:$VR")"
+check_eq "fp: no .credentials.json gives absent" absent "$(vk "$fpn" creds)"
+check_eq "fp: no memory folder gives no memory: keys" 0 "$(node -p 'Object.keys(JSON.parse(process.argv[1])).filter(k=>k.startsWith("memory:")).length' "$fpn")"
+check_eq "fp: no worktrees folder gives absent" absent "$(vk "$fpn" "worktrees:$VR")"
+check_eq "fp: no transcript gives engine absent" absent "$(vk "$fpn" engine)"
+check_eq "fp: cwd outside any repo gives no head: or ref: keys" 0 "$(node -p 'Object.keys(JSON.parse(process.argv[1])).filter(k=>/^(head|ref):/.test(k)).length' "$(vfp fp "$TMP/vcfg" "$VC")")"
+vgit "$VR" worktree add -q -b wt "$REPOS/wt-$$"
+wsha=$(git -C "$REPOS/wt-$$" rev-parse HEAD)
+vgit "$VR" switch -q main
+check_eq "fp: a worktree's head comes from its own gitdir" "wt|$wsha" "$(vk "$(vfp fp "$REPOS/wt-$$" "$VC")" "head:$REPOS/wt-$$")"
+RT=$(repo); mkdir "$RT/.git/reftable"
+check_eq "fp: a reftable repo gives no git keys" 0 "$(node -p 'Object.keys(JSON.parse(process.argv[1])).filter(k=>/^(head|ref|remote|fetch|worktrees):/.test(k)).length' "$(vfp fp "$RT" "$VC")")"
+check_eq "memory: memoryDir(transcript) is the transcript's folder plus /memory" "/a/b/memory" "$(node --input-type=module -e 'import {memoryDir} from "'"$VIG"'"; process.stdout.write(memoryDir("/a/b/t.jsonl"))')"
+check_eq "memory: no transcript gives empty" "" "$(node --input-type=module -e 'import {memoryDir} from "'"$VIG"'"; process.stdout.write(memoryDir(""))')"
+mkdir -p "$TMP/vm/memory"; echo x > "$TMP/vm/memory/n.md"; printf '{"version":"1.0.0"}\n{"type":"x","version":"2.1.337"}\n{"type":"y"}\n' > "$TMP/vm/t.jsonl"
+fpm=$(vfp fp "$VR" "$VC" "$TMP/vm/memory" "$TMP/vm/t.jsonl")
+check "fp: memory:<file> and engine read" [ "$(vk "$fpm" engine)" = 2.1.337 ] && [ "$(vk "$fpm" memory:n.md)" != undefined ]
+mkdir -p "$TMP/outside"; ln -sfn "$TMP/outside" "$VC/sessions"; ln -sfn "$VR" "$VC/clonelink"; printf 'secret' > "$VC/.credentials.json"
+fpl=$(vfp fp "$VR" "$VC")
+check "fp: link into a repo is a key, link outside any repo is skipped" [ "$(vk "$fpl" link:clonelink)" != undefined ] && [ "$(vk "$fpl" link:sessions)" = undefined ]
+check "fp: creds is a sha256 digest, never the contents" [ "$(vk "$fpl" creds)" = "$(printf secret | sha256sum | cut -d' ' -f1)" ]
+printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+rm -f "$STATE"/vigil-*.json; new_session; out=$(hook UserPromptSubmit prompt=hello)
+check "first prompt: no snap gives snap written and no vigil line" [ -n "$(node -p "Object.keys(require('$STATE/vigil-$SID.json').snap||{}).length||''" 2>/dev/null)" ] && ! grep -q 'Gap:' <<<"$out"
+new_session; : > "$TMP/vigil-eng.jsonl"; hook UserPromptSubmit prompt=hello "transcript_path=$TMP/vigil-eng.jsonl" >/dev/null
+check_eq "first prompt: empty transcript stores engine absent" absent "$(node -p "require('$STATE/vigil-$SID.json').snap.engine.v" 2>/dev/null)"
+printf '{"type":"user","version":"2.1.337"}\n' > "$TMP/vigil-eng.jsonl"; out=$(hook UserPromptSubmit prompt=again "transcript_path=$TMP/vigil-eng.jsonl")
+check_eq "second prompt: engine first sight sets snap.engine.v silently" 2.1.337 "$(node -p "require('$STATE/vigil-$SID.json').snap.engine.v" 2>/dev/null)"
+check_eq "second prompt: engine first sight adds no vigil line" 0 "$(grep -ci 'vigil\|engine' <<<"$out")"
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
+
 summary hooks
