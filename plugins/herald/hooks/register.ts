@@ -510,6 +510,23 @@ async function placeRule($: EngineInterface, st: Naming, id: string, hidden: Set
   t.event('name.place', { isPlaced: !!placed?.isPlaced })
 }
 
+// The per-user private dir that rules-guard.mjs and folio use; sh makes and checks it, as $.fs can't see owner or mode. Undefined when the check fails.
+async function stateDir($: EngineInterface): Promise<string | undefined> {
+  try {
+    const r = await $.process.run(['sh', '-c', 'd="$1/claudzilla-rules-$(id -u)"; mkdir -m 700 -p "$d" 2>/dev/null; [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && case "$(ls -ld "$d")" in d???--[-S]--[-T]*) printf %s "$d" ;; *) exit 1 ;; esac', 'sh', (await $.env.get('TMPDIR')) || '/tmp'])
+    return r.exitCode === 0 && r.stdout ? r.stdout : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// rules-guard sends this file's name as the session title with the next prompt, which shows no chat row. False when the dir check or the write fails.
+async function handTitle($: EngineInterface, id: string, title: string): Promise<boolean> {
+  const dir = await stateDir($)
+  if (!dir) return false
+  return $.fs.write(`${dir}/title-${String(id).replace(/[^\w-]/g, '')}`, title).then(() => true, () => false)
+}
+
 // The old way, with the engine's `/rename` row in the chat. A refusal stops naming, unless the caller retries a turn later.
 async function renameTo($: EngineInterface, c: NameCtx, st: Naming, id: string, full: string, retry = false): Promise<boolean> {
   st.title = undefined
@@ -552,6 +569,17 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
     if (title && st.at === c.turns()) return
     // A prompt went by and the name still waits: a guard plugin skipped the prompt hook.
     if (title) {
+      // rules-guard applies the title it was handed; the sessions file shows it.
+      const own = (await sessionFiles($, dir)).find(f => f.sessionId === id)
+      if (own?.name === title) {
+        st.title = undefined
+        await $.store.delete(waitKey(id)).catch(() => undefined)
+        st.stopped = true
+        c.names.set(id, title)
+        c.given.set(title, id)
+        t.event('name.apply', { via: 'guard' })
+        return
+      }
       t.event('name.apply', { via: 'rename' })
       await renameTo($, c, st, id, title)
       return
@@ -625,8 +653,12 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
     // A prompt went by and the classic hook never ran: a guard skips it, so a waiting title would only apply a turn late.
     // A refused /rename, such as right after the person stopped a turn, falls through: the rule shows the name and the next turn renames.
     if (c.turns() > 0 && !c.hookRan()) {
-      t.event('name.apply', { via: 'rename', hook: 'skipped' })
-      if (await renameTo($, c, st, id, full, true)) return
+      // The title goes through rules-guard, a command hook the guard doesn't skip; /rename stays the fallback without it.
+      if (await handTitle($, id, full)) t.event('name.title', { hook: 'skipped' })
+      else {
+        t.event('name.apply', { via: 'rename', hook: 'skipped' })
+        if (await renameTo($, c, st, id, full, true)) return
+      }
     }
     st.title = full
     st.at = c.turns()
@@ -717,6 +749,8 @@ export const register: Register = on => {
     st.held = st.later = false
     st.title = undefined
     void $.store.delete(waitKey(id)).catch(() => undefined)
+    // $.fs has no delete: an empty file is none, so rules-guard can't overwrite the person's name.
+    await handTitle($, id, '')
     // The person may /rename to herald's own name to keep it.
     if (typeof e.args === 'string') given.delete(e.args.trim())
     t.event('name.hand', { origin: e.origin.kind })

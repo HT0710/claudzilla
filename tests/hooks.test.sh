@@ -104,6 +104,21 @@ for p in $'<task-notification>\n<status>failed</status> build broken' \
   new_session; check "prompt: machine-sent skips triggers (${p:0:30})" silent hook UserPromptSubmit "prompt=$p"
 done
 
+# herald's title file: sent as sessionTitle once, even with no context lines
+title_of() { printf '%s' "$1" | node -e 'const s=require("fs").readFileSync(0,"utf8");console.log(s.trim()?(JSON.parse(s).hookSpecificOutput.sessionTitle??"none"):"silent")'; }
+new_session; mkdir -p "$STATE"; printf 'claudzilla-juliet\n' > "$STATE/title-$SID"
+out=$(hook_raw UserPromptSubmit prompt="login is broken")
+check_eq "title file: sessionTitle sent with context" claudzilla-juliet "$(title_of "$out")"
+check "title file: context kept" has "$out" "systematic-debugging"
+check "title file: deleted after send" [ ! -e "$STATE/title-$SID" ]
+out=$(hook_raw UserPromptSubmit prompt="hello")
+check "title file: second prompt sends none" bash -c '! printf %s "$1" | grep -q sessionTitle' _ "$out"
+new_session; printf 'claudzilla-murphy' > "$STATE/title-$SID"
+out=$(hook_raw UserPromptSubmit prompt=$'<task-notification>\n<status>done</status>')
+check_eq "title file: sent on a machine prompt too" claudzilla-murphy "$(title_of "$out")"
+new_session; : > "$STATE/title-$SID"
+check "title file: empty sends none" bash -c '! printf %s "$1" | grep -q sessionTitle' _ "$(hook_raw UserPromptSubmit prompt="hello")"
+
 # --- compact nudge ---
 mkdir -p "$TMP/cn"; git -C "$TMP/cn" init -q; cd "$TMP/cn" || exit 1
 TX="$TMP/tx.jsonl"
