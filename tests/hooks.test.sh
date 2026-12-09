@@ -4,7 +4,8 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 # Repos sit outside TMPDIR: the hook does not hold discards in scratch repos under it.
-TMP="$(mktemp -d)"; REPOS="$(mktemp -d)"; trap 'rm -rf "$TMP" "$REPOS"' EXIT
+# Real paths: macOS mktemp gives /var/..., a symlink to /private/var/..., and vigil keys use real paths.
+TMP="$(cd "$(mktemp -d)" && pwd -P)"; REPOS="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$TMP" "$REPOS"' EXIT
 export TMPDIR="$TMP" SID= CLAUDE_CONFIG_DIR="$TMP/cfg"
 unset COLUMNS   # width tests set it per call
 mkdir -p "$CLAUDE_CONFIG_DIR"
@@ -1478,7 +1479,7 @@ check_eq "vigil gap: task-notification prompt gives no Gap text" 0 "$(grep -c 'G
 new_session; out=$(hook UserPromptSubmit prompt=hello)
 check_eq "vigil gap: no state file gives no Gap text" 0 "$(grep -c 'Gap:' <<<"$out")"
 VT="$TMP/vigil-tx.jsonl"
-vtx() { printf '{"type":"assistant","timestamp":"%s","message":{"usage":{"input_tokens":10,"output_tokens":5},"content":[{"type":"text","text":"hi"}]}}\n' "$(date -u -d "$1 minutes ago" +%Y-%m-%dT%H:%M:%S.000Z)" > "$VT"; }
+vtx() { printf '{"type":"assistant","timestamp":"%s","message":{"usage":{"input_tokens":10,"output_tokens":5},"content":[{"type":"text","text":"hi"}]}}\n' "$(node -p "new Date(Date.now() - $1 * 60000).toISOString()")" > "$VT"; }
 new_session; hook Stop last_assistant_message=hi >/dev/null; vstop 180; vtx 5; out=$(hook UserPromptSubmit prompt=hello "transcript_path=$VT")
 check_eq "vigil gap: recent reply after old stopMs gives no Gap text" 0 "$(grep -c 'Gap:' <<<"$out")"
 new_session; hook Stop last_assistant_message=hi >/dev/null; vstop 180; vtx 180; out=$(hook UserPromptSubmit prompt=hello "transcript_path=$VT")
@@ -1554,12 +1555,12 @@ printf '{"type":"system","subtype":"compact_boundary","timestamp":"2026-11-06T03
 out=$(cd "$VK" && hook UserPromptSubmit prompt=next "transcript_path=$VKT")
 check_eq "compact: after a Stop, exactly one stamp line" 1 "$(grep -o 'After /compact' <<<"$out" | wc -l | tr -d ' ')"
 check "compact: snap gives sha7 and branch" has "$out" "After /compact: HEAD at your last reply was ${VKsha:0:7} on main."
-check "compact: timestamp adds the summary time" has "$out" "The summary was written at $(date -d 2026-11-06T03:09:17.471Z +%H:%M)."
+check "compact: timestamp adds the summary time" has "$out" "The summary was written at $(node -p 'const t = new Date("2026-11-06T03:09:17.471Z"); `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`')."
 : > "$VKT"; new_session; (cd "$VK" && hook UserPromptSubmit prompt=hi "transcript_path=$VKT" >/dev/null)
 printf '{"type":"system","subtype":"compact_boundary","timestamp":"2026-11-06T03:09:17.471Z"}\n' >> "$VKT"
 printf '{"type":"attachment","x":"%s"}\n' "$(head -c 200000 /dev/zero | tr '\0' x)" >> "$VKT"
 out=$(cd "$VK" && hook UserPromptSubmit prompt=next "transcript_path=$VKT")
-check "compact: summary time found past 200 KB of later rows" has "$out" "The summary was written at $(date -d 2026-11-06T03:09:17.471Z +%H:%M)."
+check "compact: summary time found past 200 KB of later rows" has "$out" "The summary was written at $(node -p 'const t = new Date("2026-11-06T03:09:17.471Z"); `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`')."
 : > "$VKT"; new_session; (cd "$VK" && hook UserPromptSubmit prompt=hi "transcript_path=$VKT" >/dev/null)
 printf '{"type":"system","subtype":"compact_boundary"}\n' >> "$VKT"
 out=$(cd "$VK" && hook UserPromptSubmit prompt=next "transcript_path=$VKT")
@@ -1634,7 +1635,7 @@ new_session; (cd "$V2" && hook UserPromptSubmit prompt=hi "transcript_path=$VM/t
 (cd "$V2" && hook Stop last_assistant_message=hi "transcript_path=$VM/t.jsonl" >/dev/null)
 check_eq "memory: an Edit that never wrote is cleared at Stop" "{}" "$(vs "x.pending||{}")"
 new_session; (cd "$V2" && hook UserPromptSubmit prompt=hi "transcript_path=$VM/t.jsonl" >/dev/null)
-sed -i 's/a/zzz/' "$VM/memory/n.md"
+sed -i.bak 's/a/zzz/' "$VM/memory/n.md" && rm "$VM/memory/n.md.bak"
 (cd "$V2" && hook PostToolUse tool_name=Bash "tool_input.command=sed -i s/a/zzz/ $VM/memory/n.md" "transcript_path=$VM/t.jsonl" >/dev/null)
 check_eq "memory: Bash sed -i refreshes memory:<file>" "$(vcur "$V2" "$VM/memory" "" memory:n.md)" "$(vs "x.snap['memory:n.md'].v")"
 new_session; (cd "$V2" && hook UserPromptSubmit prompt=hi >/dev/null)
@@ -1675,7 +1676,7 @@ vr() { vs "(x.reads||[]).filter(r=>r.key==='$1').length"; }
 vrun() { (cd "$V2" && hook PostToolUse tool_name=Bash "tool_input.command=$1" "transcript_path=$VRD/t.jsonl" "${@:2}" >/dev/null); }
 new_session; (cd "$V2" && hook UserPromptSubmit prompt=hi "transcript_path=$VRD/t.jsonl" >/dev/null)
 vrun "cat $VRD/f.txt"
-check_eq "read: cat of a file records file:<path> with its mtime" "$(stat -c %Y "$VRD/f.txt")" "$(vs "String(x.reads.find(r=>r.key==='file:$VRD/f.txt').v).slice(0,10)")"
+check_eq "read: cat of a file records file:<path> with its mtime" "$(node -p "Math.floor(require('fs').statSync('$VRD/f.txt').mtimeMs / 1000)")" "$(vs "String(x.reads.find(r=>r.key==='file:$VRD/f.txt').v).slice(0,10)")"
 echo r > "$VRD/r1.txt"; echo r > "$VRD/r2.txt"
 vrun "rtk read $VRD/r1.txt"
 check_eq "read: rtk read of a file records it like cat" 1 "$(vr "file:$VRD/r1.txt")"
@@ -1737,7 +1738,9 @@ rm -f "$CLAUDE_CONFIG_DIR/sessions/4242.json" "$CLAUDE_CONFIG_DIR/sessions/4243.
 vage() { node --input-type=module -e 'import * as v from "'"$VIG"'"; const r = v.repoOf(process.argv[1]); const a = v.fetchAgeMs(r); process.stdout.write(a === null ? "null" : a > 0 && a < 60000 ? "fresh" : a > 3600000 ? "old" : String(a))' "$1"; }
 VF=$(repo); vgit "$VF" worktree add -q -b fw "$REPOS/fw-$$"
 check_eq "fetch age: no FETCH_HEAD gives null" null "$(vage "$VF")"
-touch -d '3 hours ago' "$VF/.git/FETCH_HEAD"
+# touch -d is GNU only: create the file if missing, then set its mtime to 3 hours ago.
+ago3h() { node -e 'const f = require("fs"), p = process.argv[1], t = Date.now() / 1e3 - 3 * 3600; f.closeSync(f.openSync(p, "a")); f.utimesSync(p, t, t)' "$1"; }
+ago3h "$VF/.git/FETCH_HEAD"
 check_eq "fetch age: the clone's FETCH_HEAD gives its age" old "$(vage "$VF")"
 touch "$VF/.git/worktrees/fw-$$/FETCH_HEAD"
 check_eq "fetch age: the worktree's FETCH_HEAD, when newer, gives the age" fresh "$(vage "$REPOS/fw-$$")"
@@ -1928,7 +1931,7 @@ out=$(vkb "aws ec2 terminate-instances --instance-ids i-0123456789abcdef0")
 check "remind: aws terminate-instances carries a Reminder line" has "$out" "Reminder: cloud:i-0123456789abcdef0 was last read 2h ago."
 check_eq "remind: aws terminate-instances is allowed" 0 "$(blocked "$out")"
 check_eq "remind: aws describe-instances gives no Reminder" 0 "$(grep -c 'Reminder:' <<<"$(vkb "aws ec2 describe-instances --instance-ids i-0123456789abcdef0")")"
-touch -d '3 hours ago' "$VK/.git/FETCH_HEAD"
+ago3h "$VK/.git/FETCH_HEAD"
 out=$(vkb "git merge origin/main")
 check "remind: git merge origin/main with a 3 h old FETCH_HEAD carries a Reminder line" has "$out" "was last fetched 3h ago."
 check_eq "remind: git merge origin/main with an old FETCH_HEAD is allowed" 0 "$(blocked "$out")"
