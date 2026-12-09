@@ -1461,4 +1461,32 @@ for (let i = 0; i < 20; i++) {
 process.stdout.write(String(bad));')
 check_eq "vigil: 20 rounds of two parallel writers keep both keys" 0 "$vrace"
 
+# --- vigil: stop time and gap line ---
+vstop() { node -e 'const f=process.argv[1],j=JSON.parse(require("fs").readFileSync(f));j.stopMs=Date.now()-process.argv[2]*60000;require("fs").writeFileSync(f,JSON.stringify(j))' "$STATE/vigil-$SID.json" "$1"; }
+rm -f "$STATE"/vigil-*.json
+new_session; hook Stop last_assistant_message=hi >/dev/null
+check "vigil flag off: Stop writes no vigil-<sid>.json" [ ! -e "$STATE/vigil-$SID.json" ]
+printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+new_session; hook Stop last_assistant_message=hi >/dev/null
+check "vigil flag on: Stop writes stopMs to vigil-<sid>.json" [ -n "$(node -p "require('$STATE/vigil-$SID.json').stopMs||''" 2>/dev/null)" ]
+vstop 180; out=$(hook UserPromptSubmit prompt=hello)
+check "vigil gap: 3 h away gives the Gap line" has "$out" "Gap: 3h since your last reply."
+new_session; hook Stop last_assistant_message=hi >/dev/null; vstop 59; out=$(hook UserPromptSubmit prompt=hello)
+check_eq "vigil gap: 59 min gives no Gap text" 0 "$(grep -c 'Gap:' <<<"$out")"
+new_session; hook Stop last_assistant_message=hi >/dev/null; vstop 180; out=$(hook UserPromptSubmit prompt="<task-notification>x")
+check_eq "vigil gap: task-notification prompt gives no Gap text" 0 "$(grep -c 'Gap:' <<<"$out")"
+new_session; out=$(hook UserPromptSubmit prompt=hello)
+check_eq "vigil gap: no state file gives no Gap text" 0 "$(grep -c 'Gap:' <<<"$out")"
+VT="$TMP/vigil-tx.jsonl"
+vtx() { printf '{"type":"assistant","timestamp":"%s","message":{"usage":{"input_tokens":10,"output_tokens":5},"content":[{"type":"text","text":"hi"}]}}\n' "$(date -u -d "$1 minutes ago" +%Y-%m-%dT%H:%M:%S.000Z)" > "$VT"; }
+new_session; hook Stop last_assistant_message=hi >/dev/null; vstop 180; vtx 5; out=$(hook UserPromptSubmit prompt=hello "transcript_path=$VT")
+check_eq "vigil gap: recent reply after old stopMs gives no Gap text" 0 "$(grep -c 'Gap:' <<<"$out")"
+new_session; hook Stop last_assistant_message=hi >/dev/null; vstop 180; vtx 180; out=$(hook UserPromptSubmit prompt=hello "transcript_path=$VT")
+check "vigil gap: old reply and old stopMs still give the Gap line" has "$out" "Gap: 3h since your last reply."
+new_session; hook UserPromptSubmit prompt=hello >/dev/null; hook PreToolUse tool_name=Edit tool_input.file_path=/x/a.js >/dev/null
+out=$(hook Stop "last_assistant_message=Fixed the parser.")
+check "vigil stop: done-claim nudge returns early" has "$out" "additionalContext"
+check "vigil stop: stopMs written despite early return" [ -n "$(node -p "require('$STATE/vigil-$SID.json').stopMs||''" 2>/dev/null)" ]
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
+
 summary hooks
