@@ -465,5 +465,13 @@ export const EXPERIMENTAL = [
   "default": true,
   "since": "1.8",
   "defaultSince": "1.9"
+ },
+ {
+  "id": "vigil",
+  "description": "Warns when a fact in the chat may be stale, so a volatile fact is re-checked before it is claimed or acted on.",
+  "on": true,
+  "default": false,
+  "since": "1.12",
+  "defaultSince": null
  }
 ]
