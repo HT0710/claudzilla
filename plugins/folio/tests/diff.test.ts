@@ -99,6 +99,57 @@ test('a ---/+++ pair right after the first @@ is two changed lines', () => {
   expect(hunks[0]!.rows.map(r => [text(r.left), text(r.right)])).toEqual([['-- x', '++ y'], ['a', 'b']])
 })
 
+const pair = (a: string, b: string) => parseDiff('diff', `-${a}\n+${b}`)![0]!.rows[0]!
+const spans = (s?: Span[]) => s!.map(x => [x.text, x.changed])
+
+test('only the changed operator is shaded', () => {
+  const r = pair('if (now < exp) {', 'if (now <= exp) {')
+  expect(spans(r.left)).toEqual([['if (now ', false], ['<', true], [' exp) {', false]])
+  expect(spans(r.right)).toEqual([['if (now ', false], ['<=', true], [' exp) {', false]])
+})
+test('a space between two changed runs is shaded, so the edit reads as one block', () => {
+  expect(spans(pair('Run the fast tests first, then lint.', 'Run the full suite first, then lint.').left))
+    .toEqual([['Run the ', false], ['fast tests', true], [' first, then lint.', false]])
+})
+test('a space next to an unchanged run is not shaded', () => {
+  expect(spans(pair('  retries: 1,', '  retries: 3,').left)).toEqual([['  retries: ', false], ['1', true], [',', false]])
+})
+test('a pair under 40% alike is changed whole', () => {
+  expect(spans(pair('foo bar', 'xyz').left)).toEqual([['foo bar', true]])
+})
+test('a pair exactly 40% alike is not changed whole', () => {
+  expect(spans(pair('ab.c', 'ab;def').left)).toEqual([['ab', false], ['.c', true]])
+})
+test('indentation is never shaded, even in a whole-line change', () => {
+  expect(spans(pair('    foo', '  bar').left)).toEqual([['    ', false], ['foo', true]])
+  expect(spans(pair('  return x', '  return y').left)).toEqual([['  return ', false], ['x', true]])
+})
+test('a combining mark stays in its word', () => {
+  // Decomposed: the accent is its own code point.
+  expect(spans(pair('to\u0301c', 'to\u0300c').left)).toEqual([['to\u0301c', true]])
+})
+test('a renumbered table cell shades only the changed number', () => {
+  expect(spans(pair('| 2 | b |', '| 3 | b |').left)).toEqual([['| ', false], ['2', true], [' | b |', false]])
+})
+test('two blank lines are not shaded', () => {
+  expect(pair('', '').left).toEqual([])
+  expect(pair('', '').right).toEqual([])
+})
+test('a long pair with a 300-plus-run middle shades the middle as one block', () => {
+  const a = 'a-'.repeat(10000), b = 'b-'.repeat(10000)
+  const r = pair(a, b)
+  expect(text(r.left)).toBe(a)
+  expect(text(r.right)).toBe(b)
+  expect(r.left!.at(-1)).toEqual({ text: '-', changed: false })
+  expect(spans(r.left)).toEqual([[a.slice(0, -1), true], ['-', false]])
+  expect(spans(r.right)).toEqual([[b.slice(0, -1), true], ['-', false]])
+})
+test('a long pair with a short middle is trimmed, then compared', () => {
+  const r = pair('a '.repeat(200) + '<', 'a '.repeat(200) + '<=')
+  expect(spans(r.left)).toEqual([['a '.repeat(200), false], ['<', true]])
+  expect(spans(r.right)).toEqual([['a '.repeat(200), false], ['<=', true]])
+})
+
 test('git extended header lines are skipped', () => {
   const nf = parseDiff('diff', 'diff --git a/n b/n\nnew file mode 100644\nindex 0000000..e69de29\n--- /dev/null\n+++ b/n\n@@ -0,0 +1 @@\n+hi')!
   expect(nf.length).toBe(1)

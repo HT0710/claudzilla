@@ -18,6 +18,61 @@ export function wholeSpans(text: string): Span[] {
 
 const plain = (text: string): Span[] => (text ? [{ text, changed: false }] : [])
 
+const RUN = /[\p{L}\p{M}\p{N}]+|\s+|[^\p{L}\p{M}\p{N}\s]+/gu
+const MAX_RUNS = 300
+const isSpace = (run: string) => /^\s/.test(run)
+
+function lcsMatched(a: string[], b: string[]): [boolean[], boolean[]] {
+  const w = b.length + 1
+  const t = new Uint16Array((a.length + 1) * w)
+  for (let i = a.length - 1; i >= 0; i--)
+    for (let j = b.length - 1; j >= 0; j--)
+      t[i * w + j] = a[i] === b[j] ? t[(i + 1) * w + j + 1]! + 1 : Math.max(t[(i + 1) * w + j]!, t[i * w + j + 1]!)
+  const ma = a.map(() => false), mb = b.map(() => false)
+  for (let i = 0, j = 0; i < a.length && j < b.length;) {
+    if (a[i] === b[j]) { ma[i++] = mb[j++] = true }
+    else if (t[(i + 1) * w + j]! >= t[i * w + j + 1]!) i++
+    else j++
+  }
+  return [ma, mb]
+}
+
+function toSpans(indent: string, runs: string[], same: boolean[]): Span[] {
+  const out: Span[] = []
+  const push = (text: string, changed: boolean) => {
+    const last = out[out.length - 1]
+    if (last && last.changed === changed) out[out.length - 1] = { text: last.text + text, changed }
+    else if (text) out.push({ text, changed })
+  }
+  push(indent, false)
+  runs.forEach((run, i) => {
+    const bridge = isSpace(run) && i > 0 && i < runs.length - 1 && !same[i - 1] && !same[i + 1]
+    push(run, !same[i] || bridge)
+  })
+  return out
+}
+
+export function shadePair(a: string, b: string): [Span[], Span[]] {
+  const ia = /^\s*/.exec(a)![0], ib = /^\s*/.exec(b)![0]
+  const ra = a.slice(ia.length).match(RUN) ?? [], rb = b.slice(ib.length).match(RUN) ?? []
+  let head = 0
+  while (head < ra.length && head < rb.length && ra[head] === rb[head]) head++
+  let tail = 0
+  while (tail < ra.length - head && tail < rb.length - head && ra[ra.length - 1 - tail] === rb[rb.length - 1 - tail]) tail++
+  const midA = ra.slice(head, ra.length - tail), midB = rb.slice(head, rb.length - tail)
+  const long = midA.length > MAX_RUNS || midB.length > MAX_RUNS
+  const [ma, mb] = long ? [midA.map(() => false), midB.map(() => false)] : lcsMatched(midA, midB)
+  const sameA = [...ra.slice(0, head).map(() => true), ...ma, ...ra.slice(ra.length - tail).map(() => true)]
+  const sameB = [...rb.slice(0, head).map(() => true), ...mb, ...rb.slice(rb.length - tail).map(() => true)]
+  if (!long) {
+    const len = (runs: string[], same: boolean[]) => runs.reduce((n, r, i) => n + (same[i] && !isSpace(r) ? r.length : 0), 0)
+    const M = len(ra, sameA)
+    const T = [...ra, ...rb].reduce((n, r) => n + (isSpace(r) ? 0 : r.length), 0)
+    if (5 * M < T) return [wholeSpans(a), wholeSpans(b)]
+  }
+  return [toSpans(ia, ra, sameA), toSpans(ib, rb, sameB)]
+}
+
 export function parseDiff(lang: string, body: string): Hunk[] | undefined {
   if (lang !== 'diff') return undefined
   const lines = body.split('\n').map(l => l.replace(SGR, '').replace(CONTROLS, '').replace(/\t/g, '  '))
@@ -36,10 +91,10 @@ export function parseDiff(lang: string, body: string): Hunk[] | undefined {
     if (!removed.length && !added.length) return
     for (let i = 0; i < Math.max(removed.length, added.length); i++) {
       const l = removed[i], r = added[i]
-      const paired = l !== undefined && r !== undefined
+      const [ls, rs] = l !== undefined && r !== undefined ? shadePair(l, r) : []
       hunk.rows.push({
-        ...(l !== undefined && { left: paired ? plain(l) : wholeSpans(l) }),
-        ...(r !== undefined && { right: paired ? plain(r) : wholeSpans(r) }),
+        ...(l !== undefined && { left: ls ?? wholeSpans(l) }),
+        ...(r !== undefined && { right: rs ?? wholeSpans(r) }),
         block,
       })
     }
