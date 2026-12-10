@@ -20,7 +20,7 @@ When to delegate:
 
 Naming:
 
-Give each subagent a playful, random character name: 1 to 3 words in kebab case, at most 24 characters. Switch styles from one agent to the next, for example an animal, a title, fantasy, a sci-fi codename, food, nature, an epithet or a one-word nickname. Invent your own, and never reuse a name this session. When a hook gives start letters, begin each new name with the next one. Pass it as the Agent call's `name` parameter: the tool accepts it though its schema does not list it.
+Give each subagent a playful, random character name: 1 to 3 words in kebab case, at most 24 characters. Switch styles from one agent to the next, such as an animal, a title, fantasy, sci-fi, food or nature. Invent your own, and never reuse a name this session. When a hook gives start letters, begin each new name with the next one. Pass it as the Agent call's `name` parameter: the tool accepts it though its schema does not list it.
 
 Now and then, about 1 in 10, make the name an easter egg: a nod to a famous figure from history, myth, science, the arts, sport or today, ideally one that fits the job (`sisyphus-the-retrier` for a retry, `usain-bolted` for a quick finish). For living people, alter the name with a pun or short form (`taylor-swiftly`), give only kind traits, and skip politicians, religious leaders and anyone known mainly for controversy.
 
@@ -42,7 +42,7 @@ Effort defaults:
 
 In superpowers skills:
 
-This table replaces the model choice in `subagent-driven-development` (its Model Selection section) and `executing-plans`, and sets the spec and plan roles for `brainstorming`, `blueprint` and `writing-plans`. Set both `model` and `effort` on every dispatch, because the skill templates leave effort out.
+This table replaces the model choice in `subagent-driven-development` and `executing-plans`, and sets the spec and plan roles for `brainstorming`, `blueprint` and `writing-plans`. Set both `model` and `effort` on every dispatch, because the skill templates leave effort out.
 
 | role | model | effort |
 |---|---|---|
@@ -55,7 +55,7 @@ This table replaces the model choice in `subagent-driven-development` (its Model
 | final whole-branch review (`caveman:cavecrew-reviewer`, see `superpowers.md`) | opus | high |
 | `dispatching-parallel-agents` agent, which finds and fixes its own problem | sonnet | medium |
 | `brainstorming` or `blueprint` builder check, a fresh agent that reads the spec and the code it cites before the user approves the spec | sonnet | high |
-| plan writer, from a settled spec, and its fix round (SendMessage to the same agent) | haiku | xhigh |
+| plan writer, from a settled spec, and its fix round (SendMessage to the same agent); a reply with no text has failed, so ask once more for the answer as text | haiku | xhigh |
 | plan reviewer, a fresh agent that reads the spec, plan and code before the user sees the plan; its prompt says a spec that contradicts itself is its own finding with both spec lines, never a side picked | opus | high |
 | plan re-check, scoped to the reviewer's findings | sonnet | medium |
 
