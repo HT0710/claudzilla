@@ -91,7 +91,7 @@ test('a 10-row table of one-line rows draws 12 rows', async ($, on) => {
   const body = Array.from({ length: 10 }, (_, k) => `| ${k} | row ${k} |`)
   const ui = await draw($, on, 'm9', ['Intro', '', '| n | v |', '|---|---|', ...body].join('\n'))
   const box: any = await ui.find({ type: 'Box', key: 'table:m9:1' })
-  expect(box?.children.filter((c: any) => c.type === 'Text')).toHaveLength(12)
+  expect(box?.children.filter((c: any) => (c.type === 'Text' || c.type === 'Box') && c.props?.position !== 'absolute')).toHaveLength(12)
 })
 
 test('a numeric column aligns right, with a — placeholder', async ($, on) => {
@@ -176,4 +176,76 @@ test('a table under 8 cells wide has no Copy', async ($, on) => {
 test('a table drawn as a list has no Copy', async ($, on) => {
   const ui = await draw($, on, 'm5', `Intro\n\n| a | b | c |\n|---|---|---|\n| ${'x'.repeat(30)} | ${'y'.repeat(30)} | ${'z'.repeat(30)} |`)
   expect(await ui.find({ type: 'Button', key: 'copy:table:m5:1' })).toBeUndefined()
+})
+
+// Answers beneath the mod: the engine's drawing, the working directory, the clock, and which paths are files.
+function files(on: any, kinds: Record<string, 'file' | 'dir'>) {
+  let timers: { at: number; fn: () => unknown }[] = []
+  const w = {
+    stats: [] as string[], cwds: 0, clocks: 0, now: 1_000_000,
+    // Moves the clock and fires the timers now due.
+    advance: async (ms: number) => {
+      w.now += ms
+      const due = timers.filter(t => t.at <= w.now)
+      timers = timers.filter(t => t.at > w.now)
+      for (const t of due) t.fn()
+      // The mod runs a timer's callback once the engine's answer reaches it.
+      if (due.length) await new Promise(r => setTimeout(r, 0))
+    },
+  }
+  on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
+  on('session.cwd', () => (w.cwds++, { value: '/r' }))
+  on('clock.now', () => (w.clocks++, { value: w.now }))
+  on('clock.after', (_: any, e: any) => new Promise(fire => timers.push({ at: w.now + e.ms, fn: () => fire({ value: undefined }) })))
+  on('fs.stat', (_: any, e: any) => {
+    w.stats.push(e.path)
+    const kind = kinds[e.path]
+    return kind ? { value: { kind, size: 1, mtimeMs: 0, isLink: false } } : { deny: 'ENOENT' }
+  })
+  return w
+}
+
+const spanBtn = async (ui: any, prefix: string, text: string) =>
+  (await ui.findAll({ type: 'Button' })).find((b: any) => b.key?.startsWith(prefix) && b.text === text)
+
+test("a file:line span in a cell opens margin's File tab on a press", async ($, on) => {
+  const shown: unknown[] = []
+  on('engine.create', async (_$: any, e: any, next: any) => ({ ...(await next(e)), margin: { show: async (a: unknown) => { shown.push(a) } } }))
+  files(on, { '/r/a.ts': 'file' })
+  const ui = await draw($, on, 'm1', 'Intro\n\n| where | note |\n|---|---|\n| `a.ts:4` | x |')
+  const b = await spanBtn(ui, 'link:m1:1:', 'a.ts:4')
+  expect(b).toBeDefined()
+  await ui.press({ key: b.key })
+  expect(shown).toEqual([{ path: '/r/a.ts', line: 4 }])
+})
+
+test('a bare .md path in a cell opens its rendered view, with no line', async ($, on) => {
+  const shown: unknown[] = []
+  on('engine.create', async (_$: any, e: any, next: any) => ({ ...(await next(e)), margin: { show: async (a: unknown) => { shown.push(a) } } }))
+  files(on, { '/r/notes.md': 'file' })
+  const ui = await draw($, on, 'm2', 'Intro\n\n| doc | note |\n|---|---|\n| `notes.md` | x |')
+  const b = await spanBtn(ui, 'link:m2:1:', 'notes.md')
+  expect(b).toBeDefined()
+  await ui.press({ key: b.key })
+  expect(shown).toEqual([{ path: '/r/notes.md' }])
+})
+
+test('a code span that names no file stays plain', async ($, on) => {
+  files(on, {})
+  const ui = await draw($, on, 'm2', 'Intro\n\n| cmd | note |\n|---|---|\n| `npm test` | x |')
+  expect((await ui.findAll({ type: 'Button' })).some((b: any) => b.key?.startsWith('link:m2:1:'))).toBe(false)
+})
+
+test('a row with a file span and a link draws, presses, and keeps the Link inside a Text', async ($, on) => {
+  const shown: unknown[] = []
+  on('engine.create', async (_$: any, e: any, next: any) => ({ ...(await next(e)), margin: { show: async (a: unknown) => { shown.push(a) } } }))
+  files(on, { '/r/a.ts': 'file' })
+  const ui = await draw($, on, 'm3', 'Intro\n\n| where | note |\n|---|---|\n| `a.ts:4` | [s](https://e.test) |')
+  const b = await spanBtn(ui, 'link:m3:1:', 'a.ts:4')
+  expect(b).toBeDefined()
+  await ui.press({ key: b.key })
+  expect(shown).toEqual([{ path: '/r/a.ts', line: 4 }])
+  const row: any = (await ui.find({ type: 'Box', key: 'table:m3:1' }))?.children.find((c: any) => c.type === 'Box' && c.props?.position !== 'absolute')
+  expect(row.children.some((c: any) => c.type === 'Link')).toBe(false)
+  expect(row.children.some((c: any) => c.type === 'Text' && c.children?.some((g: any) => g.type === 'Link'))).toBe(true)
 })
