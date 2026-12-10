@@ -796,7 +796,7 @@ export const register: Register = on => {
     // A /clear or resume goes on under a new session id, which needs its own cols file.
     wroteColumns = ''
     transcriptPath = ''
-    for (const rows of [runs, done, placed, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queued, delivered, unsure, rescans, hooking, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf]) rows.clear()
+    for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queued, delivered, unsure, rescans, hooking, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf]) rows.clear()
     running = false
     idle = undefined
     redrawAll = () => {}
@@ -813,6 +813,8 @@ export const register: Register = on => {
   // A run of edits folds into its first row, as a big diff fills the chat. Off the fullscreen layout a printed row
   // cannot change, so each edit keeps its own.
   type Run = { order: string[]; isLive: boolean; frame?: Frame }
+  // A new shell finish row as a member of its run; its id is `finish:` plus the row's request id.
+  type FinishCall = ToolGroupCall & { finished: State; durationMs?: number }
   // Every folded row's run, by tool_use_id.
   const runs = new Map<string, Run>()
   // A row's place in its section, taken when it is first placed: whether a section is open, and which one. Kept for
@@ -895,6 +897,13 @@ export const register: Register = on => {
   const done = new Map<string, { file: string; diff?: string; summary: NonNullable<ReturnType<typeof editSummary>> }>()
   const placed = new Set<string>()
   let current: Run | undefined
+  // Calls folio saw start in this process: a new finish row joins only a run holding one.
+  const seen = new Set<string>()
+  const markSeen = (id: string) => {
+    if (seen.size > 500) seen.clear()
+    seen.add(id)
+  }
+  const holdsLive = (run: Run) => run.order.some(id => seen.has(id))
   let shownView: string | undefined
   // Running rows drawn since the last blink: one timer for all, which stops once a blink finds none.
   const blinking = new Set<string>()
@@ -1100,6 +1109,7 @@ export const register: Register = on => {
       // Oldest out, so a long-running background command keeps its line.
       if (shells.size > 5000) shells.delete(shells.keys().next().value!)
       shells.set(e.tool_use_id, e.command.split('\n')[0]!)
+      markSeen(e.tool_use_id)
     }
     if (!hideEditDiff) return next(e)
     const home = /^\s*cd\s+~/.test(e.command) ? await $.env.get('HOME').catch(() => undefined) : undefined
@@ -1163,6 +1173,14 @@ export const register: Register = on => {
     $.ui.invalidate('ui.render')
     return ran
   })
+
+  // The other folded tools, for the seen-live signal; an mcp__ name has no matcher, so place() marks those when drawn live.
+  for (const tool of ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'WebFetch', 'WebSearch', 'TaskStop', 'SendMessage']) {
+    on('tool.call', { tool }, ($, e, next) => {
+      if (e.tool_use_id) markSeen(e.tool_use_id)
+      return next(e)
+    })
+  }
 
   // Takes the engine's bashEditDiff when folio recorded no file, as after a reload or a script's write beside a parsed
   // target that did not change. A record with files wins: the engine may name a file by another path, as through a
@@ -1297,7 +1315,7 @@ export const register: Register = on => {
     const kinds = new Map<string, { live: string; noun: string; n: number; going: boolean }>()
     const going = (c: ToolGroupCall) => c.isRunning && !c.isInterrupted && !c.isErrored
     for (const c of calls) {
-      const [done, live, noun] = kindOf(c.tool)
+      const [done, live, noun] = (c as Partial<FinishCall>).finished ? ['Finished', 'Finished', ''] as const : kindOf(c.tool)
       const kind = kinds.get(`${done}/${noun}`) ?? kinds.set(`${done}/${noun}`, { live, noun, n: 0, going: false }).get(`${done}/${noun}`)!
       kind.n++
       kind.going ||= going(c)
@@ -1408,12 +1426,16 @@ export const register: Register = on => {
     const agentId: string | undefined = agent && !task.type ? (task.id ?? [...spawned].find(([, call]) => call === id)?.[0]) : undefined
     return arg && ended ? { agent, arg, ended, skill, agentId } : undefined
   }
+  const isShellFinish = (e: any) => {
+    const fin = finishOf(e)
+    return !!fin && !fin.agent && fin.skill === undefined && !!e.viewport?.isFullscreen
+  }
   // Rows join a run in draw order; any other row ends it. A group may be placed by its own hook first.
   // A row joining the section turns the last row's corner into a fork, which redraws it.
   const forkLast = (redraw: () => void, last = lastRow) => {
     if (last && corners.has(last) && frameOf(last)?.n === section.n) redraw()
   }
-  const place = (redraw: () => void, e: any) => {
+  const place = (redraw: () => void, e: any, fresh = false) => {
     const isHidden = (e.component === 'ToolUse' && (e.props.tool === INTENT_TOOL || HIDDEN_TOOLS.has(e.props.tool)))
       || (e.component === 'ToolGroup' && e.props.calls.length > 0 && e.props.calls.every((c: ToolGroupCall) => c.tool === INTENT_TOOL || HIDDEN_TOOLS.has(c.tool)))
     // The engine's stand-in row is swapped for the real one, which places itself: after a reload it can draw between two rows.
@@ -1546,14 +1568,27 @@ export const register: Register = on => {
       tails.set(section.n, e.requestId)
       for (const { rows } of late.values()) rows.push(e.requestId)
     }
-    if (!ids) {
+    // A new finish row is a member under an id of folio's own; it joins the current run whatever its live state, if that run holds a call seen live.
+    const finishId = fresh ? `finish:${e.requestId}` : undefined
+    if (!ids && !finishId) {
       current = undefined
       if (e.component === 'ToolUse' || e.component === 'ToolGroup' || finishOf(e)) take()
       return
     }
+    if (finishId) {
+      const { ended, arg } = finishOf(e)!
+      if (members.size > 500) members.clear()
+      const call: FinishCall = { tool_use_id: finishId, tool: 'Bash', input: { command: arg }, isRunning: false, isErrored: ended === 'failed', isInterrupted: false, finished: ended, durationMs: e.props.task.durationMs }
+      members.set(finishId, { requestId: e.requestId, call })
+      callIds.set(e.requestId, [finishId])
+    }
     // A row first drawn with its output is an old one, scrolled to: a live row must not land in its run, off screen.
-    const isLive = e.component === 'ToolUse' ? e.props.output === undefined : !!e.props.isActive || e.props.calls.some(isGoing)
-    const joined = e.viewport?.isFullscreen && current?.isLive === isLive && current
+    const isLive = finishId ? true : e.component === 'ToolUse' ? e.props.output === undefined : !!e.props.isActive || e.props.calls.some(isGoing)
+    if (!finishId) {
+      if (e.component === 'ToolUse') { if (isLive && e.props.tool.startsWith('mcp__')) markSeen(e.requestId) }
+      else for (const c of e.props.calls) if (isGoing(c) && c.tool.startsWith('mcp__') && c.tool_use_id) markSeen(c.tool_use_id)
+    }
+    const joined = e.viewport?.isFullscreen && (finishId ? !!current && holdsLive(current) : current?.isLive === isLive) && current
     const run: Run = joined || { order: [], isLive, frame }
     // A row joining a run is the run's owner's to draw: it takes no frame of its own.
     if (!joined) take()
@@ -1564,11 +1599,13 @@ export const register: Register = on => {
       for (const { rows } of late.values()) rows.push(e.requestId)
     }
     // An id a ToolUse row already placed stays in its first run.
-    for (const id of ids.filter(id => !runs.has(id))) {
+    for (const id of (finishId ? [finishId] : ids!).filter(id => !runs.has(id))) {
       run.order.push(id)
       runs.set(id, run)
     }
     current = run
+    // The run's owner draws the finish row's part of the fold.
+    if (finishId && joined) redraw()
   }
   on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {
     const p = e.props
@@ -1688,7 +1725,7 @@ export const register: Register = on => {
   // Lines of the engine's `⎿` hook message rows, which it draws after a whole block of tool rows: the first other row
   // after the block paints the rail over them, for every call in the block, when the rail runs beside it.
   const hookRowsAbove = (e: any, read: ReadText, redraw: () => void) => {
-    if (e.component === 'ToolUse' || e.component === 'ToolGroup' || e.surface !== 'terminal' || !e.viewport?.isFullscreen) return 0
+    if (e.component === 'ToolUse' || e.component === 'ToolGroup' || e.surface !== 'terminal' || !e.viewport?.isFullscreen || (runs.has(`finish:${e.requestId}`) && segmentOf(`finish:${e.requestId}`)?.owner !== `finish:${e.requestId}`)) return 0
     const prev = rowBefore.get(e.requestId)
     if (!prev || !callIds.has(prev)) return 0
     // A re-keyed group follows its old row in the block: a Set counts their shared calls once.
@@ -1743,8 +1780,11 @@ export const register: Register = on => {
       if (skills.size > 500) skills.clear()
       skills.set(e.requestId, String(e.props.input?.skill ?? ''))
     }
-    await reopen(e, () => $.session.messages({ last: 1 }))
-    place(() => $.ui.invalidate('ui.render'), e)
+    const redraw = () => $.ui.invalidate('ui.render')
+    const messages = () => $.session.messages({ last: 1 })
+    await reopen(e, messages)
+    // Folio draws a shell finish row only for a launch it saw live, so its first draw is new.
+    place(redraw, e, e.component === 'UserMessage' && !placed.has(e.requestId) && isShellFinish(e))
     // A group grows as calls join it, so its calls are read on every draw.
     if (e.component === 'ToolGroup' && placed.has(e.requestId)) callIds.set(e.requestId, e.props.calls.map((c: ToolGroupCall) => c.tool_use_id).filter(Boolean))
     const agent = e.component === 'ToolUse' && e.props.tool === 'Agent' ? agents.get(e.requestId) : undefined
@@ -1996,6 +2036,18 @@ export const register: Register = on => {
     // Solid: the work has joined back; only its launch row keeps the background dash.
     if (agent || skill !== undefined) return agentRow(elements, e.requestId, columns, ended, agent, arg, false, task.durationMs, skill, opener($, e, agentId))
     const tag = task.durationMs === undefined ? ended : `${ended} · ${durationText(task.durationMs)}`
+    const id = `finish:${e.requestId}`
+    const seg = segmentOf(id)
+    // Joined with other rows: the run's owner draws the fold, the rest an empty Box.
+    if (seg && seg.calls.length > 1) {
+      if (seg.owner !== id) return <elements.Box />
+      const isLive = seg.calls.some(isGoing)
+      if (isLive) {
+        blinking.add(e.requestId)
+        blink ??= $.clock.every(BLINK_MS, () => toggleBlink(() => $.ui.invalidate('ui.render')))
+      }
+      return foldCalls(elements, e.requestId, columns, await $.session.root().catch(() => ''), seg.calls, isLive) ?? native
+    }
     // Off the fullscreen layout a printed row cannot open, so it keeps the command.
     if (!e.viewport?.isFullscreen) return textRow(elements, e.requestId, columns, <elements.Text color={stateColour(ended)}>◼</elements.Text>, ['Bash', arg, <elements.Text color={stateColour(ended)}>{tag}</elements.Text>])
     // Folds like a 1-command run; a press opens it to the command.
