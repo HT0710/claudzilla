@@ -431,6 +431,18 @@ check "hold: reminder rides on the ask" bash -c 'grep -qF "\"permissionDecision\
 printf '{"rulesGuard":{"rules":{"pushVerify":"off","discard":"deny","forcePush":"deny"}}}' > .claude/claudzilla.local.json
 check "hold: discard deny level still denies" denied "$(sh_ 'git reset --hard')"
 check "hold: forcePush deny level still denies" denied "$(sh_ 'git push -f')"
+printf '{"rulesGuard":{"allowMain":true,"rules":{"pushVerify":"off","commitSubject":"off"}}}' > .claude/claudzilla.local.json
+out=$(sh_ 'git push --no-verify')
+check "hold: push --no-verify -> ask" asked "$out"
+check "hold: hook bypass ask names what it skips" has "$out" 'Skips the git hooks'
+check "hold: commit --no-verify -> ask" asked "$(sh_ 'git commit --no-verify -m "fix: x"')"
+check "hold: commit -n -> ask" asked "$(sh_ 'git commit -n -m "fix: x"')"
+check "hold: commit -n in a flag cluster -> ask" asked "$(sh_ 'git commit -anm "fix: x"')"
+check "hold: n in an attached message is no bypass" not asked "$(sh_ 'git commit -mnote')"
+check "hold: -n as the message word is no bypass" not asked "$(sh_ 'git commit -m -n')"
+check "hold: push -n is a dry run" not asked "$(sh_ 'git push -n')"
+printf '{"rulesGuard":{"allowMain":true,"rules":{"pushVerify":"off","hookBypass":"deny"}}}' > .claude/claudzilla.local.json
+check "hold: hookBypass deny level denies" denied "$(sh_ 'git commit -n -m "fix: x"')"
 rm -rf .claude; cd "$R"
 check "commit: on main -> deny" denied "$(sh_ 'git commit -m "fix: x"')"
 # A reftable repo's HEAD file names `.invalid`, not the branch.
@@ -1425,7 +1437,7 @@ rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json" "$ELOG"
 
 D=$(node "$RG" --describe </dev/null)
 q() { node -e 'const a=JSON.parse(process.argv[1]).find(r=>r.path===process.argv[2]);process.stdout.write(String(a?.[process.argv[3]]))' "$D" "$1" "$2"; }
-check "describe: 34 rows" eq "$(node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).length))' "$D")" 34
+check "describe: 35 rows" eq "$(node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).length))' "$D")" 35
 check "describe: discard default" eq "$(q rulesGuard.rules.discard default)" ask
 check "describe: autoUpdate machine only" eq "$(q rulesGuard.autoUpdate machineOnly)" true
 check "describe: autoUpdate applies" eq "$(q rulesGuard.autoUpdate applies)" "next session"

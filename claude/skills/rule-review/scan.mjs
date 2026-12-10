@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CLAIM_RE, CONFIG_DIR, DEFAULTS, HEREDOC_RE, MACHINE_PROMPT, SESSION_RE, VERIFY,
-  commitSubject, expand, firedRules, forceFlag, formatFlags, ghPr, git, gitParse, keywordRe, loadConfig, mcpPr, proseOf, notWork, subjectProblem, triggerText, unchecked, writes,
+  commitSubject, expand, firedRules, forceFlag, formatFlags, ghPr, git, gitParse, keywordRe, loadConfig, mcpPr, proseOf, notWork, skipsHooks, subjectProblem, triggerText, unchecked, writes,
 } from "../../hooks/rules-guard.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -134,12 +134,14 @@ function scan(root, days) {
         if (seg[0] === "git") {
           const { dir, sub, a } = gitParse(seg, ".");
           if (sub === "push") {
-            add("pushVerify", "applies"); add("forcePush", "applies");
+            add("pushVerify", "applies"); add("forcePush", "applies"); add("hookBypass", "applies");
             if (ran && !has(c.skills, VERIFY)) add("pushVerify", "slips");
-            // At ask, a force push that ran had the person's Yes.
+            // At ask, a force push or hook bypass that ran had the person's Yes.
             if (ran && forceFlag(a) && cfg.rules.forcePush !== "ask") add("forcePush", "slips");
+            if (ran && a.includes("--no-verify") && cfg.rules.hookBypass !== "ask") add("hookBypass", "slips");
           } else if (sub === "commit") {
-            add("sessionLink", "applies");
+            add("sessionLink", "applies"); add("hookBypass", "applies");
+            if (ran && skipsHooks(a) && cfg.rules.hookBypass !== "ask") add("hookBypass", "slips");
             if (!moved && dir === "." && !allowsMain(c.cwd)) {
               add("mainCommit", "applies");
               if (ran && ["main", "master"].includes(c.branch)) add("mainCommit", "slips");

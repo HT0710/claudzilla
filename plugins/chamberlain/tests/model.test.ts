@@ -50,7 +50,7 @@ test('list and number validity', () => {
 test('rowsFrom: counts and section order', () => {
   const exp = EXPERIMENTAL
   const rows = rowsFrom(DESCRIBE, exp)
-  expect(rows.filter(r => r.section === 'RULES GUARD')).toHaveLength(34)
+  expect(rows.filter(r => r.section === 'RULES GUARD')).toHaveLength(35)
   const e = rows.filter(r => r.section === 'EXPERIMENTAL')
   expect(e).toHaveLength(exp.length)
   expect(e.every(r => r.machineOnly)).toBe(true)
