@@ -677,6 +677,7 @@ check "palette: no session colour sent by default" bash -c '! grep -q "^pal_hud_
 for p in folio primer ballot herald chamberlain; do
   check "palette.ts copy in $p identical to margin" cmp -s "$REPO/plugins/margin/hooks/palette.ts" "$REPO/plugins/$p/hooks/palette.ts"
 done
+check "markdown.ts copy in folio identical to margin" cmp -s "$REPO/plugins/margin/hooks/markdown.ts" "$REPO/plugins/folio/hooks/markdown.ts"
 echo '{"palette":{"shared":{"action":"#010203","label":"#A0B0C0"},"hud":{"session":"#0a0b0c"}}}' > "$GC/claudzilla.json"
 out=$(frame 0 120)
 check "palette: shared.action recolours the branch glyph, 2 spaces after it" grep -q $'\e\\[38;2;1;2;3m⎇  \e\\[0mmain' <<<"$out"
