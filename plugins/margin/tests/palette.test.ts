@@ -21,13 +21,16 @@ test('a shared key set under a component table is ignored and named', () => {
   expect(palette).toEqual(DEFAULTS)
 })
 test('unknown tables, keys and shapes are named', () => {
-  expect(mergePalette({ folio: { lit: '#112233' }, margin: { types: { chore: '#112233' }, pill: '#112233' }, shared: ['#112233'] }).ignored)
-    .toEqual(['palette.folio', 'palette.margin.types.chore', 'palette.margin.pill', 'palette.shared'])
+  expect(mergePalette({ nope: { lit: '#112233' }, margin: { types: { chore: '#112233' }, pill: '#112233' }, shared: ['#112233'] }).ignored)
+    .toEqual(['palette.nope', 'palette.margin.types.chore', 'palette.margin.pill', 'palette.shared'])
   expect(mergePalette('dark').ignored).toEqual(['palette'])
 })
 test('merging leaves DEFAULTS as they were', () => {
   mergePalette({ shared: { label: '#112233' }, margin: { types: { fix: '#112233' } } })
   expect([DEFAULTS.shared.label, DEFAULTS.margin.types.fix]).toEqual(['#a396d2', '#e06c75'])
+})
+test('folio.tableLine is a palette key', () => {
+  expect(mergePalette({ folio: { tableLine: '#123456' } }).palette.folio.tableLine).toBe('#123456')
 })
 test('shared.flash is a palette key', () => {
   expect(mergePalette({ shared: { flash: '#123456' } }).palette.shared.flash).toBe('#123456')

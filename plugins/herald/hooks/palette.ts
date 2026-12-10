@@ -9,6 +9,7 @@ export const DEFAULTS = {
     profile: '#5f9ea8', version: '#9d6554', divider: '#263240', sweep: '#ffecc8', model: '#7fb6d9', skill: '#93b4e0', thinking: '#a98fd9',
     clock: '#8da6c2', session: null as string | null, remote: '#6cc28a',
   },
+  folio: { tableLine: '#263240' },
   margin: {
     compacted: '#8c7850', latest: '#a8995a', ahead: '#d4b860', behind: '#b48ead', card: '#030507', hairline: '#3a424a', faded: '#555555',
     pill: { green: '#1d3a2a', gray: '#2a2e33', purple: '#2e2640', red: '#3a2030', yellow: '#3a3220', blue: '#1c2f44', cyan: '#173538' },
