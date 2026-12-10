@@ -2111,6 +2111,25 @@ export const register: Register = on => {
         <Text color={copied.has(k) ? 'success' : 'text'}>{copied.has(k) ? '✓ Copied' : '⧉ Copy'}</Text>
       </Button>
     )
+    // Every edge drawn here at a fixed width: a mod's Box cannot drop one border side or overlap it.
+    const line = (edge: string, left: string, right: string, label: any, end: any) => (
+      <Box>
+        <Text color={edge}>{left}</Text>
+        {label}
+        <Box width={1} flexGrow={1} height={1} overflow="hidden">
+          <Text color={edge}>{'─'.repeat(400)}</Text>
+        </Box>
+        {end}
+        <Text color={edge}>{right}</Text>
+      </Box>
+    )
+    const side = (edge: string, width: number, content: any, k: string) => (
+      <Box key={k} width={width}>
+        <Text color={edge}>{'│ '}</Text>
+        <Box width={width - 4}>{content}</Box>
+        <Text color={edge}>{' │'}</Text>
+      </Box>
+    )
     for (const [i, p] of parts.entries()) {
       if ('rule' in p) {
         rows.push(
@@ -2126,25 +2145,6 @@ export const register: Register = on => {
         const shown = ran && !hidden.has(block)
         const output: Span[][] = shown ? [...(ran.more ? [[{ text: `… ${ran.more} earlier lines`, paint: {} }]] : []), ...ran.tail] : []
         const edge = cmd ? 'bashBorder' : 'promptBorder'
-        // Every edge drawn here at a fixed width: a mod's Box cannot drop one border side or overlap it.
-        const line = (left: string, right: string, label: any, end: any) => (
-          <Box>
-            <Text color={edge}>{left}</Text>
-            {label}
-            <Box width={1} flexGrow={1} height={1} overflow="hidden">
-              <Text color={edge}>{'─'.repeat(400)}</Text>
-            </Box>
-            {end}
-            <Text color={edge}>{right}</Text>
-          </Box>
-        )
-        const side = (content: any, k: string) => (
-          <Box key={k} width={room}>
-            <Text color={edge}>{'│ '}</Text>
-            <Box width={room - 4}>{content}</Box>
-            <Text color={edge}>{' │'}</Text>
-          </Box>
-        )
         const wide = (l: string) => cells(l) > room - 4
         const isWrapped = wrapped.has(block)
         const cutNow = cmd ? output.some(l => wide(text(l))) : body.split('\n').some(wide)
@@ -2155,6 +2155,7 @@ export const register: Register = on => {
         const card = (
           <Box flexDirection="column" width={room}>
             {line(
+              edge,
               lang ? '╭─ ' : '╭─',
               ' ─╮',
               lang ? <Box><Text color="subtle">{lang}</Text><Text>{' '}</Text></Box> : null,
@@ -2173,6 +2174,8 @@ export const register: Register = on => {
             )}
             {(cmd || isWrapped ? body.split('\n').flatMap(l => cutSpans([{ text: l, paint: {} }], room - 4)) : body.split('\n').map(l => [{ text: l, paint: {} }])).map((r, n) =>
               side(
+                edge,
+                room,
                 r.some(s => s.href) ? (
                   // Link takes inline children only, so a row with a split URL drops Code's syntax colour.
                   <Text color="text" wrap="truncate-end">{r.map(s => (s.href ? <Link href={s.href}>{s.text}</Link> : s.text))}</Text>
@@ -2184,6 +2187,7 @@ export const register: Register = on => {
             )}
             {shown
               ? line(
+                  edge,
                   '├─ ',
                   live.has(block) ? '─┤' : ' ─┤',
                   <Box><Text color="subtle">{ran.end ? `output · ${ran.end}` : 'output'}</Text><Text>{' '}</Text></Box>,
@@ -2200,9 +2204,10 @@ export const register: Register = on => {
                 )
               : null}
             {(cmd && isWrapped ? output.flatMap(l => cutSpans(l, room - 4, SHOWN)) : output).map((l, n) =>
-              side(<Text wrap="truncate-end">{l.length ? l.map(s => { const t = Object.keys(s.paint).length ? <Text {...s.paint}>{s.text}</Text> : s.text; return s.href ? <Link href={s.href}>{t}</Link> : t }) : ' '}</Text>, `o${n}`),
+              side(edge, room, <Text wrap="truncate-end">{l.length ? l.map(s => { const t = Object.keys(s.paint).length ? <Text {...s.paint}>{s.text}</Text> : s.text; return s.href ? <Link href={s.href}>{t}</Link> : t }) : ' '}</Text>, `o${n}`),
             )}
             {line(
+              edge,
               '╰',
               cutNow ? ' ─╯' : '╯',
               null,
