@@ -2034,6 +2034,11 @@ export const register: Register = on => {
     const room = Math.max((e.viewport?.columns ?? 80) - indent - 2, 4)
     const rows = []
     let isFirst = e.props.isFirstOfReply
+    const copyButton = (k: string, text: string) => (
+      <Button key={k} plain onPress={p => void copy($, k, text, p.surface).catch(() => undefined)}>
+        <Text color={copied.has(k) ? 'success' : 'text'}>{copied.has(k) ? '✓ Copied' : '⧉ Copy'}</Text>
+      </Button>
+    )
     for (const [i, p] of parts.entries()) {
       if ('rule' in p) {
         rows.push(
@@ -2067,11 +2072,6 @@ export const register: Register = on => {
             <Box width={room - 4}>{content}</Box>
             <Text color={edge}>{' │'}</Text>
           </Box>
-        )
-        const copyButton = (k: string, text: string) => (
-          <Button key={k} plain onPress={p => void copy($, k, text, p.surface).catch(() => undefined)}>
-            <Text color={copied.has(k) ? 'success' : 'text'}>{copied.has(k) ? '✓ Copied' : '⧉ Copy'}</Text>
-          </Button>
         )
         const wide = (l: string) => cells(l) > room - 4
         const isWrapped = wrapped.has(block)
@@ -2152,6 +2152,8 @@ export const register: Register = on => {
         const grid = mdRows(alignNumeric(p.table), room - 4)
         const gridWidth = Math.max(0, ...grid.map(r => ('spans' in r ? r.spans.reduce((n, s) => n + s.text.length, 0) : 0)))
         const lead = isFirst ? 4 : 2
+        const asGrid = grid.some(r => 'spans' in r && r.spans.length === 1 && /^[─┼]+$/.test(r.spans[0]!.text))
+        const copyKey = `copy:table:${e.requestId}:${i}`
         rows.push(
           <Box key={`table:${e.requestId}:${i}`} flexDirection="column" paddingTop={1} width={lead + gridWidth + 2} {...(isFirst ? {} : { marginLeft: indent })}>
             {grid.map((r, n) =>
@@ -2172,6 +2174,11 @@ export const register: Register = on => {
                 </Text>
               ) : null,
             )}
+            {asGrid && gridWidth >= 8 ? (
+              <Box position="absolute" top={0} right={4} {...(copied.has(copyKey) ? { display: 'flex' } : { display: 'none', hover: { display: 'flex' } })}>
+                {copyButton(copyKey, p.table)}
+              </Box>
+            ) : null}
           </Box>,
         )
         isFirst = false
