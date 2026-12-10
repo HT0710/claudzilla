@@ -6,6 +6,7 @@
 - On default branch (`main`/`master`) → branch first, then commit. Solo repo whose history commits to default → ask once; on yes the user sets `{"rulesGuard":{"allowMain":true}}` in `.claude/claudzilla.local.json` (the hook blocks main commits otherwise).
 - Never `--force` on shared branch. `--force-with-lease` if truly needed and asked.
 - Never `reset --hard`, `clean -fd`, or discard uncommitted work without explicit go-ahead.
+- Never bypass hooks (`--no-verify`, `commit -n`) to clear a failing check; fix the cause or ask.
 - Manual work, big or risky edit → ask before checkpoint commit.
 - Before push: memory files → reorganize (Commits) → `verification-before-completion` → message per template → push.
 

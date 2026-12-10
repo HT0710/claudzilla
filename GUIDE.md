@@ -304,7 +304,7 @@ The *guard* is a hook: it checks each git and GitHub command Claude runs, before
 
 > **A guardrail, not security:** if the guard itself fails, the command goes through.
 
-A force-push, or a command that discards work such as `git reset --hard`, waits for you: the permission prompt lists what it would lose, and you pick Yes to run it or No to stop Claude. A simple discard, such as `git checkout -- <file>`, `git checkout <ref> -- <file>` or `git reset --hard` with no ref, runs without asking when it would lose nothing or when the repo sits in the temp folder, such as a test repo. See *Stop and undo* (`/claudzilla undo`).
+A force-push, or a command that discards work such as `git reset --hard`, waits for you: the permission prompt lists what it would lose, and you pick Yes to run it or No to stop Claude. A hook bypass, `git commit --no-verify` or `-n` and `git push --no-verify`, waits for your Yes the same way, because it skips the checks the repo's git hooks run. A simple discard, such as `git checkout -- <file>`, `git checkout <ref> -- <file>` or `git reset --hard` with no ref, runs without asking when it would lose nothing or when the repo sits in the temp folder, such as a test repo. See *Stop and undo* (`/claudzilla undo`).
 
 By default, the guard blocks these and tells Claude what to do instead:
 
@@ -329,7 +329,7 @@ If you installed the ledger plugin and two sessions work in one folder, Claude p
 
 > **Prompt injection:** text in a file, web page or command output that tries to give Claude instructions. The guard does not stop it. Your defense is the permission prompt, so read each command before you approve it. Trust only folders you know: once trusted, a folder's settings can allow commands.
 
-Each blocked action in the table can be set to `deny`, `remind` or `off`, and the done check to `now`, `flag` or `off`. The force-push and discard holds take `ask` (the default), or the same three; `deny` brings back the old block. For a solo repository that commits straight to `main`, put `{"rulesGuard":{"allowMain":true}}` in `.claude/claudzilla.local.json`. See *Customize claudzilla* (`/claudzilla customize`). If the guard blocked something you need, see *Fix common problems* (`/claudzilla stuck`).
+Each blocked action in the table can be set to `deny`, `remind` or `off`, and the done check to `now`, `flag` or `off`. The force-push, discard and hook-bypass holds take `ask` (the default), or the same three; `deny` blocks the command outright. For a solo repository that commits straight to `main`, put `{"rulesGuard":{"allowMain":true}}` in `.claude/claudzilla.local.json`. See *Customize claudzilla* (`/claudzilla customize`). If the guard blocked something you need, see *Fix common problems* (`/claudzilla stuck`).
 
 ## On your screen
 

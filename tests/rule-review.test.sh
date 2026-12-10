@@ -91,6 +91,13 @@ echo '{"rulesGuard":{"rules":{"forcePush":"deny"}}}' > "$CLAUDE_CONFIG_DIR/claud
 reset_proj; session a '[["user","go"],["bash","git push -f"]]'; scan
 check_eq "force push at deny: slip" 1 "$(rule forcePush slips)"
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
+reset_proj; session a '[["user","go"],["bash","git commit -nm x"],["bash","git push --no-verify"]]'; scan
+check_eq "hook bypass: commit and push apply" 2 "$(rule hookBypass applies)"
+check_eq "hook bypass at ask: Yes is no slip" 0 "$(rule hookBypass slips)"
+echo '{"rulesGuard":{"rules":{"hookBypass":"deny"}}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+reset_proj; session a '[["user","go"],["bash","git commit -nm x"]]'; scan
+check_eq "hook bypass at deny: slip" 1 "$(rule hookBypass slips)"
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 reset_proj; session a '[["user","ship"],["bash","git push",{rejected:true}]]'; scan
 check_eq "push the person said No to: no slip" 0 "$(rule pushVerify slips)"
 reset_proj; session a '[["user","go"],["bash","git commit -m \"update stuff\""]]'; scan
