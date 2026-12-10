@@ -652,19 +652,19 @@ test('handoffNote: last reply up to 6000 characters is whole', () => {
   expect(reply(t)).toContain(t.split('\n').map(l => `> ${l}`).join('\n') + '\n')
 })
 
-test('handoffNote: last reply over 6000 keeps its first 4800 and last 1200 at line breaks', () => {
+test('handoffNote: last reply over 6000 keeps its first 1200 and last 4800 at line breaks', () => {
   const t = lines(1200, 5) + '\n**Next:** say "go"'
   const n = reply(t)
-  expect(n).toMatch(/> 00799\n> …\n> \d{5}\n/)
+  expect(n).toMatch(/> 00199\n> …\n> 00403\n/)
   expect(n).toContain('> 00000\n> 00001\n')
   expect(n).toContain('> **Next:** say "go"')
-  expect(n).not.toContain('> 00900\n')
+  expect(n).not.toContain('> 00300\n')
 })
 
 test('handoffNote: a single line over 6000 falls back to a hard cut', () => {
-  const t = 'a'.repeat(4800) + 'Q'.repeat(2000) + 'z'.repeat(1200)
+  const t = 'a'.repeat(1200) + 'Q'.repeat(2000) + 'z'.repeat(4800)
   const n = reply(t)
-  expect(n).toContain('> ' + 'a'.repeat(4800) + '…' + 'z'.repeat(1200))
+  expect(n).toContain('> ' + 'a'.repeat(1200) + '…' + 'z'.repeat(4800))
   expect(n).not.toContain('Q')
 })
 
@@ -1555,10 +1555,9 @@ test('paths: cited takes paths from the last 2 assistant text replies', () => {
   expect(sec).not.toContain('old.md')
 })
 
-test('recent turns: a closing line break with a long final line keeps the last 1200 characters', () => {
-  const n = note(typed('go'), asst([{ type: 'text', text: 'h'.repeat(5000) + '\n' + 'z'.repeat(2000) + '\n' }]))
-  expect(n).toContain('…' + 'z'.repeat(1199))
-  expect(n).toContain('h'.repeat(4800))
+test('recent turns: a closing line break with a long final line keeps the last 4800 characters', () => {
+  const n = note(typed('go'), asst([{ type: 'text', text: 'h'.repeat(2000) + '\n' + 'z'.repeat(6000) + '\n' }]))
+  expect(n).toContain('h'.repeat(1200) + '…' + 'z'.repeat(4799))
 })
 
 test('paths: cited paths keep their absolute prefix and lose wrapping marks', () => {
