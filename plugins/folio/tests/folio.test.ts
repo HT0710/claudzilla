@@ -4996,6 +4996,73 @@ test('a prompt delivered between two live calls takes ╭: the call after it sta
   expect(await ruleOf(preview)).toBe('╌')
 })
 
+test('a request sent while a queued prompt runs its submit hooks leaves ╭ to its chat row, not to a preview', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  let hooks: Promise<void> | undefined
+  on('prompt.submit', async (_$: any, e: any) => { await hooks; return { text: e.text } })
+  const step = mainSteps($, on)
+  mock.clock(on, { now: 0 })
+  let file = JSON.stringify(sentRow) + '\n'
+  on('session.info', () => ({ value: { transcriptPath: '/t/s.jsonl' } }))
+  on('fs.read', (_: any, e: any) => ({ value: file.slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? file.length)) }))
+  await $.prompt.submit({ text: 'hi' } as any)
+  const card = await prompt($, 'hi')
+  await card.find({ type: 'Text', text: stamp(0) })
+  await step()
+  await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  let ran!: () => void
+  hooks = new Promise(r => { ran = r })
+  const submit = $.prompt.submit({ text: 'oke', turnId: 't1' } as any)
+  await queuedRow($, 'q1')
+  // The engine queues the prompt only once its submit hooks ran: a request sent meanwhile goes without it.
+  await step()
+  const preview = await queuedRow($, 'q2')
+  await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r2')
+  ran()
+  await submit
+  await mountRow($, 'Read', 'x', {}, '/p/c.txt', 'r3')
+  file += JSON.stringify({ parentUuid: sentRow.uuid, type: 'attachment', attachment: { type: 'queued_command', prompt: 'oke' }, uuid: 'd1', timestamp: sentRow.timestamp }) + '\n'
+  await step()
+  const chat = await queuedRow($, 'd1')
+  await chat.find({ type: 'Text', text: stamp(0) })
+  await reply($, 'm2')
+  expect(await ruleOf(card)).toBe('╭')
+  expect(await ruleOf(chat)).toBe('╭')
+  expect(await ruleOf(preview)).toBe('╌')
+})
+
+test('a queued prompt delivered before its submit hooks return takes ╭ on its chat row', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  let hooks: Promise<void> | undefined
+  on('prompt.submit', async (_$: any, e: any) => { await hooks; return { text: e.text } })
+  const step = mainSteps($, on)
+  mock.clock(on, { now: 0 })
+  let file = JSON.stringify(sentRow) + '\n'
+  on('session.info', () => ({ value: { transcriptPath: '/t/s.jsonl' } }))
+  on('fs.read', (_: any, e: any) => ({ value: file.slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? file.length)) }))
+  await $.prompt.submit({ text: 'hi' } as any)
+  const card = await prompt($, 'hi')
+  await card.find({ type: 'Text', text: stamp(0) })
+  await step()
+  await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  let ran!: () => void
+  hooks = new Promise(r => { ran = r })
+  const submit = $.prompt.submit({ text: 'oke', turnId: 't1' } as any)
+  await step()
+  // The engine queued the prompt and the next request took it before folio heard its submit return.
+  file += JSON.stringify({ parentUuid: sentRow.uuid, type: 'attachment', attachment: { type: 'queued_command', prompt: 'oke' }, uuid: 'd1', timestamp: sentRow.timestamp }) + '\n'
+  await step()
+  const chat = await queuedRow($, 'd1')
+  await chat.find({ type: 'Text', text: stamp(0) })
+  ran()
+  await submit
+  await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r2')
+  expect(await ruleOf(card)).toBe('╭')
+  expect(await ruleOf(chat)).toBe('╭')
+})
+
 test('two previews drawn before their submits land keep ╌ when a notification is delivered with their prompts', async ($, on) => {
   finished(on)
   on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
