@@ -212,6 +212,13 @@ export const AUTO_MS = HOUR - 5 * 60_000
 const DEFAULT_COLD = 2
 const FILL = '/claudzilla compact'
 export const HANDOFF = '/claudzilla handoff'
+const isHandoff = (text = '') => text === HANDOFF || text.startsWith(`${HANDOFF} `)
+// The handoff a cold cache offers: the reply's last suggestion as its ask, a handoff line as it is; another slash command, such as the compact line, gets none.
+export function handoffOf(suggested = ''): string {
+  const s = suggested.trim()
+  if (isHandoff(s)) return s
+  return !s || s.startsWith('/') ? HANDOFF : `${HANDOFF} ${s}`
+}
 type Config = { dir: string; base: number; cold: number; toasts: Toasts; names: 'nickname' | 'task' | 'off' }
 
 // The TTL the newest main-chat cache write chose, as hud.pl reads it; a pure cache read keeps it.
@@ -273,17 +280,22 @@ async function skip($: EngineInterface, dir: string, late = true, tail?: string)
 }
 
 // Stage 1, 15 min before the cache goes cold: the person can still compact on the warm cache.
-async function coldFill($: EngineInterface, dir: string, auto: boolean, timeoutMs: number) {
+// A handoff the reply picked replaces the compact: its note needs no model call, so a warm cache saves it nothing.
+async function coldFill($: EngineInterface, dir: string, auto: boolean, timeoutMs: number, live: Live) {
   const why = await skip($, dir)
   if (why) return t.event('cold.fill', { skip: why }, 'debug')
+  const line = live.suggested?.trim()
+  const text = isHandoff(line) ? line! : FILL
   const box = await $.prompt.read()
-  const filled = !box.text.trim() && (await $.prompt.fill({ text: FILL }).catch(() => ({ isFilled: false }))).isFilled
-  t.event('cold.fill', { filled })
-  if (timeoutMs) $.ui.toast(`Cache goes cold in 15 min: ${filled ? 'press Enter to draft a compact' : FILL}${auto && filled ? ', or it compacts itself in 10 min' : ''}`, { timeoutMs })
+  const filled = !box.text.trim() && (await $.prompt.fill({ text }).catch(() => ({ isFilled: false }))).isFilled
+  t.event('cold.fill', { filled, handoff: text !== FILL })
+  const enter = text === FILL ? 'press Enter to draft a compact' : 'press Enter to hand off'
+  if (timeoutMs) $.ui.toast(`Cache goes cold in 15 min: ${filled ? enter : text}${auto && filled && text === FILL ? ', or it compacts itself in 10 min' : ''}`, { timeoutMs })
 }
 
 // Stage 2, past coldCompact times compactNudge: still away 5 min before cold, compact on the warm cache with the generic summary.
 async function coldCompact($: EngineInterface, dir: string, live: Live) {
+  if (isHandoff(live.suggested?.trim())) return t.event('cold.compact', { skip: 'handoff' })
   const why = await skip($, dir)
   if (why) return t.event('cold.compact', { skip: why }, 'debug')
   const box = (await $.prompt.read()).text.trim()
@@ -299,12 +311,13 @@ async function coldCompact($: EngineInterface, dir: string, live: Live) {
 }
 
 // Stage 3, at the hour: the cache is cold (late is fine), so offer a handoff over an empty box or the unsent compact fill.
-async function coldHandoff($: EngineInterface, dir: string) {
+async function coldHandoff($: EngineInterface, dir: string, live: Live) {
   const why = await skip($, dir, false)
   if (why) return t.event('cold.handoff', { skip: why }, 'debug')
+  const text = handoffOf(live.suggested)
   const box = (await $.prompt.read()).text.trim()
-  if (box && box !== FILL) return t.event('cold.handoff', { skip: 'typed' })
-  t.event('cold.handoff', { filled: (await $.prompt.fill({ text: HANDOFF }).catch(() => ({ isFilled: false }))).isFilled })
+  if (box && box !== FILL && box !== text) return t.event('cold.handoff', { skip: 'typed' })
+  t.event('cold.handoff', { filled: (await $.prompt.fill({ text }).catch(() => ({ isFilled: false }))).isFilled, carried: text !== HANDOFF })
 }
 
 // The first key back after an hour away: the cache is cold, so say what a send costs and the way around it.
@@ -335,18 +348,19 @@ async function coldStatus($: EngineInterface, live: Live, cfg: Promise<Config>) 
   // The key that brought the line may have emptied the box before the line was up.
   const box = await $.prompt.read()
   // A send during the read has taken the line down.
-  if (live.coldLine && !box.text.trim()) t.event('cold.suggest', { shown: (await $.prompt.suggest({ text: HANDOFF })).isShown })
+  if (live.coldLine && !box.text.trim()) t.event('cold.suggest', { shown: (await $.prompt.suggest({ text: handoffOf(live.suggested) })).isShown })
 }
 
 // A compact takes a while: whoever came back meanwhile keeps what they typed.
 async function clearFill($: EngineInterface) {
   const text = (await $.prompt.read()).text.trim()
-  if (text === FILL || text === HANDOFF) await $.prompt.fill({ text: '' }).catch(() => undefined)
+  if (text === FILL || isHandoff(text)) await $.prompt.fill({ text: '' }).catch(() => undefined)
 }
 
 type Timer = { cancel: () => void }
 // seeded: the transcript was read, or a turn or reset made it stale; turns: prompts sent, so a read that a send overtook is dropped.
-type Live = { ctx: Ctx; idle?: Timer; cold: Timer[]; pinned: boolean; coldLine?: boolean; endAt: number; tokens: number; coldShown: boolean; seeded: boolean; turns: number }
+// suggested: the last dim suggestion since the last send, byPlugin when a plugin proposed it.
+type Live = { ctx: Ctx; idle?: Timer; cold: Timer[]; pinned: boolean; coldLine?: boolean; endAt: number; tokens: number; coldShown: boolean; seeded: boolean; turns: number; suggested?: string; byPlugin?: boolean }
 
 // A turn is no idle time; a compact or /clear drops the context the levels were counted on.
 function stopIdle($: EngineInterface, live: Live, reset: boolean) {
@@ -723,6 +737,9 @@ export const register: Register = on => {
 
   // A background agent's report starts another main turn, so done and naming wait for the last one. A plugin's or a nested agent reports to no main turn.
   on('turn.complete', ($, e, next) => {
+    // A new main-chat reply makes the last suggestion stale, even with no send (a background agent's report);
+    // ballot suggests after its own next, so this clear comes first.
+    if (!e.agentId) Object.assign(live, { suggested: undefined, byPlugin: false })
     if (e.reason === 'answer' && !e.agentId)
       void $.agent
         .list()
@@ -778,6 +795,8 @@ export const register: Register = on => {
     live.tokens = 0
     live.coldShown = false
     live.seeded = true
+    live.suggested = undefined
+    live.byPlugin = false
     live.turns++
     t.turn()
     void t.flush(traceIo($))
@@ -858,10 +877,10 @@ export const register: Register = on => {
         }
         const auto = cold > 0 && tokens >= cold * b
         try {
-          live.cold = [$.clock.after(FILL_MS, () => void coldFill($, dir, auto, toasts.cacheCold).catch(err => t.error('cold.fill.failed', err)))]
+          live.cold = [$.clock.after(FILL_MS, () => void coldFill($, dir, auto, toasts.cacheCold, live).catch(err => t.error('cold.fill.failed', err)))]
           if (auto) live.cold.push($.clock.after(AUTO_MS, () => void coldCompact($, dir, live).catch(err => t.error('cold.compact.failed', err))))
           // A compact sent once the cache is cold reads it all back: past the hour the offer is a handoff.
-          live.cold.push($.clock.after(HOUR, () => void coldHandoff($, dir).catch(err => t.error('cold.handoff.failed', err))))
+          live.cold.push($.clock.after(HOUR, () => void coldHandoff($, dir, live).catch(err => t.error('cold.handoff.failed', err))))
         } catch {
           live.cold = []
         }
@@ -877,9 +896,18 @@ export const register: Register = on => {
     // Cold line still up and the box emptied: offer the handoff again, dim, Tab to take.
     if (live.coldLine)
       void Promise.resolve(box)
-        .then(async b => b.text.trim() || t.event('cold.suggest', { shown: (await $.prompt.suggest({ text: HANDOFF })).isShown }))
+        .then(async b => b.text.trim() || t.event('cold.suggest', { shown: (await $.prompt.suggest({ text: handoffOf(live.suggested) })).isShown }))
         .catch(err => t.error('cold.suggest.failed', err))
     return box
+  })
+
+  // The reply's next step, for a cold handoff to carry. A plugin's text (ballot's) beats the engine's own guess,
+  // which ballot may rewrite in a hook after this one. Herald's own suggestions skip its own hook.
+  on('prompt.suggest', ($, e, next) => {
+    const kept = e.origin.kind === 'plugin' || !live.byPlugin
+    if (kept) Object.assign(live, { suggested: e.text, byPlugin: e.origin.kind === 'plugin' })
+    t.event('cold.carry', { origin: e.origin.kind === 'plugin' ? e.origin.name : e.origin.kind, kept, handoff: isHandoff(e.text.trim()) }, kept ? 'info' : 'debug')
+    return next(e)
   })
 
   on('session.compact', async ($, e, next) => {
