@@ -1,6 +1,6 @@
 import type { Elements, EngineInterface, Register, RenderNode, Timer, ToolGroupCall } from 'claude-code'
 
-import { mdRows, tableAt } from './markdown'
+import { mdRows, tableAt, type MdRow } from './markdown'
 import { href, linked, mentions } from './mentions'
 import { layoutOf, pairWidths, parseDiff, unified, type Hunk as DiffHunk } from './diff'
 import { DEFAULTS, readPalette } from './palette'
@@ -13,6 +13,7 @@ import { traceIo } from './trace-io'
 let LIT = DEFAULTS.shared.lit
 let FAINT = DEFAULTS.shared.faint
 let MUTED = DEFAULTS.shared.muted
+let DIVIDER = DEFAULTS.folio.tableLine
 let CARD = DEFAULTS.shared.prompt
 const PAD = 1
 let SKILL = DEFAULTS.hud.skill
@@ -736,12 +737,13 @@ async function links($: EngineInterface, text: string): Promise<Map<string, Link
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await t.start(traceIo($))
-    const { shared, hud } = (await readPalette($)).palette
+    const { shared, hud, folio } = (await readPalette($)).palette
     LIT = shared.lit
     FAINT = shared.faint
     MUTED = shared.muted
     CARD = shared.prompt
     SKILL = hud.skill
+    DIVIDER = folio.tableLine
     const read = await readHideEditDiff($, e.cwd)
     hideEditDiff = read.hide
     root = read.top || e.cwd
@@ -2289,17 +2291,43 @@ export const register: Register = on => {
         rows.push(isFirst ? <Box marginTop={1}><Text color="text">● </Text>{card}</Box> : <Box marginLeft={indent} marginTop={1}>{card}</Box>)
         isFirst = false
       } else if ('table' in p) {
-        const grid = mdRows(alignNumeric(p.table), room - 4)
+        // The chat has no sideways scroll, so long columns take the whole room, not margin's cap; columns stand 3 to 6 cells apart, the wider the chat the wider the gap.
+        const fit = { max: Infinity, gap: 3, gapMax: 6, bar: false, apart: true }
+        const isRule = (r: MdRow) => 'spans' in r && r.spans.length === 1 && /^[─┼]+$/.test(r.spans[0]!.text)
+        // Both forms keep 2 cells of lead. A list keeps 2 on the right; a grid's lines start 1 cell in and end 1 past the content.
+        let grid = mdRows(alignNumeric(p.table), room - 3, fit)
+        const asGrid = grid.some(isRule)
+        if (!asGrid) grid = mdRows(alignNumeric(p.table), room - 4, fit)
         const gridWidth = Math.max(0, ...grid.map(r => ('spans' in r ? r.spans.reduce((n, s) => n + s.text.length, 0) : 0)))
-        const asGrid = grid.some(r => 'spans' in r && r.spans.length === 1 && /^[─┼]+$/.test(r.spans[0]!.text))
         const copyKey = `copy:table:${e.requestId}:${i}`
         const chunk = found[i]
-        // The terminal ignores mono, and Claude Code 2.1.326 refuses it there.
+        const lead = <Text>{'  '}</Text>
+        const edge = (text: string, color: string) => <Text color={color}>{text}</Text>
+        // A line inset 1 cell: the header line in promptBorder, the others in DIVIDER.
+        const divider = (key?: string, color = DIVIDER) => <Box key={key} paddingLeft={1}>{edge('─'.repeat(gridWidth + 2), color)}</Box>
+        // Copy sits in the bottom line: a reveal on the table's top row stays shown after the pointer leaves (tmux, 2.1.341).
+        // `─ ✓ Copied ─` takes 12 cells and the fill 1 more, so a line under 13 cells gets no Copy.
+        const bottom = gridWidth + 2 >= 13 ? (
+          <Box paddingLeft={1}>
+            <Box width={1} flexGrow={1} height={1} overflow="hidden">
+              {edge('─'.repeat(gridWidth + 2), DIVIDER)}
+            </Box>
+            <Box {...(copied.has(copyKey) ? { display: 'flex' } : { display: 'none', hover: { display: 'flex' } })}>
+              <Text>{' '}</Text>
+              {copyButton(copyKey, p.table)}
+              <Text>{' '}</Text>
+            </Box>
+            {edge('─', DIVIDER)}
+          </Box>
+        ) : divider()
+        // The terminal ignores mono, and Claude Code 2.1.326 refuses it there. Both forms keep a blank row above, as code cards do.
         const tableBox = (
-          <Box key={`table:${e.requestId}:${i}`} {...(e.surface === 'terminal' ? {} : { mono: true })} flexDirection="column" paddingTop={1} width={2 + gridWidth + 2} {...(isFirst ? {} : { marginLeft: indent })}>
+          <Box key={`table:${e.requestId}:${i}`} {...(e.surface === 'terminal' ? {} : { mono: true })} flexDirection="column" paddingTop={1} width={asGrid ? gridWidth + 3 : gridWidth + 4} {...(isFirst ? {} : { marginLeft: indent })}>
             {grid.map((r, n) => {
               if (!('spans' in r)) return null
-              const prefix = '  '
+              if (asGrid && isRule(r)) return divider(undefined, 'promptBorder')
+              // The blank row `apart` leaves between body rows draws as a line.
+              if (asGrid && n > 1 && r.spans.every(sp => !sp.code && !sp.text.trim())) return divider(`div:${e.requestId}:${i}:${n}`)
               // shortcut: a file span wrapped across two rows stays plain, and two code spans joined by one space draw as one unpressable span (margin's wrap merges them), upgrade when mdRows keeps a span whole.
               const pressable = r.spans.some(sp => sp.code && chunk?.has(sp.text))
               const piece = (sp: (typeof r.spans)[number], k: number) => {
@@ -2324,27 +2352,23 @@ export const register: Register = on => {
                 return sp.code ? (
                   <Text color="permission">{sp.text}</Text>
                 ) : (
-                  <Text color={sp.text === ' │ ' || /^[─┼]+$/.test(sp.text) ? 'promptBorder' : undefined} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
+                  <Text bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
                 )
               }
               // The engine refuses a Button inside a Text, so a row with a pressable span is a Box of pieces.
               return pressable ? (
                 <Box>
-                  <Text>{prefix}</Text>
+                  {lead}
                   {r.spans.map(piece)}
                 </Box>
               ) : (
                 <Text>
-                  {prefix}
+                  {lead}
                   {r.spans.map(piece)}
                 </Text>
               )
             })}
-            {asGrid && gridWidth >= 8 ? (
-              <Box position="absolute" top={0} right={4} {...(copied.has(copyKey) ? { display: 'flex' } : { display: 'none', hover: { display: 'flex' } })}>
-                {copyButton(copyKey, p.table)}
-              </Box>
-            ) : null}
+            {asGrid ? bottom : null}
           </Box>
         )
         // A reply that opens with a table carries its bullet beside it, so no row text paints over the rail at column 0.
