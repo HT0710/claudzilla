@@ -6,6 +6,8 @@
     "userMessageBackgroundHover": "#213547",
     "bashMessageBackgroundColor": "#24303f",
     "memoryBackgroundColor": "#17323a",
+    "diffRemovedWord": "#552238",
+    "diffAddedWord": "#1f4d33",
     "composerSidebarBackground": "#000000",
     "promptBorder": "#4a6b8a",
     "success": "#3fd39b",
