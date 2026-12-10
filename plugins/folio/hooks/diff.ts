@@ -141,3 +141,39 @@ export function parseDiff(lang: string, body: string): Hunk[] | undefined {
   close()
   return hunks.length && hunks.every(h => changed.has(h)) ? hunks : undefined
 }
+
+export type Layout = 'pair' | 'before' | 'after' | 'stack'
+const STACK_BELOW = 90
+
+export function layoutOf(hunk: Hunk, columns: number): Layout {
+  if (columns < STACK_BELOW) return 'stack'
+  const changed = hunk.rows.filter(r => r.block !== undefined)
+  const left = changed.some(r => r.left)
+  const right = changed.some(r => r.right)
+  return !right ? 'before' : !left ? 'after' : 'pair'
+}
+
+export function pairWidths(room: number): [number, number] {
+  const left = Math.floor((room - 3) / 2)
+  return [left, room - 3 - left]
+}
+
+export function unified(hunk: Hunk): { sign: ' ' | '-' | '+'; spans: Span[] }[] {
+  const out: { sign: ' ' | '-' | '+'; spans: Span[] }[] = []
+  const rows = hunk.rows
+  for (let i = 0; i < rows.length;) {
+    const row = rows[i]!
+    if (row.block === undefined) {
+      out.push({ sign: ' ', spans: row.left ?? [] })
+      i++
+      continue
+    }
+    let end = i
+    while (rows[end]?.block === row.block) end++
+    const block = rows.slice(i, end)
+    for (const r of block) if (r.left) out.push({ sign: '-', spans: r.left })
+    for (const r of block) if (r.right) out.push({ sign: '+', spans: r.right })
+    i += block.length
+  }
+  return out
+}
