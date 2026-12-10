@@ -252,8 +252,11 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
   const ask = shown.wants || (pending ? 'parsing the ask…' : '')
   const take = shown.take
   const takeText = take ? `${TAKE_MARK[take.stance][0]} ${take.label}${take.why ? `, ${take.why}` : ''}` : pending ? 'forming an opinion…' : ''
+  // A message typed mid-turn waits under ASK until Claude's next full report takes it in.
+  const newMessage = !!shown.midTurn && !!shown.wants
+  const askRows = wrapRows(ask, Math.max(1, width - LABEL)) + (newMessage ? 1 : 0)
   // ASK and TAKE as wrapped: the divider goes no lower than TAKE's last row over the footer.
-  const reportRows = wrapRows(ask, Math.max(1, width - LABEL)) + (takeText ? 1 + wrapRows(takeText, Math.max(1, width - LABEL)) : 0)
+  const reportRows = askRows + (takeText ? 1 + wrapRows(takeText, Math.max(1, width - LABEL)) : 0)
   // TOPIC shows the latest topic; "show all" opens the rest in a modal, newest first.
   const latest = about.topics.at(-1)
   const latestRows = latest ? wrapRows(latest, Math.max(1, width - 2)) : loading ? 1 : 0
@@ -481,7 +484,6 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
   const from = props.scroll.bodyRows - 2 - meterRows - usedRows - stepRoom
   // The tab-body row each drawn label sits on, counted down the column; PLAN's and USED's come from STEPS.
   const askAt = sessionRows + (hasAbout ? 2 + latestRows : 0)
-  const askRows = wrapRows(ask, Math.max(1, width - LABEL))
   const takeAt = askAt + askRows + 1
   const takeRows = takeText ? wrapRows(takeText, Math.max(1, width - LABEL)) : 0
   // The rule row under ASK, or under TAKE when there is one.
@@ -616,7 +618,12 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
               ...(ask ? [<Box key="topicRule" marginX={-PAD}>{dimText(dimFor(sessionRows + 1 + latestRows), 'promptBorder', '─'.repeat(width + 2 * PAD))}</Box>] : []),
             ]}
             {ask && [
-              labelled('ASK', ask, shade(), dimFor(askAt, askRows, 'ASK')),
+              labelled('ASK', ask, shade(), dimFor(askAt, askRows - (newMessage ? 1 : 0), 'ASK')),
+              newMessage && (
+                <Box key="newMessage" paddingLeft={LABEL}>
+                  {dimText(dimFor(askAt + askRows - 1, 1, 'ASK'), HUD.faint, fit('parsing the new message…', Math.max(1, width - LABEL)))}
+                </Box>
+              ),
               takeText && partRule('TAKE', askAt + askRows),
               pending && labelled('TAKE', takeText, shade(), dimFor(takeAt, takeRows, 'TAKE')),
               pending && partRule('STEPS', ruleAt),
