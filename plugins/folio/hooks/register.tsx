@@ -741,6 +741,8 @@ export const register: Register = on => {
   const unsure = new Map<string, { text: string; at: number; last: string | undefined }>()
   // Cards in `unsure` that already started looking for their transcript row on a timer.
   const rescans = new Set<string>()
+  // Queued prompts whose submit hooks still run.
+  const hooking = new Set<string>()
   let running = false
   // A prompt sent while idle starts its own turn, whose first step can land before its row draws.
   let idle: string | undefined
@@ -752,7 +754,20 @@ export const register: Register = on => {
     } else idle = e.text
     t.turn()
     void t.flush(traceIo($))
-    return next(e)
+    if (!e.turnId) return next(e)
+    // The engine queues the prompt only once its submit hooks ran: until then a row with its text is a preview, or a chat
+    // row only the transcript can confirm, and a request sent meanwhile went without it, so it waits from the count then.
+    const at = steps
+    hooking.add(e.text)
+    let out: Awaited<ReturnType<typeof next>>
+    try { out = await next(e) } finally { hooking.delete(e.text) }
+    if (steps !== at && queued.get(e.text) === at) {
+      queued.set(e.text, steps)
+      for (const row of unsure.values()) if (row.text === e.text && row.at === at) row.at = steps
+      const sent = delivered.get(e.text)
+      if (sent?.at === at) sent.at = steps
+    }
+    return out
   })
 
   on('turn.complete', async ($, e, next) => {
@@ -764,7 +779,7 @@ export const register: Register = on => {
     // A /clear or resume goes on under a new session id, which needs its own cols file.
     wroteColumns = ''
     transcriptPath = ''
-    for (const rows of [runs, done, placed, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queued, delivered, unsure, rescans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf]) rows.clear()
+    for (const rows of [runs, done, placed, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queued, delivered, unsure, rescans, hooking, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf]) rows.clear()
     running = false
     idle = undefined
     redrawAll = () => {}
@@ -1447,8 +1462,9 @@ export const register: Register = on => {
     const queuedAt = origin?.kind === 'composer' && e.props.text !== idle ? queued.get(e.props.text) : undefined
     if (queuedAt !== undefined) {
       // shortcut: of two prompts with one text delivered in one batch, only the first row is a card; needs the engine's queue id.
-      if (queuedAt === steps || delivered.get(e.props.text)?.at === queuedAt) {
-        if (queuedAt === steps && delivered.get(e.props.text)?.at !== queuedAt) unsure.set(e.requestId, { text: e.props.text, at: queuedAt, last: lastRow })
+      const waits = queuedAt === steps || hooking.has(e.props.text)
+      if (waits || delivered.get(e.props.text)?.at === queuedAt) {
+        if (waits && delivered.get(e.props.text)?.at !== queuedAt) unsure.set(e.requestId, { text: e.props.text, at: queuedAt, last: lastRow })
         return
       }
       delivered.set(e.props.text, { at: queuedAt, row: e.requestId })
