@@ -156,12 +156,19 @@ test('no row text crosses the border at 40 cells', () => {
 test('header fits any width', () => {
   for (const w of [10, 22, 30, 41, 42, 43, 50, 65]) {
     const h = header(w, 'v1.11.0', true)
-    const end = h.notice ? 22 + h.notice.length : h.title.length
+    const end = h.notice ? h.col + h.notice.length : h.title.length
     expect(end <= w).toBe(true)
+    expect(!h.notice || h.col > h.title.length).toBe(true)
     expect(!h.version || end + 1 + h.version.length <= w).toBe(true)
   }
-  expect(header(65, 'v1.11.0', true)).toEqual({ title: 'Settings', notice: 'applies next session', version: 'v1.11.0' })
-  expect(header(40, 'v1.11.0', true).notice).toBe('')
+  expect(header(65, 'v1.11.0', true)).toEqual({ title: 'Settings', notice: 'applies next session', col: 22, version: 'v1.11.0' })
+  expect(header(28, 'v1.11.0', true).notice).toBe('')
+})
+test('header centres the notice on the row', () => {
+  expect(header(100, 'v1.11.0', true).col).toBe(40)
+  expect(header(80, 'v1.11.0', true).col).toBe(30)
+  // Too narrow to centre: one space after `Settings`.
+  expect(header(30, 'v1.11.0', true)).toMatchObject({ notice: 'applies next session', col: 9, version: '' })
 })
 test('footer fits any width', () => {
   for (const w of [5, 20, 39, 40, 47, 48, 65]) expect(footer(w, FOOTER).length <= w).toBe(true)

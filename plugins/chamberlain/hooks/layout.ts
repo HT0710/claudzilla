@@ -194,14 +194,15 @@ export const scrollReveal = (all: Entry[], off: number, index: number, height: n
   scrollTo(off, index < off && all[index - 1]?.kind === 'title' ? index - 1 : index, height)
 
 export const NOTICE = 'applies next session'
-export const NOTICE_COL = 22
 const cut = (t: string, n: number) => (t.length <= n ? t : n > 0 ? `${t.slice(0, n - 1)}…` : '')
 
-// Row 1: `Settings`, the notice from column 22, the version at the right; each is dropped when it would pass `width`.
-export function header(width: number, version: string, pending: boolean): { title: string; notice: string; version: string } {
-  const notice = pending && NOTICE_COL + NOTICE.length <= width ? NOTICE : ''
-  const used = notice ? NOTICE_COL + NOTICE.length : 'Settings'.length
-  return { title: cut('Settings', width), notice, version: used + 1 + version.length <= width ? version : '' }
+// Row 1: `Settings`, the notice centred from `col`, the version at the right; each is dropped when it would pass `width`.
+export function header(width: number, version: string, pending: boolean): { title: string; notice: string; col: number; version: string } {
+  const title = cut('Settings', width)
+  const col = Math.max(title.length + 1, Math.floor((width - NOTICE.length) / 2))
+  const notice = pending && col + NOTICE.length <= width ? NOTICE : ''
+  const used = notice ? col + NOTICE.length : title.length
+  return { title, notice, col, version: used + 1 + version.length <= width ? version : '' }
 }
 
 export const footer = (width: number, note: string) => cut(note, width)
