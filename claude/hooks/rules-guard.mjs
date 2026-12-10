@@ -42,7 +42,7 @@ const GATE = ["deny", "remind", "off"];
 // ask: the person approves or cancels in the permission prompt, which lists what the command loses.
 const HOLD = ["ask", ...GATE];
 const LEVELS = {
-  pushVerify: GATE, prSkill: GATE, forcePush: HOLD, discard: HOLD, mainCommit: GATE,
+  pushVerify: GATE, prSkill: GATE, forcePush: HOLD, discard: HOLD, hookBypass: HOLD, mainCommit: GATE,
   commitSubject: GATE, sessionLink: GATE, envStaged: GATE, worktreePath: GATE, quoteGlob: GATE,
   debugTrigger: ["remind", "off"], reviewTrigger: ["remind", "off"], debugGate: ["remind", "off"], commitBody: ["remind", "off"], releaseSync: ["off", "remind"],
   specExclude: ["on", "off"],
@@ -82,6 +82,7 @@ const flagDesc = (t) => `A reply with ${t} gets flagged on your next prompt.`;
 const DESCRIBE = {
   "rules.forcePush": "A force push waits for your Yes in a permission prompt that lists the remote commits it would drop.",
   "rules.discard": "reset --hard, clean and stash drop wait for your Yes, listing the changed files, removed files or stash entry they would lose.",
+  "rules.hookBypass": "git commit --no-verify or -n, and git push --no-verify, wait for your Yes, because they skip the repo's git hooks.",
   "rules.pushVerify": "A push or new PR waits until verification ran this turn, followed by a check such as tests or a build.",
   "rules.prSkill": "Opening or editing a PR waits until the pr skill ran.",
   "rules.mainCommit": "A commit on main or master is held: branch first. allowMain turns it off for a solo repo.",
@@ -638,13 +639,14 @@ const SESSION_RE = /claude\.ai\/code\/session|Claude-Session:/;
 const HEREDOC_RE = /<<-?\s*['"]?(\w+)['"]?([^\n]*)\n([\s\S]*?)\n\s*\1\b/;
 const WHY = {
   pushVerify: "Run superpowers:verification-before-completion this turn before push/PR (superpowers.md Order). Then run its check (tests, build); only a command run after the skill counts.",
-  prSkill: "Opening or editing a PR: invoke the pr skill first (git.md:67).",
+  prSkill: "Opening or editing a PR: invoke the pr skill first (git.md:68).",
   forcePush: "Force push not allowed; use --force-with-lease only if the user asked (git.md:7).",
   discard: "Discards work. Ask the user; if approved they run `! <cmd>` (git.md:8).",
+  hookBypass: "Don't skip git hooks to clear a failing check; fix the cause or ask the user (git.md:9).",
   mainCommit: "Branch first: git switch -c <type>/<slug>. Solo repo that commits to main: set \"allowMain\": true in .claude/claudzilla.local.json (git.md:6).",
-  sessionLink: "No Claude session link (git.md:63).",
-  envStaged: "`.env` staged; unstage it (git.md:21).",
-  worktreePath: "Worktree goes at ../<repo>-<slug> (git.md:27).",
+  sessionLink: "No Claude session link (git.md:64).",
+  envStaged: "`.env` staged; unstage it (git.md:22).",
+  worktreePath: "Worktree goes at ../<repo>-<slug> (git.md:30).",
   quoteGlob: "zsh expands * before grep runs and stops with \"no matches found\". Escape it: --include=\\*.ts",
   releaseSync: "If this merge lands on main, rebase the open release branch onto main and push it with --force-with-lease, after the user's ok.",
 };
@@ -652,6 +654,7 @@ const WHY = {
 const ASK = {
   forcePush: "Force push rewrites the remote branch (git.md:7).",
   discard: "Discards work (git.md:8).",
+  hookBypass: "Skips the git hooks that check this commit or push (git.md:9).",
 };
 function firedRules(text) {
   const ids = new Set();
@@ -746,9 +749,9 @@ function subjectProblem(cmd, cfg) {
   const subj = commitSubject(cmd);
   if (subj == null) return null;
   const types = cfg.commitTypes.join("|");
-  if (!new RegExp(`^(${types})(\\([^)]+\\))?: \\S`).test(subj)) return `Commit subject must be Conventional Commits: ${types}[(scope)]: … (git.md:18). Got: ${subj}`;
+  if (!new RegExp(`^(${types})(\\([^)]+\\))?: \\S`).test(subj)) return `Commit subject must be Conventional Commits: ${types}[(scope)]: … (git.md:19). Got: ${subj}`;
   const len = [...subj].length;
-  return len > cfg.subjectMax ? `Commit subject is ${len} chars; max ${cfg.subjectMax} (git.md:19).` : null;
+  return len > cfg.subjectMax ? `Commit subject is ${len} chars; max ${cfg.subjectMax} (git.md:20).` : null;
 }
 
 // Long trailers are exempt from the 72-column wrap (git.md).
@@ -776,7 +779,7 @@ function checkCommit(dir, cmd, hit, cfg, branch) {
   const unknown = list === null && gitTimedOut;
   const staged = (list ?? "").split("\n").filter(Boolean);
   // Unknown staged set: hold the commit, a failed look must not read as no .env.
-  hit("envStaged", unknown ? "Could not list staged files (git timed out): check no .env file is staged before committing (git.md:21)." : stagedEnv(staged) && WHY.envStaged, unknown);
+  hit("envStaged", unknown ? "Could not list staged files (git timed out): check no .env file is staged before committing (git.md:22)." : stagedEnv(staged) && WHY.envStaged, unknown);
   hit("commitSubject", subjectProblem(cmd, cfg));
   hit("commitBody", bodyProblem(commitMessage(cmd, dir), staged.length));
 }
@@ -821,6 +824,19 @@ function gitParse(t, cwd) {
   return { dir, sub, a };
 }
 const forceFlag = (a) => a.some((x) => x === "--force" || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(x) || /^\+./.test(x));
+// Commit's -n is --no-verify; in a short-flag cluster a value flag takes the rest of the word, or the next word.
+function skipsHooks(a) {
+  for (let i = 0; i < a.length && a[i] !== "--"; i++) {
+    if (a[i] === "--no-verify") return true;
+    if (!/^-[a-zA-Z]/.test(a[i])) continue;
+    for (const [k, c] of [...a[i].slice(1)].entries()) {
+      if (c === "n") return true;
+      if ("mFcCt".includes(c)) { if (k === a[i].length - 2) i++; break; }
+      if ("Su".includes(c)) break;
+    }
+  }
+  return false;
+}
 const MAX_LOST = 5;
 const listed = (out, none) => {
   if (out === null) return "\n  could not check";
@@ -915,6 +931,7 @@ function checkGit(t, cwd, cmd, s, hits, branches, stale) {
     const lost = quiet && (scratch(dir) ? null : lostWork(dir, sub, a));
     if (lost !== null) hit("discard", cond && held("discard", () => lost === false ? lostWork(dir, sub, a) ?? (OVERWRITES.includes(sub) ? "\n  not listed: it may overwrite untracked files" : "") : lost));
   };
+  const bypass = (cond) => hit("hookBypass", cond && (cfg.rules.hookBypass === "ask" ? ASK.hookBypass : WHY.hookBypass));
   const isBranch = (x) => gitOk(dir, "rev-parse", "--verify", "-q", `refs/heads/${x}`);
   const root = () => repoOf(dir).top || dir;
   const moveTo = (b) => {
@@ -947,6 +964,8 @@ function checkGit(t, cwd, cmd, s, hits, branches, stale) {
   switch (sub) {
     case "push":
       hit("forcePush", forceFlag(a) && held("forcePush", () => lostRemote(dir, a)));
+      // Push's -n is a dry run, not a bypass.
+      bypass(a.includes("--no-verify"));
       return hit("pushVerify", !verified(s) && WHY.pushVerify);
     case "reset": return discard(a.includes("--hard"));
     case "clean": return discard(a.some((x) => x === "--force" || /^-[a-zA-Z]*f/.test(x)));
@@ -956,7 +975,9 @@ function checkGit(t, cwd, cmd, s, hits, branches, stale) {
       return discard(!(a.some((x) => x === "--staged" || x === "-S") && !a.some((x) => x === "--worktree" || x === "-W")));
     case "stash": return discard(["drop", "clear"].includes(a[0]));
     case "worktree": return hit("worktreePath", a[0] === "add" && insideRepo(dir, worktreePath(a.slice(1))) && WHY.worktreePath);
-    case "commit": return checkCommit(dir, cmd, hit, cfg, branches.get(root())?.cur);
+    case "commit":
+      bypass(skipsHooks(a));
+      return checkCommit(dir, cmd, hit, cfg, branches.get(root())?.cur);
   }
 }
 
@@ -1398,5 +1419,5 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
 
 export {
   CLAIM_RE, CONFIG_DIR, DEFAULTS, HEREDOC_RE, MACHINE_PROMPT, MSG, SESSION_RE, VERIFY, WHY,
-  commitSubject, describeSettings, expand, firedRules, forceFlag, formatFlags, ghPr, git, gitParse, keywordRe, loadConfig, mcpPr, nudge, prDescribes, proseOf, notWork, subjectProblem, triggerText, unchecked, unquote, writes,
+  commitSubject, describeSettings, expand, firedRules, forceFlag, formatFlags, skipsHooks, ghPr, git, gitParse, keywordRe, loadConfig, mcpPr, nudge, prDescribes, proseOf, notWork, subjectProblem, triggerText, unchecked, unquote, writes,
 };
