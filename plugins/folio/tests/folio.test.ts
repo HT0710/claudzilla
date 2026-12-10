@@ -2275,11 +2275,12 @@ test("after a reload, an agent's later notification finds its launch row through
 })
 
 // A background shell's finish row, after its Bash call ran as s1; a grouped call draws no ToolUse row.
-const shellNotice = async ($: any, on: any, input: object, task: object) => {
-  on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
-  await $.tool.call({ tool: 'Bash', tool_use_id: 's1', ...input } as any)
-  return $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'n1',
-    props: { text: 'n', origin: { kind: 'task-notification' }, isExpanded: false, task: { toolUseId: 's1', ...task } }, viewport: VIEW })
+const shellNotice = async ($: any, on: any, input: object, task: object, rid = 'n1', id = 's1') => {
+  // A test that already called $ has registered its own tool.call mock: it passes no `on`.
+  on?.('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await $.tool.call({ tool: 'Bash', tool_use_id: id, ...input } as any)
+  return $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: rid,
+    props: { text: 'n', origin: { kind: 'task-notification' }, isExpanded: false, task: { toolUseId: id, ...task } }, viewport: VIEW })
 }
 
 test("a background shell's notification reads its command's first line", async ($, on) => {
@@ -2296,7 +2297,7 @@ test("a click on a background shell's finish row opens it to its command's first
   expect((await ui.find({ type: 'Text', text: /└/ }))?.text).toBe("  └ cd /p; python3 - <<'EOF'")
 })
 
-const finishRow = ($: any, id: string, task: object, viewport: object = VIEW) => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'n1',
+const finishRow = ($: any, id: string, task: object, viewport: object = VIEW, rid = 'n1') => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: rid,
   props: { text: 'n', origin: { kind: 'task-notification' }, isExpanded: false, task: { toolUseId: id, ...task } }, viewport })
 
 test("off the fullscreen layout a background shell's finish row keeps its command, as a printed row cannot open", async ($, on) => {
@@ -2345,6 +2346,105 @@ for (const [word, status, command, ms, time, colour] of [['done', 'completed', '
     expect(await rail(ui, /^│ $/)).toBe(1)
     const colours = (await ui.findAll({ type: 'Text', in: 'fold:n1' })).map((x: any) => x.props.color)
     expect(colours.filter((c: string) => c === colour).length).toBe(2)
+  })
+}
+
+const liveBash = async ($: any, id: string, command: string) => {
+  await $.tool.call({ tool: 'Bash', tool_use_id: id, command } as any)
+  return mountRow($, 'Bash', undefined, { isRunning: true, input: { command } }, '/p/a.txt', id)
+}
+const endBash = (ui: any, id: string, command: string) =>
+  ui.redraw({ tool_use_id: id, tool: 'Bash', input: { command }, output: { stdout: '' }, isRunning: false, isErrored: false, isInterrupted: false })
+const DONE = { status: 'completed', durationMs: 12_000 }
+const npmTest = { command: 'npm test', run_in_background: true }
+
+test('a finish row joins the run of live calls around it', async ($, on) => {
+  finished(on)
+  on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await said($, 'm0')
+  const a = await liveBash($, 'b1', 'make build')
+  const fin = await shellNotice($, undefined, npmTest, DONE)
+  const b = await liveBash($, 'b2', 'ls docs')
+  await endBash(a, 'b1', 'make build')
+  await endBash(b, 'b2', 'ls docs')
+  expect(await textOf(a, 'b1')).toBe('◼ Ran (2 commands) · Finished (1)')
+  expect(await textOf(fin, 'n1')).toBeUndefined()
+})
+
+test('a finish row after reply text starts a run that the next live call joins', async ($, on) => {
+  finished(on)
+  on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await said($, 'm0')
+  await said($, 'm1')
+  const fin = await shellNotice($, undefined, npmTest, DONE)
+  const b = await liveBash($, 'b2', 'ls docs')
+  await endBash(b, 'b2', 'ls docs')
+  expect(await textOf(fin, 'n1')).toBe('◼ Finished (1) · Ran (1 command)')
+})
+
+test('a finish row whose launch folio did not see live draws as today and ends the run', async ($, on) => {
+  finished(on)
+  on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await said($, 'm0')
+  const a = await liveBash($, 'b1', 'make build')
+  await finishRow($, 'gone', DONE)
+  const b = await liveBash($, 'b2', 'ls docs')
+  await endBash(a, 'b1', 'make build')
+  await endBash(b, 'b2', 'ls docs')
+  expect(await textOf(a, 'b1')).toBe('◼ Ran (1 command)')
+  expect(await textOf(b, 'b2')).toBe('◼ Ran (1 command)')
+})
+
+test('a group and a finish row mounted in one tick fold into the group, which owns the run', async ($, on) => {
+  finished(on)
+  blinks(on)
+  on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await said($, 'm0')
+  await said($, 'm1')
+  await $.tool.call({ tool: 'Bash', tool_use_id: 's1', ...npmTest } as any)
+  await $.tool.call({ tool: 'Read', tool_use_id: 'r1', file_path: '/p/a.txt' } as any)
+  const grp = mountGroup($, 'g1', [call('r1', 'Read', { file_path: '/p/a.txt' }, { isRunning: true, output: undefined })])
+  const fin = finishRow($, 's1', DONE)
+  const [row, owner] = await Promise.all([grp, fin])
+  await row.redraw({ calls: [call('r1', 'Read', { file_path: '/p/a.txt' })], isActive: false, isExpanded: false })
+  expect(await textOf(row, 'g1')).toBe('◼ Read (1 file) · Finished (1)')
+  expect(await textOf(owner, 'n1')).toBeUndefined()
+  expect(await owner.find({ type: 'Box' })).toBeDefined()
+})
+
+test('two finish rows in one run both count', async ($, on) => {
+  finished(on)
+  on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await said($, 'm0')
+  const a = await liveBash($, 'b1', 'make build')
+  await shellNotice($, undefined, npmTest, DONE)
+  await shellNotice($, undefined, { command: 'npm run lint', run_in_background: true }, DONE, 'n2', 's2')
+  await endBash(a, 'b1', 'make build')
+  expect(await textOf(a, 'b1')).toBe('◼ Ran (1 command) · Finished (2)')
+})
+
+test('an old run placed first does not take a finish row, which starts its own run', async ($, on) => {
+  finished(on)
+  on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await said($, 'm0')
+  const old = await mountRow($, 'Bash', { stdout: '' }, { input: { command: 'npm run dev' } }, '/p/a.txt', 'b1')
+  const fin = await shellNotice($, undefined, npmTest, DONE)
+  const b = await liveBash($, 'b2', 'ls docs')
+  await endBash(b, 'b2', 'ls docs')
+  expect(await textOf(old, 'b1')).toBe('◼ Ran (1 command)')
+  expect(await textOf(fin, 'n1')).toBe('◼ Finished (1) · Ran (1 command)')
+})
+
+for (const [tool, noun] of [['Bash', 'Ran (1 command)'], ['Read', 'Read (1 file)']] as const) {
+  test(`a ${tool} call started by the engine and drawn with its output still counts as seen live`, async ($, on) => {
+    finished(on)
+    on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+    await said($, 'm0')
+    await $.tool.call({ tool, tool_use_id: 'b1', command: 'ls', file_path: '/p/a.txt' } as any)
+    const row = await mountRow($, tool, 'x', { input: { command: 'ls', file_path: '/p/a.txt' } }, '/p/a.txt', 'b1')
+    await shellNotice($, undefined, npmTest, DONE)
+    expect(await textOf(row, 'b1')).toBe(`◼ ${noun} · Finished (1)`)
   })
 }
 
@@ -4171,6 +4271,18 @@ test('a tool row paints no rail over hook rows: the engine draws them after the 
   const row = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r2')
   await row.redraw()
   expect((await row.find({ type: 'Box' }))?.props.marginTop).not.toBe(-1)
+})
+
+test('a finish row that starts its own run paints the rail over the hook rows above it', async ($, on) => {
+  finished(on)
+  on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  transcript(on, '/t/s.jsonl', [sentRow, ...hookSaid('r1', 'short')])
+  await $.tool.call({ tool: 'Bash', tool_use_id: 's1', command: 'sleep 1', run_in_background: true } as any)
+  await prompt($, 'hi')
+  await mountRow($, 'Bash', 'x', { input: { command: 'ls' } }, '', 'r1')
+  const fin = await finishRow($, 's1', { status: 'completed', durationMs: 1000 })
+  await fin.redraw()
+  expect((await fin.find({ type: 'Box' }))?.props.marginTop).toBe(-1)
 })
 
 test('a group that grew counts the hook rows of every call it holds now', async ($, on) => {
