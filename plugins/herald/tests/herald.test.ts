@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import type { On } from 'claude-code'
 
-import { AUTO_MS, CHECK_MS, coldText, contextToast, crossed, due, EVERY_MS, FILL_MS, FIND, HOLD_MS, HOUR, formatWait, isOtherWait, parse, parseWait, ruleId, toastTimes, ttlOf, waitRepeat, waitToast } from '../hooks/register'
+import { AUTO_MS, CHECK_MS, coldText, contextToast, crossed, due, EVERY_MS, FILL_MS, FIND, HANDOFF, handoffOf, HOLD_MS, HOUR, formatWait, isOtherWait, parse, parseWait, ruleId, toastTimes, ttlOf, waitRepeat, waitToast } from '../hooks/register'
 import type { Wait } from '../hooks/register'
 import { NAMES, freeName, isSkip, numbered, pickName, pickTask, projectTag } from '../hooks/names'
 
@@ -791,6 +791,111 @@ test('emptying the box before the cache is cold suggests nothing', async ($, on)
   await key($, '')
   await tick()
   expect(s).toEqual([])
+})
+
+test('handoffOf: the last suggestion as the handoff ask', () => {
+  expect(handoffOf(undefined)).toBe(HANDOFF)
+  expect(handoffOf('   ')).toBe(HANDOFF)
+  expect(handoffOf('run blueprint')).toBe('/claudzilla handoff run blueprint')
+  expect(handoffOf('1B, 2A, fixes 1–3, then apply them')).toBe('/claudzilla handoff 1B, 2A, fixes 1–3, then apply them')
+  expect(handoffOf('/claudzilla handoff finish #120')).toBe('/claudzilla handoff finish #120')
+  expect(handoffOf('/claudzilla compact keep the plan')).toBe(HANDOFF)
+})
+
+const offer = ($: any, text: string, origin: object = { kind: 'plugin', name: 'ballot' }) => $.prompt.suggest({ text, origin } as any)
+
+test("an empty box at cold carries the reply's suggestion into the handoff", async ($, on) => {
+  const { clock, fills } = idle(on)
+  suggested(on)
+  await $.session.start(start)
+  await offer($, 'B: retry')
+  await ctxMeasure($, L1)
+  await clock.advance(HOUR)
+  expect(fills.at(-1)).toBe('/claudzilla handoff B: retry')
+})
+
+test("a plugin's suggestion beats the engine's later guess", async ($, on) => {
+  const { clock, fills } = idle(on)
+  suggested(on)
+  await $.session.start(start)
+  await offer($, 'run blueprint')
+  await offer($, 'looks good', { kind: 'suggestion' })
+  await ctxMeasure($, L1)
+  await clock.advance(HOUR)
+  expect(fills.at(-1)).toBe('/claudzilla handoff run blueprint')
+})
+
+test("the engine's own guess carries when no plugin suggested", async ($, on) => {
+  const { clock, fills } = idle(on)
+  suggested(on)
+  await $.session.start(start)
+  await offer($, 'run the tests', { kind: 'suggestion' })
+  await ctxMeasure($, L1)
+  await clock.advance(HOUR)
+  expect(fills.at(-1)).toBe('/claudzilla handoff run the tests')
+})
+
+test('a sent prompt drops the carried suggestion', async ($, on) => {
+  const { clock, fills } = idle(on)
+  suggested(on)
+  await $.session.start(start)
+  await offer($, 'run blueprint')
+  await $.prompt.submit({ text: 'go', wait: false, origin: { kind: 'composer' } } as any)
+  await ctxMeasure($, L1)
+  await clock.advance(HOUR)
+  expect(fills.at(-1)).toBe('/claudzilla handoff')
+})
+
+test("a new reply drops the last one's suggestion, even with no send", async ($, on) => {
+  const { clock, fills } = idle(on)
+  suggested(on)
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start(start)
+  await offer($, 'run blueprint')
+  await done($)
+  await offer($, 'run the tests', { kind: 'suggestion' })
+  await ctxMeasure($, L1)
+  await clock.advance(HOUR)
+  expect(fills.at(-1)).toBe('/claudzilla handoff run the tests')
+})
+
+test('a carried handoff line fills at 45 min instead of the compact, and nothing compacts', async ($, on) => {
+  const { clock, toasts, fills, compacts } = idle(on)
+  suggested(on)
+  await $.session.start(start)
+  await offer($, '/claudzilla handoff finish #120')
+  await ctxMeasure($, L2)
+  await clock.advance(AUTO_MS)
+  expect(fills).toEqual(['/claudzilla handoff finish #120'])
+  expect(compacts).toEqual([])
+  expect(cold(toasts)).toEqual([['Cache goes cold in 15 min: press Enter to hand off', 60000]])
+})
+
+test('emptying the box after the cold status re-offers the carried handoff', async ($, on) => {
+  const { clock, status, box } = idle(on)
+  keyed(on)
+  const s = suggested(on)
+  await $.session.start(start)
+  await offer($, 'run blueprint')
+  await ctxMeasure($, L1)
+  await clock.advance(HOUR)
+  box.text = 'x'
+  await key($, 'x')
+  await until(() => cs(status).length > 0)
+  await tick()
+  await key($, '')
+  await until(() => s.length > 1)
+  expect(s.at(-1)).toBe('/claudzilla handoff run blueprint')
+})
+
+test("the engine's own compact clears a carried handoff fill", async ($, on) => {
+  const { clock, fills, box } = idle(on)
+  await $.session.start(start)
+  await ctxMeasure($, L1)
+  await clock.advance(FILL_MS)
+  box.text = '/claudzilla handoff run blueprint'
+  await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'hi', toolUses: [] }] } as any)
+  expect(fills.at(-1)).toBe('')
 })
 
 test('the key passes through unchanged', async ($, on) => {
