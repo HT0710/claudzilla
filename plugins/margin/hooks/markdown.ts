@@ -101,7 +101,7 @@ const cells = (line: string) =>
     .map(c => c.trim().replace(/\\\|/g, '|'))
 // Outer pipes are optional; a pipe-less `---` stays a paragraph line.
 const DELIM = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
-const tableAt = (lines: string[], i: number) => lines[i]!.includes('|') && i + 1 < lines.length && lines[i + 1]!.includes('|') && DELIM.test(lines[i + 1]!)
+export const tableAt = (lines: string[], i: number) => lines[i]!.includes('|') && i + 1 < lines.length && lines[i + 1]!.includes('|') && DELIM.test(lines[i + 1]!)
 
 const drawn = (spans: MdSpan[]) => spans.reduce((n, s) => n + s.text.length, 0)
 
