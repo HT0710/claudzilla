@@ -2,7 +2,7 @@ import type { ClientModule, ClientSurface, JsonValue } from 'claude-code'
 
 import { live, pending as pendingRows, shown as shownValue, step } from './keys'
 import type { Input, State } from './keys'
-import { block, choiceAt, footer, header, HINTS, CARD, cardPlacement, cardWidth, DETAIL_LABEL_W, detailRows, entries, FOOTER, isPending, NOTICE_COL, rowLayout, scrollReveal, wrapLines } from './layout'
+import { block, choiceAt, footer, header, HINTS, CARD, cardPlacement, cardWidth, DETAIL_LABEL_W, detailRows, entries, FOOTER, isPending, rowLayout, scrollReveal, wrapLines } from './layout'
 import type { BodyProps, Entry, Span, View } from './layout'
 import type { Row, Section } from './model'
 
@@ -206,7 +206,7 @@ const Body = (props: BodyProps, surface: ClientSurface<S>) => {
     <Box flexDirection="column" marginLeft={left} width={width} {...(surface.rows > 0 && { height: surface.rows })}>
       <Box height={1} width={width} overflow="hidden">
         <Text bold color={palette.label} wrap="truncate-end">{head.title}</Text>
-        {head.notice && <Text color="warning">{' '.repeat(NOTICE_COL - head.title.length)}{head.notice}</Text>}
+        {head.notice && <Text color="warning">{' '.repeat(head.col - head.title.length)}{head.notice}</Text>}
         {head.version && <Box flexGrow={1} justifyContent="flex-end"><Text color={palette.label}>{head.version}</Text></Box>}
       </Box>
       {cue('↑', above)}
