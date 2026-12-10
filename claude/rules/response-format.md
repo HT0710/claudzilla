@@ -98,7 +98,7 @@ Uploads fail on flaky wifi, and the user has to re-click. It needs a fix before 
 
 ## Ban
 
-- No decorative emoji.
+- No emoji. Agent output with emoji tags (🔴 bug, 🟡 risk) → relay the word.
 - No restating question back (opening echo); quotes per Emphasis.
 
 ## Examples
