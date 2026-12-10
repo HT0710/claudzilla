@@ -31,6 +31,20 @@ export const DESCRIBE: Omit<Row, 'section'>[] = [
   "machineOnly": false
  },
  {
+  "path": "rulesGuard.rules.hookBypass",
+  "kind": "choice",
+  "choices": [
+   "ask",
+   "deny",
+   "remind",
+   "off"
+  ],
+  "default": "ask",
+  "description": "git commit --no-verify or -n, and git push --no-verify, wait for your Yes, because they skip the repo's git hooks.",
+  "applies": "now",
+  "machineOnly": false
+ },
+ {
   "path": "rulesGuard.rules.pushVerify",
   "kind": "choice",
   "choices": [
