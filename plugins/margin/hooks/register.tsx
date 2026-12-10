@@ -298,6 +298,7 @@ const INTENT_RULE = [
   'Then ping it as {"now": n}, n the 1-based step, as the first block of the message that starts a new step, and only then, as a ping splits the chat\'s tool rows;',
   'send wants, take and steps again only when your reading or steps change. Never call it alone just to mark the last step done:',
   'your answer closes it. Do not mention the tool in your reply. Write wants, take (label and why included) and steps in the language the user writes in; the English examples below only illustrate meaning.',
+  'A message the user sent while you were working changes your reading: send a full report at your next message, with wants covering both asks and finished steps kept as completed, or a fresh one when the message replaces the work.',
   "When a step spawns agents, list each Agent call's name in that step's agents when you passed one, else its description, exactly as passed, and keep listing them when you redraft. Pass a `name` parameter on each Agent call, unless agent teams are on: the tool accepts it though its schema does not list it. Make it a playful kebab-case character name, not a job label, and switch styles from one agent to the next. Never reuse one this session. When a hook gives start letters, begin each new name with the next one.",
   'take is your reaction to the ask, given before any work; never the answer. On a work ask: your stance on doing it as asked. On a question with no work: how sure you are and what you will check, or a premise you doubt; never your expected answer, even when context already holds it: name the source, not what it says.',
   'Bad: "fairly sure, wording invites a mini-answer". Good: "fairly sure, will read the take rule".',
@@ -1345,7 +1346,7 @@ export const register: Register = (on, options) => {
       // show until Claude reports; with intent off no report comes, so it just goes.
       await update($, intent, now =>
         !isIntentOn ? (isAnswered(now) ? EMPTY_INTENT : now)
-        : isAnswered(now) ? { ...now, ended: false, waiting: true } : !now.wants ? { ...EMPTY_INTENT, waiting: true } : { ...now, agents: undefined, estimate: e.turnId ? now.estimate : undefined },
+        : isAnswered(now) ? { ...now, ended: false, waiting: true } : !now.wants ? { ...EMPTY_INTENT, waiting: true } : { ...now, agents: undefined, estimate: e.turnId ? now.estimate : undefined, midTurn: e.turnId ? true : undefined },
       )
     } else if (e.origin.kind === 'peer') {
       // Another session's message comes in as meta, but it is this session's task.
@@ -1364,6 +1365,8 @@ export const register: Register = (on, options) => {
     await refreshSpawns($)
     const close = e.reason === 'answer'
     if (e.agentId === undefined) {
+      // Over, the turn no longer owes a report on a message typed into it.
+      await update($, intent, now => (now.midTurn ? { ...now, midTurn: undefined } : now))
       if ((await read($, tab)) === 'Usage' && (await isPlaced($))) void readUsage($)
       // A turn that ends while a background agent runs is not answered yet, even one started before the prompt:
       // a follow-up prompt often carries the same plan on. The agent's result reopens it.
