@@ -1327,12 +1327,14 @@ export const register: Register = on => {
     if (edited) edited.n = new Set(calls.flatMap(c => c.tool === 'Edit' ? [String((c.input as { file_path?: unknown } | undefined)?.file_path)]
       : c.tool === 'Bash' && c.tool_use_id && !c.isErrored ? (bashEdits.get(c.tool_use_id) ?? []).map(f => f.file) : [])).size
     const failed = calls.filter(c => c.isErrored).length
+    const stopped = calls.filter(c => (c as Partial<FinishCall>).finished === 'stopped').length
     const interrupted = calls.some(c => c.isInterrupted)
     const parts = [...kinds].flatMap(([key, { live, noun, n, going }], i): Piece[] => [...(i ? [{ text: ' · ' }] : []),
       { text: legacy ? (isLive ? live : key.split('/')[0]!) : going ? live : key.split('/')[0]!, bold: true }, { text: ' (', color: 'promptBorder' }, { text: String(n), color: 'claude' },
       ...(noun ? [{ text: ` ${noun}${n === 1 ? '' : 's'}` }] : []), { text: ')', color: 'promptBorder' }])
-    const worst = state ?? (calls.some(going) ? 'running' : failed ? 'failed' : interrupted ? 'interrupted' : 'done')
-    const tail: Piece[] = legacy ? [] : failed ? [{ text: ' · ' }, { text: `${failed} failed`, color: 'error' }] : interrupted ? [{ text: ' · ' }, { text: 'interrupted', color: 'inactive' }] : []
+    const worst = state ?? (calls.some(going) ? 'running' : failed ? 'failed' : stopped ? 'stopped' : interrupted ? 'interrupted' : 'done')
+    const tail: Piece[] = legacy ? [] : [...(failed ? [{ text: ' · ' }, { text: `${failed} failed`, color: 'error' }] : []), ...(stopped ? [{ text: ' · ' }, { text: `${stopped} stopped`, color: 'inactive' }] : []),
+      ...(interrupted && !failed && !stopped ? [{ text: ' · ' }, { text: 'interrupted', color: 'inactive' }] : [])]
     const [mark, color] = legacy ? isLive ? [isLit ? '●' : ' ', 'inactive'] : [isOpen ? '○' : '●', 'success']
       : [isLive && !isLit ? ' ' : isOpen ? '◻' : '◼', stateColour(worst)]
     const header: Piece[] = [{ text: mark, color }, { text: ' ' }, ...(title ?? [...parts, ...tail])]
@@ -1354,7 +1356,9 @@ export const register: Register = on => {
         if (lines.length > 3) shown.push([{ text: `… +${lines.length - 3} lines` }])
         return [...files, ...shown.map((pieces, i): Row => ({ pieces, out: i ? 'more' : 'first' }))]
       }
-      const tail: Piece[] = c.isErrored ? [{ text: '  ' }, { text: 'failed', color: 'error' }] : c.isInterrupted ? [{ text: '  ' }, { text: 'interrupted', color: 'inactive' }] : []
+      const fin = c as Partial<FinishCall>
+      const tail: Piece[] = fin.finished ? [{ text: '  ' }, { text: fin.durationMs === undefined ? fin.finished : `${fin.finished} · ${durationText(fin.durationMs)}`, color: stateColour(fin.finished) }]
+        : c.isErrored ? [{ text: '  ' }, { text: 'failed', color: 'error' }] : c.isInterrupted ? [{ text: '  ' }, { text: 'interrupted', color: 'inactive' }] : []
       const room = (frameOf(requestId) ? columns - 2 : columns) - TREE_INDENT - tail.reduce((sum, p) => sum + p.text.length, 0)
       // A failed call's stderr follows its row: three lines, then a count of the rest.
       const err = (): Row[] => {
@@ -1369,7 +1373,7 @@ export const register: Register = on => {
       }
       // The call's main argument: its path, pattern, command or address.
       const args = (c.input ?? {}) as Record<string, unknown>
-      if (c.tool === 'Bash') return [{ pieces: [{ text: clip(String(args.command ?? '').split('\n')[0]!, room) }, ...tail] }, ...err()]
+      if (c.tool === 'Bash') return [{ pieces: [{ text: clip(String(args.command ?? '').split('\n')[0]!, room) }, ...tail] }, ...(fin.finished ? [] : err())]
       // The stop's input holds only the task id; its output names the command.
       if (c.tool === 'TaskStop') return [{ pieces: [{ text: clip(String((c.output as { command?: unknown } | undefined)?.command || args.task_id || '').split('\n')[0]!, room) }, ...tail] }, ...err()]
       if (c.tool === 'SendMessage') {
