@@ -2424,6 +2424,68 @@ test('two finish rows in one run both count', async ($, on) => {
   expect(await textOf(a, 'b1')).toBe('◼ Ran (1 command) · Finished (2)')
 })
 
+const failBash = (ui: any, id: string, command: string) =>
+  ui.redraw({ tool_use_id: id, tool: 'Bash', input: { command }, output: { stdout: '', stderr: 'x' }, isRunning: false, isErrored: true, isInterrupted: false })
+const KILLED = { status: 'killed' }
+
+test('a killed finish row counts as stopped in the header', async ($, on) => {
+  finished(on)
+  on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await said($, 'm0')
+  const a = await liveBash($, 'b1', 'make build')
+  await shellNotice($, undefined, npmTest, KILLED)
+  await endBash(a, 'b1', 'make build')
+  expect(await textOf(a, 'b1')).toBe('◼ Ran (1 command) · Finished (1) · 1 stopped')
+  expect((await a.find({ type: 'Text', text: /^◼$/, in: 'fold:b1' }))?.props.color).toBe('inactive')
+})
+
+test('a failed finish row counts with the failed calls', async ($, on) => {
+  finished(on)
+  on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await said($, 'm0')
+  const a = await liveBash($, 'b1', 'make build')
+  await shellNotice($, undefined, npmTest, { status: 'failed' })
+  await failBash(a, 'b1', 'make build')
+  expect(await textOf(a, 'b1')).toBe('◼ Ran (1 command) · Finished (1) · 2 failed')
+})
+
+test('the open tree lists a finish row at its place in draw order', async ($, on) => {
+  finished(on)
+  on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await said($, 'm0')
+  const a = await liveBash($, 'b1', 'git status')
+  await shellNotice($, undefined, { command: 'make build', run_in_background: true }, { status: 'failed', durationMs: 12_000 })
+  const b = await liveBash($, 'b2', 'ls docs')
+  await endBash(a, 'b1', 'git status')
+  await endBash(b, 'b2', 'ls docs')
+  await click(a, 'fold:b1')
+  expect(await treeOf(a)).toEqual(['  ├ git status', '  ├ make build  failed · 12s', '  └ ls docs'])
+})
+
+test('a killed finish row with no duration shows its state alone in the tree', async ($, on) => {
+  finished(on)
+  on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await said($, 'm0')
+  const a = await liveBash($, 'b1', 'npm test')
+  await shellNotice($, undefined, { command: 'tail -f trace.log', run_in_background: true }, KILLED)
+  await endBash(a, 'b1', 'npm test')
+  await click(a, 'fold:b1')
+  expect((await treeOf(a)).at(-1)).toBe('  └ tail -f trace.log  stopped')
+})
+
+test('a long multi-line command in a finish row is clipped to its first line', async ($, on) => {
+  finished(on)
+  on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await said($, 'm0')
+  const a = await liveBash($, 'b1', 'git status')
+  await shellNotice($, undefined, { command: `echo ${'x'.repeat(200)}\nsecond line`, run_in_background: true }, DONE)
+  await endBash(a, 'b1', 'git status')
+  await click(a, 'fold:b1')
+  const row = (await treeOf(a)).at(-1)!
+  expect(row).toMatch(/^  [├└] .*…  done · 12s$/)
+  expect(row).not.toContain('second line')
+})
+
 test('an old run placed first does not take a finish row, which starts its own run', async ($, on) => {
   finished(on)
   on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
