@@ -2020,7 +2020,7 @@ export const register: Register = on => {
     const codes = parts.filter(p => 'code' in p).length
     const tables = parts.filter(p => 'table' in p).length
     // Only the fullscreen terminal hands a plain click on a link to the plugin.
-    const found = e.surface === 'terminal' ? await Promise.all(parts.map(p => ('text' in p ? links($, p.text) : undefined))) : []
+    const found = e.surface === 'terminal' ? await Promise.all(parts.map(p => ('text' in p ? links($, p.text) : 'table' in p ? links($, p.table) : undefined))) : []
     if (!rules && !codes && !tables && !found.some(f => f?.size)) {
       note(e.requestId, 'plain', { split: false, reason: 'no frame lines' })
       return next(e)
@@ -2154,26 +2154,52 @@ export const register: Register = on => {
         const lead = isFirst ? 4 : 2
         const asGrid = grid.some(r => 'spans' in r && r.spans.length === 1 && /^[─┼]+$/.test(r.spans[0]!.text))
         const copyKey = `copy:table:${e.requestId}:${i}`
+        const chunk = found[i]
         rows.push(
           <Box key={`table:${e.requestId}:${i}`} flexDirection="column" paddingTop={1} width={lead + gridWidth + 2} {...(isFirst ? {} : { marginLeft: indent })}>
-            {grid.map((r, n) =>
-              'spans' in r ? (
+            {grid.map((r, n) => {
+              if (!('spans' in r)) return null
+              const prefix = isFirst ? (n === 0 ? '●   ' : '    ') : '  '
+              // shortcut: a file span wrapped across two rows stays plain, upgrade when mdRows keeps a span whole.
+              const pressable = r.spans.some(sp => sp.code && chunk?.has(sp.text))
+              const piece = (sp: (typeof r.spans)[number], k: number) => {
+                const l = sp.code ? chunk?.get(sp.text) : undefined
+                if (l) {
+                  const key = `link:${e.requestId}:${i}:${n}:${k}`
+                  const hover = { ...HOT, scope: key }
+                  const target = { path: l.path, ...(l.bare && /\.md$/i.test(l.path) ? {} : { line: l.line }) }
+                  return (
+                    <Button key={key} plain hover={hover} onPress={() => showInMargin($, target)}>
+                      <Text color="permission" hover={hover}>{sp.text}</Text>
+                    </Button>
+                  )
+                }
+                const link = sp.href ? (
+                  <Link href={sp.href}>
+                    <Text>{sp.text}</Text>
+                  </Link>
+                ) : null
+                // A Link is inline: in a Box row it sits in its own Text.
+                if (link) return pressable ? <Text>{link}</Text> : link
+                return sp.code ? (
+                  <Text color="permission">{sp.text}</Text>
+                ) : (
+                  <Text color={sp.text === ' │ ' || /^[─┼]+$/.test(sp.text) ? 'promptBorder' : undefined} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
+                )
+              }
+              // The engine refuses a Button inside a Text, so a row with a pressable span is a Box of pieces.
+              return pressable ? (
+                <Box>
+                  <Text>{prefix}</Text>
+                  {r.spans.map(piece)}
+                </Box>
+              ) : (
                 <Text>
-                  {isFirst ? (n === 0 ? '●   ' : '    ') : '  '}
-                  {r.spans.map(sp =>
-                    sp.href ? (
-                      <Link href={sp.href}>
-                        <Text>{sp.text}</Text>
-                      </Link>
-                    ) : sp.code ? (
-                      <Text color="permission">{sp.text}</Text>
-                    ) : (
-                      <Text color={sp.text === ' │ ' || /^[─┼]+$/.test(sp.text) ? 'promptBorder' : undefined} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
-                    ),
-                  )}
+                  {prefix}
+                  {r.spans.map(piece)}
                 </Text>
-              ) : null,
-            )}
+              )
+            })}
             {asGrid && gridWidth >= 8 ? (
               <Box position="absolute" top={0} right={4} {...(copied.has(copyKey) ? { display: 'flex' } : { display: 'none', hover: { display: 'flex' } })}>
                 {copyButton(copyKey, p.table)}
