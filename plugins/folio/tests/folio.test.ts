@@ -5469,3 +5469,83 @@ test('foldLines keeps 10 of 13 and counts 3 hidden', () => {
   const lines = Array.from({ length: 13 }, (_, i) => `l${i}`)
   expect(foldLines(lines, 10)).toEqual({ shown: lines.slice(0, 10), hidden: 3 })
 })
+
+const SAMPLE = `@@ -40,4 +40,4 @@ function check(token)
+ const exp = token.exp
+-if (now < exp) {
++if (now <= exp) {
+   return true
+ }
+@@ -12,3 +12,4 @@ const defaults = {
+   timeout: 5,
+-  retries: 1,
++  retries: 3,
++  backoff: 'exponential',
+   // keep the default
+@@ -20,1 +21,1 @@ ## Test
+-Run the fast tests first, then lint.
++Run the full suite first, then lint.
+@@ -88,2 +89,4 @@
+ ## Install
++Run \`./install.sh\` from the clone root.
++It links \`~/.claude\` into the clone.
+@@ -3,1 +3,1 @@ # Title
+-A plugin that draws tables in the chat.
++Folio redraws chat rows: tables, code cards, folds and diffs.`
+const fence = (body: string) => '```diff\n' + body + '\n```'
+const mountDiff = ($: any, requestId: string, text: string, columns: number) =>
+  $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId, props: { text, isFirstOfReply: true }, viewport: { columns, rows: 20 } })
+const count = async (ui: any, { text, ...props }: { text?: string; [k: string]: unknown }) =>
+  (await ui.findAll({ type: 'Text' })).filter((x: any) => (text === undefined || x.text === text) && Object.entries(props).every(([k, v]) => x.props[k] === v)).length
+
+test('a diff fence at 140 columns draws 4 pairs and 1 one-sided card', async ($, on) => {
+  const ui = await mountDiff($, 'd1', fence(SAMPLE), 140)
+  expect(await count(ui, { text: 'Before', bold: true })).toBe(4)
+  expect(await count(ui, { text: 'After', bold: true })).toBe(5)
+  expect(await count(ui, { text: ' → ' })).toBe(5)
+  expect(await count(ui, { backgroundColor: 'diffRemovedWord' })).toBe(4)
+  expect(await count(ui, { backgroundColor: 'diffAddedWord' })).toBe(7)
+  expect(await count(ui, { color: '#808286' })).toBe(4)
+  expect(await count(ui, { color: 'promptBorder' })).toBeGreaterThan(0)
+  expect((await ui.findAll({ type: 'Box' })).filter((b: any) => b.props.marginTop === 1)).toHaveLength(5)
+})
+test("Copy sits once, on the first hunk's After card, and copies the fence body", async ($, on) => {
+  const w = fenced(on)
+  const ui = await mountDiff($, 'd2', fence(SAMPLE), 140)
+  expect((await ui.findAll({ type: 'Button' })).map((b: any) => b.props.key).filter((k: string) => k.startsWith('copy:'))).toEqual(['copy:d2:0'])
+  await ui.press({ key: 'copy:d2:0' })
+  expect(w.copied).toEqual([SAMPLE])
+})
+test('at 80 columns each hunk stacks, with no labels and no arrows', async ($, on) => {
+  const ui = await mountDiff($, 'd3', fence(SAMPLE), 80)
+  expect(await count(ui, { text: 'Before' })).toBe(0)
+  expect(await count(ui, { text: 'After' })).toBe(0)
+  expect(await count(ui, { text: ' → ' })).toBe(0)
+  expect(await count(ui, { text: '- ' })).toBe(4)
+  expect(await count(ui, { text: '+ ' })).toBe(7)
+  expect(await count(ui, { text: '  ' })).toBe(6)
+  expect(await count(ui, { text: '## Test', color: '#808286' })).toBe(1)
+})
+test('a headerless fence draws one pair', async ($, on) => {
+  const ui = await mountDiff($, 'd4', fence('-  timeout: 5\n+  timeout: 10\n   retries: 3'), 140)
+  expect(await count(ui, { text: 'Before', bold: true })).toBe(1)
+  expect(await count(ui, { text: 'After', bold: true })).toBe(1)
+  expect(await count(ui, { text: ' → ' })).toBe(1)
+})
+test('a diff fence with a quote line keeps the code card', async ($, on) => {
+  fenced(on)
+  const ui = await mountDiff($, 'd5', fence('> note\n-a\n+b'), 140)
+  expect(await count(ui, { text: 'Before' })).toBe(0)
+  expect((await ui.findAll({ type: 'Button' })).map((b: any) => b.props.key)).toContain('copy:d5:0')
+})
+test('a diff fence followed by text gives the text no bullet', async ($, on) => {
+  const firsts: boolean[] = []
+  on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => { firsts.push(e.props.isFirstOfReply); return { type: 'Text' as const, children: [e.props.text] } })
+  await mountDiff($, 'd6', fence('-a\n+b') + '\n\nafter', 140)
+  expect(firsts).toEqual([false])
+})
+test('a line wider than its card is cut by the engine', async ($, on) => {
+  const ui = await mountDiff($, 'd7', fence('-' + 'x'.repeat(100) + '\n+y'), 140)
+  const cut = (await ui.findAll({ type: 'Text' })).filter((x: any) => x.props.wrap === 'truncate-end' && x.text.includes('x'.repeat(100)))
+  expect(cut).toHaveLength(1)
+})

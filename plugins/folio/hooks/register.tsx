@@ -2,6 +2,7 @@ import type { Elements, EngineInterface, Register, RenderNode, Timer, ToolGroupC
 
 import { mdRows, tableAt } from './markdown'
 import { href, linked, mentions } from './mentions'
+import { layoutOf, pairWidths, parseDiff, unified, type Hunk as DiffHunk } from './diff'
 import { DEFAULTS, readPalette } from './palette'
 import { callsSeen, cells as textCells, foldLines, ID_PREFIX, newScan, rowLines, sentAt, splitAsk, stamp, tidy, widest, wrap } from './prompt'
 import type { ReadText, Scan } from './prompt'
@@ -11,6 +12,7 @@ import { traceIo } from './trace-io'
 
 let LIT = DEFAULTS.shared.lit
 let FAINT = DEFAULTS.shared.faint
+let MUTED = DEFAULTS.shared.muted
 let CARD = DEFAULTS.shared.prompt
 const PAD = 1
 let SKILL = DEFAULTS.hud.skill
@@ -737,6 +739,7 @@ export const register: Register = on => {
     const { shared, hud } = (await readPalette($)).palette
     LIT = shared.lit
     FAINT = shared.faint
+    MUTED = shared.muted
     CARD = shared.prompt
     SKILL = hud.skill
     const read = await readHideEditDiff($, e.cwd)
@@ -2103,7 +2106,8 @@ export const register: Register = on => {
     const { Box, Text, Markdown, Button, Code, Link } = $.ui.resolve(e)
     // The engine indents only the block that draws the bullet, so later chunks take its two columns here.
     const indent = e.props.isFirstOfReply ? 2 : 0
-    const room = Math.max((e.viewport?.columns ?? 80) - indent - 2, 4)
+    const columns = e.viewport?.columns ?? 80
+    const room = Math.max(columns - indent - 2, 4)
     const rows = []
     let isFirst = e.props.isFirstOfReply
     const copyButton = (k: string, text: string) => (
@@ -2130,6 +2134,59 @@ export const register: Register = on => {
         <Text color={edge}>{' │'}</Text>
       </Box>
     )
+    const diffRows = (block: string, body: string, hunks: DiffHunk[], bullet: boolean) => {
+      const edge = 'promptBorder'
+      const bottom = line(edge, '╰', '╯', null, null)
+      const spans = (list: { text: string; changed: boolean }[], bg: string, prefix?: string) => (
+        <Text color="text" wrap="truncate-end">
+          {prefix ? <Text>{prefix}</Text> : null}
+          {list.length || prefix ? list.map(s => (s.changed ? <Text backgroundColor={bg}>{s.text}</Text> : s.text)) : ' '}
+        </Text>
+      )
+      const top = (label: string | undefined, copy: boolean) =>
+        line(
+          edge,
+          label ? '╭─ ' : '╭─',
+          ' ─╮',
+          label ? <Box><Text bold>{label}</Text><Text>{' '}</Text></Box> : null,
+          copy ? <Box><Text>{' '}</Text>{copyButton(`copy:${block}`, body)}</Box> : null,
+        )
+      const out: any[] = []
+      hunks.forEach((hunk, hi) => {
+        const layout = layoutOf(hunk, columns)
+        const [wl, wr] = pairWidths(room)
+        const copy = hi === 0
+        const lines: any[] = hunk.label ? [<Text color={MUTED} wrap="truncate-end">{hunk.label}</Text>] : []
+        const col = (width: number, node: any) => <Box flexDirection="column" width={width}>{node}</Box>
+        if (layout === 'pair') {
+          const gap = (arrow: boolean) => <Box width={3}><Text color="promptBorder">{arrow ? ' → ' : '   '}</Text></Box>
+          const both = (l: any, r: any, arrow: boolean) => <Box>{col(wl, l)}{gap(arrow)}{col(wr, r)}</Box>
+          lines.push(both(top('Before', false), top('After', copy), false))
+          for (const r of hunk.rows) lines.push(both(side(edge, wl, spans(r.left ?? [], 'diffRemovedWord'), 'l'), side(edge, wr, spans(r.right ?? [], 'diffAddedWord'), 'r'), r.block !== undefined))
+          lines.push(both(bottom, bottom, false))
+        } else {
+          const one = layout === 'stack' ? unified(hunk).map(u => ({ prefix: `${u.sign} `, list: u.spans, bg: u.sign === '-' ? 'diffRemovedWord' : 'diffAddedWord' }))
+            : hunk.rows.flatMap(r => {
+                const list = layout === 'before' ? r.left : r.right
+                return list ? [{ prefix: '', list, bg: layout === 'before' ? 'diffRemovedWord' : 'diffAddedWord' }] : []
+              })
+          lines.push(col(room, top(layout === 'stack' ? undefined : layout === 'before' ? 'Before' : 'After', copy)))
+          for (const l of one)
+            lines.push(side(edge, room, spans(l.list, l.bg, l.prefix), 'l'))
+          lines.push(col(room, bottom))
+        }
+        lines.forEach((node, n) => {
+          const first = bullet && hi === 0 && n === 0
+          out.push(
+            <Box marginTop={n === 0 ? 1 : undefined} marginLeft={first ? undefined : indent}>
+              {first ? <Text color="text">● </Text> : null}
+              {node}
+            </Box>,
+          )
+        })
+      })
+      return out
+    }
     for (const [i, p] of parts.entries()) {
       if ('rule' in p) {
         rows.push(
@@ -2139,6 +2196,12 @@ export const register: Register = on => {
         )
       } else if ('code' in p) {
         const { lang, body } = p.code
+        const hunks = parseDiff(lang, body)
+        if (hunks) {
+          rows.push(...diffRows(`${e.requestId}:${i}`, body, hunks, isFirst))
+          isFirst = false
+          continue
+        }
         const cmd = runText(lang, body)
         const block = `${e.requestId}:${i}`
         const ran = outputs.get(block)
