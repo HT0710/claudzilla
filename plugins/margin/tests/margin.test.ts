@@ -6,7 +6,7 @@ import { fileKey } from '../hooks/git-data'
 import { DIMMED, clock, hoverOf, readersOf, rowHovers } from '../hooks/kit'
 import { duration } from '../hooks/footer'
 
-import { EMPTY_USED, ICON, RAIL_COLUMNS, WIDE, railRows, railTop, dayLabel, gitWeb, gone, hang, inView, keepNewest, lastRowIds, litPrompt, nearestCommandId, nearestId, needles, ordered, parseSummary, parseTopics, pinHolds, readStamps, recordUse, resetScrollState, SKILL_ROW, resetUsed, stampPattern, useOf, bashPaths, wrapLines, zoneWindow } from '../hooks/register'
+import { EMPTY_USED, ICON, RAIL_COLUMNS, WIDE, railRows, railTop, dayLabel, gitWeb, gone, hang, inView, keepNewest, keepPin, lastRowIds, litPrompt, nearestCommandId, nearestId, needles, ordered, parseSummary, parseTopics, pinHolds, readStamps, recordUse, resetScrollState, SKILL_ROW, resetUsed, stampPattern, useOf, bashPaths, wrapLines, zoneWindow } from '../hooks/register'
 import { modelName } from '../hooks/tab-overview'
 import { pathText } from './explorer-helpers'
 
@@ -2816,7 +2816,7 @@ test('a moved row the chat file does not hold (a tool group) leaves the highligh
 })
 
 // Three prompts 10 s apart; `stamped` says when the chat file wrote each row (by uuid or tool call id).
-const inViewSetup = (on: Parameters<TestBody>[1], stamped: (start: number) => Record<string, number>) => {
+const inViewSetup = (on: Parameters<TestBody>[1], stamped: (start: number) => Record<string, number>, aborts?: (argv: readonly string[]) => boolean) => {
   const start = Date.now() - 60_000
   const history = ['a', 'b', 'c']
     .map((display, i) => JSON.stringify({ display, timestamp: start + i * 10_000, sessionId: 'chat-1' }))
@@ -2832,6 +2832,7 @@ const inViewSetup = (on: Parameters<TestBody>[1], stamped: (start: number) => Re
   on('process.run', (_, e) => {
     runs.push(e.argv)
     if (isHistoryGrep(e.argv)) return ran(history)
+    if (aborts?.(e.argv)) throw new Error('margin: $.process.run(grep) aborted')
     const stdout = Object.entries(stamped(start))
       .filter(([id]) => e.argv.join(' ').includes(id))
       .map(([id, at]) => (id.startsWith('toolu_') ? `"id":"${id}","name":"Bash"},"uuid":"x","timestamp":"` : `"uuid":"${id}","timestamp":"`) + `${new Date(at).toISOString()}"\n`)
@@ -2930,6 +2931,23 @@ test('a row the chat file does not hold yet is looked for at most once a second'
   for (const one of [streaming, row]) await one.redraw({ ...reply, onScreen: null })
 })
 
+test('a row look a newer draw aborted is retried on the next draw, not a second later', async ($, on) => {
+  resetScrollState()
+  let aborted = 0
+  const setup = inViewSetup(on, start => ({ 'b-abort': start + 15_000 }), argv => argv.join(' ').includes('b-abort') && aborted++ === 0)
+  const row = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'UserMessage', requestId: 'b-abort',
+    props: { ...reply, onScreen: { first: 0, last: 2, of: 3 } } })
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
+  await ui.press({ key: 'History' })
+  const color = async (text: string) => (await ui.find({ type: 'Text', text: new RegExp(`^${text}\\s*$`) }))?.props.color
+  expect(aborted).toBe(1)
+
+  await row.redraw({ ...reply, onScreen: { first: 1, last: 2, of: 3 } })
+  await setup.advance(100)
+  expect(await color('b')).toBe('claude')
+  await row.redraw({ ...reply, onScreen: null })
+})
+
 test('a row growing below the screen, as a reply streams in, redraws nothing', async ($, on) => {
   resetScrollState()
   const setup = inViewSetup(on, start => ({ 'c-grow': start + 25_000 }))
@@ -2970,6 +2988,22 @@ test('a clicked prompt stays lit until a move after its jump settles', () => {
   expect(pinHolds({ after: 1_300 }, 1_300)).toBe(true)
   expect(pinHolds({ after: 1_300 }, 1_301)).toBe(false)
   expect(pinHolds(undefined, 0)).toBe(false)
+})
+
+test("a pin holds while its jump's rows keep moving, up to a cap, and drops at the first move after a pause", () => {
+  // Landed at 1_000. The jump's rows report 100 ms apart, past the first 300 ms.
+  const landed = { timestamp: 1, after: 1_300, limit: 1_600 }
+  let pin = keepPin(landed, 1_100)
+  for (const at of [1_200, 1_300, 1_400]) pin = keepPin(pin, at)
+  expect(pin).toEqual({ timestamp: 1, after: 1_600, limit: 1_600 })
+  // The rows stopped: a move after that is the reader's.
+  expect(keepPin(pin, 1_601)).toBeUndefined()
+
+  // The reader wheels on without a pause: the pin still drops past its cap.
+  pin = landed
+  for (const at of [1_100, 1_200, 1_300, 1_400, 1_500, 1_600]) pin = keepPin(pin, at)
+  expect(pin).toBeDefined()
+  expect(keepPin(pin, 1_700)).toBeUndefined()
 })
 
 test('a jump that finds nothing drops its pin: the turn on screen stays lit', async ($, on) => {
