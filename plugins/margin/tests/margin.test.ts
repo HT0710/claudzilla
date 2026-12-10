@@ -3222,6 +3222,31 @@ test('a turn that ends on a running agent with no report drops the ASK, TAKE and
   expect(await ui.find({ type: 'Text', text: 'sketching a route…' })).toBeUndefined()
 })
 
+test("a message typed mid-turn shows a parsing row under ASK until Claude's next full report; a ping keeps it", async ($, on) => {
+  on('prompt.submit', (_, e) => ({ text: e.text }) as any)
+  const ui = await intentPane($, on)
+  await $.tool.call({ tool: INTENT, ...REPORT } as any)
+  await $.prompt.submit({ text: 'also this', wait: false, turnId: 't1', origin: { kind: 'composer' } } as any)
+  await ui.drawn()
+  expect(await ui.find({ type: 'Text', text: 'parsing the new message…' })).toBeDefined()
+  await $.tool.call({ tool: INTENT, now: 2 } as any)
+  await ui.drawn()
+  expect(await ui.find({ type: 'Text', text: 'parsing the new message…' })).toBeDefined()
+  await $.tool.call({ tool: INTENT, ...REPORT, wants: 'a third tab; also this' } as any)
+  await ui.drawn()
+  expect(await ui.find({ type: 'Text', text: 'parsing the new message…' })).toBeUndefined()
+})
+
+test('a turn that ends before Claude reports again drops the mid-turn parsing row', async ($, on) => {
+  on('prompt.submit', (_, e) => ({ text: e.text }) as any)
+  const ui = await intentPane($, on)
+  await $.tool.call({ tool: INTENT, ...REPORT } as any)
+  await $.prompt.submit({ text: 'also this', wait: false, turnId: 't1', origin: { kind: 'composer' } } as any)
+  await turnEnd($)
+  await ui.drawn()
+  expect(await ui.find({ type: 'Text', text: 'parsing the new message…' })).toBeUndefined()
+})
+
 test('an agent already running at the prompt holds that prompt\'s answer open too', async ($, on) => {
   let status = 'running'
   on('agent.list', () => ({ value: [{ id: 'a1', description: 'sleep', type: 'general-purpose', status }] }) as any)
