@@ -320,3 +320,89 @@ test('a list keeps its source lines: every wrapped piece of an entry, and the he
 test('each column aligns to its separator marker: left by default, center for :-:, right for --:', () => {
   expect(texts('| abc | b | r | d |\n|:--|:-:|--:|---|\n| 1 | 222 | 33 | 4 |', 80)).toEqual(['abc │  b    r  d', '────┼───────────', '1   │ 222  33  4'])
 })
+
+const flatRows = (rows: ReturnType<typeof mdRows>) => rows.map(r => ('spans' in r ? r.spans.map(s => s.text).join('') : ''))
+
+test('bar: false draws the first separator as a plain gap and the rule with no ┼', () => {
+  const md = '| a | b |\n|---|---|\n| 1 | 2 |'
+  expect(flatRows(mdRows(md, 20))).toEqual(['a │ b', '──┼──', '1 │ 2'])
+  expect(flatRows(mdRows(md, 20, { gap: 3, bar: false }))).toEqual(['a   b', '─────', '1   2'])
+})
+
+test('gapMax spreads the gaps of a table that fits, evenly, and defaults to no spread', () => {
+  const md = '| a | b | c |\n|---|---|---|\n| 1 | 2 | 3 |'
+  const gapped = (width: number, fit: object) => flatRows(mdRows(md, width, { gap: 3, bar: false, ...fit }))[0]
+  expect(gapped(30, { gapMax: 6 })).toBe('a      b      c')
+  expect(gapped(11, { gapMax: 6 })).toBe('a    b    c')
+  expect(gapped(9, { gapMax: 6 })).toBe('a   b   c')
+  expect(gapped(30, {})).toBe('a   b   c')
+})
+
+test('apart keeps a blank row between body rows', () => {
+  const rows = flatRows(mdRows('| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |', 20, { apart: true }))
+  expect(rows).toHaveLength(5)
+  expect(rows[3]!.replace('│', '').trim()).toBe('')
+})
+
+test('a wrapped table with gapMax trims each column to its widest line, so the gaps are equal and within gap..gapMax', () => {
+  const word = (c: string, n: number, k: number) => Array.from({ length: n }, () => c.repeat(k)).join(' ')
+  const md = `| a | b | c |\n|---|---|---|\n| ${word('a', 9, 8)} | ${word('b', 12, 6)} | ${word('c', 7, 9)} |\n| ${word('a', 3, 8)} | ${word('b', 4, 6)} | ${word('c', 9, 9)} |`
+  const width = 70
+  const gaps = (fit: object) => {
+    const rows = flatRows(mdRows(md, width, { gap: 3, bar: false, ...fit }))
+    const ends = (c: string) => Math.max(...rows.map(t => t.lastIndexOf(c)))
+    const starts = (c: string) => Math.min(...rows.filter(t => t.includes(c)).map(t => t.indexOf(c)))
+    return [starts('b') - ends('a') - 1, starts('c') - ends('b') - 1]
+  }
+  const [x, y] = gaps({ gapMax: 6 })
+  expect(x).toBe(y)
+  expect(x).toBeGreaterThanOrEqual(3)
+  expect(x).toBeLessThanOrEqual(6)
+  // Without the trim the wrapped columns leave slack that reads as uneven gaps.
+  expect(gaps({ gapMax: 3 })[0]).not.toBe(gaps({ gapMax: 3 })[1])
+  expect(Math.max(...flatRows(mdRows(md, width, { gap: 3, bar: false, gapMax: 6 })).map(t => t.length))).toBeLessThanOrEqual(width)
+  expect(flatRows(mdRows(md, width, { gap: 3, bar: false, gapMax: 3 }))).toEqual(flatRows(mdRows(md, width, { gap: 3, bar: false })))
+})
+
+test('a wrapped table with gapMax reaches width exactly, the rounding remainder going to the last column, gaps equal; a fitting table still hugs', () => {
+  const word = (c: string, n: number, k: number) => Array.from({ length: n }, () => c.repeat(k)).join(' ')
+  const md = `| a | b | c |\n|---|---|---|\n| ${word('a', 8, 5)} | ${word('b', 9, 6)} | ${word('c', 7, 4)} |\n| ${word('a', 3, 5)} | ${word('b', 4, 6)} | ${word('c', 5, 4)} |`
+  let checked = 0
+  for (let width = 50; width <= 130; width++) {
+    const rows = flatRows(mdRows(md, width, { gap: 3, bar: false, gapMax: 6 }))
+    // A width too narrow for a grid draws the list form.
+    if (!/^─+$/.test(rows[1]!)) continue
+    const longest = Math.max(...rows.map(t => t.length))
+    const ends = (c: string) => Math.max(...rows.map(t => t.lastIndexOf(c)))
+    const starts = (c: string) => Math.min(...rows.filter(t => t.includes(c)).map(t => t.indexOf(c)))
+    const gapAB = starts('b') - ends('a') - 1
+    const gapBC = starts('c') - ends('b') - 1
+    if (gapAB >= 6 || gapBC >= 6) continue
+    checked++
+    expect(longest).toBe(width)
+    expect(gapAB).toBe(gapBC)
+  }
+  expect(checked).toBeGreaterThan(0)
+  const fits = flatRows(mdRows('| a | b |\n|---|---|\n| 1 | 2 |', 60, { gap: 3, gapMax: 6, bar: false }))
+  expect(fits.map(t => t.length)).toEqual([8, 8, 8])
+})
+
+test('the rounding remainder trails a right- or center-aligned last column, so its gap stays equal', () => {
+  const word = (c: string, n: number, k: number) => Array.from({ length: n }, () => c.repeat(k)).join(' ')
+  for (const mark of ['---:', ':---:']) {
+    const md = `| a | b | c |\n|---|---|${mark}|\n| ${word('a', 8, 5)} | ${word('b', 9, 6)} | ${word('c', 7, 4)} |\n| ${word('a', 3, 5)} | ${word('b', 4, 6)} | ${word('c', 5, 4)} |`
+    let checked = 0
+    for (let width = 50; width <= 130; width++) {
+      const rows = flatRows(mdRows(md, width, { gap: 3, bar: false, gapMax: 6 }))
+      if (!/^─+$/.test(rows[1]!)) continue
+      const ends = (c: string) => Math.max(...rows.map(t => t.lastIndexOf(c)))
+      const starts = (c: string) => Math.min(...rows.filter(t => t.includes(c)).map(t => t.indexOf(c)))
+      const gapAB = starts('b') - ends('a') - 1
+      if (gapAB >= 6) continue
+      checked++
+      expect(Math.max(...rows.map(t => t.length))).toBe(width)
+      expect(starts('c') - ends('b') - 1).toBe(gapAB)
+    }
+    expect(checked).toBeGreaterThan(0)
+  }
+})

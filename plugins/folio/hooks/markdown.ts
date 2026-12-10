@@ -105,23 +105,26 @@ export const tableAt = (lines: string[], i: number) => lines[i]!.includes('|') &
 
 const drawn = (spans: MdSpan[]) => spans.reduce((n, s) => n + s.text.length, 0)
 
+/** Table layout: `max` caps a long column (default 48), `gap` sets the cells between columns after the first bar (default 2), `gapMax` lets a table that fits spread its gaps up to it (default `gap`), `bar: false` drops the bar after the first column, `apart` keeps a blank row between body rows. */
+export type Fit = { max?: number; gap?: number; gapMax?: number; bar?: boolean; apart?: boolean }
+
 const MIN = 28
 const MAX = 48
 const FLOOR = 16
 const EXTRA = 3
 
-// Long columns (natural > MIN) share the room the short ones leave, by text length `len`; cap is min(natural, MAX).
+// Long columns (natural > MIN) share the room the short ones leave, by text length `len`; cap is min(natural, max).
 const longCols = (natural: number[]) => natural.flatMap((n, c) => (n > MIN ? [c] : []))
-const roomFor = (natural: number[], width: number) =>
-  width - (natural.length > 1 ? 2 * natural.length - 1 : 0) - natural.reduce((n, w) => n + (w > MIN ? 0 : w), 0)
+const roomFor = (natural: number[], width: number, seps: number) =>
+  width - seps - natural.reduce((n, w) => n + (w > MIN ? 0 : w), 0)
 // Hands out `spare` among long columns under their cap, by text length, until a round adds nothing.
-const spread = (w: number[], natural: number[], len: number[], spare: number) => {
+const spread = (w: number[], natural: number[], len: number[], spare: number, max: number) => {
   while (spare > 0) {
-    const open = longCols(natural).filter(c => w[c]! < Math.min(natural[c]!, MAX))
+    const open = longCols(natural).filter(c => w[c]! < Math.min(natural[c]!, max))
     const total = open.reduce((n, c) => n + len[c]!, 0)
     let given = 0
     for (const c of open) {
-      const add = Math.min(Math.min(natural[c]!, MAX) - w[c]!, Math.floor((spare * len[c]!) / total))
+      const add = Math.min(Math.min(natural[c]!, max) - w[c]!, Math.floor((spare * len[c]!) / total))
       w[c] = w[c]! + add
       given += add
     }
@@ -132,20 +135,20 @@ const spread = (w: number[], natural: number[], len: number[], spare: number) =>
 }
 
 // Step 5 widths: short columns unwrapped, long ones clamped to MIN..cap. They may overflow the room.
-const scrollWidths = (natural: number[], len: number[], width: number): number[] => {
+const scrollWidths = (natural: number[], len: number[], width: number, max: number, seps: number): number[] => {
   const long = longCols(natural)
-  const room = roomFor(natural, width)
+  const room = roomFor(natural, width, seps)
   const total = long.reduce((n, c) => n + len[c]!, 0)
   const w = natural.map((n, c) =>
-    long.includes(c) ? Math.min(Math.min(n, MAX), Math.max(MIN, Math.floor((room * len[c]!) / total))) : n,
+    long.includes(c) ? Math.min(Math.min(n, max), Math.max(MIN, Math.floor((room * len[c]!) / total))) : n,
   )
-  return spread(w, natural, len, room - long.reduce((n, c) => n + w[c]!, 0))
+  return spread(w, natural, len, room - long.reduce((n, c) => n + w[c]!, 0), max)
 }
 
 // Step 7 widths: long columns share the room, none under FLOOR. Undefined when there is none, or the room is too small.
-const fitWidths = (natural: number[], len: number[], width: number): number[] | undefined => {
+const fitWidths = (natural: number[], len: number[], width: number, max: number, seps: number): number[] | undefined => {
   const long = longCols(natural)
-  const room = roomFor(natural, width)
+  const room = roomFor(natural, width, seps)
   if (!long.length || room < FLOOR * long.length) return undefined
   const w = [...natural]
   const fixed = new Set<number>()
@@ -155,41 +158,45 @@ const fitWidths = (natural: number[], len: number[], width: number): number[] | 
     const share = (c: number) => Math.floor(((room - FLOOR * fixed.size) * len[c]!) / total)
     const low = pool.filter(c => share(c) < FLOOR)
     if (!low.length) {
-      for (const c of pool) w[c] = Math.min(share(c), Math.min(natural[c]!, MAX))
+      for (const c of pool) w[c] = Math.min(share(c), Math.min(natural[c]!, max))
       break
     }
     for (const c of low) fixed.add(c)
   }
   for (const c of fixed) w[c] = FLOOR
-  return spread(w, natural, len, room - long.reduce((n, c) => n + w[c]!, 0))
+  return spread(w, natural, len, room - long.reduce((n, c) => n + w[c]!, 0), max)
 }
 
 // A table that fits `width` draws as a grid: bold header, a rule under it, the first column split off by a bar.
 // A long cell wraps inside its column; a table too wide even then draws as a list.
-const tableRows = (lines: string[], at: number[], width: number): [MdRow, number][] => {
+const tableRows = (lines: string[], at: number[], width: number, { max = MAX, gap: gapCells = 2, gapMax = gapCells, bar = true, apart: spaced = false }: Fit): [MdRow, number][] => {
   const head = cells(lines[0]!)
   const body = lines.slice(2).map(cells)
   const draw = (row: string[], base: Style) => head.map((_, i) => wrap(row[i] ?? '', base, Infinity)[0] ?? [])
   const cellsGrid = [draw(head, { bold: true }), ...body.map(r => draw(r, {}))]
   const natural = head.map((_, c) => cellsGrid.reduce((m, r) => Math.max(m, drawn(r[c]!)), 0))
   const len = head.map((_, c) => cellsGrid.reduce((n, r) => n + drawn(r[c]!), 0))
-  const seps = head.length > 1 ? 2 * head.length - 1 : 0
+  // The first separator is the 3-cell bar, or a plain gap with no bar.
+  const sepsAt = (g: number) => (head.length > 1 ? (bar ? 3 + (head.length - 2) * g : (head.length - 1) * g) : 0)
+  const seps = sepsAt(gapCells)
   const line = (spans: MdSpan[], n: number): [MdRow, number] => [{ indent: 0, spans }, n]
   const marks = cells(lines[1]!)
   const sum = (w: number[]) => w.reduce((n, x) => n + x, 0) + seps
-  const grid = (widths: number[]): [MdRow, number][] => {
+  const grid = (widths: number[], g = gapCells, extra = 0): [MdRow, number][] => {
     const row = (cols: MdSpan[][], n: number) =>
       line(
         cols.flatMap((spans, c) => {
-          const pad = widths[c]! - drawn(spans)
+          // The rounding remainder trails the last column, whatever its alignment.
+          const trail = c === widths.length - 1 ? extra : 0
+          const pad = widths[c]! - trail - drawn(spans)
           const m = marks[c] ?? ''
           // An odd centering gap puts the extra space on the right.
           const before = m.endsWith(':') ? (m.startsWith(':') ? pad >> 1 : pad) : 0
           return [
-            ...(c ? [{ text: c === 1 ? ' │ ' : '  ' }] : []),
+            ...(c ? [{ text: c === 1 && bar ? ' │ ' : ' '.repeat(g) }] : []),
             ...(before ? [{ text: ' '.repeat(before) }] : []),
             ...spans,
-            ...(pad > before ? [{ text: ' '.repeat(pad - before) }] : []),
+            ...(pad + trail > before ? [{ text: ' '.repeat(pad + trail - before) }] : []),
           ]
         }),
         n,
@@ -197,28 +204,43 @@ const tableRows = (lines: string[], at: number[], width: number): [MdRow, number
     // A row is as tall as its tallest cell; the rest pad with blank lines.
     const lined = (r: string[], base: Style, n: number) => {
       const wrapped = head.map((_, c) => {
-        const w = wrap(r[c] ?? '', base, widths[c]!)
+        const w = wrap(r[c] ?? '', base, widths[c]! - (c === widths.length - 1 ? extra : 0))
         return w.length ? w : [[]]
       })
       const tall = Math.max(...wrapped.map(w => w.length))
       return Array.from({ length: tall }, (_, i) => row(wrapped.map(w => w[i] ?? []), n))
     }
-    const total = sum(widths)
-    const rule = head.length > 1 ? '─'.repeat(widths[0]! + 1) + '┼' + '─'.repeat(total - widths[0]! - 2) : '─'.repeat(total)
+    const total = widths.reduce((n, x) => n + x, 0) + sepsAt(g)
+    const rule = head.length > 1 && bar ? '─'.repeat(widths[0]! + 1) + '┼' + '─'.repeat(total - widths[0]! - 2) : '─'.repeat(total)
     const rows = body.map((r, k) => lined(r, {}, at[k + 2]!))
     // A body row that wraps leaves a blank row after it, so rows stay apart.
-    const apart = rows.some(r => r.length > 1)
+    const apart = spaced || rows.some(r => r.length > 1)
     return [
       ...lined(head, { bold: true }, at[0]!),
       line([{ text: rule }], at[1]!),
       ...rows.flatMap((r, k) => (apart && k ? [row(head.map(() => []), at[k + 1]!), ...r] : r)),
     ]
   }
-  if (sum(natural) <= width) return grid(natural)
-  const scroll = scrollWidths(natural, len, width)
-  if (sum(scroll) <= width) return grid(scroll)
-  const fit = fitWidths(natural, len, width)
-  if (fit && (head.length === 1 || grid(fit).length - (grid(scroll).length + 1) <= EXTRA)) return grid(fit)
+  // A table that fits spreads its gaps evenly, between the min and `gapMax`.
+  const gaps = head.length - (bar ? 2 : 1)
+  const gapFor = (w: number[]) => (gaps > 0 ? Math.min(gapMax, Math.max(gapCells, Math.floor((width - sum(w) + gaps * gapCells) / gaps))) : gapCells)
+  if (sum(natural) <= width) return grid(natural, gapFor(natural))
+  // A wrapped column ends short of its width; with `gapMax` it shrinks to its widest line and the cells it frees widen the gaps.
+  const tight = (w: number[]) => {
+    if (gapMax <= gapCells) return grid(w)
+    const t = w.map((x, c) =>
+      Math.min(x, Math.max(0, ...[head, ...body].flatMap((r, k) => wrap(r[c] ?? '', k ? {} : { bold: true }, x).map(drawn)))),
+    )
+    const g = gapFor(t)
+    // The rounding left over goes to the last column's padding, so the table reaches `width`; its lines keep their wrap.
+    const rest = width - sum(t) - (sepsAt(g) - seps)
+    const extra = g < gapMax && rest > 0 && rest < gaps ? rest : 0
+    return grid(extra ? t.map((x, c) => (c === t.length - 1 ? x + extra : x)) : t, g, extra)
+  }
+  const scroll = scrollWidths(natural, len, width, max, seps)
+  if (sum(scroll) <= width) return tight(scroll)
+  const fit = fitWidths(natural, len, width, max, seps)
+  if (fit && (head.length === 1 || grid(fit).length - (grid(scroll).length + 1) <= EXTRA)) return tight(fit)
   // Marks don't nest: a cell with its own keeps them, unbolded.
   const bold = (c: string) => (c && c.search(MARK) < 0 ? `**${c}**` : c)
   // A table that does not fit reads as one entry per data row: the first cell bold, the rest as `name: value`.
@@ -232,17 +254,17 @@ const tableRows = (lines: string[], at: number[], width: number): [MdRow, number
 }
 
 // One block's rows, each with the source line it starts at: a fence's lines as code; else headings, list items and paragraphs, each wrapped.
-const blockRows = (lines: string[], at: number[], width: number): [MdRow, number][] => {
+const blockRows = (lines: string[], at: number[], width: number, fit: Fit): [MdRow, number][] => {
   const fence = FENCE.exec(lines[0]!)
   if (fence) {
     const body = lines.slice(1)
     if (body.length && closes(fence[1]!, body.at(-1)!)) body.pop()
     return body.map((code, i) => [{ code, ...(fence[2] ? { language: fence[2] } : {}) }, at[i + 1]!])
   }
-  if (tableAt(lines, 0)) return tableRows(lines, at, width)
+  if (tableAt(lines, 0)) return tableRows(lines, at, width, fit)
   // A table may start mid-block, right under a paragraph.
   const start = lines.findIndex((_, i) => i > 0 && tableAt(lines, i))
-  if (start > 0) return [...blockRows(lines.slice(0, start), at.slice(0, start), width), ...blockRows(lines.slice(start), at.slice(start), width)]
+  if (start > 0) return [...blockRows(lines.slice(0, start), at.slice(0, start), width, fit), ...blockRows(lines.slice(start), at.slice(start), width, fit)]
   const items: { lead: number; marker: string; text: string; style: Style; line: number }[] = []
   lines.forEach((raw, k) => {
     const line = raw.replace(/^\s*>\s?/, '')
@@ -265,7 +287,7 @@ const blockRows = (lines: string[], at: number[], width: number): [MdRow, number
 // Rows of `md` at `width`: blocks split at blank lines, never inside a fence, a blank row between those that draw.
 // An HTML comment reads as blank, as GitHub hides it. Only one that opens a line: mid-line it stays text.
 // `lines[i]` is row i's source line index; a blank row between blocks takes the row above's.
-export function mdLayout(md: string, width: number): { rows: MdRow[]; lines: number[] } {
+export function mdLayout(md: string, width: number, fit: Fit = {}): { rows: MdRow[]; lines: number[] } {
   const blocks: { lines: string[]; at: number[] }[] = []
   let cur: string[] = []
   let at: number[] = []
@@ -298,7 +320,7 @@ export function mdLayout(md: string, width: number): { rows: MdRow[]; lines: num
   const rows: MdRow[] = []
   const lines: number[] = []
   for (const block of blocks) {
-    const got = blockRows(block.lines, block.at, width)
+    const got = blockRows(block.lines, block.at, width, fit)
     if (!got.length) continue
     if (rows.length) rows.push({ indent: 0, spans: [] }), lines.push(lines.at(-1)!)
     for (const [row, line] of got) rows.push(row), lines.push(line)
@@ -306,7 +328,7 @@ export function mdLayout(md: string, width: number): { rows: MdRow[]; lines: num
   return { rows, lines }
 }
 
-export const mdRows = (md: string, width: number): MdRow[] => mdLayout(md, width).rows
+export const mdRows = (md: string, width: number, fit: Fit = {}): MdRow[] => mdLayout(md, width, fit).rows
 
 // The first row of the last item or block starting at or above source line `line`.
 export function mdTopFor(lines: readonly number[], line: number): number {
