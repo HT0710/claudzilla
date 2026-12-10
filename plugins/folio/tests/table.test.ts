@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 import { split } from '../hooks/register'
 import { alignNumeric } from '../hooks/table'
@@ -131,4 +131,49 @@ test('a table 37 cells wide draws no wider than 36 at 44 columns', async ($, on)
 test("✓ and ✗ draw in folio's grid", async ($, on) => {
   const ui = await draw($, on, 'm7', 'Intro\n\n| ✓ | b |\n|---|---|\n| ✗ | 2 |')
   expect(await ui.find({ type: 'Text', text: /┼/ })).toBeDefined()
+})
+
+const TABLE = '| # | n |\n|---|---|\n| 1 | x \\| y |'
+
+test('a table shows Copy in a hidden Box on its blank row', async ($, on) => {
+  const ui = await draw($, on, 'm1', `Intro\n\n${TABLE}`)
+  const box = (await ui.findAll({ type: 'Box' })).find((b: any) => b.props.position === 'absolute')
+  expect(box?.props).toMatchObject({ display: 'none', top: 0, right: 4 })
+  expect(await ui.find({ type: 'Button', key: 'copy:table:m1:1' })).toBeDefined()
+})
+
+test('Copy puts the table as written on the clipboard, and says so for 2 s', async ($, on) => {
+  const copied: string[] = []
+  const clock = mock.clock(on, { now: 0 })
+  on('ui.copy', (_: any, e: any) => { copied.push(e.text); return { value: { isCopied: true } } })
+  const ui = await draw($, on, 'm2', `Intro\n\n${TABLE}`)
+  await ui.press({ key: 'copy:table:m2:1' })
+  expect(copied).toEqual([TABLE])
+  await ui.redraw()
+  expect((await ui.find({ key: 'copy:table:m2:1' }))?.text).toBe('✓ Copied')
+  const shown = (await ui.findAll({ type: 'Box' })).find((b: any) => b.props.position === 'absolute')
+  expect(shown?.props.display).toBe('flex')
+  await clock.advance(2000)
+  await ui.redraw()
+  expect((await ui.find({ key: 'copy:table:m2:1' }))?.text).toBe('⧉ Copy')
+})
+
+test('two tables in one reply each copy their own table', async ($, on) => {
+  const copied: string[] = []
+  on('ui.copy', (_: any, e: any) => { copied.push(e.text); return { value: { isCopied: true } } })
+  const A = '| name | qty |\n|---|---|\n| apple | 3 |'
+  const B = '| item | cost |\n|---|---|\n| tea | 4 |'
+  const ui = await draw($, on, 'm3', `${A}\n\nmid\n\n${B}`)
+  await ui.press({ key: 'copy:table:m3:2' })
+  expect(copied).toEqual([B])
+})
+
+test('a table under 8 cells wide has no Copy', async ($, on) => {
+  const ui = await draw($, on, 'm4', 'Intro\n\n| a |\n|-|\n| 1 |')
+  expect(await ui.find({ type: 'Button', key: 'copy:table:m4:1' })).toBeUndefined()
+})
+
+test('a table drawn as a list has no Copy', async ($, on) => {
+  const ui = await draw($, on, 'm5', `Intro\n\n| a | b | c |\n|---|---|---|\n| ${'x'.repeat(30)} | ${'y'.repeat(30)} | ${'z'.repeat(30)} |`)
+  expect(await ui.find({ type: 'Button', key: 'copy:table:m5:1' })).toBeUndefined()
 })
