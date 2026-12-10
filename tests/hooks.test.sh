@@ -1511,7 +1511,7 @@ rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json" "$ELOG"
 
 D=$(node "$RG" --describe </dev/null)
 q() { node -e 'const a=JSON.parse(process.argv[1]).find(r=>r.path===process.argv[2]);process.stdout.write(String(a?.[process.argv[3]]))' "$D" "$1" "$2"; }
-check "describe: 35 rows" eq "$(node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).length))' "$D")" 35
+check "describe: 36 rows" eq "$(node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).length))' "$D")" 36
 check "describe: discard default" eq "$(q rulesGuard.rules.discard default)" ask
 check "describe: autoUpdate machine only" eq "$(q rulesGuard.autoUpdate machineOnly)" true
 check "describe: autoUpdate applies" eq "$(q rulesGuard.autoUpdate applies)" "next session"
