@@ -2151,16 +2151,16 @@ export const register: Register = on => {
       } else if ('table' in p) {
         const grid = mdRows(alignNumeric(p.table), room - 4)
         const gridWidth = Math.max(0, ...grid.map(r => ('spans' in r ? r.spans.reduce((n, s) => n + s.text.length, 0) : 0)))
-        const lead = isFirst ? 4 : 2
         const asGrid = grid.some(r => 'spans' in r && r.spans.length === 1 && /^[─┼]+$/.test(r.spans[0]!.text))
         const copyKey = `copy:table:${e.requestId}:${i}`
         const chunk = found[i]
-        rows.push(
-          <Box key={`table:${e.requestId}:${i}`} flexDirection="column" paddingTop={1} width={lead + gridWidth + 2} {...(isFirst ? {} : { marginLeft: indent })}>
+        // The terminal ignores mono, and Claude Code 2.1.326 refuses it there.
+        const tableBox = (
+          <Box key={`table:${e.requestId}:${i}`} {...(e.surface === 'terminal' ? {} : { mono: true })} flexDirection="column" paddingTop={1} width={2 + gridWidth + 2} {...(isFirst ? {} : { marginLeft: indent })}>
             {grid.map((r, n) => {
               if (!('spans' in r)) return null
-              const prefix = isFirst ? (n === 0 ? '●   ' : '    ') : '  '
-              // shortcut: a file span wrapped across two rows stays plain, upgrade when mdRows keeps a span whole.
+              const prefix = '  '
+              // shortcut: a file span wrapped across two rows stays plain, and two code spans joined by one space draw as one unpressable span (margin's wrap merges them), upgrade when mdRows keeps a span whole.
               const pressable = r.spans.some(sp => sp.code && chunk?.has(sp.text))
               const piece = (sp: (typeof r.spans)[number], k: number) => {
                 const l = sp.code ? chunk?.get(sp.text) : undefined
@@ -2205,8 +2205,10 @@ export const register: Register = on => {
                 {copyButton(copyKey, p.table)}
               </Box>
             ) : null}
-          </Box>,
+          </Box>
         )
+        // A reply that opens with a table carries its bullet beside it, so no row text paints over the rail at column 0.
+        rows.push(isFirst ? <Box><Box marginTop={1}><Text color="text">● </Text></Box>{tableBox}</Box> : tableBox)
         isFirst = false
       } else {
         // Awaited on a linked chunk too: hooks beneath (panel's in-view tracking) still see it.
