@@ -1,9 +1,11 @@
 import type { Elements, EngineInterface, Register, RenderNode, Timer, ToolGroupCall } from 'claude-code'
 
+import { tableAt } from './markdown'
 import { href, linked, mentions } from './mentions'
 import { DEFAULTS, readPalette } from './palette'
 import { callsSeen, cells as textCells, foldLines, ID_PREFIX, newScan, rowLines, sentAt, splitAsk, stamp, tidy, widest, wrap } from './prompt'
 import type { ReadText, Scan } from './prompt'
+import { isWide } from './table'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
 
@@ -266,7 +268,7 @@ async function readHideEditDiff($: EngineInterface, cwd: string): Promise<{ hide
   return { hide, top }
 }
 
-type Part = { text: string } | { rule: string } | { code: { lang: string; body: string } }
+type Part = { text: string } | { rule: string } | { code: { lang: string; body: string } } | { table: string }
 
 // Splits a reply at frame lines and fenced blocks, outside ``` / ~~~ fences.
 export function split(text: string): Part[] {
@@ -282,7 +284,9 @@ export function split(text: string): Part[] {
     if (t) parts.push({ text: t })
     chunk = []
   }
-  for (const line of text.split('\n')) {
+  const lines = text.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!
     const m = line.match(/^(\s*)(`{3,}|~{3,})(.*)$/)
     const mark = m?.[2]
     // CommonMark's close: the opener's character, at least as long, nothing after it.
@@ -300,6 +304,19 @@ export function split(text: string): Part[] {
     } else if (fence) open.body.push(line.slice(Math.min(pad, line.search(/\S|$/))))
     if (fence) {
       held.push(line)
+      continue
+    }
+    if (line.startsWith('|') && tableAt(lines, i)) {
+      let end = i + 1
+      while (end + 1 < lines.length && lines[end + 1]!.includes('|') && !/^\s*(`{3,}|~{3,})/.test(lines[end + 1]!)) end++
+      const table = lines.slice(i, end + 1).join('\n')
+      i = end
+      // A wide glyph breaks the drawn grid, so such a table stays text.
+      if (isWide(table)) chunk.push(table)
+      else {
+        flush()
+        parts.push({ table })
+      }
       continue
     }
     const rule = line.match(RULE)?.[1]
@@ -2014,7 +2031,8 @@ export const register: Register = on => {
       note(e.requestId, 'summary', { split: false, reason: 'summary block' })
       return next(e)
     }
-    const parts = split(e.props.text)
+    // Task 4 draws tables; until then they take the text path.
+    const parts = split(e.props.text).map((p): ReturnType<typeof split>[number] => ('table' in p ? { text: p.table } : p))
     const rules = parts.filter(p => 'rule' in p).length
     const codes = parts.filter(p => 'code' in p).length
     // Only the fullscreen terminal hands a plain click on a link to the plugin.
