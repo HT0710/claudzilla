@@ -1075,7 +1075,8 @@ export const keepNewest = <K, V>(map: Map<K, V>, key: K, value: V, max: number) 
   if (map.size > max) map.delete(map.keys().next().value!)
 }
 // A clicked prompt, by its time, stays lit through its own jump: until a row moves after `after`.
-let pin: { timestamp: number; after: number } | undefined
+type Pin = { timestamp: number; after: number; limit: number }
+let pin: Pin | undefined
 const SETTLE = 300
 let settleAt = -Infinity
 let lastTab: Tab | undefined
@@ -1100,10 +1101,13 @@ const settle = async ($: EngineInterface) => {
   await paneSoon($)
 }
 const pinPrompt = (timestamp: number, now: number) => {
-  pin = { timestamp, after: now + SETTLE }
+  pin = { timestamp, after: now + SETTLE, limit: now + 2 * SETTLE }
 }
 // A pin outlasts the moves its own jump makes, reported up to `after`.
 export const pinHolds = (pinned: { after: number } | undefined, at: number) => !!pinned && at <= pinned.after
+// Each held move pushes `after` on, as a jump's rows can keep reporting past its first SETTLE ms;
+// never past `limit`, so the reader's own wheel right after the jump cannot keep the pin.
+export const keepPin = (pinned: Pin | undefined, at: number) => (pinned && pinHolds(pinned, at) ? { ...pinned, after: Math.min(at + SETTLE, pinned.limit) } : undefined)
 
 // Only a move redraws, or the redraw it causes would report again forever. A row growing, as a
 // reply streams in, has not moved.
@@ -1122,7 +1126,7 @@ const see = async ($: EngineInterface, requestId: string, onScreen: Seen, key = 
   const moved = shown.get(requestId)?.where !== where
   const at = await $.clock.now()
   keepNewest(shown, requestId, { where, key, at }, SHOWN_MAX)
-  if (moved && !pinHolds(pin, at)) pin = undefined
+  if (moved) pin = keepPin(pin, at)
   if (moved) {
     moveAt = at
     settleSeq++
@@ -1159,14 +1163,15 @@ const looked = new Map<string, number>()
 const rowTimes = async ($: EngineInterface, keys: string[]) => {
   const now = await $.clock.now()
   const missing = keys.filter(key => !stamps.has(key) && /^[\w-]+$/.test(key) && now - (looked.get(key) ?? -Infinity) >= READ_TTL)
-  for (const key of missing) keepNewest(looked, key, now, SHOWN_MAX)
   if (missing.length) {
     try {
       // -a: as in pastPrompts.
       const { stdout } = await $.process.run(['grep', '-a', '-o', '-E', '--', stampPattern(missing), await chatPath($)])
+      // Marked only once the grep returns: a newer pane draw aborts an older one's, and the next draw retries.
+      for (const key of missing) keepNewest(looked, key, now, SHOWN_MAX)
       for (const [key, at] of readStamps(stdout)) stamps.set(key, at)
     } catch {
-      // no file yet
+      // no file yet, or aborted by a newer draw
     }
   }
   return new Map(keys.flatMap(key => (stamps.has(key) ? [[key, stamps.get(key)!] as const] : [])))
