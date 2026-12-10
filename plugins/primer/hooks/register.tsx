@@ -389,7 +389,7 @@ export function handoffNote(input: HandoffInput): string {
     // Head and tail each end on a line break so no table row is split; a text with no break gets a hard cut.
     const quote = (row: Row, last: boolean) => {
       const t = textOf(row)
-      const [max, h, e] = last ? [6000, 4800, 1200] : [600, 300, 300]
+      const [max, h, e] = last ? [6000, 1200, 4800] : [600, 300, 300]
       if (t.length <= max) return t.split('\n').map(l => `> ${l}`).join('\n')
       const head = t.slice(0, h), tail = t.slice(-e)
       const cutAt = t[h] === '\n' ? h : head.lastIndexOf('\n')
