@@ -8,7 +8,7 @@ const split = (line: string) =>
     .split(/(?<!\\)\|/)
     .map(c => c.trim())
 
-const bare = (c: string) => c.replace(/^\*{1,3}(.*?)\*{1,3}$/, '$1').trim()
+const bare = (c: string) => c.replace(/^([*_]{1,3})(.*?)\1$/, '$2').trim()
 
 /** Marks bare `---` columns of numbers and placeholders (one number at least) as right-aligned. */
 export function alignNumeric(table: string): string {
