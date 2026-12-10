@@ -457,6 +457,9 @@ async function announce($: EngineInterface, c: WaitCtx, kind: Wait['kind'], deta
 // shortcut: a session closed before its next prompt leaves its key, about 60 bytes; prune by age if the store grows.
 const waitKey = (id: string) => `title:${id}`
 
+// The engine's own title, herald's to replace: older Claude Code marks it 'derived', newer 'auto'.
+const engineNamed = (f: any) => f?.nameSource === 'derived' || f?.nameSource === 'auto'
+
 // The waiting name, from module memory or, after /reload-plugins, from the store.
 async function waitingTitle($: EngineInterface, st: Naming, id: string, turns: number, dir: string): Promise<string | undefined> {
   if (st.title || st.stopped || st.byHand) return st.title
@@ -464,7 +467,7 @@ async function waitingTitle($: EngineInterface, st: Naming, id: string, turns: n
   if (typeof kept !== 'string') return undefined
   // A rename made while the module was gone still wins: the store key may have outlived it.
   const own = (await sessionFiles($, dir)).find(f => f.sessionId === id)
-  if (own?.nameSource !== 'derived') return undefined
+  if (!engineNamed(own)) return undefined
   Object.assign(st, { title: kept, at: turns, rule: ruleId(kept) })
   return st.title
 }
@@ -557,11 +560,11 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
       return
     }
     const pick = (reply: string) => (task ? pickTask(reply, tag) : pickName(reply))
-    // Read fresh each time: only a derived name is herald's to replace, and a rename by anyone changes it.
+    // Read fresh each time: only the engine's own title is herald's to replace, and a rename by anyone changes it.
     const own = (await sessionFiles($, dir)).find(f => f.sessionId === id && typeof f.name === 'string')
     // A /rename marks herald's own name as the user's; under a new id (/clear, handoff) it is still herald's to replace.
     const ours = typeof own?.name === 'string' && given.has(own.name) && given.get(own.name) !== id
-    if (own?.nameSource !== 'derived' && !ours) {
+    if (!engineNamed(own) && !ours) {
       if (own) st.stopped = true
       return
     }

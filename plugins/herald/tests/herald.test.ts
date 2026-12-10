@@ -1457,6 +1457,14 @@ test("a stored name never beats a rename made while the module was gone", async 
   expect(w.renames).toEqual([])
 })
 
+test('after /reload-plugins, a stored name still beats the engine auto title', async ($, on) => {
+  const w = naming(on, { replies: ['Murphy'], store: { 'title:s1': 'claudzilla-juliet' }, files: { '/cfg/sessions/s1.json': '{"sessionId":"s1","name":"Table request","nameSource":"auto"}' } })
+  await $.session.start(start)
+  await done($)
+  await send($, w)
+  expect(w.renames).toEqual(['claudzilla-juliet'])
+})
+
 test('the waiting name is kept in the store until it applies', async ($, on) => {
   const w = naming(on, { replies: ['Juliet'] })
   await $.session.start(start)
@@ -1774,6 +1782,14 @@ test('a name the person set is kept: no model call', async ($, on) => {
   for (let i = 0; i < 5; i++) await tick()
   expect(w.prompts).toEqual([])
   expect(w.renames).toEqual([])
+})
+
+test("the engine's auto title is herald's to replace", async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'], files: { '/cfg/sessions/s1.json': '{"sessionId":"s1","name":"Table request","nameSource":"auto"}' } })
+  await $.session.start(start)
+  await done($)
+  await named($, w)
+  expect(w.renames).toEqual(['claudzilla-juliet'])
 })
 
 test('no sessions file for this id: no model call', async ($, on) => {
