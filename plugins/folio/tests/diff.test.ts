@@ -1,0 +1,118 @@
+import { expect, test } from 'claude-code/testing'
+import { parseDiff, type Span } from '../hooks/diff'
+
+const text = (s?: Span[]) => s?.map(x => x.text).join('')
+
+test('a fence not tagged diff, or with a quote line, is not a diff', () => {
+  expect(parseDiff('bash', '-a\n+b')).toBeUndefined()
+  expect(parseDiff('diff', '> note\n-a\n+b')).toBeUndefined()
+})
+test('a fence with only headers or @@ lines is not a diff', () => { // Review Focus 2
+  expect(parseDiff('diff', '--- a/f\n+++ b/f')).toBeUndefined()
+  expect(parseDiff('diff', '@@ -1 +1 @@')).toBeUndefined()
+})
+test('a fence with no removed or added line keeps the code card', () => {
+  expect(parseDiff('diff', ' ctx\n more')).toBeUndefined()
+  // A context-only hunk also keeps the code card, so no content goes missing (plan decision).
+  expect(parseDiff('diff', '@@ -1 +1 @@\n-a\n+b\n@@ -9 +9 @@\n ctx')).toBeUndefined()
+})
+test('git header lines and a file header pair are skipped', () => {
+  const hunks = parseDiff('diff', 'diff --git a/x b/x\nindex 1..2 100644\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n\\ No newline at end of file')!
+  expect(hunks[0]!.rows.map(r => [text(r.left), text(r.right)])).toEqual([['a', 'b']])
+})
+test('a lone --- line is a changed line', () => {
+  expect(text(parseDiff('diff', '--- note\n ctx')![0]!.rows[0]!.left)).toBe('-- note')
+})
+test('a lone +++ line is a changed line', () => {
+  const row = parseDiff('diff', '-a\n+++ note')![0]!.rows[0]!
+  expect([text(row.left), text(row.right), row.block]).toEqual(['a', '++ note', 0])
+})
+test('a fence with no @@ line is one hunk with no label', () => {
+  const hunks = parseDiff('diff', '-a\n+b')!
+  expect(hunks).toHaveLength(1)
+  expect(hunks[0]!.label).toBe('')
+})
+test('a label is the text after the closing @@, and a range-only @@ has none', () => {
+  expect(parseDiff('diff', '@@ -40,4 +40,4 @@ function check(token)\n-a\n+b')![0]!.label).toBe('function check(token)')
+  expect(parseDiff('diff', '@@ -88,2 +89,4 @@\n-a\n+b')![0]!.label).toBe('')
+})
+test('each @@ line starts its own hunk', () => {
+  expect(parseDiff('diff', '@@ -1 +1 @@\n-a\n+b\n@@ -9 +9 @@\n-c\n+d')).toHaveLength(2)
+})
+test('a tab expands to 2 spaces', () => {
+  expect(text(parseDiff('diff', '-\tfoo\n+x')![0]!.rows[0]!.left)).toBe('  foo')
+})
+test('SGR colour codes and control characters are dropped', () => { // Review Focus 5
+  expect(text(parseDiff('diff', '-\x1b[31mred\x1b[0m\n+green')![0]!.rows[0]!.left)).toBe('red')
+})
+test('trailing blank lines are dropped', () => { // Review Focus 1
+  expect(parseDiff('diff', '-a\n+b\n')![0]!.rows).toHaveLength(1)
+})
+test('a blank line is an empty context row, and it ends a change block', () => {
+  const rows = parseDiff('diff', '-a\n\n+b')![0]!.rows
+  expect(rows).toHaveLength(3)
+  expect(rows[1]!.block).toBeUndefined()
+  expect(rows[2]!.block).not.toBe(rows[0]!.block)
+})
+test('a context line shows on both sides and has no block', () => {
+  const row = parseDiff('diff', ' ctx\n-a\n+b')![0]!.rows[0]!
+  expect([text(row.left), text(row.right), row.block]).toEqual(['ctx', 'ctx', undefined])
+})
+test('removed lines pair with added lines by position, in one block', () => {
+  const rows = parseDiff('diff', '-a\n-b\n+c')![0]!.rows
+  expect(rows.map(r => [text(r.left), text(r.right), r.block])).toEqual([['a', 'c', 0], ['b', undefined, 0]])
+})
+test('a pair moves by position, not by matching text', () => {
+  const rows = parseDiff('diff', '-a\n-b\n+b\n+a')![0]!.rows
+  expect(rows.map(r => [text(r.left), text(r.right)])).toEqual([['a', 'b'], ['b', 'a']])
+})
+test('a second change block gets its own id', () => {
+  const rows = parseDiff('diff', '-a\n+c\n-b')![0]!.rows
+  expect([rows[0]!.block, rows[1]!.block]).toEqual([0, 1])
+})
+test('an unpaired line in a two-sided hunk is changed, its indentation is not', () => {
+  const row = parseDiff('diff', '-x\n+y\n+    foo')![0]!.rows[1]!
+  expect(row.right).toEqual([{ text: '    ', changed: false }, { text: 'foo', changed: true }])
+  expect(row.left).toBeUndefined()
+})
+test('an unpaired line in a one-sided hunk is shaded after its indentation', () => {
+  expect(parseDiff('diff', '+    foo')![0]!.rows[0]!.right).toEqual([{ text: '    ', changed: false }, { text: 'foo', changed: true }])
+})
+test('file headers before the first @@ add no hunk', () => {
+  // The change lines are needed: a hunk with no change would keep the fence on the code card.
+  const hunks = parseDiff('diff', '--- a/f\n+++ b/f\n@@ -1 +1 @@ x\n-a\n+b')!
+  expect(hunks).toHaveLength(1)
+  expect(hunks[0]!.label).toBe('x')
+})
+test('a ---/+++ pair inside a change block is two changed lines', () => {
+  const rows = parseDiff('diff', '-a\n--- b\n+++ c')![0]!.rows
+  expect(rows.map(r => [text(r.left), text(r.right)])).toEqual([['a', '++ c'], ['-- b', undefined]])
+})
+test('a second file header after a + run is still skipped', () => {
+  const hunks = parseDiff('diff', '@@ -1 +1 @@\n-x\n+y\n--- a/g\n+++ b/g\n@@ -5 +5 @@\n-p\n+q')!
+  expect(hunks).toHaveLength(2)
+  expect(hunks[0]!.rows).toHaveLength(1)
+})
+test('a ---/+++ pair right after the first @@ is two changed lines', () => {
+  const hunks = parseDiff('diff', '@@ -1 +1 @@\n--- x\n+++ y\n-a\n+b')!
+  expect(hunks).toHaveLength(1)
+  expect(hunks[0]!.rows.map(r => [text(r.left), text(r.right)])).toEqual([['-- x', '++ y'], ['a', 'b']])
+})
+
+test('git extended header lines are skipped', () => {
+  const nf = parseDiff('diff', 'diff --git a/n b/n\nnew file mode 100644\nindex 0000000..e69de29\n--- /dev/null\n+++ b/n\n@@ -0,0 +1 @@\n+hi')!
+  expect(nf.length).toBe(1)
+  expect(nf[0]!.rows.length).toBe(1)
+  expect(text(nf[0]!.rows[0]!.right)).toBe('hi')
+  const rn = parseDiff('diff', 'diff --git a/a b/b\nsimilarity index 90%\nrename from a\nrename to b\n--- a/a\n+++ b/b\n@@ -1 +1 @@\n-x\n+y')!
+  expect(rn.length).toBe(1)
+  expect(rn[0]!.rows.length).toBe(1)
+})
+test('blank context rows at hunk edges are dropped', () => {
+  expect(parseDiff('diff', '\n@@ -1 +1 @@\n-a\n+b')?.length).toBe(1)
+  const two = parseDiff('diff', '@@ -1 +1 @@\n-a\n+b\n\n@@ -5 +5 @@\n-c\n+d')!
+  expect(two.length).toBe(2)
+  expect(two[0]!.rows.length).toBe(1)
+  expect(parseDiff('diff', '-a\n+b\n\n-c\n+d')![0]!.rows.length).toBe(3)
+  expect(parseDiff('diff', '-a\n-\n+b')![0]!.rows.length).toBe(2)
+})
