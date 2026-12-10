@@ -499,6 +499,8 @@ new_session; hook UserPromptSubmit prompt=go >/dev/null
 check "gh pr edit: label only, no pr skill -> allowed" silent sh_ 'gh pr edit 1 --add-label bug'
 printf 'Fast — and safe.\n' > m.md
 hook PostToolUse tool_name=Skill tool_input.skill=pr >/dev/null
+mkdir -p .claude; printf '{"rulesGuard":{"rules":{"writing":"deny"}}}' > .claude/claudzilla.local.json
+check "writing: deny level denies commit body" denied "$(sh_ $'git commit -m "fix: x\n\nFast — and safe."')"
 check "writing: em dash in commit body -> deny" has "$(sh_ $'git commit -m "fix: x\n\nFast — and safe."')" "Writing rule (writing.md)"
 check "writing: clean commit body quiet" silent sh_ $'git commit -m "fix: x\n\nWhy: the hook reads the file."'
 check "writing: camelCase in commit body quiet" silent sh_ $'git commit -m "fix: x\n\nWhy: robustParse fails."'
@@ -536,14 +538,14 @@ check "writing: deny names skipped text" has "$(sh_ $'git commit -m "docs: drop 
 check "writing: blockquote line not checked" not has "$(sh_ $'git commit -m "fix: x\n\n> user said — hi"')" "Writing rule"
 new_session; hook UserPromptSubmit prompt=go >/dev/null
 rm -f m.md
-mkdir -p .claude; printf '{"rulesGuard":{"rules":{"writing":"remind"}}}' > .claude/claudzilla.local.json
+rm -rf .claude
 out=$(sh_ $'git commit -m "fix: x\n\nFast — and safe."')
-check "writing: remind level reminds" has "$out" "Reminder: Writing rule (writing.md)"
-check "writing: remind level never denies" not denied "$out"
+check "writing: default reminds" has "$out" "Reminder: Writing rule (writing.md)"
+check "writing: default never denies" not denied "$out"
 out=$(sh_ $'gh pr comment 1 --body "Fast — and safe."')
-check "writing: remind level reminds on gh path" has "$out" "Reminder: Writing rule (writing.md)"
-check "writing: remind level never denies on gh path" not denied "$out"
-printf '{"rulesGuard":{"rules":{"writing":"off"}}}' > .claude/claudzilla.local.json
+check "writing: default reminds on gh path" has "$out" "Reminder: Writing rule (writing.md)"
+check "writing: default never denies on gh path" not denied "$out"
+mkdir -p .claude; printf '{"rulesGuard":{"rules":{"writing":"off"}}}' > .claude/claudzilla.local.json
 check "writing: off level quiet" silent sh_ $'git commit -m "fix: x\n\nFast — and safe."'
 check "writing: off level quiet on gh path" silent sh_ $'gh pr comment 1 --body "Fast — and safe."'
 rm -rf .claude

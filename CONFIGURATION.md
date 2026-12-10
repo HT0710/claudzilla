@@ -65,7 +65,8 @@ An example; some values are not the defaults. Defaults: `subjectMax` 50, `commit
 | rules | values |
 |---|---|
 | holds: `forcePush` `discard` `hookBypass` | `ask` `deny` `remind` `off` |
-| gates: `pushVerify` `prSkill` `mainCommit` `commitSubject` `writing` `sessionLink` `envStaged` `worktreePath` `quoteGlob` | `deny` `remind` `off` |
+| gates: `pushVerify` `prSkill` `mainCommit` `commitSubject` `sessionLink` `envStaged` `worktreePath` `quoteGlob` | `deny` `remind` `off` |
+| `writing` | `remind` `deny` `off` |
 | triggers: `debugTrigger` `reviewTrigger` `debugGate` | `remind` `off` |
 | `commitBody` | `remind` `off` |
 | `releaseSync` | `off` `remind` |
@@ -75,7 +76,7 @@ An example; some values are not the defaults. Defaults: `subjectMax` 50, `commit
 
 `ask` (the default for holds): the command waits for your Yes or No in a permission prompt that lists what it would lose: the changed files, the files `git clean` removes, the stash entry, or the remote commits a force push drops, as of the last fetch. When an earlier command in the same line could change that, such as `git stash && git stash drop`, it says `could not check` instead. A hook bypass, `--no-verify` or `commit -n`, has nothing to list, so the prompt says it skips the repo's git hooks. A `claude -p` run has nobody to answer, so the command is refused.
 
-`writing` (deny by default): a commit message is refused when it breaks the writing rule, and so is the body of a `gh pr` or `gh issue` create, edit or comment. The message lists each problem.
+`writing` (remind by default): a commit message that breaks the writing rule gets a reminder, and so does the body of a `gh pr` or `gh issue` create, edit or comment. Set it to `deny` to refuse them instead. The message lists each problem.
 
 The check flags tell words, arrows, dashes used as connectors, nested parentheses, and paragraphs or bullets over 60 words. Backticks, double quotes, code fences, table rows, blockquote lines and HTML comments are not checked.
 

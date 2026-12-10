@@ -44,7 +44,7 @@ const GATE = ["deny", "remind", "off"];
 const HOLD = ["ask", ...GATE];
 const LEVELS = {
   pushVerify: GATE, prSkill: GATE, forcePush: HOLD, discard: HOLD, hookBypass: HOLD, mainCommit: GATE,
-  commitSubject: GATE, writing: GATE, sessionLink: GATE, envStaged: GATE, worktreePath: GATE, quoteGlob: GATE,
+  commitSubject: GATE, writing: ["remind", "deny", "off"], sessionLink: GATE, envStaged: GATE, worktreePath: GATE, quoteGlob: GATE,
   debugTrigger: ["remind", "off"], reviewTrigger: ["remind", "off"], debugGate: ["remind", "off"], commitBody: ["remind", "off"], releaseSync: ["off", "remind"],
   specExclude: ["on", "off"],
   doneClaim: ["now", "flag", "off"], tldr: ["flag", "off"], nextLabel: ["flag", "off"], emoji: ["flag", "off"], brInTable: ["flag", "off"], boxAlign: ["flag", "off"], tableWidth: ["flag", "off"],
@@ -88,7 +88,7 @@ const DESCRIBE = {
   "rules.prSkill": "Opening or editing a PR waits until the pr skill ran.",
   "rules.mainCommit": "A commit on main or master is held: branch first. allowMain turns it off for a solo repo.",
   "rules.commitSubject": "A commit subject longer than subjectMax, or without one of commitTypes, is held.",
-  "rules.writing": "A commit message, or a gh pr or gh issue body, that breaks writing.md is held. Edits to .md files get a reminder.",
+  "rules.writing": "A commit message, gh pr or gh issue body, or .md edit that breaks writing.md gets a reminder. Set deny to hold the commit or body.",
   "rules.sessionLink": "A commit or PR text that holds a Claude session link is held.",
   "rules.envStaged": "A commit with a .env file staged is held.",
   "rules.worktreePath": "git worktree add inside the repo is held; worktrees go at ../<repo>-<slug>.",
