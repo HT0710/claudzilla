@@ -62,3 +62,73 @@ test('a text line right under a table, with no blank line, is text', () => {
 test('a fence line right under a table ends it', () => {
   expect(split('| a |\n|---|\n| 1 |\n```ts | x\nlet a\n```')).toEqual([{ table: '| a |\n|---|\n| 1 |' }, { code: { lang: 'ts', body: 'let a' } }])
 })
+
+const draw = ($: any, on: any, requestId: string, text: string, isFirstOfReply = true) => {
+  on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
+  return $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId,
+    props: { text, isFirstOfReply }, viewport: { columns: 44, rows: 20 } })
+}
+
+test("a table draws margin's grid: header, rule and bar, 2 columns of lead", async ($, on) => {
+  const ui = await draw($, on, 'm1', 'Intro\n\n| a | b |\n|---|---|\n| 1 | 2 |')
+  expect(await ui.find({ type: 'Text', text: '  a │ b' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '  ──┼──' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '  1 │ 2' })).toBeDefined()
+  const box: any = await ui.find({ type: 'Box', key: 'table:m1:1' })
+  expect(box?.props).toMatchObject({ paddingTop: 1, marginLeft: 2 })
+  const texts = await ui.findAll({ type: 'Text' })
+  expect(texts.some((t: any) => t.props.color === 'promptBorder' && t.text === ' │ ')).toBe(true)
+  expect(texts.some((t: any) => t.props.color === 'promptBorder' && t.text === '──┼──')).toBe(true)
+})
+
+test('a reply that opens with a table puts ● on its header row, at the same content column', async ($, on) => {
+  const ui = await draw($, on, 'm2', '| a | b |\n|---|---|\n| 1 | 2 |')
+  expect(await ui.find({ type: 'Text', text: /^● {3}a │ b$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^ {4}1 │ 2$/ })).toBeDefined()
+})
+
+test('a 10-row table of one-line rows draws 12 rows', async ($, on) => {
+  const body = Array.from({ length: 10 }, (_, k) => `| ${k} | row ${k} |`)
+  const ui = await draw($, on, 'm9', ['Intro', '', '| n | v |', '|---|---|', ...body].join('\n'))
+  const box: any = await ui.find({ type: 'Box', key: 'table:m9:1' })
+  expect(box?.children.filter((c: any) => c.type === 'Text')).toHaveLength(12)
+})
+
+test('a numeric column aligns right, with a — placeholder', async ($, on) => {
+  const ui = await draw($, on, 'm3', 'Intro\n\n| # | n | w |\n|---|---|---|\n| 1 | 12 | apples |\n| 2 | — | pears |')
+  expect(await ui.find({ type: 'Text', text: /^ {2}1 │ 12  apples$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^ {2}2 │  —  pears / })).toBeDefined()
+})
+
+test("a table too wide for the chat draws as margin's list", async ($, on) => {
+  const c = (s: string) => s.repeat(30)
+  const ui = await draw($, on, 'm4', `Intro\n\n| a | b | c |\n|---|---|---|\n| ${c('x')} | ${c('y')} | ${c('z')} |`)
+  expect(await ui.find({ type: 'Text', text: /┼/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: / — b:/ })).toBeDefined()
+})
+
+test('a ragged row draws without error', async ($, on) => {
+  const ui = await draw($, on, 'm5', 'Intro\n\n| a | b |\n|---|---|\n| 1 |\n| 3 | 4 | 5 |')
+  expect(await ui.find({ type: 'Text', text: /^  1 │/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^  3 │ 4/ })).toBeDefined()
+})
+
+test('bold draws bold, code in permission, a link as a Link (spec Design 6, not in the Verify list)', async ($, on) => {
+  const ui = await draw($, on, 'm6', 'Intro\n\n| a | b |\n|---|---|\n| **bold** | `code` [site](https://e.test) |')
+  const texts = await ui.findAll({ type: 'Text' })
+  expect(texts.some((t: any) => t.props.bold && t.text === 'bold')).toBe(true)
+  expect(texts.some((t: any) => t.props.color === 'permission' && t.text === 'code')).toBe(true)
+  expect((await ui.findAll({ type: 'Link' })).some((l: any) => l.props.href === 'https://e.test')).toBe(true)
+})
+
+test('a table 37 cells wide draws no wider than 36 at 44 columns', async ($, on) => {
+  // Natural width 37 (20 + 14 + 3 bar cells) does not fit 36, so it draws as margin's list. Without the 2-cell right pad it would fit 40 and draw a 39-cell grid row.
+  const ui = await draw($, on, 'm8', `Intro\n\n| ${'a'.repeat(20)} | ${'b'.repeat(14)} |\n|---|---|\n| x | y |`)
+  const longest = Math.max(...(await ui.findAll({ type: 'Text' })).map((t: any) => t.text.length))
+  expect(longest).toBeLessThanOrEqual(38)
+})
+
+test("✓ and ✗ draw in folio's grid", async ($, on) => {
+  const ui = await draw($, on, 'm7', 'Intro\n\n| ✓ | b |\n|---|---|\n| ✗ | 2 |')
+  expect(await ui.find({ type: 'Text', text: /┼/ })).toBeDefined()
+})

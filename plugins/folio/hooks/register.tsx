@@ -1,11 +1,11 @@
 import type { Elements, EngineInterface, Register, RenderNode, Timer, ToolGroupCall } from 'claude-code'
 
-import { tableAt } from './markdown'
+import { mdRows, tableAt } from './markdown'
 import { href, linked, mentions } from './mentions'
 import { DEFAULTS, readPalette } from './palette'
 import { callsSeen, cells as textCells, foldLines, ID_PREFIX, newScan, rowLines, sentAt, splitAsk, stamp, tidy, widest, wrap } from './prompt'
 import type { ReadText, Scan } from './prompt'
-import { isWide } from './table'
+import { alignNumeric, isWide } from './table'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
 
@@ -2031,17 +2031,18 @@ export const register: Register = on => {
       note(e.requestId, 'summary', { split: false, reason: 'summary block' })
       return next(e)
     }
-    // Task 4 draws tables; until then they take the text path.
-    const parts = split(e.props.text).map((p): ReturnType<typeof split>[number] => ('table' in p ? { text: p.table } : p))
+    const parts = split(e.props.text)
     const rules = parts.filter(p => 'rule' in p).length
     const codes = parts.filter(p => 'code' in p).length
+    const tables = parts.filter(p => 'table' in p).length
     // Only the fullscreen terminal hands a plain click on a link to the plugin.
     const found = e.surface === 'terminal' ? await Promise.all(parts.map(p => ('text' in p ? links($, p.text) : undefined))) : []
-    if (!rules && !codes && !found.some(f => f?.size)) {
+    if (!rules && !codes && !tables && !found.some(f => f?.size)) {
       note(e.requestId, 'plain', { split: false, reason: 'no frame lines' })
       return next(e)
     }
     if (rules) note(e.requestId, 'split', { split: true, rules, chunks: parts.length - rules, columns: e.viewport?.columns ?? 80, first: !!e.props.isFirstOfReply })
+    else if (tables) note(e.requestId, 'table', { split: false, reason: 'tables', tables, codes })
     else note(e.requestId, codes ? 'fenced' : 'linked', { split: false, reason: codes ? 'code blocks' : 'file links', codes, links: found.filter(f => f?.size).length })
     const { Box, Text, Markdown, Button, Code, Link } = $.ui.resolve(e)
     // The engine indents only the block that draws the bullet, so later chunks take its two columns here.
@@ -2162,6 +2163,33 @@ export const register: Register = on => {
         )
         // A reply that opens with a block carries its bullet on the card, not on the next text.
         rows.push(isFirst ? <Box marginTop={1}><Text color="text">● </Text>{card}</Box> : <Box marginLeft={indent} marginTop={1}>{card}</Box>)
+        isFirst = false
+      } else if ('table' in p) {
+        const grid = mdRows(alignNumeric(p.table), room - 4)
+        const gridWidth = Math.max(0, ...grid.map(r => ('spans' in r ? r.spans.reduce((n, s) => n + s.text.length, 0) : 0)))
+        const lead = isFirst ? 4 : 2
+        rows.push(
+          <Box key={`table:${e.requestId}:${i}`} flexDirection="column" paddingTop={1} width={lead + gridWidth + 2} {...(isFirst ? {} : { marginLeft: indent })}>
+            {grid.map((r, n) =>
+              'spans' in r ? (
+                <Text>
+                  {isFirst ? (n === 0 ? '●   ' : '    ') : '  '}
+                  {r.spans.map(sp =>
+                    sp.href ? (
+                      <Link href={sp.href}>
+                        <Text>{sp.text}</Text>
+                      </Link>
+                    ) : sp.code ? (
+                      <Text color="permission">{sp.text}</Text>
+                    ) : (
+                      <Text color={sp.text === ' │ ' || /^[─┼]+$/.test(sp.text) ? 'promptBorder' : undefined} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
+                    ),
+                  )}
+                </Text>
+              ) : null,
+            )}
+          </Box>,
+        )
         isFirst = false
       } else {
         // Awaited on a linked chunk too: hooks beneath (panel's in-view tracking) still see it.
