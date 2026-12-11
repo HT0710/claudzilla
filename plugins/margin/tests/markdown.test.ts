@@ -473,3 +473,29 @@ test('a URL keeps its underscores in one link', () => {
 test('code span contents stay code', () => {
   expect(mdRows('`__init__` and `https://x.io` **`a`**', 80)).toEqual([{ indent: 0, spans: [{ text: '__init__', code: true }, { text: ' and ' }, { text: 'https://x.io', code: true }, { text: ' ' }, { text: 'a', bold: true, code: true }] }])
 })
+
+test('marks nest in bold, italic, strike and link text', () => {
+  expect(mdRows('**see `x`**', 80)).toEqual([{ indent: 0, spans: [{ text: 'see ', bold: true }, { text: 'x', bold: true, code: true }] }])
+  expect(mdRows('[**b** and `c`](https://x.io)', 80)).toEqual([{ indent: 0, spans: [
+    { text: 'b', bold: true, href: 'https://x.io' }, { text: ' and ', href: 'https://x.io' }, { text: 'c', code: true, href: 'https://x.io' },
+  ] }])
+  expect(mdRows('*a **b** c*', 80)).toEqual([{ indent: 0, spans: [{ text: 'a ', italic: true }, { text: 'b', italic: true, bold: true }, { text: ' c', italic: true }] }])
+  expect(mdRows('~~a `b` c~~', 80)).toEqual([{ indent: 0, spans: [{ text: 'a ', strike: true }, { text: 'b', strike: true, code: true }, { text: ' c', strike: true }] }])
+})
+
+test('adjacent code spans stay apart; a space keeps only the marks both sides share', () => {
+  expect(mdRows('`a.ts` `b.ts`', 80)).toEqual([{ indent: 0, spans: [{ text: 'a.ts', code: true }, { text: ' ' }, { text: 'b.ts', code: true }] }])
+  expect(mdRows('**a `b` c**', 80)).toEqual([{ indent: 0, spans: [{ text: 'a ', bold: true }, { text: 'b', bold: true, code: true }, { text: ' c', bold: true }] }])
+})
+
+test('a code span drawn on two rows keeps its text as whole on each piece', () => {
+  expect(mdRows('`abcdefghij`', 8)).toEqual([
+    { indent: 0, spans: [{ text: 'abcdefgh', code: true, whole: 'abcdefghij' }] },
+    { indent: 0, spans: [{ text: 'ij', code: true, whole: 'abcdefghij' }] },
+  ])
+  expect(mdRows('`ab cd`', 4)).toEqual([
+    { indent: 0, spans: [{ text: 'ab', code: true, whole: 'ab cd' }] },
+    { indent: 0, spans: [{ text: 'cd', code: true, whole: 'ab cd' }] },
+  ])
+  expect(mdRows('`a.ts`', 80)).toEqual([{ indent: 0, spans: [{ text: 'a.ts', code: true }] }])
+})

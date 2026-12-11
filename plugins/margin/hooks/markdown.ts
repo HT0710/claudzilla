@@ -4,7 +4,8 @@
 // shortcut: widths count characters, not cells; CJK and emoji take two. Upgrade: string-width.
 
 type Style = { bold?: boolean; italic?: boolean; strike?: boolean; code?: boolean; href?: string }
-export type MdSpan = Style & { text: string }
+// `whole`: a code span drawn on several rows keeps its full text on each piece.
+export type MdSpan = Style & { text: string; whole?: string }
 export type MdRow = { indent: number; spans: MdSpan[]; line?: 'head' | 'row' } | { code: string; language?: string }
 
 // No backtick after the opening ``` : "```foo``` bar" is inline code, not a fence.
@@ -43,32 +44,39 @@ const trimUrl = (url: string) => {
   }
 }
 
+// A word's link and code span, by id: `wrap()` joins only words of one mark, so two code spans side by side stay two.
+type Word = { text: string; style: Style; glue: boolean; link?: number; cid?: number; whole?: string }
+
 // Words with their style; `glue`: no space before it, as in "(`a.ts`)". Marks recurse into their text; link text takes no autolinks.
 const words = (text: string, base: Style, inLink = false) => {
-  const out: { text: string; style: Style; glue: boolean }[] = []
+  const out: Word[] = []
   let space = true
-  const walk = (text: string, base: Style, inLink: boolean) => {
-    const push = (part: string, style: Style) => {
+  let ids = 0
+  const walk = (text: string, base: Style, inLink: boolean, link?: number) => {
+    const push = (part: string, style: Style, mark: { link?: number; cid?: number; whole?: string } = {}) => {
       for (const piece of part.split(/(\s+)/)) {
         if (/^\s+$/.test(piece)) space = true
-        else if (piece) out.push({ text: piece, style: { ...base, ...style }, glue: !space }), (space = false)
+        else if (piece) out.push({ text: piece, style: { ...base, ...style }, glue: !space, link, ...mark }), (space = false)
       }
     }
-    const inner = (part: string, style: Style) => walk(part, { ...base, ...style }, inLink)
+    const inner = (part: string, style: Style) => walk(part, { ...base, ...style }, inLink, link)
     let at = 0
     for (const m of text.matchAll(MARK)) {
       push(text.slice(at, m.index), {})
       at = m.index! + m[0].length
       if (m[1] !== undefined) push(m[1], {})
-      else if (m[2] !== undefined) push(m[3]!.replace(/\n/g, ' '), { code: true })
+      else if (m[2] !== undefined) {
+        const whole = m[3]!.replace(/\n/g, ' ')
+        push(whole, { code: true }, { cid: ++ids, whole })
+      }
       else if (m[4] !== undefined) inner(m[4], { bold: true, italic: true })
       else if (m[5] !== undefined) inner(m[5], { bold: true })
       else if (m[6] !== undefined) inner(m[6], { strike: true })
-      else if (m[7] !== undefined) walk(m[7], linkable(m[8]!) ? { ...base, href: m[8] } : base, true)
+      else if (m[7] !== undefined) walk(m[7], linkable(m[8]!) ? { ...base, href: m[8] } : base, true, linkable(m[8]!) ? ++ids : link)
       else if (m[9] !== undefined || m[13] !== undefined) {
         const url = m[9] ?? trimUrl(m[13]!)
         if (inLink || !linkable(url) || /^https?:\/\/$/.test(url)) push(m[0], {})
-        else push(url, { href: url }), push(m[0].slice(m[9] !== undefined ? m[0].length : url.length), {})
+        else push(url, { href: url }, { link: ++ids }), push(m[0].slice(m[9] !== undefined ? m[0].length : url.length), {})
       } else if (m[10] !== undefined) inner(m[10], { bold: true })
       else inner((m[11] ?? m[12])!, { italic: true })
     }
@@ -80,36 +88,51 @@ const words = (text: string, base: Style, inLink = false) => {
 
 // Packs words into rows `room` wide: glued words stay together, a unit wider than a row is broken.
 const wrap = (text: string, base: Style, room: number): MdSpan[][] => {
-  const units: { text: string; style: Style }[][] = []
+  const units: Word[][] = []
   for (const w of words(text, base)) {
     if (w.glue && units.length) units.at(-1)!.push(w)
     else units.push([w])
   }
-  const rows: MdSpan[][] = []
-  let row: MdSpan[] = []
+  type Piece = MdSpan & { link?: number; cid?: number }
+  const rows: Piece[][] = []
+  let row: Piece[] = []
   let used = 0
-  const add = (text: string, style: Style) => {
+  const add = (text: string, style: Style, link?: number, cid?: number, whole?: string) => {
     const last = row.at(-1)
-    if (last && same(last, style)) last.text += text
-    else row.push({ ...style, text })
+    if (last && same(last, style) && last.link === link && last.cid === cid) last.text += text
+    else row.push({ ...style, text, link, cid, whole })
     used += text.length
   }
   const flush = () => (rows.push(row), (row = []), (used = 0))
   for (const unit of units) {
     const width = unit.reduce((n, w) => n + w.text.length, 0)
     if (used && used + 1 + width > room) flush()
-    // The space takes the style both sides share, so a link or code span spans its words.
-    if (used) add(' ', same(row.at(-1)!, unit[0]!.style) ? unit[0]!.style : {})
+    if (used) {
+      // The space keeps the marks both sides share: emphasis always, code and link only within one span.
+      const a = row.at(-1)!, b = unit[0]!
+      const style: Style = {}
+      if (a.bold && b.style.bold) style.bold = true
+      if (a.italic && b.style.italic) style.italic = true
+      if (a.strike && b.style.strike) style.strike = true
+      const cid = a.cid && a.cid === b.cid ? a.cid : undefined
+      const link = a.link && a.link === b.link ? a.link : undefined
+      if (cid) style.code = true
+      if (link) style.href = a.href
+      add(' ', style, link, cid, cid ? a.whole : undefined)
+    }
     for (const w of unit)
       for (let rest = w.text; rest; ) {
         if (used >= room) flush()
         const piece = rest.slice(0, room - used)
-        add(piece, w.style)
+        add(piece, w.style, w.link, w.cid, w.whole)
         rest = rest.slice(piece.length)
       }
   }
   if (row.length) flush()
-  return rows
+  // A code span on several rows: each piece keeps the whole text, so a file lookup finds it.
+  const seen = new Map<number, Set<Piece[]>>()
+  for (const r of rows) for (const p of r) if (p.cid) seen.set(p.cid, (seen.get(p.cid) ?? new Set()).add(r))
+  return rows.map(r => r.map(({ link: _l, cid, whole, ...p }) => (cid && seen.get(cid)!.size > 1 ? { ...p, whole } : p)))
 }
 
 // `\|` is a pipe inside a cell, code spans included, as on GitHub.
