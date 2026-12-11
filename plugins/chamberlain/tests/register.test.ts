@@ -407,3 +407,77 @@ test('with no CLAUDE_CONFIG_DIR the writes line says ~/.claude', async ($, on) =
   await ui.resize({ columns: 100, rows: 40 })
   expect(await writes(ui)).toBe('~/.claude/claudzilla.json')
 })
+
+// Calls `$.chamberlain.open` the way primer does: from another plugin's hook. The pressed key is the path; `plain` is none.
+const caller = { name: 'caller', register: (on => {
+  on('ui.render', { component: 'Pane', requestId: 'caller' }, ($, e) => {
+    const { Box, Button } = $.ui.resolve(e) as any
+    return h(Box, {}, h(Button, { key: 'plain', label: 'plain', onPress: () => {} }), h(Button, { key: 'experimental.chancery', label: 'row', onPress: () => {} })) as never
+  })
+  on('ui.press', { requestId: 'caller' }, async ($, e: any) => {
+    await ($ as any).chamberlain.open(e.element === 'plain' ? undefined : e.element)
+    return { element: e.element }
+  })
+}) as Register }
+const openPane = async ($: Parameters<TestBody>[0], path?: string) =>
+  (await $.ui.mount({ plugin: 'caller', surface: 'terminal', component: 'Pane', props, requestId: 'caller' })).press({ key: path ?? 'plain' })
+const placed = () => ({ value: { isPlaced: true } }) as any
+test('a focus request selects its row once, and a later key still moves it', { plugins: [caller] }, async ($, on) => {
+  host(on)
+  on('ui.open', () => placed())
+  on('ui.panes', () => ({ value: [{ id: 'chamberlain', isPlaced: true, isShown: true }] }) as any)
+  await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
+  const ui = await mount($)
+  await ui.resize({ columns: 100, rows: 40 })
+  await openPane($, 'experimental.chancery')
+  await ui.redraw()
+  expect((await listRows(ui)).lit).toEqual(['r:experimental.chancery'])
+  await ui.key({ key: 'down' })
+  await ui.redraw()
+  await ui.redraw()
+  expect((await listRows(ui)).lit).toEqual(['r:experimental.steward'])
+})
+test('an open on a placed pane calls ui.open again and re-reads the files', { plugins: [caller] }, async ($, on) => {
+  const files = host(on)
+  let opens = 0
+  on('ui.open', () => (opens++, placed()))
+  on('ui.panes', () => ({ value: [{ id: 'chamberlain', isPlaced: true, isShown: true }] }) as any)
+  await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
+  const ui = await mount($)
+  files['/cfg/claudzilla.json'] = JSON.stringify({ hud: { layout: 'compact' } })
+  await openPane($)
+  await ui.redraw()
+  expect(opens).toBe(1)
+  expect(((await ui.find({ key: 'body' }))?.props as any).props.views['hud.layout'].value).toBe('compact')
+})
+test('a placed pane behind another tab says so, and still selects the row', { plugins: [caller] }, async ($, on) => {
+  host(on)
+  const toasts: unknown[] = []
+  on('ui.toast', (_, e: any) => (toasts.push(e.text ?? e.message), { value: undefined }) as any)
+  on('ui.open', () => placed())
+  on('ui.panes', () => ({ value: [{ id: 'chamberlain', isPlaced: true, isShown: false }] }) as any)
+  await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
+  const ui = await mount($)
+  await ui.resize({ columns: 100, rows: 40 })
+  await openPane($, 'experimental.chancery')
+  await ui.redraw()
+  expect(toasts).toEqual(['Settings is open: click its tab above.'])
+  expect((await listRows(ui)).lit).toEqual(['r:experimental.chancery'])
+})
+test('a plain reopen after a focus request starts on the first row', { plugins: [caller, rail] }, async ($, on) => {
+  host(on)
+  on('ui.open', () => placed())
+  on('ui.close', () => ({ value: undefined }) as any)
+  on('ui.panes', () => ({ value: [{ id: 'chamberlain', isPlaced: true, isShown: true }] }) as any)
+  await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
+  const ui = await mount($)
+  await ui.resize({ columns: 100, rows: 40 })
+  await openPane($, 'experimental.chancery')
+  await ui.redraw()
+  await ui.post({ close: true })
+  await ui.unmount()
+  await (await mountRail($)).press({ key: 'wide:Settings' })
+  const fresh = await mount($)
+  await fresh.resize({ columns: 100, rows: 40 })
+  expect((await listRows(fresh)).lit).toEqual(['r:hud.layout'])
+})

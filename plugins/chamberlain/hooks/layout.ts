@@ -13,6 +13,8 @@ export type BodyProps = {
   ack: number
   // Wheel rows not yet drawn, under a new `seq` per render that carries them; `at`: the body cell the pointer was on.
   wheel: { seq: number; by: number; at?: { column: number; row: number } }
+  // A request to select a row, under a new `seq` per request; the Client applies each once.
+  focus?: { path: string; seq: number }
 }
 export type Entry = { kind: 'title'; section: string } | { kind: 'gap' } | { kind: 'rule' } | { kind: 'row'; row: Row }
 // `plain`: the terminal's own colour, as margin draws its list text.
