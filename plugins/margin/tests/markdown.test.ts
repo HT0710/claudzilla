@@ -344,6 +344,40 @@ test('apart keeps a blank row between body rows', () => {
   expect(rows[3]!.replace('│', '').trim()).toBe('')
 })
 
+const TABLE = { gap: 3, gapMax: 6, bar: false }
+const marksOf = (rows: ReturnType<typeof mdRows>) => rows.map(r => ('spans' in r ? r.line ?? '' : ''))
+
+test('the header rule is marked head, and the blank row between body rows is marked row', () => {
+  const rows = mdRows('| a | b |\n|---|---|\n| 1 | alpha beta gamma delta epsilon zeta eta theta |\n| 2 | short |', 30, TABLE)
+  expect(flatRows(rows)).toEqual(['a      b' + ' '.repeat(21), '─'.repeat(29), '1      alpha beta gamma delta', '       epsilon zeta eta theta', ' '.repeat(29), '2      short' + ' '.repeat(17)])
+  expect(marksOf(rows)).toEqual(['', 'head', '', '', 'row', ''])
+})
+test('a fitting table marks only its rule', () => {
+  const rows = mdRows('| a | b |\n|---|---|\n| 1 | 2 |', 20, TABLE)
+  expect(flatRows(rows)).toEqual(['a      b', '────────', '1      2'])
+  expect(marksOf(rows)).toEqual(['', 'head', ''])
+})
+test('a one-column table marks its rule and has no gap rows', () => {
+  const rows = mdRows('| a |\n|---|\n| 1 |\n| 2 |', 20, TABLE)
+  expect(flatRows(rows)).toEqual(['a', '─', '1', '2'])
+  expect(marksOf(rows)).toEqual(['', 'head', '', ''])
+})
+test('a --- line after a table and a blank line is a paragraph with no line key', () => {
+  const rows = mdRows('| a | b |\n|---|---|\n| 1 | 2 |\n\n---', 20, TABLE)
+  expect(rows.at(-1)).toEqual({ indent: 0, spans: [{ text: '---' }] })
+  expect('line' in rows.at(-1)!).toBe(false)
+})
+test('a table whose gaps cannot reach 3 draws as the list, with no rule', () => {
+  const rows = mdRows('| a | b |\n|---|---|\n| 1 | 2 |', 4, TABLE)
+  expect(flatRows(rows)).toEqual(['1 —', 'b: 2'])
+  expect(marksOf(rows)).toEqual(['', ''])
+})
+test('the list form of a too-wide table has no line marks', () => {
+  const rows = mdRows('| name | value |\n|---|---|\n| alpha | beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron |', 20, TABLE)
+  expect(flatRows(rows)[0]).toBe('alpha — value: beta')
+  expect(marksOf(rows).every(m => m === '')).toBe(true)
+})
+
 test('a wrapped table with gapMax trims each column to its widest line, so the gaps are equal and within gap..gapMax', () => {
   const word = (c: string, n: number, k: number) => Array.from({ length: n }, () => c.repeat(k)).join(' ')
   const md = `| a | b | c |\n|---|---|---|\n| ${word('a', 9, 8)} | ${word('b', 12, 6)} | ${word('c', 7, 9)} |\n| ${word('a', 3, 8)} | ${word('b', 4, 6)} | ${word('c', 9, 9)} |`

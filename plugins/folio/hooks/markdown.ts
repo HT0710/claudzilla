@@ -5,7 +5,7 @@
 
 type Style = { bold?: boolean; italic?: boolean; strike?: boolean; code?: boolean; href?: string }
 export type MdSpan = Style & { text: string }
-export type MdRow = { indent: number; spans: MdSpan[] } | { code: string; language?: string }
+export type MdRow = { indent: number; spans: MdSpan[]; line?: 'head' | 'row' } | { code: string; language?: string }
 
 // No backtick after the opening ``` : "```foo``` bar" is inline code, not a fence.
 const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})\s*(\S*)/
@@ -179,11 +179,11 @@ const tableRows = (lines: string[], at: number[], width: number, { max = MAX, ga
   // The first separator is the 3-cell bar, or a plain gap with no bar.
   const sepsAt = (g: number) => (head.length > 1 ? (bar ? 3 + (head.length - 2) * g : (head.length - 1) * g) : 0)
   const seps = sepsAt(gapCells)
-  const line = (spans: MdSpan[], n: number): [MdRow, number] => [{ indent: 0, spans }, n]
+  const line = (spans: MdSpan[], n: number, mark?: 'head' | 'row'): [MdRow, number] => [{ indent: 0, spans, ...(mark && { line: mark }) }, n]
   const marks = cells(lines[1]!)
   const sum = (w: number[]) => w.reduce((n, x) => n + x, 0) + seps
   const grid = (widths: number[], g = gapCells, extra = 0): [MdRow, number][] => {
-    const row = (cols: MdSpan[][], n: number) =>
+    const row = (cols: MdSpan[][], n: number, mark?: 'row') =>
       line(
         cols.flatMap((spans, c) => {
           // The rounding remainder trails the last column, whatever its alignment.
@@ -200,6 +200,7 @@ const tableRows = (lines: string[], at: number[], width: number, { max = MAX, ga
           ]
         }),
         n,
+        mark,
       )
     // A row is as tall as its tallest cell; the rest pad with blank lines.
     const lined = (r: string[], base: Style, n: number) => {
@@ -217,8 +218,8 @@ const tableRows = (lines: string[], at: number[], width: number, { max = MAX, ga
     const apart = spaced || rows.some(r => r.length > 1)
     return [
       ...lined(head, { bold: true }, at[0]!),
-      line([{ text: rule }], at[1]!),
-      ...rows.flatMap((r, k) => (apart && k ? [row(head.map(() => []), at[k + 1]!), ...r] : r)),
+      line([{ text: rule }], at[1]!, 'head'),
+      ...rows.flatMap((r, k) => (apart && k ? [row(head.map(() => []), at[k + 1]!, 'row'), ...r] : r)),
     ]
   }
   // A table that fits spreads its gaps evenly, between the min and `gapMax`.
