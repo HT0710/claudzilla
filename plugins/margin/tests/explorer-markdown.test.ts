@@ -269,3 +269,18 @@ test('a table too wide for the pane draws as the list, with no bar', async ($, o
   expect(await ui.find({ type: 'Text', text: ' — item:' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'x'.repeat(24) + ' · note:' })).toBeDefined()
 })
+
+test('a table draws a promptBorder rule under its header, with no column bar', async ($, on) => {
+  const ui = await explorer($, on, { path: '/repo/a.md' }, '| a | b |\n|---|---|\n| 1 | 2 |')
+  expect((await ui.find({ type: 'Text', text: /^─{8}$/ }))?.props.color).toBe('promptBorder')
+  expect(await ui.find({ type: 'Text', text: ' │ ' })).toBeUndefined()
+})
+test('a wrapped body row adds one tableLine rule as wide as the table', async ($, on) => {
+  const ui = await explorer($, on, { path: '/repo/a.md' }, '| a | b |\n|---|---|\n| 1 | alpha beta gamma delta epsilon zeta eta theta |\n| 2 | short |')
+  const rules = (await ui.findAll({ type: 'Text' })).filter((t: any) => t.props.color === '#263240' && /^─+$/.test(t.text))
+  expect(rules.map((t: any) => t.text)).toEqual(['─'.repeat(36)])
+})
+test('a table with no wrapped row adds no tableLine rule', async ($, on) => {
+  const ui = await explorer($, on, { path: '/repo/a.md' }, '| a | b |\n|---|---|\n| 1 | 2 |')
+  expect((await ui.findAll({ type: 'Text' })).filter((t: any) => t.props.color === '#263240' && /^─+$/.test(t.text))).toEqual([])
+})

@@ -6,7 +6,7 @@ import { bursarOn } from './meters'
 import { scrollWindow } from './modal'
 import type { Frame } from './modal'
 import { mdRows } from './markdown'
-import type { MdRow } from './markdown'
+import type { Fit, MdRow } from './markdown'
 import { DEFAULTS } from './palette'
 import type { Palette } from './palette'
 
@@ -75,6 +75,8 @@ export let LIT: string
 // What sits behind an open modal, and the line next to a shown card: text, rules and borders in one dim colour,
 // darker than HUD.faint, so a faint row never goes darker than a plain one (divider.tsx draws its rule in it too).
 export let DIMMED: string
+// The faint rule between wrapped table rows.
+export let TABLE_LINE: string
 // A faded background: each colour at half, as an opacity over the black pane; one with no hex to scale, a dark grey.
 export let FADED: string
 // The first colour of a row flash; it fades to the row's diff colour, or drops at the end when that has no hex.
@@ -96,6 +98,7 @@ export function applyPalette(p: Palette): void {
   CARD = p.margin.card
   LIT = p.shared.lit
   DIMMED = p.margin.hairline
+  TABLE_LINE = p.shared.tableLine
   FADED = p.margin.faded
   FLASH = p.shared.flash
   Object.assign(PILL_BG, p.margin.pill)
@@ -298,6 +301,8 @@ export const cues = (el: Els, key: string, inner: number, w: Win, setTop: (to: n
 // − stays.
 export const counted = (el: Els, text: string) =>
   text.split(/(?<![\w#+−.\/-])(\d+)(?![\w.\/-])/).map((part, i) => (part ? <el.Text color={i % 2 ? 'claude' : undefined}>{part}</el.Text> : null))
+// Table layout shared with folio's replies.
+export const TABLE_FIT: Fit = { gap: 3, gapMax: 6, bar: false }
 // Markdown rows drawn: numbers in counted()'s colour, code spans in the colour the engine gives them, fence lines
 // through the engine's highlighter.
 export function mdView(el: Els, rows: MdRow[]): JSX.Element[] {
@@ -307,6 +312,15 @@ export function mdView(el: Els, rows: MdRow[]): JSX.Element[] {
       <Box paddingLeft={1}>
         <Code source={r.code || ' '} language={r.language} wrap="truncate-end" />
       </Box>
+    ) : r.line ? (
+      <Text>
+        {' '.repeat(1 + r.indent)}
+        {r.line === 'head' ? (
+          <Text color="promptBorder">{r.spans[0]!.text}</Text>
+        ) : (
+          <Text color={TABLE_LINE}>{'─'.repeat(r.spans.reduce((n, sp) => n + sp.text.length, 0))}</Text>
+        )}
+      </Text>
     ) : (
       <Text>
         {' '.repeat(1 + r.indent)}
@@ -329,7 +343,7 @@ export function mdView(el: Els, rows: MdRow[]): JSX.Element[] {
 }
 // A Markdown body 1 column in.
 export function mdBody(el: Els, body: string, width: number): JSX.Element[] {
-  return mdView(el, mdRows(body, width - 1))
+  return mdView(el, mdRows(body, width - 1, TABLE_FIT))
 }
 // A tab with nothing to list: a framed note, centered in `rows`.
 export const emptyNote = (el: Els, rows: number, title: string, ...lines: JSX.Element[]): JSX.Element => {
