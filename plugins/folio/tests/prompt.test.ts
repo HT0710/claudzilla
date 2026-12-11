@@ -49,7 +49,8 @@ test('wrap fills each line to the room', () => {
   expect(wrap('one two three', 7)).toEqual(['one two', 'three'])
 })
 
-test('widest survives a very long list', () => {
+// macOS CI runners take up to 8.6 s here, past the 5 s default.
+test('widest survives a very long list', { timeoutMs: 20_000 }, () => {
   expect(widest([...Array(300000).fill('a'), '界界'])).toBe(4)
 })
 
