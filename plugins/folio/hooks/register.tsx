@@ -2338,29 +2338,28 @@ export const register: Register = on => {
               if (asGrid && isRule(r)) return divider(undefined, 'promptBorder')
               // The blank row `apart` leaves between body rows draws as a line.
               if (asGrid && n > 1 && r.spans.every(sp => !sp.code && !sp.text.trim())) return divider(`div:${e.requestId}:${i}:${n}`)
-              // shortcut: a file span wrapped across two rows stays plain, and two code spans joined by one space draw as one unpressable span (margin's wrap merges them), upgrade when mdRows keeps a span whole.
-              const pressable = r.spans.some(sp => sp.code && chunk?.has(sp.text))
+              const pressable = r.spans.some(sp => sp.code && chunk?.has(sp.whole ?? sp.text))
               const piece = (sp: (typeof r.spans)[number], k: number) => {
-                const l = sp.code ? chunk?.get(sp.text) : undefined
+                const l = sp.code ? chunk?.get(sp.whole ?? sp.text) : undefined
                 if (l) {
                   const key = `link:${e.requestId}:${i}:${n}:${k}`
                   const hover = { ...HOT, scope: key }
                   const target = { path: l.path, ...(l.bare && /\.md$/i.test(l.path) ? {} : { line: l.line }) }
                   return (
                     <Button key={key} plain hover={hover} onPress={() => showInMargin($, target)}>
-                      <Text color="permission" hover={hover}>{sp.text}</Text>
+                      <Text color="permission" hover={hover} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
                     </Button>
                   )
                 }
                 const link = sp.href ? (
                   <Link href={sp.href}>
-                    <Text>{sp.text}</Text>
+                    <Text color={sp.code ? 'permission' : undefined} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
                   </Link>
                 ) : null
                 // A Link is inline: in a Box row it sits in its own Text.
                 if (link) return pressable ? <Text>{link}</Text> : link
                 return sp.code ? (
-                  <Text color="permission">{sp.text}</Text>
+                  <Text color="permission" bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
                 ) : (
                   <Text bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
                 )
