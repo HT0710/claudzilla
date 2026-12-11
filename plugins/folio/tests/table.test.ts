@@ -394,3 +394,30 @@ test('a row with a file span and a link draws, presses, and keeps the Link insid
   expect(row.children.some((c: any) => c.type === 'Link')).toBe(false)
   expect(row.children.some((c: any) => c.type === 'Text' && c.children?.some((g: any) => g.type === 'Link'))).toBe(true)
 })
+
+test('two file spans in one cell both press', async ($, on) => {
+  const shown: unknown[] = []
+  on('engine.create', async (_$: any, e: any, next: any) => ({ ...(await next(e)), margin: { show: async (a: unknown) => { shown.push(a) } } }))
+  files(on, { '/r/a.ts': 'file', '/r/b.ts': 'file' })
+  const ui = await draw($, on, 'm20', 'Intro\n\n| where | note |\n|---|---|\n| `a.ts` `b.ts` | x |')
+  for (const name of ['a.ts', 'b.ts']) await ui.press({ key: (await spanBtn(ui, 'link:m20:1:', name)).key })
+  expect(shown).toEqual([{ path: '/r/a.ts', line: 1 }, { path: '/r/b.ts', line: 1 }])
+})
+
+test('a path split across rows presses on each piece', async ($, on) => {
+  const shown: unknown[] = []
+  on('engine.create', async (_$: any, e: any, next: any) => ({ ...(await next(e)), margin: { show: async (a: unknown) => { shown.push(a) } } }))
+  const path = 'd/'.repeat(75) + 'f.ts'
+  files(on, { [`/r/${path}`]: 'file' })
+  const ui = await draw($, on, 'm21', `Intro\n\n| where | note |\n|---|---|\n| \`${path}\` | x |`)
+  const pieces = (await ui.findAll({ type: 'Button' })).filter((b: any) => b.key?.startsWith('link:m21:1:'))
+  expect(pieces.length).toBeGreaterThan(1)
+  for (const b of pieces) await ui.press({ key: b.key })
+  expect(shown).toEqual(pieces.map(() => ({ path: `/r/${path}`, line: 1 })))
+})
+
+test('a file span in a header cell keeps bold on its button text', async ($, on) => {
+  files(on, { '/r/a.ts': 'file' })
+  const ui = await draw($, on, 'm22', 'Intro\n\n| `a.ts` | note |\n|---|---|\n| x | y |')
+  expect((await ui.findAll({ type: 'Text' })).some((t: any) => t.props.bold && t.text === 'a.ts')).toBe(true)
+})
