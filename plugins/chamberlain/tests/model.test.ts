@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { DESCRIBE, EXPERIMENTAL } from './fixtures'
-import { resolve, rowsFrom, SMALL_TABLE, valid } from '../hooks/model'
+import { focusPathFor, resolve, rowsFrom, SMALL_TABLE, valid } from '../hooks/model'
 import type { Layer, Row } from '../hooks/model'
 
 const row = (path: string) => {
@@ -65,4 +65,11 @@ test('rowsFrom: stage from the current release', () => {
   expect(stage('v1.10.0')).toMatchObject({ baton: 'new', chancery: 'new', steward: 'proven' })
   expect(rowsFrom(DESCRIBE, EXPERIMENTAL, '').every(r => r.stage === undefined)).toBe(true)
   expect(row('experimental.steward').stage).toBeUndefined()
+})
+
+test('focusPathFor: exact path, else the first row under the prefix, else none', () => {
+  const rows = rowsFrom(DESCRIBE, EXPERIMENTAL)
+  expect(focusPathFor(rows, 'experimental.chancery')).toBe('experimental.chancery')
+  expect(focusPathFor(rows, 'experimental')).toBe('experimental.baton')
+  expect(focusPathFor(rows, 'experimental.nosuch')).toBeUndefined()
 })

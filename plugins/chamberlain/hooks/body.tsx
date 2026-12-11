@@ -4,12 +4,13 @@ import { live, pending as pendingRows, shown as shownValue, step } from './keys'
 import type { Input, State } from './keys'
 import { block, choiceAt, footer, header, HINTS, CARD, cardPlacement, cardWidth, DETAIL_LABEL_W, detailRows, entries, FOOTER, isPending, rowLayout, scrollReveal, wrapLines } from './layout'
 import type { BodyProps, Entry, Span, View } from './layout'
+import { focusPathFor } from './model'
 import type { Row, Section } from './model'
 
 // `hover`: the row and choice under the pointer since its last move; a key clears it, so one row is lit at a time.
 // `card`: the section whose title name is under the pointer; its card shows only then, never while over the card.
 // `wheelSeq`: the last props.wheel the window took.
-export type S = State & { hover?: { row: string; choice?: number }; card?: string; wheelSeq?: number }
+export type S = State & { hover?: { row: string; choice?: number }; card?: string; wheelSeq?: number; focusSeq?: number }
 
 const OWN = { claude: 'claude', text: 'text', plain: undefined, warning: 'warning', success: 'success' } as const
 
@@ -36,13 +37,19 @@ const Body = (props: BodyProps, surface: ClientSurface<S>) => {
     return { row: entry.row.path, choice: choiceAt(lay, x - left) }
   }
   // Kept from the first draw, so no wheel tick waits on a first key or move; each new tick moves the window once.
-  if (surface.state === undefined || props.wheel.seq !== state.wheelSeq) {
+  const focusing = props.focus !== undefined && props.focus.seq !== state.focusSeq
+  if (surface.state === undefined || props.wheel.seq !== state.wheelSeq || focusing) {
     if (props.wheel.seq !== state.wheelSeq) {
       const off = clampOff(state.off + props.wheel.by)
       const at = props.wheel.at
       // The rows moved under a still pointer: light the one now under it, as a move would.
       const hover = at ? (pointedAt(off, at.column, at.row, state) ?? (state.hover && { row: state.hover.row })) : state.hover
       state = { ...state, off, wheelSeq: props.wheel.seq, hover }
+    }
+    if (props.focus && focusing) {
+      const sel = focusPathFor(props.rows, props.focus.path) ?? state.sel
+      const at = all.findIndex(x => x.kind === 'row' && x.row.path === sel)
+      state = { ...state, sel, hover: undefined, off: at < 0 ? state.off : scrollReveal(all, state.off, at, height), focusSeq: props.focus.seq }
     }
     surface.setState(state)
   }
