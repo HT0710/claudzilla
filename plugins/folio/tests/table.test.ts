@@ -164,6 +164,20 @@ test('a reply that opens with a table puts ● beside its header, under a blank 
   expect(rows[2]).toMatch(/^ *1 +2$/)
 })
 
+test('a table under a code card, a diff card or another table gets 2 blank rows; under text or a rule, 1', async ($, on) => {
+  const t = '| a | b |\n|---|---|\n| 1 | 2 |'
+  on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
+  const gap = async (id: string, above: string) => {
+    const ui = await at($, id, `${above}\n\n${t}`, 44)
+    return (await ui.find({ type: 'Box', key: `table:${id}:1` }))?.props.paddingTop
+  }
+  expect(await gap('gc', '```text\nx\n```')).toBe(2)
+  expect(await gap('gd', '```diff\n-a\n+b\n```')).toBe(2)
+  expect(await gap('gt', t)).toBe(2)
+  expect(await gap('gx', 'Intro')).toBe(1)
+  expect(await gap('gr', '─'.repeat(10))).toBe(1)
+})
+
 test('the table Box is mono off the terminal, so other surfaces draw the grid in a monospaced cell', async ($, on) => {
   const ui = await draw($, on, 'mm', 'Intro\n\n| a | b |\n|---|---|\n| 1 | 2 |', true, 'desktop')
   const box: any = await ui.find({ type: 'Box', key: 'table:mm:1' })
