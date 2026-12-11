@@ -18,7 +18,7 @@ export function wholeSpans(text: string): Span[] {
 
 const plain = (text: string): Span[] => (text ? [{ text, changed: false }] : [])
 
-const RUN = /[\p{L}\p{M}\p{N}]+|\s+|[^\p{L}\p{M}\p{N}\s]+/gu
+const RUN = /[\p{L}\p{M}\p{N}_]+|\s+|[^\p{L}\p{M}\p{N}_\s]+/gu
 const MAX_RUNS = 300
 const isSpace = (run: string) => /^\s/.test(run)
 
