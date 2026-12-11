@@ -1949,6 +1949,15 @@ test("the engine's auto title is herald's to replace", async ($, on) => {
   expect(w.renames).toEqual(['claudzilla-juliet'])
 })
 
+for (const suffix of ['(Branch)', '(Branch 2)'])
+  test(`the engine's branch title ${suffix} is herald's to replace, though marked the person's`, async ($, on) => {
+    const w = naming(on, { replies: ['Juliet'], files: { '/cfg/sessions/s1.json': `{"sessionId":"s1","name":"we just implement the diff block ${suffix}","nameSource":"user"}` } })
+    await $.session.start(start)
+    await done($)
+    await named($, w)
+    expect(w.renames).toEqual(['claudzilla-juliet'])
+  })
+
 test('no sessions file for this id: no model call', async ($, on) => {
   const w = naming(on, { replies: ['Juliet'], files: { '/cfg/sessions/other.json': '{"sessionId":"s9","name":"x","nameSource":"derived"}' } })
   await $.session.start(start)
