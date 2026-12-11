@@ -2140,7 +2140,7 @@ export const register: Register = on => {
       const edge = 'promptBorder'
       const bottom = line(edge, '╰', '╯', null, null)
       const spans = (list: { text: string; changed: boolean }[], bg: string, prefix?: string) => (
-        <Text color="text" wrap="truncate-end">
+        <Text wrap="truncate-end">
           {prefix ? <Text>{prefix}</Text> : null}
           {list.length || prefix ? list.map(s => (s.changed ? <Text backgroundColor={bg}>{s.text}</Text> : s.text)) : ' '}
         </Text>

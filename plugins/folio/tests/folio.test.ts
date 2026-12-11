@@ -5516,6 +5516,10 @@ test("Copy sits once, on the first hunk's After card, and copies the fence body"
   await ui.press({ key: 'copy:d2:0' })
   expect(w.copied).toEqual([SAMPLE])
 })
+test('diff card lines take the default colour, as reply text does', async ($, on) => {
+  const ui = await mountDiff($, 'd10', fence(SAMPLE), 140)
+  expect(await count(ui, { wrap: 'truncate-end', color: 'text' })).toBe(0)
+})
 test('at 80 columns each hunk stacks, with no labels and no arrows', async ($, on) => {
   const ui = await mountDiff($, 'd3', fence(SAMPLE), 80)
   expect(await count(ui, { text: 'Before' })).toBe(0)
