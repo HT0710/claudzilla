@@ -381,10 +381,50 @@ test('a one-column table marks its rule and has no gap rows', () => {
   expect(flatRows(rows)).toEqual(['a', '─', '1', '2'])
   expect(marksOf(rows)).toEqual(['', 'head', '', ''])
 })
-test('a --- line after a table and a blank line is a paragraph with no line key', () => {
+test('a --- line after a table and a blank line is a rule row', () => {
   const rows = mdRows('| a | b |\n|---|---|\n| 1 | 2 |\n\n---', 20, TABLE)
-  expect(rows.at(-1)).toEqual({ indent: 0, spans: [{ text: '---' }] })
-  expect('line' in rows.at(-1)!).toBe(false)
+  expect(rows.at(-1)).toEqual({ indent: 0, spans: [{ text: '─'.repeat(20) }], line: 'head' })
+})
+
+test('a --- line right under a table is a rule row, not a body row', () => {
+  const rows = mdRows('| a | b |\n|---|---|\n| 1 | 2 |\n---', 20, TABLE)
+  expect(rows.at(-1)).toEqual({ indent: 0, spans: [{ text: '─'.repeat(20) }], line: 'head' })
+  expect(rows.at(-2)).not.toEqual({ indent: 0, spans: [] })
+})
+
+test('a thematic break draws a full-width rule row, whatever its marker', () => {
+  expect(texts('---\n***\n___\n- - -\n* * *', 5)).toEqual(Array(5).fill('─'.repeat(5)))
+  expect(mdRows('---', 6)).toEqual([{ indent: 0, spans: [{ text: '─'.repeat(6) }], line: 'head' }])
+  expect(texts('- -', 8)).toEqual(['- -'])
+})
+
+test('a rule takes no line under it; a rule under text starts its own row', () => {
+  expect(texts('---\nname: a', 8)).toEqual(['─'.repeat(8), 'name: a'])
+  expect(texts('Title\n---', 20)).toEqual(['Title', '─'.repeat(20)])
+})
+
+test('front matter draws as yaml rows, blank lines inside too, then a blank row', () => {
+  expect(mdRows('---\nname: a\n\nb: c\n---\n\nbody', 80)).toEqual([
+    { code: '---', language: 'yaml' },
+    { code: 'name: a', language: 'yaml' },
+    { code: '', language: 'yaml' },
+    { code: 'b: c', language: 'yaml' },
+    { code: '---', language: 'yaml' },
+    { indent: 0, spans: [] },
+    { indent: 0, spans: [{ text: 'body' }] },
+  ])
+  expect(mdLayout('---\nname: a\n\nb: c\n---\n\nbody', 80).lines).toEqual([0, 1, 2, 3, 4, 4, 6])
+})
+
+test('front matter closes at the next --- line', () => {
+  expect(mdRows('---\nA\n\n---\nB', 80)).toEqual([
+    { code: '---', language: 'yaml' },
+    { code: 'A', language: 'yaml' },
+    { code: '', language: 'yaml' },
+    { code: '---', language: 'yaml' },
+    { indent: 0, spans: [] },
+    { indent: 0, spans: [{ text: 'B' }] },
+  ])
 })
 test('a table whose gaps cannot reach 3 draws as the list, with no rule', () => {
   const rows = mdRows('| a | b |\n|---|---|\n| 1 | 2 |', 4, TABLE)
