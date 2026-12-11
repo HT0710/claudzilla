@@ -472,7 +472,8 @@ async function announce($: EngineInterface, c: WaitCtx, kind: Wait['kind'], deta
 const waitKey = (id: string) => `title:${id}`
 
 // The engine's own title, herald's to replace: older Claude Code marks it 'derived', newer 'auto'.
-const engineNamed = (f: any) => f?.nameSource === 'derived' || f?.nameSource === 'auto'
+// Claude Code 2.1.341 titles a branch "<first prompt> (Branch)" or "(Branch N)" and marks it 'user', as if the person typed it.
+const engineNamed = (f: any) => f?.nameSource === 'derived' || f?.nameSource === 'auto' || (f?.nameSource === 'user' && / \(Branch(?: \d+)?\)$/.test(f?.name ?? ''))
 
 // The waiting name, from module memory or, after /reload-plugins, from the store.
 async function waitingTitle($: EngineInterface, st: Naming, id: string, turns: number, dir: string): Promise<string | undefined> {
