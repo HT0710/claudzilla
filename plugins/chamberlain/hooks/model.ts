@@ -90,6 +90,9 @@ function stageOf(e: Experimental, release: string): Pick<Row, 'stage'> {
   return { stage: { word, since: e.since, defaultSince } }
 }
 
+export const focusPathFor = (rows: Row[], path: string): string | undefined =>
+  (rows.find(r => r.path === path) ?? rows.find(r => r.path.startsWith(`${path}.`)))?.path
+
 export function rowsFrom(describe: Omit<Row, 'section'>[], experimental: Experimental[], release = ''): Row[] {
   const rows: Row[] = [
     ...experimental.map((e): Row => ({ path: `experimental.${e.id}`, section: 'EXPERIMENTAL', kind: 'bool', default: e.default, description: e.description, applies: 'next session', machineOnly: true, ...stageOf(e, release) })),

@@ -36,6 +36,9 @@ let queue: Promise<unknown> = Promise.resolve()
 // A Client gets no wheel, so the hook sums its ticks until a render sends them on.
 let wheel: BodyProps['wheel'] = { seq: 0, by: 0 }
 let wheelSent = 0
+// A focus request waits here until a plain open clears it, so a pane placed later still applies it.
+let pendingFocus: BodyProps['focus']
+let focusSeq = 0
 
 async function readFiles($: EngineInterface): Promise<Files> {
   const cwd = await $.session.cwd().catch(() => '')
@@ -103,6 +106,7 @@ async function bodyProps($: EngineInterface): Promise<BodyProps> {
     refused,
     ack,
     wheel,
+    ...(pendingFocus && { focus: pendingFocus }),
   }
 }
 
@@ -140,11 +144,14 @@ async function handleEdits($: EngineInterface, edits: { seq: number; path: strin
 export const register: Register = on => {
   on('engine.create', async (_$, e, next) => {
     const built = await next(e)
-    const open = async () => {
-      if ((await built.ui.panes()).some(p => p.id === PANE && p.isPlaced)) return
+    const open = async (path?: string) => {
       stale = true
+      pendingFocus = path ? { path, seq: ++focusSeq } : undefined
       const opened = await built.ui.open(OPEN)
+      // The open result has no isShown: only the pane list says whether Settings is in front.
+      const shown = (await built.ui.panes()).find(p => p.id === PANE)?.isShown
       if (!opened.isPlaced) built.ui.toast('Settings waits: terminal too narrow.')
+      else if (!shown) built.ui.toast('Settings is open: click its tab above.')
       built.ui.invalidate('ui.render')
     }
     return { ...built, chamberlain: { open } }
@@ -172,6 +179,7 @@ export const register: Register = on => {
   on('ui.press', { plugin: 'margin', requestId: 'margin' }, async ($, e, next) => {
     if (!/^(wide:)?Settings$/.test(e.element ?? '')) return next(e)
     stale = true
+    pendingFocus = undefined
     await $.ui.open(OPEN)
     return { element: e.element }
   })
@@ -183,6 +191,7 @@ export const register: Register = on => {
     }
     await load($).catch(() => undefined)
     await refresh($)
+    pendingFocus = undefined
     await $.ui.open(OPEN)
     $.ui.invalidate('ui.render')
     return {}

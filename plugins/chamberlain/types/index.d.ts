@@ -1,6 +1,6 @@
 declare module 'claude-code' {
   interface EngineInterface {
-    chamberlain: { open: () => Promise<void> }
+    chamberlain: { open: (path?: string) => Promise<void> }
   }
 }
 
