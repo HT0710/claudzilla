@@ -5635,3 +5635,14 @@ test('a stacked line wraps under its text, with its sign on the first row only',
   expect(rows.slice(1).every(r => r.startsWith('  w'))).toBe(true)
   expect(await count(ui, { text: '- ' })).toBe(1)
 })
+test('a changed line that wraps puts its arrow on the first shaded row', async ($, on) => {
+  const ui = await mountDiff($, 'd13', fence('-' + LONG + '\n+' + LONG.replace('w20 ', 'w20 NEW ')), 140)
+  expect(await count(ui, { text: 'NEW', backgroundColor: 'diffAddedWord' })).toBe(1)
+  // The shading must land past row 0, or the old arrow placement would pass too.
+  const firstRows = await diffRowsOf(ui, 'w0 ')
+  expect(firstRows).toHaveLength(2)
+  expect(firstRows.some(r => r.includes('NEW'))).toBe(false)
+  const arrowRows = (await ui.findAll({ type: 'Box' })).filter((b: any) => b.text.includes(' → ') && b.text.includes('│'))
+  expect(arrowRows.length).toBeGreaterThan(0)
+  expect(arrowRows.every((b: any) => b.text.includes('NEW'))).toBe(true)
+})
