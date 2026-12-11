@@ -140,10 +140,10 @@ test('a line sits between body rows and at the bottom, in the tableLine colour, 
   expect(colours).toEqual([undefined, 'promptBorder', undefined, '#263240', undefined, '#263240'])
 })
 
-test('a themed folio.tableLine colours the lines between rows and at the bottom, not the header line, and hud.divider does not reach them', async ($, on) => {
+test('a themed shared.tableLine colours the lines between rows and at the bottom, not the header line, and hud.divider does not reach them', async ($, on) => {
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
   on('env.get', (_: unknown, e: any) => ({ value: e.name === 'CLAUDE_CONFIG_DIR' ? '/cfg' : undefined }))
-  on('fs.read', (_: unknown, e: any) => (e.path === '/cfg/claudzilla.json' ? { value: JSON.stringify({ palette: { folio: { tableLine: '#112233' }, hud: { divider: '#445566' } } }) } : { deny: 'ENOENT' }))
+  on('fs.read', (_: unknown, e: any) => (e.path === '/cfg/claudzilla.json' ? { value: JSON.stringify({ palette: { shared: { tableLine: '#112233' }, hud: { divider: '#445566' } } }) } : { deny: 'ENOENT' }))
   on('process.run', () => ({ value: { exitCode: 0, stdout: '/repo\n', stderr: '' } }))
   on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
