@@ -75,7 +75,7 @@ export function shadePair(a: string, b: string): [Span[], Span[]] {
 
 export function parseDiff(lang: string, body: string): Hunk[] | undefined {
   if (lang !== 'diff') return undefined
-  const lines = body.split('\n').map(l => l.replace(SGR, '').replace(CONTROLS, '').replace(/\t/g, '  '))
+  const lines = body.split('\n').map(l => l.replace(SGR, '').replace(CONTROLS, ''))
   while (lines.length && !lines[lines.length - 1]!.trim()) lines.pop()
   if (lines.some(l => l.trim() && !KNOWN.test(l) && !HEADER.test(l))) return undefined
 
