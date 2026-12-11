@@ -1,6 +1,6 @@
 // Markdown as one-row pieces any capped or scrolled list can hold: rows of styled spans, and fence lines for the
-// engine's `Code`. Draws headings, lists, nested bold, italic (* or _), strikethrough, code spans, links, autolinks, backslash
-// escapes, fences and tables; anything else as text.
+// engine's `Code`. Draws headings, lists, task boxes, quotes, rules, front matter, nested bold, italic (* or _), strikethrough,
+// code spans, links, autolinks, backslash escapes, fences and tables; anything else as text.
 // shortcut: widths count characters, not cells; CJK and emoji take two. Upgrade: string-width.
 
 type Style = { bold?: boolean; italic?: boolean; strike?: boolean; code?: boolean; href?: string }
@@ -328,30 +328,40 @@ const blockRows = (lines: string[], at: number[], width: number, fit: Fit): [MdR
   // A table may start mid-block, right under a paragraph.
   const start = lines.findIndex((_, i) => i > 0 && tableAt(lines, i))
   if (start > 0) return [...blockRows(lines.slice(0, start), at.slice(0, start), width, fit), ...blockRows(lines.slice(start), at.slice(start), width, fit)]
-  const items: { lead: number; marker: string; text: string; style: Style; line: number; hard?: string; level?: number; rule?: boolean }[] = []
+  const items: { lead: number; marker: string; text: string; style: Style; line: number; hard?: string; level?: number; rule?: boolean; bare?: boolean; q: number }[] = []
   lines.forEach((raw, k) => {
-    const line = raw.replace(/^\s*>\s?/, '')
+    let line = raw
+    let q = 0
+    for (let m; (m = /^\s*>\s?/.exec(line)); q++) line = line.slice(m[0].length)
     const heading = /^(#{1,6})\s+(.*)$/.exec(line)
     const item = ITEM.exec(line)
     const last = items.at(-1)
-    if (RULE.test(line)) items.push({ lead: 0, marker: '', text: '', style: {}, line: at[k]!, rule: true })
-    else if (heading) items.push({ lead: 0, marker: '', text: heading[2]!, style: { bold: true }, line: at[k]!, level: heading[1]!.length })
-    else if (item) items.push({ lead: item[1]!.length, marker: `${item[2]} `, text: item[3]!, style: {}, line: at[k]!, hard: hard(line) })
-    else if (last && !last.style.bold && !last.rule) {
+    if (q && !line.trim()) items.push({ lead: 0, marker: '', text: '', style: {}, line: at[k]!, bare: true, q })
+    else if (RULE.test(line)) items.push({ lead: 0, marker: '', text: '', style: {}, line: at[k]!, rule: true, q })
+    else if (heading) items.push({ lead: 0, marker: '', text: heading[2]!, style: { bold: true }, line: at[k]!, level: heading[1]!.length, q })
+    else if (item) {
+      const task = /^\[([ xX])\](\s|$)/.exec(item[3]!)
+      if (task) items.push({ lead: item[1]!.length, marker: task[1] === ' ' ? '☐ ' : '☑ ', text: item[3]!.slice(task[0].length), style: {}, line: at[k]!, hard: hard(line), q })
+      else items.push({ lead: item[1]!.length, marker: `${item[2]} `, text: item[3]!, style: {}, line: at[k]!, hard: hard(line), q })
+    } else if (last && !last.style.bold && !last.rule && !last.bare && (!q || q === last.q)) {
       // A space break keeps one space and a backslash break keeps its `\`, so `words()` can tell them apart.
       if (last.hard) last.text = last.hard === ' ' ? last.text.replace(/ +$/, ' ') : last.text
       last.text += `${last.hard ? '\n' : ' '}${line.trimStart()}`
       last.hard = hard(line)
-    } else items.push({ lead: 0, marker: '', text: line.trimStart(), style: {}, line: at[k]!, hard: hard(line) })
+    } else items.push({ lead: 0, marker: '', text: line.trimStart(), style: {}, line: at[k]!, hard: hard(line), q })
   })
   return items.flatMap(it => {
-    if (it.rule) return [[{ indent: 0, spans: [{ text: '─'.repeat(width) }], line: 'head' }, it.line] as [MdRow, number]]
-    const out = wrap(it.text, it.style, Math.max(1, width - it.lead - it.marker.length)).map((spans, i): [MdRow, number] => [
-      i ? { indent: it.lead + it.marker.length, spans } : { indent: it.lead, spans: it.marker ? [{ text: it.marker }, ...spans] : spans },
+    const room = Math.max(1, width - 2 * it.q)
+    const mark = <T extends MdRow>(row: T): T => (it.q ? { ...row, quote: it.q } : row)
+    if (it.bare) return [[mark({ indent: 0, spans: [] }), it.line] as [MdRow, number]]
+    if (it.rule) return [[mark({ indent: 0, spans: [{ text: '─'.repeat(room) }], line: 'head' }), it.line] as [MdRow, number]]
+    const wrapped = wrap(it.text, it.style, Math.max(1, room - it.lead - it.marker.length))
+    const out = (!wrapped.length && /^[☐☑]/.test(it.marker) ? [[]] : wrapped).map((spans, i): [MdRow, number] => [
+      mark(i ? { indent: it.lead + it.marker.length, spans } : { indent: it.lead, spans: it.marker ? [{ text: it.marker }, ...spans] : spans }),
       it.line,
     ])
     if (it.level) for (const [row] of out) (row as { level?: number }).level = it.level
-    if (out.length && it.level && it.level < 3) out.push([{ indent: 0, spans: [{ text: '─'.repeat(width) }], line: 'row' }, it.line])
+    if (out.length && it.level && it.level < 3) out.push([mark({ indent: 0, spans: [{ text: '─'.repeat(room) }], line: 'row' }), it.line])
     return out
   })
 }
