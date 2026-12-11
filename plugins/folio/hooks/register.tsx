@@ -13,7 +13,7 @@ import { traceIo } from './trace-io'
 let LIT = DEFAULTS.shared.lit
 let FAINT = DEFAULTS.shared.faint
 let MUTED = DEFAULTS.shared.muted
-let DIVIDER = DEFAULTS.folio.tableLine
+let DIVIDER = DEFAULTS.shared.tableLine
 let CARD = DEFAULTS.shared.prompt
 const PAD = 1
 let SKILL = DEFAULTS.hud.skill
@@ -737,13 +737,13 @@ async function links($: EngineInterface, text: string): Promise<Map<string, Link
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await t.start(traceIo($))
-    const { shared, hud, folio } = (await readPalette($)).palette
+    const { shared, hud } = (await readPalette($)).palette
     LIT = shared.lit
     FAINT = shared.faint
     MUTED = shared.muted
     CARD = shared.prompt
     SKILL = hud.skill
-    DIVIDER = folio.tableLine
+    DIVIDER = shared.tableLine
     const read = await readHideEditDiff($, e.cwd)
     hideEditDiff = read.hide
     root = read.top || e.cwd
