@@ -299,8 +299,8 @@ export const cues = (el: Els, key: string, inner: number, w: Win, setTop: (to: n
 // A count in normal text: each standalone number in the claude colour; faint text stays faint. IDs (#n,
 // shas), times (11h), churn (+7) and numbers inside names are not counts: a number touching a letter, #, + or
 // − stays.
-export const counted = (el: Els, text: string) =>
-  text.split(/(?<![\w#+−.\/-])(\d+)(?![\w.\/-])/).map((part, i) => (part ? <el.Text color={i % 2 ? 'claude' : undefined}>{part}</el.Text> : null))
+export const counted = (el: Els, text: string, italic?: boolean) =>
+  text.split(/(?<![\w#+−.\/-])(\d+)(?![\w.\/-])/).map((part, i) => (part ? <el.Text color={i % 2 ? 'claude' : undefined} italic={italic}>{part}</el.Text> : null))
 // Table layout shared with folio's replies.
 export const TABLE_FIT: Fit = { gap: 3, gapMax: 6, bar: false }
 // Markdown rows drawn: numbers in counted()'s colour, code spans in the colour the engine gives them, fence lines
@@ -314,7 +314,9 @@ export function mdView(el: Els, rows: MdRow[]): JSX.Element[] {
       </Box>
     ) : r.line ? (
       <Text>
-        {' '.repeat(1 + r.indent)}
+        {' '}
+        {r.quote ? <Text color={HUD.faint}>{'▎ '.repeat(r.quote)}</Text> : null}
+        {' '.repeat(r.indent)}
         {r.line === 'head' ? (
           <Text color="promptBorder">{r.spans[0]!.text}</Text>
         ) : (
@@ -323,24 +325,31 @@ export function mdView(el: Els, rows: MdRow[]): JSX.Element[] {
       </Text>
     ) : (
       <Text>
-        {' '.repeat(1 + r.indent)}
-        {r.spans.map(sp =>
-          sp.href ? (
+        {' '}
+        {r.quote ? <Text color={HUD.faint}>{'▎ '.repeat(r.quote)}</Text> : null}
+        {' '.repeat(r.indent)}
+        {r.spans.map(sp => {
+          const it = sp.italic || (!!r.quote && !r.level) || undefined
+          return sp.href ? (
             <Link href={sp.href}>
-              <Text color={sp.code ? 'permission' : undefined} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>
+              <Text color={sp.code ? 'permission' : r.level && r.level < 3 ? HUD.label : undefined} bold={sp.bold} italic={it} strikethrough={sp.strike}>
                 {sp.text}
               </Text>
             </Link>
           ) : sp.code ? (
-            <Text color="permission" bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>
+            <Text color="permission" bold={sp.bold} italic={it} strikethrough={sp.strike}>
+              {sp.text}
+            </Text>
+          ) : r.level && r.level < 3 ? (
+            <Text color={HUD.label} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>
               {sp.text}
             </Text>
           ) : (
-            <Text bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>
-              {counted(el, sp.text)}
+            <Text bold={sp.bold} italic={it} strikethrough={sp.strike}>
+              {counted(el, sp.text, it)}
             </Text>
-          ),
-        )}
+          )
+        })}
       </Text>
     ),
   )
