@@ -2356,8 +2356,10 @@ export const register: Register = on => {
           </Box>
         ) : divider()
         // The terminal ignores mono, and Claude Code 2.1.326 refuses it there. Both forms keep a blank row above, as code cards do.
+        // Under a card or a table, 2: one row leaves their bottom edge looking like part of this table.
+        const prev = parts[i - 1]
         const tableBox = (
-          <Box key={`table:${e.requestId}:${i}`} {...(e.surface === 'terminal' ? {} : { mono: true })} flexDirection="column" paddingTop={1} width={asGrid ? gridWidth + 3 : gridWidth + 4} {...(isFirst ? {} : { marginLeft: indent })}>
+          <Box key={`table:${e.requestId}:${i}`} {...(e.surface === 'terminal' ? {} : { mono: true })} flexDirection="column" paddingTop={prev && ('code' in prev || 'table' in prev) ? 2 : 1} width={asGrid ? gridWidth + 3 : gridWidth + 4} {...(isFirst ? {} : { marginLeft: indent })}>
             {grid.map((r, n) => {
               if (!('spans' in r)) return null
               if (asGrid && isRule(r)) return divider(undefined, 'promptBorder')
