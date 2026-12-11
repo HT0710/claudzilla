@@ -2138,12 +2138,21 @@ export const register: Register = on => {
     )
     const diffRows = (block: string, hunks: DiffHunk[], bullet: boolean) => {
       const edge = 'promptBorder'
-      const spans = (list: { text: string; changed: boolean }[], bg: string, prefix?: string) => (
-        <Text wrap="truncate-end">
-          {prefix ? <Text>{prefix}</Text> : null}
-          {list.length || prefix ? list.map(s => (s.changed ? <Text backgroundColor={bg}>{tabs(s.text)}</Text> : tabs(s.text))) : ' '}
-        </Text>
-      )
+      // One line as rows that fit a card `width` wide: a cut could hide the changed words, so it wraps under its text.
+      // Each span gets its own paint so cutSpans never merges two changed spans into one shaded piece.
+      const spans = (list: { text: string; changed: boolean }[], bg: string, width: number, prefix = '') =>
+        cutSpans(list.map(s => ({ text: tabs(s.text), paint: s.changed ? { backgroundColor: bg } : {} })), width - 4 - prefix.length).map(plainEnd).map((row, n) => (
+          <Text wrap="truncate-end">
+            {prefix ? <Text>{n ? ' '.repeat(prefix.length) : prefix}</Text> : null}
+            {row.length || prefix ? row.map(s => (s.paint.backgroundColor ? <Text backgroundColor={bg}>{s.text}</Text> : s.text)) : ' '}
+          </Text>
+        ))
+      // The space a row breaks at stays plain, so shading never ends in a blank cell.
+      const plainEnd = (row: Span[]) => {
+        const last = row.at(-1)
+        const kept = last?.paint.backgroundColor ? last.text.trimEnd() : last?.text
+        return !last || kept === last.text ? row : [...row.slice(0, -1), ...(kept ? [{ ...last, text: kept }] : []), { text: last.text.slice(kept!.length), paint: {} }]
+      }
       const plain = (list: { text: string }[]) => list.map(s => s.text).join('')
       // A tab draws as 2 spaces, the width cells() gives it; the parsed text keeps it so Copy does.
       const tabs = (text: string) => text.replace(/\t/g, '  ')
@@ -2171,7 +2180,12 @@ export const register: Register = on => {
           const gap = (arrow: boolean) => <Box width={3}><Text color="promptBorder">{arrow ? ' → ' : '   '}</Text></Box>
           const both = (l: any, r: any, arrow: boolean) => <Box>{col(wl, l, key('l'))}{gap(arrow)}{col(wr, r, key('r'))}</Box>
           lines.push(both(top('Before'), top('After'), false))
-          for (const r of hunk.rows) lines.push(both(side(edge, wl, spans(r.left ?? [], 'diffRemovedWord'), 'l'), side(edge, wr, spans(r.right ?? [], 'diffAddedWord'), 'r'), r.block !== undefined))
+          for (const r of hunk.rows) {
+            const [l, rt] = [spans(r.left ?? [], 'diffRemovedWord', wl), spans(r.right ?? [], 'diffAddedWord', wr)]
+            // The shorter side pads with blank rows, so the next line starts level on both cards.
+            for (let n = 0; n < Math.max(l.length, rt.length); n++)
+              lines.push(both(side(edge, wl, l[n] ?? <Text>{' '}</Text>, 'l'), side(edge, wr, rt[n] ?? <Text>{' '}</Text>, 'r'), n === 0 && r.block !== undefined))
+          }
           lines.push(both(bottom(key('l'), before), bottom(key('r'), after), false))
         } else {
           const stacked = layout === 'stack' ? unified(hunk) : []
@@ -2184,7 +2198,7 @@ export const register: Register = on => {
           const text = layout === 'stack' ? stacked.map(u => u.sign + plain(u.spans)).join('\n') : layout === 'before' ? before : after
           lines.push(col(room, top(layout === 'stack' ? undefined : layout === 'before' ? 'Before' : 'After'), k))
           for (const l of one)
-            lines.push(col(room, side(edge, room, spans(l.list, l.bg, l.prefix), 'l'), k))
+            for (const row of spans(l.list, l.bg, room, l.prefix)) lines.push(col(room, side(edge, room, row, 'l'), k))
           lines.push(col(room, bottom(k, text), k))
         }
         lines.forEach((node, n) => {
