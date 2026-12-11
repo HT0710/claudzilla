@@ -162,10 +162,6 @@ export function costArgs(args: string, sessionId: string): string[] | { error: s
   return rest[0]!.toLowerCase() === 'all' ? ['all', ...rest.slice(1)] : rest.length === 1 ? ['--session', rest[0]!] : { error: COST_USAGE }
 }
 
-export function featureLines(list: { id: string; description: string; on: boolean }[]): string {
-  return list.length ? list.map(f => `${f.id}: ${f.on ? 'on' : 'off'} — ${f.description}`).join('\n') : 'No experimental features.'
-}
-
 // The /compact (or /clear) line compact_draft puts in the prompt box: one plain line, no markdown.
 export function draft(input: { keep?: unknown; drop?: unknown; clear?: unknown }): string | undefined {
   if (input.clear === true) return '/clear'
@@ -785,6 +781,31 @@ export const register: Register = on => {
       return {}
     }
     const lab = plain ? undefined : experimentalArgs(e.args)
+    if (lab) {
+      let path = 'experimental'
+      let notice: string | undefined
+      let result: string | undefined
+      if (lab.error) notice = lab.error
+      else if (lab.id && lab.state) {
+        const home = await $.env.get('HOME').catch(() => undefined)
+        const dir = (await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)) || `${home}/.claude`
+        const set = await $.process.run(['node', `${dir}/hooks/experimental.mjs`, '--set', lab.id, lab.state]).catch(() => undefined)
+        if (set?.exitCode === 0) {
+          path = `experimental.${lab.id}`
+          result = `${lab.id} ${lab.state}. Applies from the next session or after /clear.`
+        } else notice = set?.stderr.trim() || 'Could not write the setting.'
+      }
+      if (notice) $.ui.toast(notice)
+      // A missing chamberlain leaves $.chamberlain undefined, so the call throws a TypeError.
+      try {
+        await $.chamberlain.open(path)
+      } catch (err) {
+        if (!(err instanceof TypeError)) throw err
+        $.ui.toast(result ?? 'Could not open Settings: is chamberlain installed?')
+      }
+
+      return {}
+    }
     if (!plain && /^compact$/i.test(e.args.trim())) {
       await handOff($, 'claudzilla-compact', '')
 
@@ -818,29 +839,10 @@ export const register: Register = on => {
       const out = await $.process.run(['node', `${dir}/hooks/doctor.mjs`]).catch(() => undefined)
       labNote = out?.exitCode === 0 && out.stdout.trim() ? out.stdout.trimEnd() : 'Could not run the doctor.'
     }
-    if (lab) {
-      const home = await $.env.get('HOME').catch(() => undefined)
-      const dir = (await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)) || `${home}/.claude`
-      const script = (...argv: string[]) => $.process.run(['node', `${dir}/hooks/experimental.mjs`, ...argv]).catch(() => undefined)
-      const lines: string[] = []
-      if (lab.error) lines.push(lab.error)
-      else if (lab.id && lab.state) {
-        const set = await script('--set', lab.id, lab.state)
-        lines.push(set?.exitCode === 0 ? `${lab.id} ${lab.state}. Applies from the next session or after /clear.` : (set?.stderr.trim() || 'Could not write the setting.'))
-      }
-      const listed = await script('--list')
-      try {
-        if (listed?.exitCode !== 0) throw new Error()
-        lines.push(featureLines(JSON.parse(listed.stdout)))
-      } catch {
-        lines.push('Experimental features need the claudzilla core install.')
-      }
-      labNote = lines.join('\n')
-    }
     // Read again on each run: GUIDE.md changes with the clone.
     guide = load($)
     const { sections } = await guide
-    const hit = find(sections ?? [], lab ? 'labs' : cost ? 'limits' : doctor ? 'doctor' : topic)
+    const hit = find(sections ?? [], cost ? 'limits' : doctor ? 'doctor' : topic)
     if (hit.section) slug = hit.section.slug
     note = labNote ?? hit.note
     if (hit.section) await update($, bodyTop, () => 0)
