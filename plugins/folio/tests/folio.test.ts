@@ -5576,8 +5576,27 @@ test('a diff fence followed by text gives the text no bullet', async ($, on) => 
   await mountDiff($, 'd6', fence('-a\n+b') + '\n\nafter', 140)
   expect(firsts).toEqual([false])
 })
-test('a line wider than its card is cut by the engine', async ($, on) => {
-  const ui = await mountDiff($, 'd7', fence('-' + 'x'.repeat(100) + '\n+y'), 140)
-  const cut = (await ui.findAll({ type: 'Text' })).filter((x: any) => x.props.wrap === 'truncate-end' && x.text.includes('x'.repeat(100)))
-  expect(cut).toHaveLength(1)
+const LONG = Array.from({ length: 40 }, (_, i) => `w${i}`).join(' ')
+const diffRowsOf = async (ui: any, word: string) =>
+  (await ui.findAll({ type: 'Text' })).filter((x: any) => x.props.wrap === 'truncate-end' && x.text.includes(word)).map((x: any) => x.text as string)
+test('a line wider than its card wraps, the shading follows it, and the other side pads to its height', async ($, on) => {
+  const ui = await mountDiff($, 'd7', fence('-' + LONG + '\n+y'), 140)
+  const rows = await diffRowsOf(ui, 'w')
+  // 140 columns leave 62 cells inside the Before card.
+  expect(rows).toHaveLength(3)
+  expect(rows.every(r => r.length <= 62)).toBe(true)
+  expect(rows.join('')).toBe(LONG)
+  expect(await count(ui, { backgroundColor: 'diffRemovedWord' })).toBe(3)
+  // The space a row breaks at stays plain, so shading never ends in a blank cell.
+  expect((await ui.findAll({ type: 'Text' })).filter((x: any) => x.props.backgroundColor && x.text.endsWith(' '))).toHaveLength(0)
+  expect(await count(ui, { text: ' → ' })).toBe(1)
+  expect(await count(ui, { text: '│ ' })).toBe(6)
+})
+test('a stacked line wraps under its text, with its sign on the first row only', async ($, on) => {
+  const ui = await mountDiff($, 'd12', fence('-' + LONG + '\n+y'), 80)
+  const rows = await diffRowsOf(ui, 'w')
+  expect(rows).toHaveLength(3)
+  expect(rows[0]!.startsWith('- w0 ')).toBe(true)
+  expect(rows.slice(1).every(r => r.startsWith('  w'))).toBe(true)
+  expect(await count(ui, { text: '- ' })).toBe(1)
 })
