@@ -34,9 +34,28 @@ test('paragraphs wrap at the width with words whole, a long word broken, a blank
   expect(texts('aaa bbb ccc\nddd\n\nabcdefghij', 8)).toEqual(['aaa bbb', 'ccc ddd', '', 'abcdefgh', 'ij'])
 })
 
-test('headings bold; list items hang under their text; nested lists keep their indent', () => {
-  expect(mdRows('## Hi there', 80)).toEqual([{ indent: 0, spans: [{ text: 'Hi there', bold: true }] }])
+test('headings bold with their level; H1 and H2 get a rule; list items hang under their text; nested lists keep their indent', () => {
+  expect(mdRows('## Hi there', 80)).toEqual([
+    { indent: 0, spans: [{ text: 'Hi there', bold: true }], level: 2 },
+    { indent: 0, spans: [{ text: '─'.repeat(80) }], line: 'row' },
+  ])
   expect(texts('- aaa bbb ccc\n  ddd\n  - eee\n1. fff', 9)).toEqual(['- aaa bbb', '  ccc ddd', '  - eee', '1. fff'])
+})
+
+test('a heading wraps, and its rule sits under the last row', () => {
+  expect(mdRows('# aaa bbb', 4)).toEqual([
+    { indent: 0, spans: [{ text: 'aaa', bold: true }], level: 1 },
+    { indent: 0, spans: [{ text: 'bbb', bold: true }], level: 1 },
+    { indent: 0, spans: [{ text: '────' }], line: 'row' },
+  ])
+  expect(mdRows('### T', 8)).toEqual([{ indent: 0, spans: [{ text: 'T', bold: true }], level: 3 }])
+  expect(mdRows('## ', 8)).toEqual([])
+})
+
+test('an H1 keeps the blank row after its rule; an H2 drops that blank row', () => {
+  expect(mdLayout('# T\n\nbody', 8).lines).toEqual([0, 0, 0, 2])
+  expect(mdLayout('## T\n\nbody', 8).lines).toEqual([0, 0, 2])
+  expect(mdRows('## T\n\nbody', 8)[2]).toEqual({ indent: 0, spans: [{ text: 'body' }] })
 })
 
 test('a fence draws one code row per line with its language; a table draws as a grid', () => {
@@ -228,8 +247,8 @@ test('a body row of only dashes stays a data row', () => {
 
 test('a grid keeps its source lines: header, rule, then each body row', () => {
   const { rows, lines } = mdLayout('# T\n\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |', 80)
-  expect(rows.length).toBe(6)
-  expect(lines).toEqual([0, 0, 2, 3, 4, 5])
+  expect(rows.length).toBe(7)
+  expect(lines).toEqual([0, 0, 0, 2, 3, 4, 5])
 })
 
 test('inline triple backticks are a code span, not a fence; quotes lose > on every line; comments and empty blocks draw nothing', () => {
@@ -272,10 +291,10 @@ test('a link past 2048 characters, written or percent-encoded, draws plain: the 
 test('each row keeps its source line; the top row for a source line is its item or block', () => {
   const { rows, lines } = mdLayout('# T\n\npara one\npara two\n\n- a\n- b\n\n```\nx\n```', 80)
   expect(rows.length).toBe(lines.length)
-  expect(lines).toEqual([0, 0, 2, 2, 5, 6, 6, 9])
-  expect(mdTopFor(lines, 3)).toBe(2)
-  expect(mdTopFor(lines, 6)).toBe(5)
-  expect(mdTopFor(lines, 10)).toBe(7)
+  expect(lines).toEqual([0, 0, 0, 2, 2, 5, 6, 6, 9])
+  expect(mdTopFor(lines, 3)).toBe(3)
+  expect(mdTopFor(lines, 6)).toBe(6)
+  expect(mdTopFor(lines, 10)).toBe(8)
   expect(mdTopFor(lines, 0)).toBe(0)
 })
 
@@ -313,8 +332,8 @@ test('a header-only table too wide for the grid draws its column names', () => {
 })
 
 test('a list keeps its source lines: every wrapped piece of an entry, and the header-only entry', () => {
-  expect(mdLayout('# T\n\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |', 4).lines).toEqual([0, 0, 4, 4, 5, 5])
-  expect(mdLayout('# T\n\n| a | b |\n|---|---|', 4).lines).toEqual([0, 0, 2, 2])
+  expect(mdLayout('# T\n\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |', 4).lines).toEqual([0, 0, 0, 4, 4, 5, 5])
+  expect(mdLayout('# T\n\n| a | b |\n|---|---|', 4).lines).toEqual([0, 0, 0, 2, 2])
 })
 
 test('each column aligns to its separator marker: left by default, center for :-:, right for --:', () => {
@@ -519,7 +538,7 @@ test('a mark spans a break', () => {
 
 test('no break before a new item, a heading or the block end', () => {
   expect(texts('aaa  \n- bbb', 80)).toEqual(['aaa', '- bbb'])
-  expect(texts('# Head  \naaa', 80)).toEqual(['Head', 'aaa'])
+  expect(texts('# Head  \naaa', 80)).toEqual(['Head', '─'.repeat(80), 'aaa'])
   expect(texts('aaa\nbbb  ', 80)).toEqual(['aaa bbb'])
   expect(texts('aaa\\', 80)).toEqual(['aaa\\'])
 })
