@@ -8,7 +8,7 @@ Adds `/claudzilla`: a pane listing the guide's topics, grouped by part, with the
 
 <img src="../../.github/assets/worlds.png" alt="The primer pane on Worlds: the Lore section beside the topic list" width="639">
 
-`/claudzilla experimental [id on|off]` lists experimental features or switches one.
+`/claudzilla experimental [id on|off]` switches the feature, then opens the Settings pane on its row. Without an id it opens the Settings pane on the experimental features.
 
 `/claudzilla cost [session-id | all [--since d] [--until d] [--project p]]` reports what this session, one session or all sessions cost, at API list prices.
 

@@ -584,7 +584,7 @@ An experimental feature is new behaviour that may change or be removed. Most are
 
 #### Switch one on or off
 
-- **List them:** run `/claudzilla experimental`.
+- **List them:** run `/claudzilla experimental`. It opens the Settings pane on the first experimental row.
 - **Turn one on or off:** run `/claudzilla experimental <id> on` or `/claudzilla experimental <id> off`.
 - **When it applies:** from the next session, or after `/clear`.
 
@@ -777,7 +777,7 @@ Type a word or command at the prompt and press **Enter**. Items marked "if insta
 | `/claudzilla handoff [ask]` or `/claudzilla-handoff [ask]` | start fresh with a note from this session; text after it is the new session's first ask |
 | `/claudzilla cost [session-id]` | show what this session or one session cost |
 | `/claudzilla doctor [fix]` | check that every part runs your clone's version; `fix` lets Claude apply the fixes once you say yes |
-| `/claudzilla experimental [<id> on\|off]` | list experimental features or switch one |
+| `/claudzilla experimental [<id> on\|off]` | open the Settings pane on the feature's row, or on the list without an id |
 | `/rule-review` | count how often each claudzilla rule slipped |
 | `/margin` | open or close the margin (if installed) |
 | `/caveman` | turn caveman on (if installed) |
