@@ -29,8 +29,11 @@ test('merging leaves DEFAULTS as they were', () => {
   mergePalette({ shared: { label: '#112233' }, margin: { types: { fix: '#112233' } } })
   expect([DEFAULTS.shared.label, DEFAULTS.margin.types.fix]).toEqual(['#a396d2', '#e06c75'])
 })
-test('folio.tableLine is a palette key', () => {
-  expect(mergePalette({ folio: { tableLine: '#123456' } }).palette.folio.tableLine).toBe('#123456')
+test('shared.tableLine is a palette key', () => {
+  expect(mergePalette({ shared: { tableLine: '#123456' } }).palette.shared.tableLine).toBe('#123456')
+})
+test('folio.tableLine is gone and named as ignored', () => {
+  expect(mergePalette({ folio: { tableLine: '#123456' } }).ignored).toEqual(['palette.folio'])
 })
 test('shared.flash is a palette key', () => {
   expect(mergePalette({ shared: { flash: '#123456' } }).palette.shared.flash).toBe('#123456')
