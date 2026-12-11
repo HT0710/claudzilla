@@ -114,6 +114,11 @@ test('a space between two changed runs is shaded, so the edit reads as one block
 test('a space next to an unchanged run is not shaded', () => {
   expect(spans(pair('  retries: 1,', '  retries: 3,').left)).toEqual([['  retries: ', false], ['1', true], [',', false]])
 })
+test('a changed space that touches unchanged text is not shaded', () => {
+  const r = pair('token expired")', 'token %s expired at %d", t.ID)')
+  expect(spans(r.left)).toEqual([['token expired', false], ['")', true]])
+  expect(spans(r.right)).toEqual([['token ', false], ['%s', true], [' expired ', false], ['at %d", t.ID)', true]])
+})
 test('a pair under 40% alike is changed whole', () => {
   expect(spans(pair('foo bar', 'xyz').left)).toEqual([['foo bar', true]])
 })
