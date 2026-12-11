@@ -251,9 +251,9 @@ test('a grid keeps its source lines: header, rule, then each body row', () => {
   expect(lines).toEqual([0, 0, 0, 2, 3, 4, 5])
 })
 
-test('inline triple backticks are a code span, not a fence; quotes lose > on every line; comments and empty blocks draw nothing', () => {
+test('inline triple backticks are a code span, not a fence; comments and empty blocks draw nothing', () => {
   expect(texts('```foo``` bar\n\nnext', 80)).toEqual(['foo bar', '', 'next'])
-  expect(texts('> a\n> b', 80)).toEqual(['a b'])
+  expect(mdRows('> a\n> b', 80)).toEqual([{ indent: 0, spans: [{ text: 'a b' }], quote: 1 }])
   expect(texts('a\n\n<!-- hidden -->\n\n```\n```\n\nb', 80)).toEqual(['a', '', 'b'])
 })
 
@@ -586,4 +586,70 @@ test('no break before a new item, a heading or the block end', () => {
 test('a code span over a line ending stays one span', () => {
   expect(mdRows('`a  \nb`', 80)).toEqual([{ indent: 0, spans: [{ text: 'a b', code: true }] }])
   expect(mdRows('`a\\\nb`', 80)).toEqual([{ indent: 0, spans: [{ text: 'a\\ b', code: true }] }])
+})
+
+test('quote rows carry their depth; the text wraps inside the bars', () => {
+  expect(mdRows('> aaa bbb ccc', 9)).toEqual([
+    { indent: 0, spans: [{ text: 'aaa bbb' }], quote: 1 },
+    { indent: 0, spans: [{ text: 'ccc' }], quote: 1 },
+  ])
+  expect(mdRows('> > a', 9)).toEqual([{ indent: 0, spans: [{ text: 'a' }], quote: 2 }])
+})
+
+test('quote rows wrap inside their bars at a narrow width', () => {
+  expect(mdRows('> aaa bbb', 4)).toEqual([
+    { indent: 0, spans: [{ text: 'aa' }], quote: 1 },
+    { indent: 0, spans: [{ text: 'a' }], quote: 1 },
+    { indent: 0, spans: [{ text: 'bb' }], quote: 1 },
+    { indent: 0, spans: [{ text: 'b' }], quote: 1 },
+  ])
+})
+
+test('a list, heading or rule inside a quote keeps its own row shape', () => {
+  expect(mdRows('> - a', 9)).toEqual([{ indent: 0, spans: [{ text: '- ' }, { text: 'a' }], quote: 1 }])
+  expect(mdRows('> # T', 9)).toEqual([
+    { indent: 0, spans: [{ text: 'T', bold: true }], level: 1, quote: 1 },
+    { indent: 0, spans: [{ text: '─'.repeat(7) }], line: 'row', quote: 1 },
+  ])
+  expect(mdRows('> ---', 9)).toEqual([{ indent: 0, spans: [{ text: '─'.repeat(7) }], line: 'head', quote: 1 }])
+})
+
+test('the space after > is optional; a nested list keeps its indent inside a quote', () => {
+  expect(mdRows('>b', 9)).toEqual([{ indent: 0, spans: [{ text: 'b' }], quote: 1 }])
+  expect(mdRows('> - a\n>   - b', 9)).toEqual([
+    { indent: 0, spans: [{ text: '- ' }, { text: 'a' }], quote: 1 },
+    { indent: 2, spans: [{ text: '- ' }, { text: 'b' }], quote: 1 },
+  ])
+})
+
+test('a bare > ends the quote paragraph; a plain line after a quote is lazy and joins it', () => {
+  expect(mdRows('> a\n>\n> b', 9)).toEqual([
+    { indent: 0, spans: [{ text: 'a' }], quote: 1 },
+    { indent: 0, spans: [], quote: 1 },
+    { indent: 0, spans: [{ text: 'b' }], quote: 1 },
+  ])
+  expect(mdLayout('> a\n>\n> b', 9).lines).toEqual([0, 1, 2])
+  expect(mdRows('> a\nb', 9)).toEqual([{ indent: 0, spans: [{ text: 'a b' }], quote: 1 }])
+  expect(mdRows('> a\n>> b', 9)).toEqual([
+    { indent: 0, spans: [{ text: 'a' }], quote: 1 },
+    { indent: 0, spans: [{ text: 'b' }], quote: 2 },
+  ])
+})
+
+test('a > line after a plain line starts a new item', () => {
+  expect(mdRows('a\n> b', 9)).toEqual([
+    { indent: 0, spans: [{ text: 'a' }] },
+    { indent: 0, spans: [{ text: 'b' }], quote: 1 },
+  ])
+})
+
+test('a task item draws its box in place of the list marker, and its text is not struck', () => {
+  expect(texts('- [ ] buy\n- [x] done\n1. [X] ok', 20)).toEqual(['☐ buy', '☑ done', '☑ ok'])
+  expect(mdRows('- [x] done', 20)).toEqual([{ indent: 0, spans: [{ text: '☑ ' }, { text: 'done' }] }])
+  expect(mdRows('- [x](https://a)', 40)).toEqual([{ indent: 0, spans: [{ text: '- ' }, { text: 'x', href: 'https://a' }] }])
+})
+
+test('a task item with no text still draws its box', () => {
+  expect(mdRows('- [ ]', 20)).toEqual([{ indent: 0, spans: [{ text: '☐ ' }] }])
+  expect(mdRows('> - [x]', 20)).toEqual([{ indent: 0, spans: [{ text: '☑ ' }], quote: 1 }])
 })
