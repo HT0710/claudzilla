@@ -47,7 +47,9 @@ function toSpans(indent: string, runs: string[], same: boolean[]): Span[] {
   push(indent, false)
   runs.forEach((run, i) => {
     const bridge = isSpace(run) && i > 0 && i < runs.length - 1 && !same[i - 1] && !same[i + 1]
-    push(run, !same[i] || bridge)
+    // A changed space that touches unchanged text stays plain, so shading never ends in a blank cell.
+    const edge = isSpace(run) && (same[i - 1] === true || same[i + 1] === true)
+    push(run, (!same[i] && !edge) || bridge)
   })
   return out
 }
