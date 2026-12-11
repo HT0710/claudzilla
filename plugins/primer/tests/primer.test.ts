@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
-import { costArgs, doctorArgs, draft, openSlug, experimentalArgs, featureLines, find, fit, handoffNote, parse, reportArgs, rows } from '../hooks/register'
+import { costArgs, doctorArgs, draft, openSlug, experimentalArgs, find, fit, handoffNote, parse, reportArgs, rows } from '../hooks/register'
 
 const MD = '# claudzilla guide\n\n## Basics\n\n### What claudzilla is\n<!-- topic: start -->\n\nIntro.\n\n### Talk to Claude\n<!-- topic: talk -->\n\nSay it.\n\n## Screen\n\n### The picks card\n<!-- topic: picks -->\n\nDigits.\n'
 
@@ -518,52 +518,69 @@ test('costArgs: bare, id, all with flags', () => {
   expect(costArgs('report x', 's1')).toBeUndefined()
   expect(costArgs('cost a b', 's1')).toEqual({ error: 'Use: /claudzilla cost [session-id | all [--since d] [--until d] [--project p]]' })
 })
-test('featureLines: one line per feature', () => {
-  expect(featureLines([{ id: 'a', description: 'First.', on: true }, { id: 'b', description: '', on: false }])).toBe('a: on — First.\nb: off — ')
-  expect(featureLines([])).toBe('No experimental features.')
-})
 
 const LABS = MD + '\n### Labs\n<!-- topic: labs -->\n\nTry things.\n'
-const FEATURES = (on: boolean) => JSON.stringify([{ id: 'agentRouting', description: 'Route lookups.', on }])
-// Runs the experimental script mock beside the FIND lookup; `calls` records its argv tails in order.
-function labs(on: Parameters<TestBody>[1], { list = ran(0, FEATURES(false)), set = ran(0, '') } = {}) {
+// Runs the experimental script mock beside the FIND lookup; `calls` records its argv tails, `asked` the paths Settings was asked to open on.
+function labs(on: Parameters<TestBody>[1], { set = ran(0, ''), chamberlain = true } = {}) {
   const calls: string[] = []
-  host(on, {
+  const asked: (string | undefined)[] = []
+  const seen = host(on, {
     guide: LABS,
     proc: c => {
       const m = /experimental\.mjs (.*)$/.exec(c)
       if (!m) return ran(0, '/repo\nv1.4.0\n')
       calls.push(m[1]!)
-      return m[1]!.startsWith('--set') ? set : list
+      return set
     },
   })
-  return calls
+  if (chamberlain) on('engine.create', async (_$, e, next) => ({ ...(await next(e)), chamberlain: { open: async (p?: string) => { asked.push(p) } } }))
+  return { calls, asked, seen }
 }
 const texts = async (ui: Awaited<ReturnType<typeof open>>) => (await ui.findAll({ type: 'Text' })).map(t => t.text).join('\n')
 
-test('experimental lists features in the labs topic', async ($, on) => {
-  labs(on)
-  const ui = await open($, 'experimental')
-  expect(await texts(ui)).toContain('agentRouting: off')
-  expect((await ui.find({ type: 'Markdown' }))?.props.text).toContain('### Labs')
+const go = async ($: Parameters<TestBody>[0], args: string) => { await $.session.start(start); await run($, args) }
+
+test('experimental <id> on writes, then opens Settings on its row', async ($, on) => {
+  const { calls, asked, seen } = labs(on)
+  await go($, 'experimental agentRouting on')
+  expect(calls).toEqual(['--set agentRouting on'])
+  expect(asked).toEqual(['experimental.agentRouting'])
+  expect(seen.opened).toEqual([])
+  expect(seen.toasts).toEqual([])
 })
 
-test('experimental <id> on writes, then lists', async ($, on) => {
-  const calls = labs(on, { list: ran(0, FEATURES(true)) })
-  const text = await texts(await open($, 'experimental agentRouting on'))
-  expect(calls).toEqual(['--set agentRouting on', '--list'])
-  expect(text).toContain('agentRouting on. Applies from the next session or after /clear.')
-  expect(text).toContain('agentRouting: on')
+test('bare experimental opens Settings on the prefix', async ($, on) => {
+  const { calls, asked, seen } = labs(on)
+  await go($, 'experimental')
+  expect(calls).toEqual([])
+  expect(asked).toEqual(['experimental'])
+  expect(seen.opened).toEqual([])
 })
 
-test("experimental shows the script's refusal", async ($, on) => {
-  labs(on, { set: { value: { exitCode: 3, stdout: '', stderr: 'No experimental feature "nope". Known: agentRouting\n', isStdoutTruncated: false, isStderrTruncated: false } } })
-  expect(await texts(await open($, 'experimental nope on'))).toContain('No experimental feature "nope". Known: agentRouting')
+test('a refused write toasts the script text and opens Settings on the prefix', async ($, on) => {
+  const { asked, seen } = labs(on, { set: { value: { exitCode: 3, stdout: '', stderr: 'No experimental feature "nope". Known: agentRouting\n', isStdoutTruncated: false, isStderrTruncated: false } } })
+  await go($, 'experimental nope on')
+  expect(seen.toasts).toEqual(['No experimental feature "nope". Known: agentRouting'])
+  expect(asked).toEqual(['experimental'])
 })
 
-test('experimental without the core install', async ($, on) => {
-  labs(on, { list: ran(1, '') })
-  expect(await texts(await open($, 'experimental'))).toContain('Experimental features need the claudzilla core install.')
+test('a usage error toasts the usage and opens Settings on the prefix', async ($, on) => {
+  const { asked, seen } = labs(on)
+  await go($, 'experimental agentRouting')
+  expect(seen.toasts).toEqual(['Use: /claudzilla experimental [<id> on|off]'])
+  expect(asked).toEqual(['experimental'])
+})
+
+test('without chamberlain, a write toasts its result line', async ($, on) => {
+  const { seen } = labs(on, { chamberlain: false })
+  await go($, 'experimental agentRouting on')
+  expect(seen.toasts).toEqual(['agentRouting on. Applies from the next session or after /clear.'])
+})
+
+test('without chamberlain, bare experimental toasts the install message', async ($, on) => {
+  const { seen } = labs(on, { chamberlain: false })
+  await go($, 'experimental')
+  expect(seen.toasts).toEqual(['Could not open Settings: is chamberlain installed?'])
 })
 
 function cost(on: Parameters<TestBody>[1], res: ReturnType<typeof ran>) {
