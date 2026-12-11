@@ -849,6 +849,8 @@ export const register: Register = on => {
   const confirm = (id: string) => {
     const row = unsure.get(id)
     if (!row) return
+    const keys = [...unsure.keys()]
+    const below = keys.slice(keys.indexOf(id) + 1)
     unsure.delete(id)
     const late = lastRow !== row.last
     joinNote('sent', id, { row: id, ...(late && { late: lastRow }) })
@@ -858,6 +860,8 @@ export const register: Register = on => {
     queuedRows.add(id)
     displaced.set(id, lastRow)
     lastRow = id
+    // Chat rows drawn below it in the same batch follow it, so the lowest one still takes the join.
+    for (const k of below) { const r = unsure.get(k)!; if (r.last === row.last) r.last = id }
     // The chat row ends the run above it, as any row does: the calls after it are its own.
     current = undefined
   }

@@ -5170,6 +5170,41 @@ test('a prompt delivered between two live calls takes ╭: the call after it sta
   expect(await ruleOf(preview)).toBe('╌')
 })
 
+for (const order of [['d1', 'd2'], ['d2', 'd1']]) {
+  test(`of two queued prompts delivered in one batch, the lower chat row takes ╭ when the transcript confirms ${order.join(' then ')}`, async ($, on) => {
+    native(on)
+    nativePrompt(on)
+    on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
+    const step = mainSteps($, on)
+    const clock = mock.clock(on, { now: 0 })
+    let file = JSON.stringify(sentRow) + '\n'
+    on('session.info', () => ({ value: { transcriptPath: '/t/s.jsonl' } }))
+    on('fs.read', (_: any, e: any) => ({ value: file.slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? file.length)) }))
+    await $.prompt.submit({ text: 'hi' } as any)
+    const card = await prompt($, 'hi')
+    await card.find({ type: 'Text', text: stamp(0) })
+    await step()
+    await mountRow($, 'Read', undefined, {}, '/p/a.txt', 'r1')
+    await $.prompt.submit({ text: 'oke', turnId: 't1' } as any)
+    await queuedRow($, 'q1')
+    await $.prompt.submit({ text: 'also', turnId: 't1' } as any)
+    await queuedRow($, 'q2', 'also')
+    // Both chat rows draw before the request that takes them; the transcript holds them only after, one scan apart.
+    const first = await queuedRow($, 'd1')
+    const second = await queuedRow($, 'd2', 'also')
+    const rows: Record<string, any> = { d1: first, d2: second }
+    for (const uuid of order) {
+      file += JSON.stringify({ parentUuid: sentRow.uuid, type: 'user', uuid, timestamp: sentRow.timestamp }) + '\n'
+      await clock.advance(100)
+      await rows[uuid].find({ type: 'Text', text: stamp(0) })
+    }
+    await step()
+    await mountRow($, 'Read', undefined, {}, '/p/b.txt', 'r2')
+    expect(await ruleOf(first)).toBe('╌')
+    expect(await ruleOf(second)).toBe('╭')
+  })
+}
+
 test('a request sent while a queued prompt runs its submit hooks leaves ╭ to its chat row, not to a preview', async ($, on) => {
   native(on)
   nativePrompt(on)
