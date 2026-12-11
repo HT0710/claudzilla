@@ -23,7 +23,7 @@ import type { Listing } from './explorer-tree'
 import { fileKey, printable } from './git-data'
 import { mdLayout, mdTopFor } from './markdown'
 import type { MdRow } from './markdown'
-import { CARD, DIMMED, FLASH, HUD, LIT, PAD, PILL_BG, STATUS, TYPES, basicGlyphs, clock, emptyNote, mdView, mixHex, readTheme, rowHovers, themeHex, toPieces } from './kit'
+import { CARD, DIMMED, FLASH, HUD, LIT, PAD, PILL_BG, STATUS, TABLE_FIT, TYPES, basicGlyphs, clock, emptyNote, mdView, mixHex, readTheme, rowHovers, themeHex, toPieces } from './kit'
 import type { TabCtx, TabDraw } from './kit'
 
 // The open place, so a change redraws the pane; the draw applies a place whose rev it has not seen.
@@ -1078,7 +1078,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   } else if (loaded?.unreadable) {
     body = [emptyNote(ctx.el, codeRows, "Can't show this file", <Text color={HUD.faint}>{loaded.missing ? 'It no longer exists.' : 'It is binary, unreadable or over 4 MiB.'}</Text>)]
   } else if (loaded && viewMd) {
-    if (state.mdCache?.of !== loaded || state.mdCache.width !== C + G) state.mdCache = { of: loaded, width: C + G, ...mdLayout(lines.join('\n'), C + G - 1) }
+    if (state.mdCache?.of !== loaded || state.mdCache.width !== C + G) state.mdCache = { of: loaded, width: C + G, ...mdLayout(lines.join('\n'), C + G - 1, TABLE_FIT) }
     const mdr = state.mdCache.rows
     state.remapTop = false
     if (state.keepLine !== undefined) state.top = mdTopFor(state.mdCache.lines, state.keepLine)

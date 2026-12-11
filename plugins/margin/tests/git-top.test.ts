@@ -2091,6 +2091,14 @@ test('commit modal: DESCRIPTION from the body; none without a body', async ($, o
   expect(await ui.find({ type: 'Text', text: 'DESCRIPTION' })).toBeUndefined()
 })
 
+test('commit modal: a table in DESCRIPTION draws its rule in promptBorder', async ($, on) => {
+  quiet(on)
+  on('process.run', (_, e) => ran(showRepo([A], 'feat: one\n\n| name | value |\n|---|---|\n| x | y |\n')(e.argv) ?? ''))
+  const ui = await mount($)
+  await tap(ui, `c:${A}`)
+  expect((await ui.find({ type: 'Text', text: /^─{15}$/ }))?.props.color).toBe('promptBorder')
+})
+
 test('commit modal: FILES with N total and counts, middle-cut paths', async ($, on) => {
   quiet(on)
   const long = `plugins/margin/${'deep/'.repeat(12)}register.tsx`

@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { DEFAULTS, mergePalette } from '../hooks/palette'
+import { TABLE_FIT, TABLE_LINE, applyPalette } from '../hooks/kit'
 
 test('no palette gives the defaults', () => {
   expect(mergePalette(undefined)).toEqual({ palette: DEFAULTS, ignored: [] })
@@ -44,4 +45,12 @@ test('the usage keys have their defaults', () => {
 })
 test('a usage key set by the user is read', () => {
   expect(mergePalette({ margin: { usage: { skills: '#123456' } } }).palette.margin.usage.skills).toBe('#123456')
+})
+test('applyPalette sets TABLE_LINE from shared.tableLine', () => {
+  applyPalette(mergePalette({ shared: { tableLine: '#123456' } }).palette)
+  expect(TABLE_LINE).toBe('#123456')
+  applyPalette(DEFAULTS)
+})
+test("margin's tables take folio's layout: gap 3 to 6, no bar", () => {
+  expect(TABLE_FIT).toEqual({ gap: 3, gapMax: 6, bar: false })
 })
