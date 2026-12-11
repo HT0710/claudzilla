@@ -33,7 +33,7 @@ const linkable = (href: string) => {
 // shortcut: a closer inside a code span ends the mark early, upgrade: a delimiter scanner
 // shortcut: _ and __ marks over 1000 characters draw as text, so an unclosed opener scans at most that far; upgrade: a delimiter scanner
 const MARK =
-  /\\([!-/:-@[-`{-~])|(`+)([\s\S]+?)\2(?!`)|\*\*\*([\s\S]+?)\*\*\*|\*\*([\s\S]+?)\*\*|~~([\s\S]+?)~~|\[([^\]]+)\]\(([^)\s]+)\)|<(https?:\/\/[^\s<>]+)>|(?<![\p{L}\p{N}])__(?!\s)([\s\S]{1,1000}?)(?<!\s)__(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])_(?!\s)([\s\S]{1,1000}?)(?<!\s)_(?![\p{L}\p{N}])|(?<![\w*])\*(?!\s)((?:\*\*[^*]+?\*\*|[^*])+?)\*(?![\w*])|(?<![\p{L}\p{N}])(https?:\/\/[^\s<>]+)/gu
+  /\\([!-/:-@[-`{-~])|(`+)([\s\S]+?)\2(?!`)|\*\*\*([\s\S]+?)\*\*\*|\*\*([\s\S]+?)\*\*|~~([\s\S]+?)~~|\[([^\]]+)\]\(([^)\s]+)\)|<(https?:\/\/[^\s<>]+)>|(?<![\p{L}\p{N}])__(?!\s)([\s\S]{1,1000}?)(?<!\s)__(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])_(?!\s)([\s\S]{1,1000}?)(?<!\s)_(?![\p{L}\p{N}])|(?<![\w*])\*(?!\s)((?:\*\*[^*]+?\*\*|[^*])+?)\*(?![\w*])|(?<![\p{L}\p{N}])(https?:\/\/(?:[^\s<>\\]|\\(?!\n))+)/gu
 
 // A bare URL stops before trailing punctuation, and before a closing bracket its text does not open.
 const trimUrl = (url: string) => {
@@ -54,10 +54,17 @@ const words = (text: string, base: Style, inLink = false) => {
   let ids = 0
   const walk = (text: string, base: Style, inLink: boolean, link?: number) => {
     const push = (part: string, style: Style, mark: { link?: number; cid?: number; whole?: string } = {}) => {
-      for (const piece of part.split(/(\s+)/)) {
-        if (/^\s+$/.test(piece)) space = true
+      const pieces = part.split(/(\s+)/)
+      pieces.forEach((raw, i) => {
+        // A backslash right before a break is the marker; a code span keeps it.
+        const piece = raw.endsWith('\\') && pieces[i + 1]?.startsWith('\n') ? raw.slice(0, -1) : raw
+        if (/^\s+$/.test(piece)) {
+          // A newline in a space run is a hard break, drawn by `wrap()` as the end of a row.
+          if (piece.includes('\n')) out.push({ text: '\n', style: base, glue: false })
+          space = true
+        }
         else if (piece) out.push({ text: piece, style: { ...base, ...style }, glue: !space, link, ...mark }), (space = false)
-      }
+      })
     }
     const inner = (part: string, style: Style) => walk(part, { ...base, ...style }, inLink, link)
     let at = 0
@@ -66,7 +73,7 @@ const words = (text: string, base: Style, inLink = false) => {
       at = m.index! + m[0].length
       if (m[1] !== undefined) push(m[1], {})
       else if (m[2] !== undefined) {
-        const whole = m[3]!.replace(/\n/g, ' ')
+        const whole = m[3]!.replace(/ ?\n/g, ' ')
         push(whole, { code: true }, { cid: ++ids, whole })
       }
       else if (m[4] !== undefined) inner(m[4], { bold: true, italic: true })
@@ -105,6 +112,10 @@ const wrap = (text: string, base: Style, room: number): MdSpan[][] => {
   }
   const flush = () => (rows.push(row), (row = []), (used = 0))
   for (const unit of units) {
+    if (unit[0]!.text === '\n') {
+      if (row.length) flush()
+      continue
+    }
     const width = unit.reduce((n, w) => n + w.text.length, 0)
     if (used && used + 1 + width > room) flush()
     if (used) {
@@ -297,6 +308,9 @@ const tableRows = (lines: string[], at: number[], width: number, { max = MAX, ga
   return texts.flatMap(([text, n]) => wrap(text, {}, Math.max(1, width)).map(spans => line(spans, n)))
 }
 
+// The marker that ends a row: two trailing spaces, or an odd run of backslashes (an even run is an escaped backslash).
+const hard = (raw: string) => (/ {2,}$/.test(raw) ? ' ' : /(?<!\\)(?:\\\\)*\\$/.test(raw) ? '\\' : '')
+
 // One block's rows, each with the source line it starts at: a fence's lines as code; else headings, list items and paragraphs, each wrapped.
 const blockRows = (lines: string[], at: number[], width: number, fit: Fit): [MdRow, number][] => {
   const fence = FENCE.exec(lines[0]!)
@@ -309,16 +323,20 @@ const blockRows = (lines: string[], at: number[], width: number, fit: Fit): [MdR
   // A table may start mid-block, right under a paragraph.
   const start = lines.findIndex((_, i) => i > 0 && tableAt(lines, i))
   if (start > 0) return [...blockRows(lines.slice(0, start), at.slice(0, start), width, fit), ...blockRows(lines.slice(start), at.slice(start), width, fit)]
-  const items: { lead: number; marker: string; text: string; style: Style; line: number }[] = []
+  const items: { lead: number; marker: string; text: string; style: Style; line: number; hard?: string }[] = []
   lines.forEach((raw, k) => {
     const line = raw.replace(/^\s*>\s?/, '')
     const heading = /^#{1,6}\s+(.*)$/.exec(line)
     const item = ITEM.exec(line)
     const last = items.at(-1)
     if (heading) items.push({ lead: 0, marker: '', text: heading[1]!, style: { bold: true }, line: at[k]! })
-    else if (item) items.push({ lead: item[1]!.length, marker: `${item[2]} `, text: item[3]!, style: {}, line: at[k]! })
-    else if (last && !last.style.bold) last.text += ` ${line.trim()}`
-    else items.push({ lead: 0, marker: '', text: line.trim(), style: {}, line: at[k]! })
+    else if (item) items.push({ lead: item[1]!.length, marker: `${item[2]} `, text: item[3]!, style: {}, line: at[k]!, hard: hard(line) })
+    else if (last && !last.style.bold) {
+      // A space break keeps one space and a backslash break keeps its `\`, so `words()` can tell them apart.
+      if (last.hard) last.text = last.hard === ' ' ? last.text.replace(/ +$/, ' ') : last.text
+      last.text += `${last.hard ? '\n' : ' '}${line.trimStart()}`
+      last.hard = hard(line)
+    } else items.push({ lead: 0, marker: '', text: line.trimStart(), style: {}, line: at[k]!, hard: hard(line) })
   })
   return items.flatMap(it =>
     wrap(it.text, it.style, Math.max(1, width - it.lead - it.marker.length)).map((spans, i): [MdRow, number] => [
