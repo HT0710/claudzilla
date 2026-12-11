@@ -1202,6 +1202,16 @@ test('description: Markdown drawn as rows, numbers in the claude colour, 3 rows,
   expect(await ui.find({ type: 'Button', key: 'm:all:DESCRIPTION' })).toBeDefined()
 })
 
+test('description: code in a heading draws bold, code in link text keeps the code colour', async ($, on) => {
+  quiet(on)
+  withPr(on, repoOn('a'), [prJson()], viewJson({ body: '## Intro `a.ts`\n\n[`b.ts`](https://x.io)' }))
+  const ui = await openPr($)
+  const t = await ui.find({ type: 'Text', text: /^a\.ts$/ })
+  expect(t?.props.bold).toBe(true)
+  expect(t?.props.color).toBe('permission')
+  expect((await ui.find({ type: 'Text', text: /^b\.ts$/ }))?.props.color).toBe('permission')
+})
+
 test('checks failed first; heading N of M passed', async ($, on) => {
   quiet(on)
   withPr(on, repoOn('a'), [prJson({ statusCheckRollup: [checkRun('a-ok', 'SUCCESS'), checkRun('b-run', ''), checkRun('c-bad', 'FAILURE')] })])

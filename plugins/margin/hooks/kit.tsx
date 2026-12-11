@@ -327,10 +327,14 @@ export function mdView(el: Els, rows: MdRow[]): JSX.Element[] {
         {r.spans.map(sp =>
           sp.href ? (
             <Link href={sp.href}>
-              <Text>{sp.text}</Text>
+              <Text color={sp.code ? 'permission' : undefined} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>
+                {sp.text}
+              </Text>
             </Link>
           ) : sp.code ? (
-            <Text color="permission">{sp.text}</Text>
+            <Text color="permission" bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>
+              {sp.text}
+            </Text>
           ) : (
             <Text bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>
               {counted(el, sp.text)}
