@@ -1,6 +1,6 @@
 // Markdown as one-row pieces any capped or scrolled list can hold: rows of styled spans, and fence lines for the
-// engine's `Code`. Draws headings, lists, bold, italic, strikethrough, code spans, links, backslash escapes, fences
-// and tables; anything else as text.
+// engine's `Code`. Draws headings, lists, nested bold, italic (* or _), strikethrough, code spans, links, autolinks, backslash
+// escapes, fences and tables; anything else as text.
 // shortcut: widths count characters, not cells; CJK and emoji take two. Upgrade: string-width.
 
 type Style = { bold?: boolean; italic?: boolean; strike?: boolean; code?: boolean; href?: string }
@@ -29,32 +29,52 @@ const linkable = (href: string) => {
 
 // A backslash before ASCII punctuation draws that character as text, as in CommonMark. A code span opens and
 // closes on backtick runs of one length, and keeps its backslashes.
+// shortcut: a closer inside a code span ends the mark early, upgrade: a delimiter scanner
+// shortcut: _ and __ marks over 1000 characters draw as text, so an unclosed opener scans at most that far; upgrade: a delimiter scanner
 const MARK =
-  /\\([!-/:-@[-`{-~])|(`+)(.+?)\2(?!`)|\*\*\*(.+?)\*\*\*|\*\*(.+?)\*\*|~~(.+?)~~|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w*])\*(?!\s)([^*]+?)\*(?![\w*])/g
+  /\\([!-/:-@[-`{-~])|(`+)([\s\S]+?)\2(?!`)|\*\*\*([\s\S]+?)\*\*\*|\*\*([\s\S]+?)\*\*|~~([\s\S]+?)~~|\[([^\]]+)\]\(([^)\s]+)\)|<(https?:\/\/[^\s<>]+)>|(?<![\p{L}\p{N}])__(?!\s)([\s\S]{1,1000}?)(?<!\s)__(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])_(?!\s)([\s\S]{1,1000}?)(?<!\s)_(?![\p{L}\p{N}])|(?<![\w*])\*(?!\s)((?:\*\*[^*]+?\*\*|[^*])+?)\*(?![\w*])|(?<![\p{L}\p{N}])(https?:\/\/[^\s<>]+)/gu
 
-// Words with their style; `glue`: no space before it, as in "(`a.ts`)".
-const words = (text: string, base: Style) => {
+// A bare URL stops before trailing punctuation, and before a closing bracket its text does not open.
+const trimUrl = (url: string) => {
+  for (;;) {
+    const cut = /[.,:;!?]$/.test(url) || (url.endsWith(')') && !url.includes('(')) || (url.endsWith(']') && !url.includes('['))
+    if (!cut) return url
+    url = url.slice(0, -1)
+  }
+}
+
+// Words with their style; `glue`: no space before it, as in "(`a.ts`)". Marks recurse into their text; link text takes no autolinks.
+const words = (text: string, base: Style, inLink = false) => {
   const out: { text: string; style: Style; glue: boolean }[] = []
   let space = true
-  const push = (part: string, style: Style) => {
-    for (const piece of part.split(/(\s+)/)) {
-      if (/^\s+$/.test(piece)) space = true
-      else if (piece) out.push({ text: piece, style: { ...base, ...style }, glue: !space }), (space = false)
+  const walk = (text: string, base: Style, inLink: boolean) => {
+    const push = (part: string, style: Style) => {
+      for (const piece of part.split(/(\s+)/)) {
+        if (/^\s+$/.test(piece)) space = true
+        else if (piece) out.push({ text: piece, style: { ...base, ...style }, glue: !space }), (space = false)
+      }
     }
+    const inner = (part: string, style: Style) => walk(part, { ...base, ...style }, inLink)
+    let at = 0
+    for (const m of text.matchAll(MARK)) {
+      push(text.slice(at, m.index), {})
+      at = m.index! + m[0].length
+      if (m[1] !== undefined) push(m[1], {})
+      else if (m[2] !== undefined) push(m[3]!.replace(/\n/g, ' '), { code: true })
+      else if (m[4] !== undefined) inner(m[4], { bold: true, italic: true })
+      else if (m[5] !== undefined) inner(m[5], { bold: true })
+      else if (m[6] !== undefined) inner(m[6], { strike: true })
+      else if (m[7] !== undefined) walk(m[7], linkable(m[8]!) ? { ...base, href: m[8] } : base, true)
+      else if (m[9] !== undefined || m[13] !== undefined) {
+        const url = m[9] ?? trimUrl(m[13]!)
+        if (inLink || !linkable(url) || /^https?:\/\/$/.test(url)) push(m[0], {})
+        else push(url, { href: url }), push(m[0].slice(m[9] !== undefined ? m[0].length : url.length), {})
+      } else if (m[10] !== undefined) inner(m[10], { bold: true })
+      else inner((m[11] ?? m[12])!, { italic: true })
+    }
+    push(text.slice(at), {})
   }
-  let at = 0
-  for (const m of text.matchAll(MARK)) {
-    push(text.slice(at, m.index), {})
-    if (m[1] !== undefined) push(m[1], {})
-    else if (m[2] !== undefined) push(m[3]!, { code: true })
-    else if (m[4] !== undefined) push(m[4], { bold: true, italic: true })
-    else if (m[5] !== undefined) push(m[5], { bold: true })
-    else if (m[6] !== undefined) push(m[6], { strike: true })
-    else if (m[7] !== undefined) push(m[7], linkable(m[8]!) ? { href: m[8] } : {})
-    else push(m[9]!, { italic: true })
-    at = m.index! + m[0].length
-  }
-  push(text.slice(at), {})
+  walk(text, base, inLink)
   return out
 }
 
@@ -242,7 +262,7 @@ const tableRows = (lines: string[], at: number[], width: number, { max = MAX, ga
   if (sum(scroll) <= width) return tight(scroll)
   const fit = fitWidths(natural, len, width, max, seps)
   if (fit && (head.length === 1 || grid(fit).length - (grid(scroll).length + 1) <= EXTRA)) return tight(fit)
-  // Marks don't nest: a cell with its own keeps them, unbolded.
+  // A cell with marks of its own stays unbolded: ** around them would collide with their delimiters.
   const bold = (c: string) => (c && c.search(MARK) < 0 ? `**${c}**` : c)
   // A table that does not fit reads as one entry per data row: the first cell bold, the rest as `name: value`.
   const texts: [string, number][] = body.length

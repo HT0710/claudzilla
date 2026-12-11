@@ -440,3 +440,36 @@ test('the rounding remainder trails a right- or center-aligned last column, so i
     expect(checked).toBeGreaterThan(0)
   }
 })
+
+test('underscore marks follow the intraword rule', () => {
+  expect(mdRows('_x_ and __y__ and __init__', 80)).toEqual([{ indent: 0, spans: [{ text: 'x', italic: true }, { text: ' and ' }, { text: 'y', bold: true }, { text: ' and ' }, { text: 'init', bold: true }] }])
+  expect(mdRows('snake_case and my_file.ts', 80)).toEqual([{ indent: 0, spans: [{ text: 'snake_case and my_file.ts' }] }])
+  expect(mdRows('café_x_', 80)).toEqual([{ indent: 0, spans: [{ text: 'café_x_' }] }])
+  expect(mdRows(`_${'a'.repeat(1001)}_`, 2000)).toEqual([{ indent: 0, spans: [{ text: `_${'a'.repeat(1001)}_` }] }])
+})
+
+test('autolinks draw as links; another scheme stays text', () => {
+  expect(mdRows('<https://x.io>', 80)).toEqual([{ indent: 0, spans: [{ text: 'https://x.io', href: 'https://x.io' }] }])
+  expect(mdRows('See https://x.io.', 80)).toEqual([{ indent: 0, spans: [{ text: 'See ' }, { text: 'https://x.io', href: 'https://x.io' }, { text: '.' }] }])
+  expect(mdRows('(see https://x.io)', 80)).toEqual([{ indent: 0, spans: [{ text: '(see ' }, { text: 'https://x.io', href: 'https://x.io' }, { text: ')' }] }])
+  expect(mdRows('<ftp://x>', 80)).toEqual([{ indent: 0, spans: [{ text: '<ftp://x>' }] }])
+  expect(mdRows('https://. xhttps://a.io', 80)).toEqual([{ indent: 0, spans: [{ text: 'https://. xhttps://a.io' }] }])
+})
+
+test('a long autolink draws as text', () => {
+  const long = `https://x.io/${'a'.repeat(2100)}`
+  expect(mdRows(long, 3000)).toEqual([{ indent: 0, spans: [{ text: long }] }])
+  expect(mdRows(`<${long}>`, 3000)).toEqual([{ indent: 0, spans: [{ text: `<${long}>` }] }])
+})
+
+test('link text does not nest links', () => {
+  expect(mdRows('[https://x.io](https://y.io)', 80)).toEqual([{ indent: 0, spans: [{ text: 'https://x.io', href: 'https://y.io' }] }])
+})
+
+test('a URL keeps its underscores in one link', () => {
+  expect(mdRows('see https://x.io/__init__ now', 80)).toEqual([{ indent: 0, spans: [{ text: 'see ' }, { text: 'https://x.io/__init__', href: 'https://x.io/__init__' }, { text: ' now' }] }])
+})
+
+test('code span contents stay code', () => {
+  expect(mdRows('`__init__` and `https://x.io` **`a`**', 80)).toEqual([{ indent: 0, spans: [{ text: '__init__', code: true }, { text: ' and ' }, { text: 'https://x.io', code: true }, { text: ' ' }, { text: 'a', bold: true, code: true }] }])
+})
