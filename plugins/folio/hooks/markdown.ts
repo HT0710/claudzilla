@@ -15,6 +15,7 @@ const closes = (open: string, line: string) => {
   const m = FENCE.exec(line)
   return !!m && m[1]![0] === open[0] && m[1]!.length >= open.length && !m[2]
 }
+const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/
 const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/
 const same = (a: Style, b: Style) =>
   a.bold === b.bold && a.italic === b.italic && a.strike === b.strike && a.code === b.code && a.href === b.href
@@ -153,7 +154,7 @@ const cells = (line: string) =>
     .replace(/^\||(?<!\\)\|$/g, '')
     .split(/(?<!\\)\|/)
     .map(c => c.trim().replace(/\\\|/g, '|'))
-// Outer pipes are optional; a pipe-less `---` stays a paragraph line.
+// Outer pipes are optional. A pipe-less `---` is a thematic break.
 const DELIM = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
 export const tableAt = (lines: string[], i: number) => lines[i]!.includes('|') && i + 1 < lines.length && lines[i + 1]!.includes('|') && DELIM.test(lines[i + 1]!)
 
@@ -319,19 +320,24 @@ const blockRows = (lines: string[], at: number[], width: number, fit: Fit): [MdR
     if (body.length && closes(fence[1]!, body.at(-1)!)) body.pop()
     return body.map((code, i) => [{ code, ...(fence[2] ? { language: fence[2] } : {}) }, at[i + 1]!])
   }
-  if (tableAt(lines, 0)) return tableRows(lines, at, width, fit)
+  if (tableAt(lines, 0)) {
+    const cut = lines.findIndex(l => RULE.test(l))
+    if (cut < 0) return tableRows(lines, at, width, fit)
+    return [...blockRows(lines.slice(0, cut), at.slice(0, cut), width, fit), ...blockRows(lines.slice(cut), at.slice(cut), width, fit)]
+  }
   // A table may start mid-block, right under a paragraph.
   const start = lines.findIndex((_, i) => i > 0 && tableAt(lines, i))
   if (start > 0) return [...blockRows(lines.slice(0, start), at.slice(0, start), width, fit), ...blockRows(lines.slice(start), at.slice(start), width, fit)]
-  const items: { lead: number; marker: string; text: string; style: Style; line: number; hard?: string; level?: number }[] = []
+  const items: { lead: number; marker: string; text: string; style: Style; line: number; hard?: string; level?: number; rule?: boolean }[] = []
   lines.forEach((raw, k) => {
     const line = raw.replace(/^\s*>\s?/, '')
     const heading = /^(#{1,6})\s+(.*)$/.exec(line)
     const item = ITEM.exec(line)
     const last = items.at(-1)
-    if (heading) items.push({ lead: 0, marker: '', text: heading[2]!, style: { bold: true }, line: at[k]!, level: heading[1]!.length })
+    if (RULE.test(line)) items.push({ lead: 0, marker: '', text: '', style: {}, line: at[k]!, rule: true })
+    else if (heading) items.push({ lead: 0, marker: '', text: heading[2]!, style: { bold: true }, line: at[k]!, level: heading[1]!.length })
     else if (item) items.push({ lead: item[1]!.length, marker: `${item[2]} `, text: item[3]!, style: {}, line: at[k]!, hard: hard(line) })
-    else if (last && !last.style.bold) {
+    else if (last && !last.style.bold && !last.rule) {
       // A space break keeps one space and a backslash break keeps its `\`, so `words()` can tell them apart.
       if (last.hard) last.text = last.hard === ' ' ? last.text.replace(/ +$/, ' ') : last.text
       last.text += `${last.hard ? '\n' : ' '}${line.trimStart()}`
@@ -339,6 +345,7 @@ const blockRows = (lines: string[], at: number[], width: number, fit: Fit): [MdR
     } else items.push({ lead: 0, marker: '', text: line.trimStart(), style: {}, line: at[k]!, hard: hard(line) })
   })
   return items.flatMap(it => {
+    if (it.rule) return [[{ indent: 0, spans: [{ text: '─'.repeat(width) }], line: 'head' }, it.line] as [MdRow, number]]
     const out = wrap(it.text, it.style, Math.max(1, width - it.lead - it.marker.length)).map((spans, i): [MdRow, number] => [
       i ? { indent: it.lead + it.marker.length, spans } : { indent: it.lead, spans: it.marker ? [{ text: it.marker }, ...spans] : spans },
       it.line,
@@ -358,13 +365,20 @@ export function mdLayout(md: string, width: number, fit: Fit = {}): { rows: MdRo
   let at: number[] = []
   let fence = ''
   let comment = false
+  const rows: MdRow[] = []
+  const lines: number[] = []
+  const src = md.replace(/\r/g, '').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ' ').split('\n')
+  const bar = (l: string) => /^---\s*$/.test(l)
+  const fmEnd = bar(src[0]!) ? src.findIndex((l, i) => i > 0 && bar(l)) : -1
+  for (let n = 0; n <= fmEnd; n++) rows.push({ code: src[n]!, language: 'yaml' }), lines.push(n)
   const end = () => {
     if (cur.length) blocks.push({ lines: cur, at })
     cur = []
     at = []
   }
   // Tab and newline are the only control characters the engine draws.
-  md.replace(/\r/g, '').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ' ').split('\n').forEach((line, n) => {
+  src.forEach((line, n) => {
+    if (n <= fmEnd) return
     const open = FENCE.exec(line)
     if (fence) {
       cur.push(line), at.push(n)
@@ -382,8 +396,6 @@ export function mdLayout(md: string, width: number, fit: Fit = {}): { rows: MdRo
     else end()
   })
   end()
-  const rows: MdRow[] = []
-  const lines: number[] = []
   for (const block of blocks) {
     const got = blockRows(block.lines, block.at, width, fit)
     if (!got.length) continue
