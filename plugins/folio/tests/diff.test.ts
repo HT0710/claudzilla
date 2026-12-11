@@ -39,8 +39,8 @@ test('a label is the text after the closing @@, and a range-only @@ has none', (
 test('each @@ line starts its own hunk', () => {
   expect(parseDiff('diff', '@@ -1 +1 @@\n-a\n+b\n@@ -9 +9 @@\n-c\n+d')).toHaveLength(2)
 })
-test('a tab expands to 2 spaces', () => {
-  expect(text(parseDiff('diff', '-\tfoo\n+x')![0]!.rows[0]!.left)).toBe('  foo')
+test('a tab stays in the parsed text, so Copy keeps it', () => {
+  expect(text(parseDiff('diff', '-\tfoo\n+x')![0]!.rows[0]!.left)).toBe('\tfoo')
 })
 test('SGR colour codes and control characters are dropped', () => { // Review Focus 5
   expect(text(parseDiff('diff', '-\x1b[31mred\x1b[0m\n+green')![0]!.rows[0]!.left)).toBe('red')
