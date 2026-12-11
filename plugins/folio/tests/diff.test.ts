@@ -136,6 +136,12 @@ test('a combining mark stays in its word', () => {
 test('a renumbered table cell shades only the changed number', () => {
   expect(spans(pair('| 2 | b |', '| 3 | b |').left)).toEqual([['| ', false], ['2', true], [' | b |', false]])
 })
+test('an identifier with underscores shades as one block', () => {
+  const r = pair('suffix = ".dev.json" if apply_settings.dev_profile_applies(app_id) else ".json"',
+    'suffix = ".dev.json" if stage_is_dev and dev_file_exists(app_id) else ".json"')
+  expect(spans(r.left)).toEqual([['suffix = ".dev.json" if ', false], ['apply_settings.dev_profile_applies', true], ['(app_id) else ".json"', false]])
+  expect(spans(r.right)).toEqual([['suffix = ".dev.json" if ', false], ['stage_is_dev and dev_file_exists', true], ['(app_id) else ".json"', false]])
+})
 test('two blank lines are not shaded', () => {
   expect(pair('', '').left).toEqual([])
   expect(pair('', '').right).toEqual([])
