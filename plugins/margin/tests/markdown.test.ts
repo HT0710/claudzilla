@@ -499,3 +499,32 @@ test('a code span drawn on two rows keeps its text as whole on each piece', () =
   ])
   expect(mdRows('`a.ts`', 80)).toEqual([{ indent: 0, spans: [{ text: 'a.ts', code: true }] }])
 })
+
+test('two trailing spaces end a row, in a list item too', () => {
+  expect(texts('aaa  \nbbb', 80)).toEqual(['aaa', 'bbb'])
+  expect(texts('- aaa  \n  bbb', 80)).toEqual(['- aaa', '  bbb'])
+  expect(mdLayout('aaa  \nbbb', 80).lines).toEqual([0, 0])
+})
+
+test('a trailing backslash ends a row and is not drawn; an escaped backslash is text', () => {
+  expect(texts('aaa\\\nbbb', 80)).toEqual(['aaa', 'bbb'])
+  expect(texts('aaa\\\\\nbbb', 80)).toEqual(['aaa\\ bbb'])
+  expect(texts('aaa\\  \nbbb', 80)).toEqual(['aaa\\', 'bbb'])
+  expect(mdRows('https://x.io\\\nnext', 80)[0]).toEqual({ indent: 0, spans: [{ text: 'https://x.io', href: 'https://x.io' }] })
+})
+
+test('a mark spans a break', () => {
+  expect(mdRows('**a  \nb**', 80)).toEqual([{ indent: 0, spans: [{ text: 'a', bold: true }] }, { indent: 0, spans: [{ text: 'b', bold: true }] }])
+})
+
+test('no break before a new item, a heading or the block end', () => {
+  expect(texts('aaa  \n- bbb', 80)).toEqual(['aaa', '- bbb'])
+  expect(texts('# Head  \naaa', 80)).toEqual(['Head', 'aaa'])
+  expect(texts('aaa\nbbb  ', 80)).toEqual(['aaa bbb'])
+  expect(texts('aaa\\', 80)).toEqual(['aaa\\'])
+})
+
+test('a code span over a line ending stays one span', () => {
+  expect(mdRows('`a  \nb`', 80)).toEqual([{ indent: 0, spans: [{ text: 'a b', code: true }] }])
+  expect(mdRows('`a\\\nb`', 80)).toEqual([{ indent: 0, spans: [{ text: 'a\\ b', code: true }] }])
+})
