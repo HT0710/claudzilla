@@ -6,7 +6,7 @@
 type Style = { bold?: boolean; italic?: boolean; strike?: boolean; code?: boolean; href?: string }
 // `whole`: a code span drawn on several rows keeps its full text on each piece.
 export type MdSpan = Style & { text: string; whole?: string }
-export type MdRow = { indent: number; spans: MdSpan[]; line?: 'head' | 'row' } | { code: string; language?: string }
+export type MdRow = { indent: number; spans: MdSpan[]; line?: 'head' | 'row'; level?: number; quote?: number } | { code: string; language?: string }
 
 // No backtick after the opening ``` : "```foo``` bar" is inline code, not a fence.
 const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})\s*(\S*)/
@@ -323,13 +323,13 @@ const blockRows = (lines: string[], at: number[], width: number, fit: Fit): [MdR
   // A table may start mid-block, right under a paragraph.
   const start = lines.findIndex((_, i) => i > 0 && tableAt(lines, i))
   if (start > 0) return [...blockRows(lines.slice(0, start), at.slice(0, start), width, fit), ...blockRows(lines.slice(start), at.slice(start), width, fit)]
-  const items: { lead: number; marker: string; text: string; style: Style; line: number; hard?: string }[] = []
+  const items: { lead: number; marker: string; text: string; style: Style; line: number; hard?: string; level?: number }[] = []
   lines.forEach((raw, k) => {
     const line = raw.replace(/^\s*>\s?/, '')
-    const heading = /^#{1,6}\s+(.*)$/.exec(line)
+    const heading = /^(#{1,6})\s+(.*)$/.exec(line)
     const item = ITEM.exec(line)
     const last = items.at(-1)
-    if (heading) items.push({ lead: 0, marker: '', text: heading[1]!, style: { bold: true }, line: at[k]! })
+    if (heading) items.push({ lead: 0, marker: '', text: heading[2]!, style: { bold: true }, line: at[k]!, level: heading[1]!.length })
     else if (item) items.push({ lead: item[1]!.length, marker: `${item[2]} `, text: item[3]!, style: {}, line: at[k]!, hard: hard(line) })
     else if (last && !last.style.bold) {
       // A space break keeps one space and a backslash break keeps its `\`, so `words()` can tell them apart.
@@ -338,12 +338,15 @@ const blockRows = (lines: string[], at: number[], width: number, fit: Fit): [MdR
       last.hard = hard(line)
     } else items.push({ lead: 0, marker: '', text: line.trimStart(), style: {}, line: at[k]!, hard: hard(line) })
   })
-  return items.flatMap(it =>
-    wrap(it.text, it.style, Math.max(1, width - it.lead - it.marker.length)).map((spans, i): [MdRow, number] => [
+  return items.flatMap(it => {
+    const out = wrap(it.text, it.style, Math.max(1, width - it.lead - it.marker.length)).map((spans, i): [MdRow, number] => [
       i ? { indent: it.lead + it.marker.length, spans } : { indent: it.lead, spans: it.marker ? [{ text: it.marker }, ...spans] : spans },
       it.line,
-    ]),
-  )
+    ])
+    if (it.level) for (const [row] of out) (row as { level?: number }).level = it.level
+    if (out.length && it.level && it.level < 3) out.push([{ indent: 0, spans: [{ text: '─'.repeat(width) }], line: 'row' }, it.line])
+    return out
+  })
 }
 
 // Rows of `md` at `width`: blocks split at blank lines, never inside a fence, a blank row between those that draw.
@@ -384,7 +387,11 @@ export function mdLayout(md: string, width: number, fit: Fit = {}): { rows: MdRo
   for (const block of blocks) {
     const got = blockRows(block.lines, block.at, width, fit)
     if (!got.length) continue
-    if (rows.length) rows.push({ indent: 0, spans: [] }), lines.push(lines.at(-1)!)
+    // An H2 rule already separates it from the block below.
+    const last = rows.at(-1)
+    const prev = rows.at(-2)
+    const h2 = !!last && !!prev && 'line' in last && 'level' in prev && last.line === 'row' && prev.level === 2
+    if (rows.length && !h2) rows.push({ indent: 0, spans: [] }), lines.push(lines.at(-1)!)
     for (const [row, line] of got) rows.push(row), lines.push(line)
   }
   return { rows, lines }
