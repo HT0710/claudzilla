@@ -48,7 +48,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          # shortcut: Node 24.23.0 aborts in uv__close under tests/doctor.test.sh on macOS; back to 24 once a later 24.x passes.
+          node-version: 24.22.3
       - name: Shell suites
         run: |
           # Stock /bin/bash 3.2, as `#!/usr/bin/env bash` finds on a user's Mac; the runner's PATH has Homebrew bash first.
