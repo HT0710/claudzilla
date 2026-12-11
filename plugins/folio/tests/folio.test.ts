@@ -5509,12 +5509,40 @@ test('a diff fence at 140 columns draws 4 pairs and 1 one-sided card', async ($,
   expect(await count(ui, { color: 'promptBorder' })).toBeGreaterThan(0)
   expect((await ui.findAll({ type: 'Box' })).filter((b: any) => b.props.marginTop === 1)).toHaveLength(5)
 })
-test("Copy sits once, on the first hunk's After card, and copies the fence body", async ($, on) => {
+const copyKeys = async (ui: any) => (await ui.findAll({ type: 'Button' })).map((b: any) => b.props.key).filter((k: string) => k.startsWith('copy:'))
+test('each diff card has its own Copy, hidden until hover, that copies its side', async ($, on) => {
   const w = fenced(on)
   const ui = await mountDiff($, 'd2', fence(SAMPLE), 140)
-  expect((await ui.findAll({ type: 'Button' })).map((b: any) => b.props.key).filter((k: string) => k.startsWith('copy:'))).toEqual(['copy:d2:0'])
-  await ui.press({ key: 'copy:d2:0' })
-  expect(w.copied).toEqual([SAMPLE])
+  const sides = ['0:l', '0:r', '1:l', '1:r', '2:l', '2:r', '3:r', '4:l', '4:r']
+  expect(await copyKeys(ui)).toEqual(sides.map(s => `copy:d2:0:${s}`))
+  // The test tree carries no hover props, so the reveal on hover is checked live.
+  expect((await ui.findAll({ type: 'Box' })).filter((b: any) => b.props.display === 'none' && b.children.some((c: any) => c.type === 'Button'))).toHaveLength(9)
+  for (const s of ['0:l', '0:r', '3:r']) await ui.press({ key: `copy:d2:0:${s}` })
+  expect(w.copied).toEqual([
+    'const exp = token.exp\nif (now < exp) {\n  return true\n}',
+    'const exp = token.exp\nif (now <= exp) {\n  return true\n}',
+    '## Install\nRun `./install.sh` from the clone root.\nIt links `~/.claude` into the clone.',
+  ])
+})
+test('at 80 columns each stacked card copies its hunk as diff lines', async ($, on) => {
+  const w = fenced(on)
+  const ui = await mountDiff($, 'd8', fence(SAMPLE), 80)
+  expect(await copyKeys(ui)).toEqual([0, 1, 2, 3, 4].map(h => `copy:d8:0:${h}:s`))
+  await ui.press({ key: 'copy:d8:0:0:s' })
+  expect(w.copied).toEqual([' const exp = token.exp\n-if (now < exp) {\n+if (now <= exp) {\n   return true\n }'])
+})
+test('a tab draws as 2 spaces, and Copy keeps the tab', async ($, on) => {
+  const w = fenced(on)
+  const ui = await mountDiff($, 'd11', fence('-\tfoo()\n+\tbar()'), 140)
+  expect((await ui.findAll({ type: 'Text' })).some((x: any) => x.text.includes('\t'))).toBe(false)
+  expect((await ui.findAll({ type: 'Text' })).some((x: any) => x.text.startsWith('  bar()'))).toBe(true)
+  await ui.press({ key: 'copy:d11:0:0:r' })
+  expect(w.copied).toEqual(['\tbar()'])
+})
+test('a diff card ends its top edge with no gap', async ($, on) => {
+  const ui = await mountDiff($, 'd9', fence(SAMPLE), 140)
+  expect(await count(ui, { text: ' ─╮' })).toBe(0)
+  expect(await count(ui, { text: '─╮' })).toBe(9)
 })
 test('diff card lines take the default colour, as reply text does', async ($, on) => {
   const ui = await mountDiff($, 'd10', fence(SAMPLE), 140)

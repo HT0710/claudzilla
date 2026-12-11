@@ -2136,46 +2136,56 @@ export const register: Register = on => {
         <Text color={edge}>{' │'}</Text>
       </Box>
     )
-    const diffRows = (block: string, body: string, hunks: DiffHunk[], bullet: boolean) => {
+    const diffRows = (block: string, hunks: DiffHunk[], bullet: boolean) => {
       const edge = 'promptBorder'
-      const bottom = line(edge, '╰', '╯', null, null)
       const spans = (list: { text: string; changed: boolean }[], bg: string, prefix?: string) => (
         <Text wrap="truncate-end">
           {prefix ? <Text>{prefix}</Text> : null}
-          {list.length || prefix ? list.map(s => (s.changed ? <Text backgroundColor={bg}>{s.text}</Text> : s.text)) : ' '}
+          {list.length || prefix ? list.map(s => (s.changed ? <Text backgroundColor={bg}>{tabs(s.text)}</Text> : tabs(s.text))) : ' '}
         </Text>
       )
-      const top = (label: string | undefined, copy: boolean) =>
-        line(
-          edge,
-          label ? '╭─ ' : '╭─',
-          ' ─╮',
-          label ? <Box><Text bold>{label}</Text><Text>{' '}</Text></Box> : null,
-          copy ? <Box><Text>{' '}</Text>{copyButton(`copy:${block}`, body)}</Box> : null,
-        )
+      const plain = (list: { text: string }[]) => list.map(s => s.text).join('')
+      // A tab draws as 2 spaces, the width cells() gives it; the parsed text keeps it so Copy does.
+      const tabs = (text: string) => text.replace(/\t/g, '  ')
+      const top = (label?: string) => line(edge, label ? '╭─ ' : '╭─', '─╮', label ? <Box><Text bold>{label}</Text><Text>{' '}</Text></Box> : null, null)
+      // Copy waits in the bottom edge, as on tables: a reveal on a card's top row stays shown after the pointer leaves.
+      // A card's rows sit in separate row Boxes, so the card is a hover scope named by its Copy key, not a keyed Box.
+      const bottom = (k: string, text: string) =>
+        line(edge, '╰', '─╯', null, (
+          <Box {...(copied.has(k) ? { display: 'flex' } : { display: 'none', hover: { display: 'flex', scope: k } })}>
+            <Text>{' '}</Text>
+            {copyButton(k, text)}
+            <Text>{' '}</Text>
+          </Box>
+        ))
       const out: any[] = []
       hunks.forEach((hunk, hi) => {
         const layout = layoutOf(hunk, columns)
         const [wl, wr] = pairWidths(room)
-        const copy = hi === 0
-        const lines: any[] = hunk.label ? [<Text color={MUTED} wrap="truncate-end">{hunk.label}</Text>] : []
-        const col = (width: number, node: any) => <Box flexDirection="column" width={width}>{node}</Box>
+        const key = (s: string) => `copy:${block}:${hi}:${s}`
+        const before = hunk.rows.flatMap(r => (r.left ? [plain(r.left)] : [])).join('\n')
+        const after = hunk.rows.flatMap(r => (r.right ? [plain(r.right)] : [])).join('\n')
+        const lines: any[] = hunk.label ? [<Text color={MUTED} wrap="truncate-end">{tabs(hunk.label)}</Text>] : []
+        const col = (width: number, node: any, scope: string) => <Box flexDirection="column" width={width} hover={{ scope }}>{node}</Box>
         if (layout === 'pair') {
           const gap = (arrow: boolean) => <Box width={3}><Text color="promptBorder">{arrow ? ' → ' : '   '}</Text></Box>
-          const both = (l: any, r: any, arrow: boolean) => <Box>{col(wl, l)}{gap(arrow)}{col(wr, r)}</Box>
-          lines.push(both(top('Before', false), top('After', copy), false))
+          const both = (l: any, r: any, arrow: boolean) => <Box>{col(wl, l, key('l'))}{gap(arrow)}{col(wr, r, key('r'))}</Box>
+          lines.push(both(top('Before'), top('After'), false))
           for (const r of hunk.rows) lines.push(both(side(edge, wl, spans(r.left ?? [], 'diffRemovedWord'), 'l'), side(edge, wr, spans(r.right ?? [], 'diffAddedWord'), 'r'), r.block !== undefined))
-          lines.push(both(bottom, bottom, false))
+          lines.push(both(bottom(key('l'), before), bottom(key('r'), after), false))
         } else {
-          const one = layout === 'stack' ? unified(hunk).map(u => ({ prefix: `${u.sign} `, list: u.spans, bg: u.sign === '-' ? 'diffRemovedWord' : 'diffAddedWord' }))
+          const stacked = layout === 'stack' ? unified(hunk) : []
+          const one = layout === 'stack' ? stacked.map(u => ({ prefix: `${u.sign} `, list: u.spans, bg: u.sign === '-' ? 'diffRemovedWord' : 'diffAddedWord' }))
             : hunk.rows.flatMap(r => {
                 const list = layout === 'before' ? r.left : r.right
                 return list ? [{ prefix: '', list, bg: layout === 'before' ? 'diffRemovedWord' : 'diffAddedWord' }] : []
               })
-          lines.push(col(room, top(layout === 'stack' ? undefined : layout === 'before' ? 'Before' : 'After', copy)))
+          const k = key(layout === 'stack' ? 's' : layout === 'before' ? 'l' : 'r')
+          const text = layout === 'stack' ? stacked.map(u => u.sign + plain(u.spans)).join('\n') : layout === 'before' ? before : after
+          lines.push(col(room, top(layout === 'stack' ? undefined : layout === 'before' ? 'Before' : 'After'), k))
           for (const l of one)
-            lines.push(side(edge, room, spans(l.list, l.bg, l.prefix), 'l'))
-          lines.push(col(room, bottom))
+            lines.push(col(room, side(edge, room, spans(l.list, l.bg, l.prefix), 'l'), k))
+          lines.push(col(room, bottom(k, text), k))
         }
         lines.forEach((node, n) => {
           const first = bullet && hi === 0 && n === 0
@@ -2200,7 +2210,7 @@ export const register: Register = on => {
         const { lang, body } = p.code
         const hunks = parseDiff(lang, body)
         if (hunks) {
-          rows.push(...diffRows(`${e.requestId}:${i}`, body, hunks, isFirst))
+          rows.push(...diffRows(`${e.requestId}:${i}`, hunks, isFirst))
           isFirst = false
           continue
         }
