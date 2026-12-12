@@ -4,7 +4,7 @@ import { mdRows, tableAt, type MdRow } from './markdown'
 import { href, linked, mentions } from './mentions'
 import { layoutOf, pairWidths, parseDiff, unified, type Hunk as DiffHunk } from './diff'
 import { DEFAULTS, readPalette } from './palette'
-import { callsSeen, cells as textCells, foldLines, ID_PREFIX, newScan, rowLines, sentAt, splitAsk, stamp, tidy, widest, wrap } from './prompt'
+import { callsSeen, cells as textCells, foldLines, ID_PREFIX, newScan, rowLines, sentAt, splitAsk, stamp, stopsSeen, tidy, widest, wrap } from './prompt'
 import type { ReadText, Scan } from './prompt'
 import { alignNumeric, isWide } from './table'
 import { tracer } from './trace'
@@ -1737,17 +1737,18 @@ export const register: Register = on => {
   })
   // Lines of the engine's `⎿` hook message rows, which it draws after a whole block of tool rows: the first other row
   // after the block paints the rail over them, for every call in the block, when the rail runs beside it.
-  const hookRowsAbove = (e: any, read: ReadText, redraw: () => void) => {
-    if (e.component === 'ToolUse' || e.component === 'ToolGroup' || e.surface !== 'terminal' || !e.viewport?.isFullscreen || (runs.has(`finish:${e.requestId}`) && segmentOf(`finish:${e.requestId}`)?.owner !== `finish:${e.requestId}`)) return 0
+  const hookRowsAbove = (e: any, read: ReadText, redraw: () => void, after: (ms: number, f: () => void) => void): { lines: number; stop?: boolean } => {
+    if (e.component === 'ToolUse' || e.component === 'ToolGroup' || e.surface !== 'terminal' || !e.viewport?.isFullscreen || (runs.has(`finish:${e.requestId}`) && segmentOf(`finish:${e.requestId}`)?.owner !== `finish:${e.requestId}`)) return { lines: 0 }
     const prev = rowBefore.get(e.requestId)
-    if (!prev || !callIds.has(prev)) return 0
+    if (prev && replies.has(prev) && e.component === 'AssistantMessage' && e.props.isFirstOfReply) return stopRowsAbove(e, prev, read, redraw, after)
+    if (!prev || !callIds.has(prev)) return { lines: 0 }
     // A re-keyed group follows its old row in the block: a Set counts their shared calls once.
     const block = new Set<string>()
     for (let row: string | undefined = prev, i = 0; row && callIds.has(row) && i < 100; row = rowBefore.get(row), i++)
       for (const id of callIds.get(row)!) block.add(id)
     const ids = [...block]
     const skip = !ids.length ? 'empty' : !frameOf(prev)?.open ? 'closed' : !transcriptPath ? 'path' : ''
-    if (skip) { hookNote({ row: e.requestId, prev, skip }); return 0 }
+    if (skip) { hookNote({ row: e.requestId, prev, skip }); return { lines: 0 } }
     let scan = scans.get(transcriptPath)
     if (!scan) scans.set(transcriptPath, scan = newScan())
     const s = scan
@@ -1763,7 +1764,32 @@ export const register: Register = on => {
       })
     }
     hookNote({ row: e.requestId, prev, calls: ids.length, read: ids.every(id => s.results.has(id)), lines: lines() })
-    return lines()
+    return { lines: lines() }
+  }
+  // The engine draws `∷ Ran N stop hooks` and a `⎿` row per hook context between two replies: the next reply paints the rail beside the `⎿` rows.
+  const stopRowsAbove = (e: any, prev: string, read: ReadText, redraw: () => void, after: (ms: number, f: () => void) => void) => {
+    if (!transcriptPath) return { lines: 0 }
+    let scan = scans.get(transcriptPath)
+    if (!scan) scans.set(transcriptPath, scan = newScan())
+    const s = scan
+    const path = transcriptPath
+    const key = e.requestId.slice(0, ID_PREFIX)
+    const lines = () => rowLines(s.stops.get(key), e.viewport?.columns ?? 80)
+    if (!s.stops.has(key) && !seeking.has(key)) {
+      if (seeking.size > 500) seeking.clear()
+      seeking.add(key)
+      const was = lines()
+      // Only a changed count redraws: a reply with no stop rows would read and redraw for ever.
+      const look = (tries: number) => void stopsSeen(read, path, s, key).then(() => {
+        if (lines() !== was) redraw()
+        // The engine writes the reply's row a moment after its last draw, and no redraw may follow: read again while a summary waits for it.
+        if (!s.stops.has(key) && s.stopChain.texts.length && tries > 0) after(RESCAN_MS, () => look(tries - 1))
+        else seeking.delete(key)
+      })
+      look(rescans.has(key) ? 0 : (rescans.add(key), RESCANS))
+    }
+    if (s.stops.has(key)) hookNote({ row: e.requestId, prev, stop: true, lines: lines() })
+    return { lines: lines(), stop: true }
   }
   // Which row paints the rail over the hook rows above it, so a bare one can be traced back.
   const hookNote = (data: Record<string, unknown>) => {
@@ -1823,7 +1849,7 @@ export const register: Register = on => {
       if (replyOf.size > 500) replyOf.clear()
       replyOf.set(`${e.requestId}:${e.viewport?.columns}`, e.props.onScreen.of)
     }
-    const above = hookRowsAbove(e, (f, offset, length) => $.fs.read(f, { offset, length }) as Promise<string>, () => $.ui.invalidate('ui.render'))
+    const { lines: above, stop } = hookRowsAbove(e, (f, offset, length) => $.fs.read(f, { offset, length }) as Promise<string>, () => $.ui.invalidate('ui.render'), (ms, f) => void $.clock.after(ms, f))
     // The reply right after an image prompt reaches up over the engine's image rows, as the first framed row does.
     const imgs = prompt ? promptHeight(prompt, e.viewport?.columns ?? 80) : 0
     const known = replyOf.get(`${e.requestId}:${e.viewport?.columns}`)
@@ -1850,7 +1876,8 @@ export const register: Register = on => {
     let out = hooked
     if (above) {
       const { Box, Text } = $.ui.resolve(e)
-      out = <Box flexDirection="column" marginTop={-above}>{Array.from({ length: above }, () => <Text color="promptBorder">│</Text>)}{hooked}</Box>
+      // A bare Box leaves the engine's ∷ row intact: a Text would blank its cell.
+      out = <Box flexDirection="column" marginTop={-above}>{Array.from({ length: above }, (_, i) => stop && !i ? <Box height={1} /> : <Text color="promptBorder">│</Text>)}{hooked}</Box>
     }
     if (!imgs) return out
     joinNote('reply', prompt!, { row: e.requestId, imgs })
