@@ -740,7 +740,7 @@ function fitStart(text: string, room: number): string {
 const seeds = new Map<string, string>()
 // A field remounts under its old key after another tab drew or the pane closed, so the seed is dropped then.
 export const resetSeeds = (): void => seeds.clear()
-function seedOf(key: string, text: string): string {
+export function seedOf(key: string, text: string): string {
   if (!seeds.has(key)) {
     seeds.clear()
     seeds.set(key, text)

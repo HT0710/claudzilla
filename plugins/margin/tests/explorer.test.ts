@@ -11,7 +11,7 @@ import { fieldPad, refOf } from '../hooks/tab-file'
 import { resetRecent } from '../hooks/explorer-recent'
 import { fileKey } from '../hooks/git-data'
 import { FLASH, LIT, STATUS, mixHex } from '../hooks/kit'
-import { ages, clock, diffOut, statusOut, gutterRows, disk, props, chevron, tapTree, treeRow, explorer, explorerRoot, failList, hold, lists, mountPane, launch, open, pathText, ran, reads, runs, lines, listed, setup, sets, store, textOf, tree, waitFor } from './explorer-helpers'
+import { ages, clock, diffOut, statusOut, gutterRows, disk, props, chevron, tapTree, treeRow, keyMatching, explorer, explorerRoot, failList, hold, lists, mountPane, launch, open, pathText, ran, reads, runs, lines, listed, setup, sets, store, textOf, tree, waitFor } from './explorer-helpers'
 
 test('tokenize: a keyword, a string, a comment and a number', () => {
   expect(tokenize('const s = "a" // x 42')).toEqual([
@@ -1310,17 +1310,6 @@ test('a press on a tree file row opens it, and on a folder row toggles it', asyn
   expect(await pathText(ui)).toBe('repo/a.ts')
 })
 
-const keyMatching = async (ui: any, re: RegExp) => {
-  const keys: string[] = []
-  const walk = (n: any) => {
-    if (!n || typeof n !== 'object') return
-    if (Array.isArray(n)) return n.forEach(walk)
-    if (typeof n.props?.key === 'string' && re.test(n.props.key)) keys.push(n.props.key)
-    walk([n.children, n.props?.children])
-  }
-  walk(await ui.drawn())
-  return keys[0]
-}
 const fieldKey = async (ui: any) => (await keyMatching(ui, /^explorer:find(:\d+)?$/)) ?? 'explorer:find'
 const findText = async (ui: any, text: string) => ui.input({ key: await fieldKey(ui), text, kind: 'change' })
 const isLit = async (ui: any, n: number) => (await ui.find({ key: `row:${n}` }))?.props.backgroundColor === LIT
