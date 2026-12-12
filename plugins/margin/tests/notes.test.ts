@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import { ICON } from '../hooks/kit'
 import { resetNotes } from '../hooks/tab-notes'
 import { resetSeeds } from '../hooks/tab-file'
-import { clock, disk, hold, keyMatching, props, textOf, waitFor } from './explorer-helpers'
+import { clock, disk, hold, keyMatching, props, realPaths, textOf, waitFor } from './explorer-helpers'
 import { NOTE, notesPane, recordWrites } from './notes-helpers'
 import { noteId } from '../hooks/notes-file'
 
@@ -65,6 +65,7 @@ test('draws that overlap the first load all show the note in the field', async (
 
 type Ui = Awaited<ReturnType<typeof notesPane>>
 const send = async (ui: Ui, text: string, kind: 'change' | 'submit') => ui.input({ key: (await keyMatching(ui, /^notes:field:\d+$/))!, text, kind })
+const hostOk = (on: any) => on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
 const notesOnly = (writes: { path: string; text: string }[]) => writes.filter(w => w.path.includes('/.claude/notes/'))
 const status = async (ui: Awaited<ReturnType<typeof notesPane>>) => textOf(await ui.find({ key: 'notes:status' }))
 
@@ -422,4 +423,67 @@ test('@ quotes a path with a space', async ($, on) => {
   await ui.press({ key: 'notes:at' })
   await waitFor(() => filled.length > 0)
   expect(filled[0]!.text).toBe('@"/my project/.claude/notes/20261212-140455.md" ')
+})
+
+test('before Edit: unsaved typing saves first', async ($, on) => {
+  hostOk(on)
+  const writes = recordWrites(on)
+  const ui = await notesPane($, on)
+  await send(ui, 'one a', 'change')
+  await $.tool.call({ tool: 'Edit', file_path: NOTE } as any)
+  expect(notesOnly(writes)).toEqual([{ path: NOTE, text: 'one a' }])
+})
+
+test('before Edit: another file does not save', async ($, on) => {
+  hostOk(on)
+  const writes = recordWrites(on)
+  const ui = await notesPane($, on)
+  await send(ui, 'one a', 'change')
+  await $.tool.call({ tool: 'Edit', file_path: '/repo/src/a.ts' } as any)
+  await $.tool.call({ tool: 'Read', file_path: NOTE } as any)
+  expect(notesOnly(writes)).toHaveLength(0)
+})
+
+test('Edit runs after the note save', async ($, on) => {
+  const log: string[] = []
+  on('fs.write', ((_, e: any) => {
+    if (e.path === NOTE) log.push('note')
+    disk.set(e.path, { text: e.text, mtimeMs: Date.now() })
+    return { value: undefined }
+  }) as any)
+  on('tool.call', () => (log.push('host'), { result: { stdout: '', stderr: '' } }) as any)
+  const ui = await notesPane($, on)
+  await send(ui, 'one a', 'change')
+  await $.tool.call({ tool: 'Edit', file_path: NOTE } as any)
+  expect(log).toEqual(['note', 'host'])
+})
+
+test('before Edit: a symlinked path matches by real path', async ($, on) => {
+  hostOk(on)
+  const writes = recordWrites(on)
+  const ui = await notesPane($, on)
+  realPaths.set('/link/note.md', NOTE)
+  await send(ui, 'one a', 'change')
+  await $.tool.call({ tool: 'Write', file_path: '/link/note.md' } as any)
+  expect(notesOnly(writes)).toEqual([{ path: NOTE, text: 'one a' }])
+})
+
+test('Edit waits for a save already in flight and the typing after it', async ($, on) => {
+  const log: string[] = []
+  const release: Array<() => void> = []
+  on('fs.write', ((_, e: any) => {
+    if (e.path !== NOTE) return { value: undefined }
+    const land = () => (log.push(`note:${e.text}`), disk.set(e.path, { text: e.text, mtimeMs: Date.now() }), { value: undefined })
+    return release.length === 0 ? new Promise(done => release.push(() => done(land()))) : land()
+  }) as any)
+  on('tool.call', () => (log.push('host'), { result: { stdout: '', stderr: '' } }) as any)
+  const ui = await notesPane($, on)
+  await send(ui, 'one a', 'change')
+  await clock.advance(1000)
+  await waitFor(() => release.length > 0)
+  await send(ui, 'one ab', 'change')
+  const edit = $.tool.call({ tool: 'Edit', file_path: NOTE } as any)
+  release[0]!()
+  await edit
+  expect(log).toEqual(['note:one a', 'note:one ab', 'host'])
 })

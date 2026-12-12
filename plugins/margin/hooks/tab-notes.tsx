@@ -20,6 +20,7 @@ type State = {
   lost: string
   trace: string[]
   saving?: boolean
+  running?: Promise<void>
   again?: boolean
   // Shared by overlapping draws, so none seeds the field before the note is read.
   loading?: Promise<void>
@@ -56,16 +57,19 @@ export async function saveNow($: EngineInterface, typed?: string): Promise<void>
 async function save($: EngineInterface, st: State, typed?: string): Promise<void> {
   if (typed !== undefined) (startOver(st), st.text = typed, st.typed = typed)
   if (st.typed === undefined) return
-  if (st.saving) return void (st.again = true)
+  if (st.saving) return void (st.again = true, await st.running)
   st.saving = true
-  try {
-    do {
-      st.again = false
-      if (st.typed !== undefined) await saveOnce($, st)
-    } while (st.again)
-  } finally {
-    st.saving = false
-  }
+  st.running = (async () => {
+    try {
+      do {
+        st.again = false
+        if (st.typed !== undefined) await saveOnce($, st)
+      } while (st.again)
+    } finally {
+      st.saving = false
+    }
+  })()
+  await st.running
 }
 
 async function saveOnce($: EngineInterface, st: State): Promise<void> {
@@ -147,6 +151,13 @@ export async function restoreNote($: EngineInterface): Promise<void> {
   st.remount++
   st.status = `saved ${clock(await $.clock.now())}`
   $.ui.invalidate('ui.render')
+}
+
+export async function beforeEdit($: EngineInterface, call: { tool: string } & Record<string, unknown>): Promise<void> {
+  const at = call.file_path
+  if (!['Edit', 'Write'].includes(call.tool) || typeof at !== 'string' || state.path === undefined || state.typed === undefined) return
+  const real = async (p: string) => (await $.fs.stat(p, { resolve: true }).catch(() => undefined))?.realPath ?? p
+  if ((await real(at)) === (await real(state.path))) await saveNow($)
 }
 
 export async function notesTick($: EngineInterface): Promise<string[]> {

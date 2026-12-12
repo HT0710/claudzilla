@@ -8,6 +8,8 @@ export const ran = (exitCode: number, stdout = '', isStdoutTruncated = false) =>
 export const props = { title: 'Panel', isFocused: false, bodyColumns: 44, placement: 'dock' as const, scroll: { offset: 0, bodyRows: 19 }, view: {} }
 // The disk: a test changes a file by setting its entry again. A path in `tree` is a folder.
 export const disk = new Map<string, { text: string; mtimeMs: number }>()
+// A link spelling that fs.stat resolves to its target.
+export const realPaths = new Map<string, string>()
 export const tree = new Map<string, Entry[]>()
 // A held read answers only when the test releases it (set by the stale-result test).
 export const hold: { reads?: Array<() => void>; names?: Array<() => void>; ages?: Array<() => void>; status?: Array<() => void> } = {}
@@ -50,6 +52,7 @@ let revs = 0
 export const open = (place: { path: string; line?: number; kind?: 'file' | 'folder' }) => void store.set('file', { rev: 1000 * ++revs, ...place })
 export const setup = async ($: Body[0], on: Body[1]) => {
   disk.clear()
+  realPaths.clear()
   tree.clear()
   hold.reads = undefined
   hold.names = undefined
@@ -81,7 +84,7 @@ export const setup = async ($: Body[0], on: Body[1]) => {
   on('session.id', () => ({ value: 'chat-1' }))
   on('session.cwd', () => ({ value: '/repo' }))
   on('process.run', (_, e) => (runs.push([...e.argv]), runOver.fn?.(e.argv) ?? (e.argv[0] === 'sh' && e.argv[2]?.includes('stat') ? (hold.ages ? new Promise(done => hold.ages!.push(() => done(ran(ages.exit, ages.out)))) : ran(ages.exit, ages.out)) : e.argv.includes('rev-parse') ? ran(0, '/repo\n') : e.argv.includes('diff') ? ran(diffOut.exit, diffOut.out) : e.argv.includes('--get') ? ran(statusOut.config ? 0 : 1, statusOut.config) : e.argv.includes('status') ? (hold.status ? new Promise(done => hold.status!.push(() => done(ran(statusOut.exit, statusOut.out)))) : ran(statusOut.exit, statusOut.out)) : e.argv.includes('ls-files') ? (hold.names ? new Promise(done => hold.names!.push(() => done(ran(0, listed.out, listed.cut)))) : ran(0, listed.out, listed.cut)) : ran(e.argv.some(x => x.includes('xdg-open')) ? launch.exit : 0))) as any)
-  on('fs.stat', (_, e) => (tree.has(e.path) ? { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false } } : disk.has(e.path) ? { value: { kind: 'file', size: disk.get(e.path)!.text.length, mtimeMs: disk.get(e.path)!.mtimeMs, isLink: false } } : { deny: 'ENOENT' }) as any)
+  on('fs.stat', (_, e) => (realPaths.has(e.path) ? { value: { kind: 'file', size: 0, mtimeMs: 0, isLink: true, realPath: realPaths.get(e.path) } } : tree.has(e.path) ? { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false } } : disk.has(e.path) ? { value: { kind: 'file', size: disk.get(e.path)!.text.length, mtimeMs: disk.get(e.path)!.mtimeMs, isLink: false } } : { deny: 'ENOENT' }) as any)
   on('fs.read', (_, e) => {
     reads.push(e.path)
     const answer = disk.has(e.path) ? { value: disk.get(e.path)!.text } : { deny: 'ENOENT' }
