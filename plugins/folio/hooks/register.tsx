@@ -1758,7 +1758,7 @@ export const register: Register = on => {
     const bottom = !e.viewport?.isFullscreen ? <Text color="promptBorder">{edge}</Text> : inside ? (
       <Box>
         <Text color="promptBorder">{edge.slice(0, off)}</Text>
-        <Box flexGrow={1} hover={{ scope: copyKey }}>
+        <Box width={1} flexGrow={1} hover={{ scope: copyKey }}>
           <Text color="promptBorder">┴</Text>
           {fill('─')}
           {copyBox()}
