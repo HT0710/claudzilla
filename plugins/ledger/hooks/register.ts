@@ -25,6 +25,16 @@ const record = async ($: EngineInterface, key: string, session: string, now: num
   t.event('ledger.record', { pruned: Object.keys(edits).length - Object.keys(kept).length })
 }
 
+// The session's name as ListAgents shows it, so the paused session can ask it; undefined when its sessions/*.json is gone.
+const nameOf = async ($: EngineInterface, id: string) => {
+  const dir = (await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)) || `${(await $.env.get('HOME').catch(() => undefined)) ?? ''}/.claude`
+  for (const f of await $.fs.list(`${dir}/sessions`).catch(() => [])) {
+    if (!f.name.endsWith('.json')) continue
+    const s: any = await $.fs.read(`${dir}/sessions/${f.name}`).then(text => JSON.parse(text)).catch(() => undefined)
+    if (s?.sessionId === id && typeof s.name === 'string') return s.name as string
+  }
+}
+
 const guard = async <E extends ToolCallInput>($: EngineInterface, e: E, next: (e: E) => Promise<ToolCallResult>, path: string) => {
   const [key, me, now] = await Promise.all([where($, path), $.session.id(), $.clock.now()])
   // A broken store never blocks an edit: skip the check or the record, trace why.
@@ -33,14 +43,16 @@ const guard = async <E extends ToolCallInput>($: EngineInterface, e: E, next: (e
     const ago = `${Math.max(1, Math.round((now - hit.at) / 60_000))} min ago`
     const sent = await $.session.send({
       to: { sessionId: hit.session },
-      text: `ledger: another session is about to edit ${path}${key === path ? '' : ` (${key})`}, which you edited ${ago}. If you are still changing it, reply to that session with what you are changing.`,
+      text: `ledger: another session is about to edit ${path}${key === path ? '' : ` (${key})`}, which you edited ${ago}. If you are still changing it, reply to that session with what you are changing; if you are done with it, do not reply to this notice, but answer that session if it asks you something. When committing, stage only your own hunks.`,
     }).catch(() => ({ isDelivered: false }))
     t.event('ledger.pause', { delivered: sent.isDelivered })
     if (sent.isDelivered) {
       paused.add(key)
-      $.ui.log(`paused an edit of ${path}; told the session that edited it ${ago}`)
+      const name = await nameOf($, hit.session)
+      const ask = name ? `ask it first with SendMessage to "${name}" and edit after it answers` : 'ask the user first'
+      $.ui.log(`paused an edit of ${path}; told ${name ? `session "${name}"` : 'the session'} that edited it ${ago}`)
       return {
-        deny: `ledger: ${path} was edited by another session ${ago}, maybe still in progress. That session has been told and may reply. Re-read the file; if your change touches lines that session changed, wait for its reply or ask the user. The retry goes through. When committing, stage only your own hunks.`,
+        deny: `ledger: ${path} was edited by another session ${ago}, maybe still in progress. That session has been told and replies only if it is still changing the file. Re-read the file and run git diff on it: uncommitted lines you did not write are likely that session's; if the file is untracked or outside git, treat every line you did not write as that session's. If your change touches them, ${ask}. The retry goes through. When committing, stage only your own hunks.`,
       }
     }
   }
