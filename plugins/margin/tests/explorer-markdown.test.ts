@@ -263,11 +263,10 @@ test('flipping the view keeps the top source line', async ($, on) => {
 
 const wide = '| # | item | note |\n|---|---|---|\n| 1 | ' + 'x'.repeat(60) + ' | ' + 'y'.repeat(60) + ' |'
 
-test('a table too wide for the pane draws as the list, with no bar', async ($, on) => {
+test('a table too wide for the pane draws stacked, a bold label per field, with no bar', async ($, on) => {
   const ui = await explorer($, on, { path: '/repo/a.md' }, wide)
   expect(await ui.find({ key: 'explorer:tbar:0' })).toBeUndefined()
-  expect(await ui.find({ type: 'Text', text: ' — item:' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: 'x'.repeat(24) + ' · note:' })).toBeDefined()
+  expect((await ui.findAll({ type: 'Text' })).filter((t: any) => t.props.bold && /^(#|item|note):$/.test(t.text)).map((t: any) => t.text)).toEqual(['#:', 'item:', 'note:'])
 })
 
 test('a table draws a promptBorder rule under its header, with no column bar', async ($, on) => {
