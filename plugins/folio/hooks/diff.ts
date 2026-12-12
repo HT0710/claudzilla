@@ -150,19 +150,21 @@ export type Layout = 'pair' | 'before' | 'after' | 'stack'
 const STACK_BELOW = 90
 
 const BOX = /[─-╿]/
-const wide = (spans: Span[] | undefined, width: number) => {
-  const text = spans?.map(s => s.text).join('').replace(/\t/g, '  ') ?? ''
-  return BOX.test(text) && cells(text) > width
-}
+const flat = (spans: Span[] | undefined) => spans?.map(s => s.text).join('').replace(/\t/g, '  ') ?? ''
+const wide = (spans: Span[] | undefined, width: number) => cells(flat(spans)) > width
+const art = (spans: Span[] | undefined, width: number) => BOX.test(flat(spans)) && wide(spans, width)
 
-// inner: text widths of the Before and After cards side by side.
-export function layoutOf(hunk: Hunk, columns: number, inner: [number, number]): Layout {
+// inner: text widths of the Before and After cards side by side; full: a stacked card's.
+export function layoutOf(hunk: Hunk, columns: number, inner: [number, number], full: number): Layout {
   const changed = hunk.rows.filter(r => r.block !== undefined)
   const left = changed.some(r => r.left)
   const right = changed.some(r => r.right)
   if (!right) return 'before'
   if (!left) return 'after'
-  return columns < STACK_BELOW || hunk.rows.some(r => wide(r.left, inner[0]) || wide(r.right, inner[1])) ? 'stack' : 'pair'
+  const over = (test: typeof wide) => hunk.rows.some(r => test(r.left, inner[0]) || test(r.right, inner[1]))
+  // A wrapped line reads as two, so a hunk stacks when that ends the wrap; wrapped box art breaks apart, so it always stacks.
+  const fits = !hunk.rows.some(r => wide(r.left, full) || wide(r.right, full))
+  return columns < STACK_BELOW || over(art) || (fits && over(wide)) ? 'stack' : 'pair'
 }
 
 export function pairWidths(room: number): [number, number] {

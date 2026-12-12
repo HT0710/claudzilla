@@ -2234,8 +2234,8 @@ export const register: Register = on => {
       const out: any[] = []
       hunks.forEach((hunk, hi) => {
         const [wl, wr] = pairWidths(room)
-        // A wrapped box-drawing line breaks apart, so such a hunk stacks at full width instead.
-        const layout = layoutOf(hunk, columns, [wl - 4, wr - 4])
+        // A line that wraps in its side card stacks at full width, when it fits there.
+        const layout = layoutOf(hunk, columns, [wl - 4, wr - 4], room - 4)
         const key = (s: string) => `copy:${block}:${hi}:${s}`
         const before = hunk.rows.flatMap(r => (r.left ? [plain(r.left)] : [])).join('\n')
         const after = hunk.rows.flatMap(r => (r.right ? [plain(r.right)] : [])).join('\n')
