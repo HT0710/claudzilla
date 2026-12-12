@@ -4,7 +4,7 @@ import { mdRows, tableAt, type MdRow } from './markdown'
 import { href, linked, mentions } from './mentions'
 import { layoutOf, pairWidths, parseDiff, type Hunk as DiffHunk } from './diff'
 import { DEFAULTS, readPalette } from './palette'
-import { callsSeen, cells as textCells, foldLines, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, newScan, rowLines, sentAt, splitAsk, stamp, stopsSeen, tidy, widest, wrap } from './prompt'
+import { callsSeen, cells as textCells, foldLines, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, newScan, rowLines, sentAt, splitAsk, stamp, stopsSeen, tidy, unpaste, widest, wrap } from './prompt'
 import type { ReadText, Scan } from './prompt'
 import { alignNumeric, isWide } from './table'
 import { tracer } from './trace'
@@ -1640,7 +1640,7 @@ export const register: Register = on => {
     // The shared row hook below sees the row through next(e), so the prompt opens its rail section.
     const native = await next(e)
     const elements = $.ui.resolve(e)
-    const { Box, Text } = elements
+    const { Box, Text, Button } = elements
     // The engine swaps this row for the real one, a frame apart: a card drawn here would vanish for that frame.
     if (e.requestId === 'placeholder') return <Box />
     const columns = e.viewport?.columns ?? 80
@@ -1732,8 +1732,30 @@ export const register: Register = on => {
         <Text color="promptBorder">│</Text>
       </Box>
     )
+    const copyKey = `copy:${id}`
+    const isCopied = copied.has(copyKey)
+    // Copy sits in the edge row, as on code cards: a row drawn over the edge leaves Copy's cells on screen once it hides.
+    // A card too narrow for it keeps Copy on the ╌ run, left of the card.
+    const inside = w - 2 >= textCells('✓ Copied') + 4
+    const edge = corner + '╌'.repeat(off - 1) + '┴' + '─'.repeat(w - 2) + '╯'
+    const bottom = !e.viewport?.isFullscreen ? <Text color="promptBorder">{edge}</Text> : (
+      <Box>
+        <Text color="promptBorder">{inside ? edge.slice(0, off + 1) : corner}</Text>
+        <Box width={1} flexGrow={1} height={1} overflow="hidden">
+          <Text color="promptBorder">{(inside ? '─' : '╌').repeat(400)}</Text>
+        </Box>
+        <Box {...(isCopied ? { display: 'flex' } : { display: 'none', hover: { display: 'flex', scope: copyKey } })}>
+          <Text>{' '}</Text>
+          <Button key={copyKey} plain onPress={press => void copy($, copyKey, unpaste(p.text), press.surface).catch(() => undefined)}>
+            <Text color={isCopied ? 'success' : 'text'}>{isCopied ? '✓ Copied' : '⧉ Copy'}</Text>
+          </Button>
+          <Text>{' '}</Text>
+        </Box>
+        <Text color="promptBorder">{inside ? '─╯' : edge.slice(off - 1)}</Text>
+      </Box>
+    )
     return (
-      <Box flexDirection="column" width="100%" marginTop={2} marginBottom={tag ? -1 : 0}>
+      <Box flexDirection="column" width="100%" marginTop={2} marginBottom={tag ? -1 : 0} hover={{ scope: copyKey }}>
         <Box paddingLeft={off}><Text color="promptBorder">{'╭' + '─'.repeat(w - 2) + '╮'}</Text></Box>
         {before.map(row)}
         {fold && foldRow(`fold:${id}`, fold.n, open)}
@@ -1741,7 +1763,7 @@ export const register: Register = on => {
         {ask?.rows.map(row)}
         {ask && ask.n > 0 && foldRow(`ask:${id}`, ask.n, askOpen)}
         {askOpen && ask?.rest.map(row)}
-        <Text color="promptBorder">{corner + '╌'.repeat(off - 1) + '┴' + '─'.repeat(w - 2) + '╯'}</Text>
+        {bottom}
         {tag && <Box paddingLeft={Math.max(0, columns - 1 - textCells(tag))}><Text color={FAINT}>{tag}</Text></Box>}
       </Box>
     )
