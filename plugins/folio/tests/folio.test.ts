@@ -1342,6 +1342,14 @@ test('a card too narrow for Copy keeps it on the ╌ run, left of the card', asy
   expect((await ui.find({ type: 'Text', text: /^┴─*╯$/ }))?.text).toBe('┴' + '─'.repeat(4) + '╯')
 })
 
+// The test tree has no layout: a growing edge with no width asks for the whole row, so the ╌ run left of it shrinks and wraps.
+test('a wide card grows its bottom edge from one cell, so the ╌ run keeps its width', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  const ui = await prompt($, 'a prompt wide enough for Copy')
+  expect((await edgeOf(ui)).props).toMatchObject({ width: 1, flexGrow: 1 })
+})
+
 // Like the engine, each row with a uuid names the one before it as its parentUuid; log rows have neither.
 const chained = (rows: object[]) => {
   let last: string | null = null
