@@ -40,8 +40,10 @@ function startOver(st: State): void {
   if (st.deleted) (st.deleted = false, st.path = undefined, st.stamp = undefined)
 }
 
-function typeIn($: EngineInterface, v: string): void {
+function typeIn($: EngineInterface, v: string, from: number): void {
   const st = state
+  // shortcut: keys typed in the few ms before a new field mounts (after Enter, reload, delete or restore) are dropped; upgrade if the engine keeps a field's text.
+  if (from !== st.remount) return
   startOver(st)
   st.text = v
   st.typed = v
@@ -52,6 +54,17 @@ function typeIn($: EngineInterface, v: string): void {
 
 export async function saveNow($: EngineInterface, typed?: string): Promise<void> {
   await save($, state, typed)
+}
+
+// The engine drops a redrawn value equal to the last one it had, so a new key remounts the field.
+async function submit($: EngineInterface, v: string, from: number): Promise<void> {
+  const st = state
+  if (from !== st.remount) return
+  startOver(st)
+  st.text = v
+  st.remount++
+  $.ui.invalidate('ui.render')
+  await save($, st, v)
 }
 
 async function save($: EngineInterface, st: State, typed?: string): Promise<void> {
@@ -201,7 +214,8 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   })
   await st.loading
   const rows = Math.max(0, ctx.props.scroll.bodyRows)
-  const key = `notes:field:${st.remount}`
+  const mount = st.remount
+  const key = `notes:field:${mount}`
   const file = st.path?.slice(st.path.lastIndexOf('/') + 1) ?? ''
   const body = (
     <Box flexDirection="column" height={rows} flexShrink={0}>
@@ -209,13 +223,11 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
         <Box key="notes:title" flexGrow={1} justifyContent="center">
           <Text bold color={HUD.label}>Notes</Text>
         </Box>
-        {st.stamp && (
-          <Button plain key="notes:at" onPress={() => void fillPath($)}>
-            <Text color={HUD.action}>@</Text>
-          </Button>
-        )}
+        <Button plain key="notes:at" onPress={() => (st.stamp ? void fillPath($) : undefined)}>
+          <Text color={st.stamp ? HUD.action : HUD.faint}>@</Text>
+        </Button>
       </Box>
-      <Input key={key} value={seedOf(key, st.text)} placeholder={PLACEHOLDER} submitLabel="save" onInput={v => typeIn($, v)} onSubmit={v => void saveNow($, v)} rows={Math.max(2, rows - 2 - (st.deleted ? 1 : 0))} />
+      <Input key={key} value={seedOf(key, st.text)} placeholder={PLACEHOLDER} submitLabel="save" autoFocus onInput={v => typeIn($, v, mount)} onSubmit={v => void submit($, v, mount)} rows={Math.max(2, rows - 2 - (st.deleted ? 1 : 0))} />
       {st.deleted && (
         <Box key="notes:bar">
           <Text color={HUD.dirty}>Note file was deleted. </Text>
