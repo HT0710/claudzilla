@@ -2383,10 +2383,13 @@ export const register: Register = on => {
         // The chat has no sideways scroll, so long columns take the whole room, not margin's cap; columns stand 3 to 6 cells apart, the wider the chat the wider the gap.
         const fit = { max: Infinity, gap: 3, gapMax: 6, bar: false, apart: true }
         const isRule = (r: MdRow) => 'spans' in r && r.spans.length === 1 && /^[─┼]+$/.test(r.spans[0]!.text)
-        // Both forms keep 2 cells of lead. A list keeps 2 on the right; a grid's lines start 1 cell in and end 1 past the content.
+        // Both forms keep 2 cells of lead. The stacked form keeps 2 on the right; a grid's lines start 1 cell in and end 1 past the content.
         let grid = mdRows(alignNumeric(p.table), room - 3, fit)
-        const asGrid = grid.some(isRule)
-        if (!asGrid) grid = mdRows(alignNumeric(p.table), room - 4, fit)
+        let asGrid = grid.some(isRule)
+        if (!asGrid) {
+          grid = mdRows(alignNumeric(p.table), room - 4, fit)
+          asGrid = grid.some(isRule)
+        }
         const gridWidth = Math.max(0, ...grid.map(r => ('spans' in r ? r.spans.reduce((n, s) => n + s.text.length, 0) : 0)))
         const copyKey = `copy:table:${e.requestId}:${i}`
         const chunk = found[i]
@@ -2419,6 +2422,9 @@ export const register: Register = on => {
               if (asGrid && isRule(r)) return divider(undefined, 'promptBorder')
               // The blank row `apart` leaves between body rows draws as a line.
               if (asGrid && n > 1 && r.spans.every(sp => !sp.code && !sp.text.trim())) return divider(`div:${e.requestId}:${i}:${n}`)
+              // The stacked form's row line sits at the text, as wide as markdown.ts drew it.
+              if (!asGrid && r.line === 'row') return <Text key={`div:${e.requestId}:${i}:${n}`}>{lead}{edge('─'.repeat(r.spans.reduce((w, sp) => w + sp.text.length, 0)), DIVIDER)}</Text>
+              const pad = r.indent ? <Text>{' '.repeat(2 + r.indent)}</Text> : lead
               const pressable = r.spans.some(sp => sp.code && chunk?.has(sp.whole ?? sp.text))
               const piece = (sp: (typeof r.spans)[number], k: number) => {
                 const l = sp.code ? chunk?.get(sp.whole ?? sp.text) : undefined
@@ -2448,12 +2454,12 @@ export const register: Register = on => {
               // The engine refuses a Button inside a Text, so a row with a pressable span is a Box of pieces.
               return pressable ? (
                 <Box>
-                  {lead}
+                  {pad}
                   {r.spans.map(piece)}
                 </Box>
               ) : (
                 <Text>
-                  {lead}
+                  {pad}
                   {r.spans.map(piece)}
                 </Text>
               )

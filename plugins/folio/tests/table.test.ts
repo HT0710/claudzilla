@@ -210,14 +210,32 @@ test('a numeric column aligns right, with a — placeholder', async ($, on) => {
   expect(rows[4]).toMatch(/^ *2 {7}— {6}pears +$/)
 })
 
-test("a table too wide for the chat draws as margin's list", async ($, on) => {
+test("a table too wide for the chat draws stacked, as margin's: a bold label per field", async ($, on) => {
   const c = (s: string) => s.repeat(30)
   const ui = await draw($, on, 'm4', `Intro\n\n| a | b | c |\n|---|---|---|\n| ${c('x')} | ${c('y')} | ${c('z')} |`)
   expect(await ui.find({ type: 'Text', text: /^─+$/ })).toBeUndefined()
-  expect(await ui.find({ type: 'Text', text: / — b:/ })).toBeDefined()
+  expect((await ui.findAll({ type: 'Text' })).some((t: any) => t.props.bold && t.text === 'b:')).toBe(true)
 })
 
-test('a table drawn as a list has no line under it', async ($, on) => {
+test('a stacked table draws a line between rows, none after the last', async ($, on) => {
+  const ui = await draw($, on, 'ms', `Intro\n\n| a | b | c |\n|---|---|---|\n| ${'x'.repeat(30)} | ${'y'.repeat(30)} | ${'z'.repeat(30)} |\n| 1 | 2 | 3 |`)
+  const rows = await gridRows(ui, 'table:ms:1')
+  expect(rows.filter((t: string) => /^ *─+ *$/.test(t))).toHaveLength(1)
+  expect(rows.at(-1)).not.toMatch(/─/)
+})
+
+test('a stacked row line is 40 cells at the text column, and a wrapped value continues 2 cells in', async ($, on) => {
+  on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
+  const words = (n: number) => Array.from({ length: n }, () => 'word').join(' ')
+  const row = `| ${words(24)} | ${words(17)} | ${words(17)} | ${words(17)} | ${words(17)} |`
+  const ui = await at($, 'mw', `Intro\n\n| a | b | c | d | e |\n|---|---|---|---|---|\n${row}\n${row}`, 100)
+  const rows = await gridRows(ui, 'table:mw:1')
+  expect(rows[0]).toMatch(/^ {2}a: word/)
+  expect(rows[1]).toMatch(/^ {4}word/)
+  expect(rows.filter((t: string) => /─/.test(t))).toEqual(['  ' + '─'.repeat(40)])
+})
+
+test('a one-row stacked table has no line', async ($, on) => {
   const ui = await draw($, on, 'ml', `Intro\n\n| a | b | c |\n|---|---|---|\n| ${'x'.repeat(30)} | ${'y'.repeat(30)} | ${'z'.repeat(30)} |`)
   const rows = await gridRows(ui, 'table:ml:1')
   expect(rows.some((t: string) => /─/.test(t))).toBe(false)
@@ -238,12 +256,12 @@ test('bold draws bold, code in permission, a link as a Link (spec Design 6, not 
   expect((await ui.findAll({ type: 'Link' })).some((l: any) => l.props.href === 'https://e.test')).toBe(true)
 })
 
-test('a table 41 cells wide draws as a list, every row text (lead included) at most 38', async ($, on) => {
-  // Natural width 41 (24 + 14 + 3 cells between) does not fit the room of 40, so it draws as margin's list, wrapped 4 cells short of the room.
+test('a table 41 cells wide draws stacked, every row text (lead included) at most 38', async ($, on) => {
+  // Natural width 41 (24 + 14 + 3 cells between) does not fit the room of 40, so it draws stacked, wrapped 4 cells short of the room.
   const ui = await draw($, on, 'm8', `Intro\n\n| ${'a'.repeat(24)} | ${'b'.repeat(14)} |\n|---|---|\n| x | y |`)
-  const longest = Math.max(...(await ui.findAll({ type: 'Text' })).map((t: any) => t.text.length))
-  expect(longest).toBeLessThanOrEqual(38)
-  expect(await ui.find({ type: 'Text', text: / — / })).toBeDefined()
+  const texts = await ui.findAll({ type: 'Text' })
+  expect(Math.max(...texts.map((t: any) => t.text.length))).toBeLessThanOrEqual(38)
+  expect(texts.some((t: any) => t.props.bold && t.text === `${'a'.repeat(24)}:`)).toBe(true)
 })
 
 test("a long column fills the chat width, past margin's 48-cell cap", async ($, on) => {
@@ -332,7 +350,7 @@ test('a table narrower than 13 cells has no Copy', async ($, on) => {
   expect(await ui.find({ type: 'Button', key: 'copy:table:m4:1' })).toBeUndefined()
 })
 
-test('a table drawn as a list has no Copy', async ($, on) => {
+test('a stacked table has no Copy', async ($, on) => {
   const ui = await draw($, on, 'm5', `Intro\n\n| a | b | c |\n|---|---|---|\n| ${'x'.repeat(30)} | ${'y'.repeat(30)} | ${'z'.repeat(30)} |`)
   expect(await ui.find({ type: 'Button', key: 'copy:table:m5:1' })).toBeUndefined()
 })
@@ -434,4 +452,13 @@ test('a file span in a header cell keeps bold on its button text', async ($, on)
   files(on, { '/r/a.ts': 'file' })
   const ui = await draw($, on, 'm22', 'Intro\n\n| `a.ts` | note |\n|---|---|\n| x | y |')
   expect((await ui.findAll({ type: 'Text' })).some((t: any) => t.props.bold && t.text === 'a.ts')).toBe(true)
+})
+
+test('a table that stacks at room - 3 but fits a grid at room - 4 draws as a grid, with its Copy button', async ($, on) => {
+  on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
+  const md = 'Intro\n\n| col0 | col1 | col2 |\n|---|---|---|\n| iota | iota epsilon alpha alpha alpha zeta alpha epsilon alpha alpha alpha | iota |'
+  const ui = await at($, 'fl', md, 80)
+  const texts: any[] = await ui.findAll({ type: 'Text' })
+  expect(texts.some(t => t.props.color === 'promptBorder' && /^─+$/.test(flat(t)))).toBe(true)
+  expect(await ui.find({ type: 'Button', key: 'copy:table:fl:1' })).toBeTruthy()
 })
