@@ -88,10 +88,10 @@ export function rowLayout(row: Row, state: { value: unknown; start: unknown; sel
   const name: Span = { text: full.length <= fits ? full : `${full.slice(0, fits - 1)}…`, col: NAME_COL, style: 'plain' }
   const room = width - 3 - valueCol + 1
   const now: Style = pending ? 'warning' : selected ? 'claude' : 'text'
-  // Spans from `at`, 1 or more, centred as one unit in the value area.
-  const centred = (parts: Omit<Span, 'col'>[], gap: number[]): Span[] => {
+  // Spans, 1 or more, centred as one unit in the value area that starts at `from`.
+  const centred = (parts: Omit<Span, 'col'>[], gap: number[], from = valueCol): Span[] => {
     const len = parts.reduce((n, p, i) => n + p.text.length + (gap[i] ?? 0), 0)
-    let col = valueCol + Math.max(0, Math.floor((room - len) / 2))
+    let col = from + Math.max(0, Math.floor((width - 2 - from - len) / 2))
     return parts.map((p, i) => {
       const span = { ...p, col }
       col += p.text.length + (gap[i] ?? 0)
@@ -123,9 +123,14 @@ export function rowLayout(row: Row, state: { value: unknown; start: unknown; sel
     const from = choices.findIndex(c => same(c, start))
     const all = choices.map((c, i): Omit<Span, 'col'> => ({ text: label(c), choice: i, ...(i === at ? { style: now, bold: true } : { style: changed && i === from ? 'muted' : 'faint' }) }))
     const len = all.reduce((n, p) => n + p.text.length, 0)
-    // The widest gap, 5 down to 2, that fits every choice; none fits, the current one alone.
-    const gap = [5, 4, 3, 2].find(g => len + g * (all.length - 1) <= room)
+    // The widest gap, 5 down to 2, that fits every choice in `cells`.
+    const gapIn = (cells: number) => [5, 4, 3, 2].find(g => len + g * (all.length - 1) <= cells)
+    // Too little room past the shared column: start 2 cells past the row's own name; none fits, the current one alone.
+    const own = NAME_COL + full.length + 2
+    const gap = gapIn(room)
+    const ownGap = gap === undefined && own < valueCol ? gapIn(width - 2 - own) : undefined
     if (gap !== undefined) spans = centred(all, all.map(() => gap))
+    else if (ownGap !== undefined) spans = centred(all, all.map(() => ownGap), own)
     else spans = centred([at >= 0 ? (all[at] as Omit<Span, 'col'>) : { text: label(value), style: now, bold: true }], [])
   }
   const stage: Span[] = staged ? [{ text: staged.word, col: STAGE_COL, style: STAGE_STYLE[staged.word] }] : []
