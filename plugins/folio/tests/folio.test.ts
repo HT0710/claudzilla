@@ -4414,6 +4414,86 @@ test('the reply after stop hook rows paints the rail beside them and leaves the 
   expect(root.children.filter((k: any) => k.type === 'Text' && flat(k) === '│').length).toBe(2)
 })
 
+// Live on 2.1.346 a stop hook's context made Claude run a command first: a tool row, not a reply, came next.
+const stopBash = [call('t1', 'Bash', { command: 'ls' })]
+const toolRows: Record<string, ($: any) => Promise<any>> = {
+  group: $ => mountGroup($, 'collapsed-t1', stopBash),
+  lone: $ => mountRow($, 'Edit', patch('+b'), {}, '/p/a.txt', 't1'),
+  // The engine re-keys a group once it ends: the new row's neighbour is the old row, not the reply.
+  're-keyed group': async $ => (await mountGroup($, 'collapsed-t1', stopBash), mountGroup($, 'collapsed-m2', stopBash)),
+}
+for (const [kind, mountTool] of Object.entries(toolRows))
+  test(`a ${kind} tool row after stop hook rows paints the rail beside them and leaves the ∷ row bare`, async ($, on) => {
+    native(on)
+    nativePrompt(on)
+    on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
+    const use = { type: 'assistant', uuid: 'm2', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: {} }] } }
+    transcript(on, '/t/s.jsonl', [sentRow, { type: 'assistant', uuid: 'm1' }, stopSummary([TWO]), use])
+    await prompt($, 'hi')
+    await reply($, 'm1')
+    const ui = await mountTool($)
+    await ui.redraw()
+    const root = await ui.find({ type: 'Box' })
+    expect(root.props.marginTop).toBe(-3)
+    expect(root.children[0].props.height).toBe(1)
+    expect(root.children.filter((k: any) => k.type === 'Text' && flat(k) === '│').length).toBe(2)
+  })
+
+test('a group re-keyed with the hidden intent call first still paints the rail beside stop hook rows', async ($, on) => {
+  // The engine groups margin's intent call with the next call once the group ends, as after a reload.
+  native(on)
+  nativePrompt(on)
+  on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
+  const intent = { type: 'assistant', uuid: 'm2', message: { content: [{ type: 'tool_use', id: 'i1', name: 'mcp__margin__intent', input: {} }] } }
+  const result = { type: 'user', uuid: 'u1', message: { content: [{ type: 'tool_result', tool_use_id: 'i1' }] } }
+  const use = { type: 'assistant', uuid: 'm3', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: {} }] } }
+  transcript(on, '/t/s.jsonl', [sentRow, { type: 'assistant', uuid: 'm1' }, stopSummary([TWO]), intent, result, use])
+  await prompt($, 'hi')
+  await reply($, 'm1')
+  await mountGroup($, 'collapsed-t1', stopBash)
+  const ui = await mountGroup($, 'collapsed-m2', [call('i1', 'mcp__margin__intent', {}), ...stopBash])
+  await ui.redraw()
+  expect((await ui.find({ type: 'Box' })).props.marginTop).toBe(-3)
+})
+
+test('a tool row after the reply under stop hook rows paints no second rail: the reply took them', async ($, on) => {
+  // The stop hook's context made Claude say a line, then run a command.
+  native(on)
+  nativePrompt(on)
+  on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
+  const spoken = { type: 'assistant', uuid: 'm2', message: { content: [{ type: 'text', text: 'Running it.' }] } }
+  const use = { type: 'assistant', uuid: 'm3', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: {} }] } }
+  transcript(on, '/t/s.jsonl', [sentRow, { type: 'assistant', uuid: 'm1' }, stopSummary([TWO]), spoken, use])
+  await prompt($, 'hi')
+  await reply($, 'm1')
+  await (await reply($, 'm2')).redraw()
+  const ui = await mountGroup($, 'collapsed-t1', stopBash)
+  await ui.redraw()
+  const root = await ui.find({ type: 'Box' })
+  expect(root).toBeDefined()
+  expect(root.props.marginTop ?? 0).toBeGreaterThanOrEqual(0)
+})
+
+test('on resume the group drawn without the intent call owns its run: it draws the fold and the stop rail', async ($, on) => {
+  // Live on 2.1.346: before margin loads the engine groups its intent call with the next call; once loaded it draws
+  // the intent call alone and regroups the rest, placed after the reply below.
+  native(on)
+  nativePrompt(on)
+  on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
+  const intent = { type: 'assistant', uuid: 'm2', message: { content: [{ type: 'tool_use', id: 'i1', name: 'mcp__margin__intent', input: {} }] } }
+  const result = { type: 'user', uuid: 'u1', message: { content: [{ type: 'tool_result', tool_use_id: 'i1' }] } }
+  const use = { type: 'assistant', uuid: 'm3', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: {} }] } }
+  transcript(on, '/t/s.jsonl', [sentRow, { type: 'assistant', uuid: 'm1' }, stopSummary([TWO]), intent, result, use])
+  await prompt($, 'hi')
+  await reply($, 'm1')
+  await mountGroup($, 'collapsed-m2', [call('i1', 'mcp__margin__intent', {}), ...stopBash])
+  await reply($, 'm4')
+  const ui = await mountGroup($, 'collapsed-m3', stopBash)
+  await ui.redraw()
+  expect((await ui.find({ type: 'Box' })).props.marginTop).toBe(-3)
+  expect(await ui.find({ type: 'Client' })).toBeDefined()
+})
+
 test('a reply after a reply with no stop hook rows does not reach up, and its later draws read nothing', async ($, on) => {
   native(on)
   nativePrompt(on)

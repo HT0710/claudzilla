@@ -4,7 +4,7 @@ import { mdRows, tableAt, type MdRow } from './markdown'
 import { href, linked, mentions } from './mentions'
 import { layoutOf, pairWidths, parseDiff, type Hunk as DiffHunk } from './diff'
 import { DEFAULTS, readPalette } from './palette'
-import { callsSeen, cells as textCells, foldLines, ID_PREFIX, newScan, rowLines, sentAt, splitAsk, stamp, stopsSeen, tidy, widest, wrap } from './prompt'
+import { callsSeen, cells as textCells, foldLines, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, newScan, rowLines, sentAt, splitAsk, stamp, stopsSeen, tidy, widest, wrap } from './prompt'
 import type { ReadText, Scan } from './prompt'
 import { alignNumeric, isWide } from './table'
 import { tracer } from './trace'
@@ -678,10 +678,6 @@ const showInMargin = async ($: EngineInterface, at: { path: string; line?: numbe
 let wroteColumns = ''
 // The session's folio.hideEditDiff; read at session.start.
 let hideEditDiff = true
-// Margin's intent report: its row draws nothing, so it must not break a run of edits.
-const INTENT_TOOL = 'mcp__margin__intent'
-// Tools drawn as an empty row, by another plugin or the engine: folio never folds, counts or joins them.
-const HIDDEN_TOOLS = new Set(['mcp__primer__compact_draft', 'ListAgents'])
 // Tools whose rows fold into a run; any mcp__ tool too.
 const FOLDED = new Set(['Read', 'Grep', 'Glob', 'Bash', 'Edit', 'Write', 'WebFetch', 'WebSearch', 'TaskStop', 'SendMessage'])
 const isFolded = (tool: string) => FOLDED.has(tool) || (tool.startsWith('mcp__') && !HIDDEN_TOOLS.has(tool))
@@ -1259,6 +1255,12 @@ export const register: Register = on => {
       runs.set(c.tool_use_id!, run)
     })
   }
+  // The group hook below drops what the shared row hook draws inside it, so a group's rail over stop hook rows goes on here, outside both.
+  on('ui.render', { component: 'ToolGroup' }, async ($, e, next) => {
+    const row = await next(e)
+    const { lines, stop } = hookRowsAbove(e, (f, offset, length) => $.fs.read(f, { offset, length }) as Promise<string>, () => $.ui.invalidate('ui.render'), (ms, f) => void $.clock.after(ms, f))
+    return lines ? reachOver($.ui.resolve(e), row, lines, stop) : row
+  })
   // A group folds into a row of its own, like a run of edits; a click opens a tree of its calls.
   on('ui.render', { component: 'ToolGroup' }, async ($, e, next) => {
     await reopen(e, () => $.session.messages({ last: 1 }))
@@ -1273,7 +1275,7 @@ export const register: Register = on => {
     if (!calls.length) return framed(elements, frameOf(e.requestId), columns, native, 1, 1, undefined, e.requestId)
     if (!('Client' in elements)) return native
     const root = await $.session.root().catch(() => '')
-    const known = calls.filter(c => c.tool_use_id && !HIDDEN_TOOLS.has(c.tool))
+    const known = shownCalls(calls).filter(c => c.tool_use_id)
     // After a reload folio holds no record: the engine's diff gives the counts.
     for (const c of known) {
       if (c.tool === 'Bash' && !c.isRunning && !c.isInterrupted) adopt(c.tool_use_id!, c.output, String((c.input as { command?: unknown } | undefined)?.command ?? ''))
@@ -1426,7 +1428,9 @@ export const register: Register = on => {
   const memberIds = (e: any): string[] | undefined => {
     if (e.component === 'ToolUse') return isFolded(e.props.tool) ? [e.requestId] : undefined
     if (e.component !== 'ToolGroup') return undefined
-    const calls: ToolGroupCall[] = e.props.calls.filter((c: ToolGroupCall) => !HIDDEN_TOOLS.has(c.tool))
+    // Margin's intent call joins a group only before margin loads: as its first call it would own the run, and the row
+    // the engine regroups without it would then draw nothing.
+    const calls: ToolGroupCall[] = shownCalls(e.props.calls)
     return calls.length && calls.every(c => c.tool_use_id && isFolded(c.tool)) ? calls.map(c => c.tool_use_id!) : undefined
   }
   // The agent or Bash finish row folio draws for a task notification; undefined for any other message.
@@ -1495,7 +1499,7 @@ export const register: Register = on => {
       if (e.viewport?.isFullscreen) frames.set(e.requestId, old)
       for (const [n, id] of tails) if (frameOf(id) === old) tails.set(n, e.requestId)
       if (lastRow && frameOf(lastRow) === old) lastRow = e.requestId
-      const first = e.props.calls.find((c: ToolGroupCall) => c.tool_use_id && !HIDDEN_TOOLS.has(c.tool))?.tool_use_id
+      const first = shownCalls(e.props.calls).find(c => c.tool_use_id)?.tool_use_id
       const owner = first && segmentOf(first)?.owner
       // A row under a break row hands that neighbour on: the group drawn in its place sits two blank lines down too.
       const under = first && [...rowBefore].find(([id, before]) => breaks.has(before) && callIds.get(id)?.includes(first))?.[1]
@@ -1745,9 +1749,16 @@ export const register: Register = on => {
   // Lines of the engine's `⎿` hook message rows, which it draws after a whole block of tool rows: the first other row
   // after the block paints the rail over them, for every call in the block, when the rail runs beside it.
   const hookRowsAbove = (e: any, read: ReadText, redraw: () => void, after: (ms: number, f: () => void) => void): { lines: number; stop?: boolean } => {
-    if (e.component === 'ToolUse' || e.component === 'ToolGroup' || e.surface !== 'terminal' || !e.viewport?.isFullscreen || (runs.has(`finish:${e.requestId}`) && segmentOf(`finish:${e.requestId}`)?.owner !== `finish:${e.requestId}`)) return { lines: 0 }
+    if (e.surface !== 'terminal' || !e.viewport?.isFullscreen || (runs.has(`finish:${e.requestId}`) && segmentOf(`finish:${e.requestId}`)?.owner !== `finish:${e.requestId}`)) return { lines: 0 }
     const prev = rowBefore.get(e.requestId)
-    if (prev && replies.has(prev) && e.component === 'AssistantMessage' && e.props.isFirstOfReply) return stopRowsAbove(e, prev, read, redraw, after)
+    if (e.component === 'ToolUse' || e.component === 'ToolGroup') {
+      // A tool row's stop rows are found by its first call; a re-keyed row sits below its old row, so look past rows holding its calls.
+      const ids: string[] = e.component === 'ToolUse' ? [e.requestId] : e.props.calls.map((c: ToolGroupCall) => c.tool_use_id).filter(Boolean)
+      let above = prev
+      for (let i = 0; above && callIds.get(above)?.some(id => ids.includes(id)) && i < 100; i++) above = rowBefore.get(above)
+      return ids[0] && above && replies.has(above) ? stopRowsAbove(e, above, ids[0], read, redraw, after) : { lines: 0 }
+    }
+    if (prev && replies.has(prev) && e.component === 'AssistantMessage' && e.props.isFirstOfReply) return stopRowsAbove(e, prev, e.requestId.slice(0, ID_PREFIX), read, redraw, after)
     if (!prev || !callIds.has(prev)) return { lines: 0 }
     // A re-keyed group follows its old row in the block: a Set counts their shared calls once.
     const block = new Set<string>()
@@ -1773,14 +1784,13 @@ export const register: Register = on => {
     hookNote({ row: e.requestId, prev, calls: ids.length, read: ids.every(id => s.results.has(id)), lines: lines() })
     return { lines: lines() }
   }
-  // The engine draws `∷ Ran N stop hooks` and a `⎿` row per hook context between two replies: the next reply paints the rail beside the `⎿` rows.
-  const stopRowsAbove = (e: any, prev: string, read: ReadText, redraw: () => void, after: (ms: number, f: () => void) => void) => {
+  // The engine draws `∷ Ran N stop hooks` and a `⎿` row per hook context after a reply: the next reply or tool row paints the rail beside the `⎿` rows.
+  const stopRowsAbove = (e: any, prev: string, key: string, read: ReadText, redraw: () => void, after: (ms: number, f: () => void) => void) => {
     if (!transcriptPath) return { lines: 0 }
     let scan = scans.get(transcriptPath)
     if (!scan) scans.set(transcriptPath, scan = newScan())
     const s = scan
     const path = transcriptPath
-    const key = e.requestId.slice(0, ID_PREFIX)
     const lines = () => rowLines(s.stops.get(key), e.viewport?.columns ?? 80)
     if (!s.stops.has(key) && !seeking.has(key)) {
       if (seeking.size > 500) seeking.clear()
@@ -1793,11 +1803,15 @@ export const register: Register = on => {
         if (!s.stops.has(key) && s.stopChain.texts.length && tries > 0) after(RESCAN_MS, () => look(tries - 1))
         else seeking.delete(key)
       })
+      if (rescans.size > 500) rescans.clear()
       look(rescans.has(key) ? 0 : (rescans.add(key), RESCANS))
     }
     if (s.stops.has(key)) hookNote({ row: e.requestId, prev, stop: true, lines: lines() })
     return { lines: lines(), stop: true }
   }
+  // A bare Box leaves the engine's ∷ row intact: a Text would blank its cell.
+  const reachOver = ({ Box, Text }: Elements['terminal'], row: RenderNode, above: number, stop?: boolean) =>
+    <Box flexDirection="column" marginTop={-above}>{Array.from({ length: above }, (_, i) => stop && !i ? <Box height={1} /> : <Text color="promptBorder">│</Text>)}{row}</Box>
   // Which row paints the rail over the hook rows above it, so a bare one can be traced back.
   const hookNote = (data: Record<string, unknown>) => {
     const key = `hook:${JSON.stringify(data)}`
@@ -1866,7 +1880,8 @@ export const register: Register = on => {
       if (replyOf.size > 500) replyOf.clear()
       replyOf.set(`${e.requestId}:${e.viewport?.columns}`, e.props.onScreen.of)
     }
-    const { lines: above, stop } = hookRowsAbove(e, (f, offset, length) => $.fs.read(f, { offset, length }) as Promise<string>, () => $.ui.invalidate('ui.render'), (ms, f) => void $.clock.after(ms, f))
+    // A group's own hook drops this row: the group's reach goes on outside it.
+    const { lines: above, stop } = e.component === 'ToolGroup' ? { lines: 0, stop: false } : hookRowsAbove(e, (f, offset, length) => $.fs.read(f, { offset, length }) as Promise<string>, () => $.ui.invalidate('ui.render'), (ms, f) => void $.clock.after(ms, f))
     // The reply right after an image prompt reaches up over the engine's image rows, as the first framed row does.
     const imgs = prompt ? promptHeight(prompt, e.viewport?.columns ?? 80) : 0
     const known = replyOf.get(`${e.requestId}:${e.viewport?.columns}`)
@@ -1890,12 +1905,7 @@ export const register: Register = on => {
         )
       }
     }
-    let out = hooked
-    if (above) {
-      const { Box, Text } = $.ui.resolve(e)
-      // A bare Box leaves the engine's ∷ row intact: a Text would blank its cell.
-      out = <Box flexDirection="column" marginTop={-above}>{Array.from({ length: above }, (_, i) => stop && !i ? <Box height={1} /> : <Text color="promptBorder">│</Text>)}{hooked}</Box>
-    }
+    let out = above ? reachOver($.ui.resolve(e), hooked, above, stop) : hooked
     // The engine leaves one blank line above a reply; under a break row it gets two, as above a prompt.
     if (e.component === 'AssistantMessage' && breaks.has(rowBefore.get(e.requestId) ?? '')) {
       const { Box } = $.ui.resolve(e)
