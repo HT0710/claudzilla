@@ -261,11 +261,11 @@ const readReply = async ($: EngineInterface, answer: string) => {
 }
 
 // Deferred: the box takes an edit only after the hook returns, and refuses a suggestion while it holds text.
-const suggestBack = ($: EngineInterface, ms = 0) => $.clock.after(ms, async () => {
+const suggestBack = ($: EngineInterface) => $.clock.after(0, async () => {
   const text = handoff ?? (offer ? suggestion(offer) : compact)
   if (!rewound || !text) return
   rewound = !(await $.prompt.suggest({ text })).isShown
-  t.event('ballot.suggest', { back: true, ms, shown: !rewound }, 'debug')
+  t.event('ballot.suggest', { back: true, shown: !rewound }, 'debug')
 })
 
 // The transcript's last row, when it is a reply, gives the band and suggestion; what came before it is gone.
@@ -280,6 +280,21 @@ const fromTranscript = async ($: EngineInterface) => {
   if (now?.role === 'assistant' && now.text) await readReply($, now.text)
   rewound = !!(handoff ?? (offer ? suggestion(offer) : compact))
   $.ui.invalidate('ui.render')
+}
+
+// /resume binds the resumed conversation after session.end: once the session id changes, its last reply gives the band and suggestion.
+// shortcut: the swap lands 0.26 to 2.4 s after session.end and the box refuses a suggestion until ~250 ms after that (2.1.346), so try
+// every 250 ms for 15 s; hook session.load instead once the pinned engine has it (2.1.326 does not).
+const resumeLater = ($: EngineInterface, ended: string) => {
+  let read = false
+  for (let ms = 250; ms <= 15000; ms += 250)
+    $.clock.after(ms, async () => {
+      if (!read && (await $.session.id()) !== ended) {
+        read = true
+        await fromTranscript($)
+      }
+      if (read) suggestBack($)
+    })
 }
 
 // An interrupted turn gives no reply: what its sent prompt cleared comes back.
@@ -325,17 +340,6 @@ export const register: Register = on => {
     if (e.reason === 'aborted' && !e.agentId) {
       restoreSent($)
       suggestBack($)
-    }
-    return result
-  })
-
-  // /resume swaps the conversation; /clear, /branch and a rewind have their own paths.
-  on('session.load', async ($, e, next) => {
-    const result = await next(e)
-    if (!result.skip && e.id && !e.messages) {
-      await fromTranscript($)
-      // shortcut: the box still refuses a suggestion 200 ms after the picker closes (2.1.346); try every 250 ms for 3 s, drop it once one set then is kept.
-      for (let ms = 0; ms <= 3000; ms += 250) suggestBack($, ms)
     }
     return result
   })
@@ -407,6 +411,7 @@ export const register: Register = on => {
     sent = null
     $.ui.invalidate('ui.render')
     await t.flush(traceIo($))
+    if (e.reason === 'resume') resumeLater($, e.sessionId)
     return next(e)
   })
 
