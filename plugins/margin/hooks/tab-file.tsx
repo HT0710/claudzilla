@@ -23,7 +23,7 @@ import type { Listing } from './explorer-tree'
 import { fileKey, printable } from './git-data'
 import { mdLayout, mdTopFor } from './markdown'
 import type { MdRow } from './markdown'
-import { CARD, DIMMED, FLASH, HUD, LIT, PAD, PILL_BG, STATUS, TABLE_FIT, TYPES, basicGlyphs, clock, emptyNote, mdView, mixHex, readTheme, rowHovers, themeHex, toPieces } from './kit'
+import { CARD, DIMMED, FLASH, HUD, LIT, PAD, PILL_BG, STATUS, TABLE_FIT, TYPES, basicGlyphs, clock, emptyNote, flashCopied, mdView, mixHex, readTheme, rowHovers, themeHex, toPieces } from './kit'
 import type { TabCtx, TabDraw } from './kit'
 
 // The open place, so a change redraws the pane; the draw applies a place whose rev it has not seen.
@@ -1087,7 +1087,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     state.top = win.top
     body.push(
       <Box key="view">
-        <Box flexDirection="column" width={C + G} flexShrink={0} height={codeRows}>{mdView(ctx.el, mdr.slice(win.top, win.last))}</Box>
+        <Box flexDirection="column" width={C + G} flexShrink={0} height={codeRows}>{mdView(ctx.el, mdr.slice(win.top, win.last), (key, text, surface) => void copyText($, text, surface).then(ok => ok && flashCopied($, key, () => update($, file, () => placeOf()))))}</Box>
         {Client && <Client key="explorer:vbar" module="./explorer-bar.tsx" width={1} height={codeRows} props={bar('v', codeRows, mdr.length, win.top)} />}
       </Box>,
     )

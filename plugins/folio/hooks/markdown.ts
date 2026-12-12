@@ -6,7 +6,7 @@
 type Style = { bold?: boolean; italic?: boolean; strike?: boolean; code?: boolean; href?: string }
 // `whole`: a code span drawn on several rows keeps its full text on each piece.
 export type MdSpan = Style & { text: string; whole?: string }
-export type MdRow = { indent: number; spans: MdSpan[]; line?: 'head' | 'row'; level?: number; quote?: number } | { code: string; language?: string }
+export type MdRow = { indent: number; spans: MdSpan[]; line?: 'head' | 'row'; level?: number; quote?: number } | { code: string; language?: string; card?: 'top' | 'body' | 'bottom'; id?: number; copy?: string }
 
 // No backtick after the opening ``` : "```foo``` bar" is inline code, not a fence.
 const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})\s*(\S*)/
@@ -318,7 +318,22 @@ const blockRows = (lines: string[], at: number[], width: number, fit: Fit): [MdR
   if (fence) {
     const body = lines.slice(1)
     if (body.length && closes(fence[1]!, body.at(-1)!)) body.pop()
-    return body.map((code, i) => [{ code, ...(fence[2] ? { language: fence[2] } : {}) }, at[i + 1]!])
+    if (!body.length) return []
+    const language = fence[2] ? { language: fence[2] } : {}
+    const room = Math.max(1, width - 4)
+    // Every row of a card carries its opening line as `id`; the bottom row carries the unwrapped body for Copy.
+    const id = at[0]!
+    const pieces = body.flatMap((code, i) => {
+      // Cut by code point, so a wrap never splits an emoji's surrogate pair.
+      const chars = Array.from(code)
+      const cut = Array.from({ length: Math.max(1, Math.ceil(chars.length / room)) }, (_, k) => chars.slice(k * room, (k + 1) * room).join(''))
+      return cut.map((c): [MdRow, number] => [{ code: c, ...language, card: 'body', id }, at[i + 1]!])
+    })
+    return [
+      [{ code: '', ...language, card: 'top', id }, at[0]!],
+      ...pieces,
+      [{ code: '', ...language, card: 'bottom', id, copy: body.join('\n') }, at[lines.length - 1]!],
+    ]
   }
   if (tableAt(lines, 0)) {
     const cut = lines.findIndex(l => RULE.test(l))

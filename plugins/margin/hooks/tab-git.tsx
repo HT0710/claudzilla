@@ -1,9 +1,9 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface, RenderSurface } from 'claude-code'
 
 import type { Check, CheckState, CommitView, Counts, Gh, LogRow, Modal, ModalKey, Op, Pr, PrState, PrView, Stage, Word } from '../types'
 import { LOG_FORMAT, age, ago, branches, cutMiddle, fetchDue, fileKey, incomingPrs, ownPrs, parseHead, parseLog, parseMerge, parseNumstat, parseRebase, parseShortstat, parseStatusZ, printable, sortChecks, stashCount, syncMark, treeRows, untrackedFlag, worktrees, worst } from './git-data'
-import { AHEAD, BEHIND, DIMMED, HUD, LIT, PAD, PILL_BG, PILL_CAPS, SCOPE, STATUS, TYPES, basicGlyphs, nf, capped, card as kitCard, clock, configDir, contentFrame, counted as kitCounted, cues, dayName, dim, drawLayer as kitDrawLayer, emptyNote, fade, fadeBg, fit, heading as kitHeading, mdBody, kv as kitKv, line as kitLine, modalFrame, modalZone, nudge, readTheme, row as kitRow, rowHovers, stackFrame, toPieces, colWidth, zoneWindow } from './kit'
+import { AHEAD, BEHIND, DIMMED, HUD, LIT, PAD, PILL_BG, PILL_CAPS, SCOPE, STATUS, TYPES, basicGlyphs, nf, capped, card as kitCard, clock, configDir, contentFrame, counted as kitCounted, cues, dayName, dim, drawLayer as kitDrawLayer, emptyNote, fade, fadeBg, fit, flashCopied, heading as kitHeading, mdBody, kv as kitKv, line as kitLine, modalFrame, modalZone, nudge, readTheme, row as kitRow, rowHovers, stackFrame, toPieces, colWidth, zoneWindow } from './kit'
 import type { Frame, Layer, LayerCtx, Piece, RowCtx, TabCtx, TabDraw, Zone } from './kit'
 import { firstChangeLine } from './explorer-diff'
 import { gitDiff, statOf } from './explorer-load'
@@ -209,6 +209,8 @@ export async function draw($: EngineInterface, ctx: GitCtx): Promise<TabDraw> {
   const { Box, Button, Link, Text } = ctx.el
   const Client = 'Client' in ctx.el ? ctx.el.Client : undefined
   const { props } = ctx
+  const copyFence = (key: string, text: string, surface: RenderSurface) =>
+    void $.ui.copy({ text, surface }).catch(() => undefined).then(r => r?.isCopied && flashCopied($, key, () => $.ui.invalidate('ui.render')))
   const drawn: Zone[] = []
   const readKey = `${await $.session.id()}:${await read($, submitted)}:${await read($, toolCalls)}`
   if (gitRead?.key !== readKey) gitRead = startRead($, readKey, ctx.signal)
@@ -973,8 +975,8 @@ export async function draw($: EngineInterface, ctx: GitCtx): Promise<TabDraw> {
     const ended = pr.state === 'merged' || pr.state === 'closed'
     const checks = sortChecks(ended ? pr.checks.map(c => (c.state === 'run' ? { ...c, state: 'ok' as const, time: '' } : c)) : pr.checks)
     const passed = checks.filter(c => c.state === 'ok').length
-    const descRows = (width: number) => mdBody(ctx.el, view?.body ?? '', width)
-    const desc = descRows(inner)
+    const descRows = (width: number, layer: 'm' | 's' = 's') => mdBody(ctx.el, view?.body ?? '', width, copyFence, layer)
+    const desc = descRows(inner, 'm')
     // A failed check's last log lines, red-edged under its row at the name's column: the row names the check.
     const logged = view?.log && checks.find(c => c.name === view.log!.check)
     const withLog = (list: Check[]) =>
@@ -1058,7 +1060,7 @@ export async function draw($: EngineInterface, ctx: GitCtx): Promise<TabDraw> {
     const files = (width: number, layer: 'm' | 's' = 's') =>
       (view?.files ?? []).map(f => fileRow(<Text color={STATUS[f.status] ?? HUD.faint}>{` ${f.status}`}</Text>, f.path, f.additions, f.deletions, width, layer, f.status === 'D', cols))
     const sections: Section[] = [
-      ...(view?.body ? [{ label: 'DESCRIPTION', rows: mdBody(ctx.el, view.body, inner), full: (width: number) => mdBody(ctx.el, view.body, width) }] : []),
+      ...(view?.body ? [{ label: 'DESCRIPTION', rows: mdBody(ctx.el, view.body, inner, copyFence), full: (width: number) => mdBody(ctx.el, view.body, width, copyFence, 's') }] : []),
       ...(view
         ? [{
             label: 'FILES',

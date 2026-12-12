@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { mdLayout, mdRows, mdTopFor } from '../hooks/markdown'
 
-const texts = (md: string, width: number) => mdRows(md, width).map(r => ('code' in r ? `code:${r.code}` : ' '.repeat(r.indent) + r.spans.map(s => s.text).join('')))
+const texts = (md: string, width: number) => mdRows(md, width).flatMap(r => ('code' in r ? (r.card === 'top' || r.card === 'bottom' ? [] : [`code:${r.code}`]) : [' '.repeat(r.indent) + r.spans.map(s => s.text).join('')]))
 
 test('inline marks become styles; text glued to a mark keeps no space', () => {
   expect(mdRows('**Why:** see `a.ts` (`b.ts`), [the spec](https://x.io) *now*', 80)).toEqual([
@@ -60,9 +60,11 @@ test('an H1 keeps the blank row after its rule; an H2 drops that blank row', () 
 
 test('a fence draws one code row per line with its language; a table draws as a grid', () => {
   expect(mdRows('```ts\nconst a = 1\n\nb()\n```', 80)).toEqual([
-    { code: 'const a = 1', language: 'ts' },
-    { code: '', language: 'ts' },
-    { code: 'b()', language: 'ts' },
+    { code: '', language: 'ts', card: 'top', id: 0 },
+    { code: 'const a = 1', language: 'ts', card: 'body', id: 0 },
+    { code: '', language: 'ts', card: 'body', id: 0 },
+    { code: 'b()', language: 'ts', card: 'body', id: 0 },
+    { code: '', language: 'ts', card: 'bottom', id: 0, copy: 'const a = 1\n\nb()' },
   ])
   expect(texts('| a | b | c |\n|---|---|---|\n| x | y | z |', 80)).toEqual(['a │ b  c', '──┼─────', 'x │ y  z'])
   expect(mdRows('', 8)).toEqual([])
@@ -259,7 +261,7 @@ test('inline triple backticks are a code span, not a fence; comments and empty b
 
 test('control characters in a body draw as spaces; a fence keeps its tab', () => {
   expect(JSON.stringify(mdRows('a\x1b[31mred\x07\n\n```\n\tb\x1bc\n```', 80))).not.toMatch(/\\u00(0[0-8b-f]|1|7f)/)
-  expect(mdRows('```\n\tb\x1bc\n```', 80)).toEqual([{ code: '\tb c', language: undefined }])
+  expect(mdRows('```\n\tb\x1bc\n```', 80)[1]).toEqual({ code: '\tb c', card: 'body', id: 0 })
 })
 
 test('only http and https links stay links: the text of any other scheme draws plain', () => {
@@ -291,10 +293,10 @@ test('a link past 2048 characters, written or percent-encoded, draws plain: the 
 test('each row keeps its source line; the top row for a source line is its item or block', () => {
   const { rows, lines } = mdLayout('# T\n\npara one\npara two\n\n- a\n- b\n\n```\nx\n```', 80)
   expect(rows.length).toBe(lines.length)
-  expect(lines).toEqual([0, 0, 0, 2, 2, 5, 6, 6, 9])
+  expect(lines).toEqual([0, 0, 0, 2, 2, 5, 6, 6, 8, 9, 10])
   expect(mdTopFor(lines, 3)).toBe(3)
   expect(mdTopFor(lines, 6)).toBe(6)
-  expect(mdTopFor(lines, 10)).toBe(8)
+  expect(mdTopFor(lines, 10)).toBe(10)
   expect(mdTopFor(lines, 0)).toBe(0)
 })
 
@@ -652,4 +654,17 @@ test('a task item draws its box in place of the list marker, and its text is not
 test('a task item with no text still draws its box', () => {
   expect(mdRows('- [ ]', 20)).toEqual([{ indent: 0, spans: [{ text: '☐ ' }] }])
   expect(mdRows('> - [x]', 20)).toEqual([{ indent: 0, spans: [{ text: '☑ ' }], quote: 1 }])
+})
+
+test('a fence wraps each line to the width less its frame; the card maps to its fence lines, closed or not', () => {
+  const body = (md: string) => mdRows(md, 8).filter(r => 'code' in r && r.card === 'body').map(r => 'code' in r && r.code)
+  expect(body('```\nabcdefghij\n\n```')).toEqual(['abcd', 'efgh', 'ij', ''])
+  expect(mdLayout('x\n\n```\nabcdefghij\nk', 8).lines).toEqual([0, 0, 2, 3, 3, 3, 4, 4])
+  expect(mdRows('```\na', 80).map(r => ('code' in r ? r.card : '')) ).toEqual(['top', 'body', 'bottom'])
+  expect(mdRows('---\nname: a\n---', 80).every(r => 'code' in r && !r.card)).toBe(true)
+})
+
+test('a fence wrap never splits an emoji', () => {
+  const body = mdRows('```\nab😀cd\n```', 7).filter(r => 'code' in r && r.card === 'body').map(r => 'code' in r && r.code)
+  expect(body).toEqual(['ab😀', 'cd'])
 })
