@@ -2,7 +2,7 @@ import type { Register } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
 import { remember, visit, navStart } from '../hooks/explorer-nav'
-import { disk, explorer, lines, open, pathText, setup, mountPane, textOf } from './explorer-helpers'
+import { clock, disk, explorer, lines, open, pathText, setup, mountPane, textOf } from './explorer-helpers'
 
 // Drawn as Markdown: the heading text without the source row.
 const md = async (ui: any) => !!(await ui.find({ type: 'Text', text: 'Title' })) && !(await ui.find({ key: 'row:1' }))
@@ -315,4 +315,59 @@ test('a quote bar draws in faint, its text italic but not its heading, and a tas
 test('a link in an H2 draws lilac', async ($, on) => {
   const ui = await explorer($, on, { path: '/repo/a.md' }, '## [Docs 2](https://a.b)')
   expect(leaf(await ui.findAll({ type: 'Text' }), 'Docs 2')?.props.color).toBe('#a396d2')
+})
+
+const CURL = 'curl -fsSL https://raw.githubusercontent.com/HT0710/claudzilla/main/install.sh | bash -s -- --add hud'
+const readme = `# Install\n\n\`\`\`bash\n${CURL}\n\n--add hud\n\`\`\`\n`
+const sources = async (ui: any) => (await ui.findAll({ type: 'Code' })).map((c: any) => c.props.source)
+
+test('a fence draws a framed card that wraps its long lines, nothing cut', async ($, on) => {
+  const ui = await explorer($, on, { path: '/repo/a.md' }, readme)
+  const texts = (await ui.findAll({ type: 'Text' })).map((t: any) => t.text)
+  expect(texts).toContain('╭─ ')
+  expect(texts).toContain('╰')
+  const got = await sources(ui)
+  expect(got.slice(0, -2).join('')).toBe(CURL)
+  expect(got.slice(-2)).toEqual([' ', '--add hud'])
+  expect(Math.max(...got.map((s: string) => s.length))).toBeLessThanOrEqual(32)
+})
+
+// The drawn nodes, flattened.
+const flat = (n: any): any[] => (!n || typeof n !== 'object' ? [] : Array.isArray(n) ? n.flatMap(flat) : [n, ...flat([n.children, n.props?.children])])
+// The Box holding a Copy button: hidden until its scope is hovered, or shown while it says Copied.
+const copyBox = async (ui: any, key: string) => {
+  const walk = (n: any, up: any[] = []): any => (!n || typeof n !== 'object' ? undefined : Array.isArray(n) ? n.map(x => walk(x, up)).find(Boolean) : n.props?.key === key ? up.at(-1) : walk([n.children, n.props?.children], [...up, n]))
+  return walk(await ui.drawn())
+}
+
+test('a card shows Copy only on hover, and a press copies the whole unwrapped body', async ($, on) => {
+  const copied: string[] = []
+  on('ui.copy', (_, e) => (copied.push(e.text), { value: { isCopied: true } }) as any)
+  const ui = await explorer($, on, { path: '/repo/a.md' }, readme)
+  const key = 'm:code:2'
+  expect(await copyBox(ui, key)).toMatchObject({ props: { display: 'none' }, hover: { scope: key, display: 'flex' } })
+  expect(textOf(await ui.find({ key }))).toBe('⧉ Copy')
+  await ui.press({ key })
+  await ui.redraw()
+  expect(copied).toEqual([`${CURL}\n\n--add hud`])
+  expect(textOf(await ui.find({ key }))).toBe('✓ Copied')
+  expect((await ui.find({ type: 'Text', text: '✓ Copied' }))?.props.color).toBe('success')
+  expect((await copyBox(ui, key)).props.display).toBe('flex')
+  await clock.advance(2000)
+  await ui.redraw()
+  expect(textOf(await ui.find({ key }))).toBe('⧉ Copy')
+  expect((await copyBox(ui, key)).props.display).toBe('none')
+})
+
+test('every row of a card is a hover scope named by its Copy key', async ($, on) => {
+  const ui = await explorer($, on, { path: '/repo/a.md' }, readme)
+  // Top edge, the line in four pieces, a blank row, one more line, bottom edge.
+  expect(flat(await ui.drawn()).filter(n => n.hover?.scope === 'm:code:2' && !n.hover.display).length).toBe(8)
+})
+
+test('front matter stays unframed', async ($, on) => {
+  const ui = await explorer($, on, { path: '/repo/a.md' }, '---\nname: a\n---\n\nbody')
+  expect(await sources(ui)).toEqual(['---', 'name: a', '---'])
+  const texts = (await ui.findAll({ type: 'Text' })).map((t: any) => t.text)
+  expect(texts.some((t: string) => /[╭╰]/.test(t))).toBe(false)
 })

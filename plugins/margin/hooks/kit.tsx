@@ -303,12 +303,60 @@ export const counted = (el: Els, text: string, italic?: boolean) =>
   text.split(/(?<![\w#+−.\/-])(\d+)(?![\w.\/-])/).map((part, i) => (part ? <el.Text color={i % 2 ? 'claude' : undefined} italic={italic}>{part}</el.Text> : null))
 // Table layout shared with folio's replies.
 export const TABLE_FIT: Fit = { gap: 3, gapMax: 6, bar: false }
+// Fence Copy buttons pressed in the last 2 s: key to the press that set it, so an older press's timer leaves a newer one lit.
+const codeCopied = new Map<string, number>()
+let codePresses = 0
+// Lights a fence's Copy as Copied for 2 s, then redraws; the tab does the copy and calls this once it worked.
+export async function flashCopied($: EngineInterface, key: string, redraw: () => unknown): Promise<void> {
+  const n = ++codePresses
+  codeCopied.set(key, n)
+  $.clock.after(2000, async () => {
+    if (codeCopied.get(key) !== n) return
+    codeCopied.delete(key)
+    await redraw()
+  })
+  await redraw()
+}
+export type CodeCopy = (key: string, text: string, surface: RenderSurface) => unknown
 // Markdown rows drawn: numbers in counted()'s colour, code spans in the colour the engine gives them, fence lines
-// through the engine's highlighter.
-export function mdView(el: Els, rows: MdRow[]): JSX.Element[] {
-  const { Box, Code, Link, Text } = el
+// through the engine's highlighter, a fence as a card framed like folio's code card. `copy` adds its Copy button.
+// `layer` keys Copy apart from the same body drawn in a stacked modal.
+export function mdView(el: Els, rows: MdRow[], copy?: CodeCopy, layer: 'm' | 's' = 'm'): JSX.Element[] {
+  const { Box, Button, Code, Link, Text } = el
+  const edge = 'promptBorder'
+  const key = (id?: number) => `${layer}:code:${id}`
   return rows.map(r =>
-    'code' in r ? (
+    'code' in r && r.card ? (
+      <Box paddingLeft={1} hover={{ scope: key(r.id) }}>
+        {r.card === 'body' ? (
+          <Box>
+            <Text color={edge}>{'│ '}</Text>
+            <Box width={1} flexGrow={1} height={1} overflow="hidden">
+              <Code source={r.code || ' '} language={r.language} wrap="truncate-end" />
+            </Box>
+            <Text color={edge}>{' │'}</Text>
+          </Box>
+        ) : (
+          <Box>
+            <Text color={edge}>{r.card === 'top' ? (r.language ? '╭─ ' : '╭─') : '╰'}</Text>
+            {r.card === 'top' && r.language ? <Text color="subtle">{`${r.language} `}</Text> : null}
+            <Box width={1} flexGrow={1} height={1} overflow="hidden">
+              <Text color={edge}>{'─'.repeat(400)}</Text>
+            </Box>
+            {r.card === 'bottom' && copy ? (
+              <Box {...(codeCopied.has(key(r.id)) ? { display: 'flex' } : { display: 'none', hover: { display: 'flex', scope: key(r.id) } })}>
+                <Text>{' '}</Text>
+                <Button key={key(r.id)} plain onPress={p => copy(key(r.id), r.copy!, p.surface)}>
+                  <Text color={codeCopied.has(key(r.id)) ? 'success' : 'text'}>{codeCopied.has(key(r.id)) ? '✓ Copied' : '⧉ Copy'}</Text>
+                </Button>
+                <Text>{' '}</Text>
+              </Box>
+            ) : null}
+            <Text color={edge}>{r.card === 'top' ? '─╮' : '─╯'}</Text>
+          </Box>
+        )}
+      </Box>
+    ) : 'code' in r ? (
       <Box paddingLeft={1}>
         <Code source={r.code || ' '} language={r.language} wrap="truncate-end" />
       </Box>
@@ -355,8 +403,8 @@ export function mdView(el: Els, rows: MdRow[]): JSX.Element[] {
   )
 }
 // A Markdown body 1 column in.
-export function mdBody(el: Els, body: string, width: number): JSX.Element[] {
-  return mdView(el, mdRows(body, width - 1, TABLE_FIT))
+export function mdBody(el: Els, body: string, width: number, copy?: CodeCopy, layer: 'm' | 's' = 'm'): JSX.Element[] {
+  return mdView(el, mdRows(body, width - 1, TABLE_FIT), copy, layer)
 }
 // A tab with nothing to list: a framed note, centered in `rows`.
 export const emptyNote = (el: Els, rows: number, title: string, ...lines: JSX.Element[]): JSX.Element => {
