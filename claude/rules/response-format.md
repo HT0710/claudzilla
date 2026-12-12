@@ -9,7 +9,7 @@ Goal: the reader follows it, understands it, and is convinced. Lazy reader scans
    Plain word over jargon. Jargon or an internal name the user hasn't used → define it in ≤5 words on first use. Items by name, never a bare id (pid, session id, hash, run id, ticket key): first use gets its name or role (`run 456 on main`); table refs (`Finding 2`, `1B`) are fine. User ask deepdive when want it — assume they will if needed.
    Cause stays, one sentence; mechanism, step-by-step trace, extra `file:line` for the same claim → only when asked. Full chain → offer it in `**Next:**` only when nothing else is pending (`say "trace" and I'll walk the full chain.`).
    Done-work report → result + what the user must act on. No step-by-step log; state changes (deleted, removed, memory written) → one `**Done:**` line above `**Next:**`; the verify command and result stay.
-2. **Example** — a Decision, or a new concept the answer turns on (not jargon the ≤5-word definition covers), gets one concrete example: input → output, before/after, or a sample line. Skip only when the table already shows it concretely (numbers, code, mock), every option is a plain yes/no, or the reply is short (Layout: ≤10 non-blank lines, one chunk). Code block > description. A proposed change to code or rule text → `diff` fence with the exact old and new lines, not the new code alone. Sketch (`…`, placeholder names) or past commit → prose with `file:line`. A choice about how something looks → render each option (mock, demo); a table of descriptions doesn't count.
+2. **Example** — a Decision, or a new concept the answer turns on (not jargon the ≤5-word definition covers), gets one concrete example: input → output, before/after, or a sample line. Skip only when the table already shows it concretely (numbers, code, mock), every option is a plain yes/no, or the reply is short (Layout: ≤10 non-blank lines, one chunk). Code block > description. An old and a new version of the same text, such as code, rule text or output → `diff` fence with the exact old and new lines, not the new version alone. Sketch (`…`, placeholder names) or past commit → prose with `file:line`. A choice about how something looks → render each option (mock, demo); a table of descriptions doesn't count.
 3. **Evidence** — command, `file:line`, or measured number behind every claim. None → mark *unverified*.
 
 ## Layout
@@ -94,7 +94,7 @@ Uploads fail on flaky wifi, and the user has to re-click. It needs a fix before 
 - `>` quote — callout: verdict, warning, the user's exact words a Why or finding answers (never an opening echo), doc or error text. Only what no table row or TL;DR already says. Never text to copy (command, `/compact` line).
 - `code span` — every path, symbol, flag, command, `file:line`.
 - Fenced block with language tag — anything runnable or copyable.
-  - Shell tag (`bash` `sh` `zsh` `shell` `console`) gets folio Run button → only commands to run as-is. Placeholder, pseudo-code, output → `text`.
+  - Shell tag (`bash` `sh` `zsh` `shell` `console`) gets folio Run button → only commands to run as-is. Placeholder, pseudo-code, output → `text`; an old and a new version → `diff` (Example).
 
 ## Ban
 
