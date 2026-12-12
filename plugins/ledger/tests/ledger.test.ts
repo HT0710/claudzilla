@@ -38,12 +38,31 @@ test('a file another session edited 4 min ago: first edit paused, that session t
   expect(first.deny).toContain('4 min ago')
   expect(sent).toHaveLength(1)
   expect(sent[0]?.text).toContain('/repo/two.ts')
+  expect(sent[0]?.text).toContain('stage only your own hunks')
+  expect(sent[0]?.text).toContain('if you are done with it, do not reply to this notice, but answer that session if it asks you something')
+  expect(first.deny).toContain('ask the user first')
+  expect(first.deny).toContain('run git diff on it')
+  expect(first.deny).toContain('if the file is untracked or outside git, treat every line you did not write as that session')
   expect(sent[0]?.to).toBe('s-a')
   expect(edits()['/repo/two.ts']?.session).toBe('s-a')
   const retry = await edit($, '/repo/two.ts')
   expect(retry.deny).toBeUndefined()
   expect(sent).toHaveLength(1)
   expect(edits()['/repo/two.ts']?.session).toBe('s-b')
+})
+
+test('the other session\'s name from sessions/*.json goes in the deny and the dim line', async ($, on) => {
+  const { sent } = world(on, { edits: { '/repo/two.ts': { session: 's-a', at: 96 * MIN } } })
+  const logs: string[] = []
+  on('env.get', (_, e) => ({ value: ({ CLAUDE_CONFIG_DIR: '/cfg' } as Record<string, string>)[e.name] }))
+  on('fs.list', (_, e) => (e.path === '/cfg/sessions' ? { value: [{ name: '11.json', kind: 'file' }, { name: '22.json', kind: 'file' }] } : { deny: 'ENOENT' }) as any)
+  on('fs.read', (_, e) => ({ value: JSON.stringify(e.path.endsWith('22.json') ? { sessionId: 's-a', name: 'claudzilla-a1' } : { sessionId: 's-x', name: 'other' }) }) as any)
+  on('ui.log', (_, e) => { logs.push(e.text); return { value: undefined } })
+  const first = await edit($, '/repo/two.ts')
+  expect(first.deny).toContain('SendMessage to "claudzilla-a1"')
+  expect(first.deny).not.toContain('ask the user first')
+  expect(logs.join('\n')).toContain('claudzilla-a1')
+  expect(sent).toHaveLength(1)
 })
 
 test('an edit older than 30 min passes untold', async ($, on) => {

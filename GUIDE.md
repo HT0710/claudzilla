@@ -328,7 +328,7 @@ When Claude edited files and its reply says "done", "fixed" or "passing" with no
 
 Claude also never pushes, opens a PR or tags unless you ask. Before a push, it regroups its commits into one logical change each. If you installed the byline plugin, it removes session links and the "Generated with Claude Code" line from the commit trailer and PR footer that Claude Code asks Claude to write.
 
-If you installed the ledger plugin and two sessions work in one folder, Claude pauses before it edits a file that the other session edited in the last 30 minutes. The other session gets a message, Claude re-reads the file, and it waits or asks you only when both changes touch the same lines.
+If you installed the ledger plugin and two sessions work in one folder, Claude pauses before it edits a file that the other session edited in the last 30 minutes. The other session gets a message and replies only if it is still changing the file. Claude re-reads the file, and only when both changes touch the same lines does it first ask the other session by name, or you when that name can't be found.
 
 > **Prompt injection:** text in a file, web page or command output that tries to give Claude instructions. The guard does not stop it. Your defense is the permission prompt, so read each command before you approve it. Trust only folders you know: once trusted, a folder's settings can allow commands.
 
