@@ -218,12 +218,12 @@ test('experiment row width does not change on select, and a narrow row drops the
   }
   expect(rowLayout(srow('baton'), st(true), 22, SCOL).text).not.toContain('trial')
 })
-test('a 43-column pane shows every choice, starting past a row\'s own name when the value column leaves too little room', () => {
+test('a 43-column pane shows every choice, sliding left of the value column when it leaves too little room', () => {
   const { width } = block(43)
   for (const r of staged.filter(x => x.kind === 'choice')) {
     expect(rowLayout(r, st(r.default), width, SCOL).spans.filter(s => s.choice !== undefined).length).toBe(r.choices!.length)
   }
-  expect(rowLayout(row('herald.names'), st('task'), width, SCOL).text).toBe('  names  task     nickname     off')
+  expect(rowLayout(row('herald.names'), st('task'), width, SCOL).text).toBe(`  names${' '.repeat(13)}task  nickname  off`)
 })
 test('the value column sits 2 cells past the longest name, or past an experiment row\'s stage word', () => {
   expect(valueColOf(rows)).toBe(17)
@@ -236,6 +236,14 @@ test('a pane under 47 columns hides the stage words, so every choice row lines u
   const { width } = block(45)
   expect(rowLayout(row('hud.layout'), st('full'), width, col(45)).text).toBe('  layout         full   compact   minimal')
   expect(rowLayout(srow('baton'), st(true), width, col(45)).text).not.toContain('trial')
+})
+test('a row that misses the value column keeps 2-cell gaps and slides left only as far as it must', () => {
+  const at = (path: string, value: unknown) => {
+    const { width } = block(42)
+    return rowLayout(row(path), st(value), width, valueColOf(staged, width)).text
+  }
+  expect(at('hud.layout', 'full')).toBe('  layout        full  compact  minimal')
+  expect(at('rulesGuard.rules.forcePush', 'ask')).toBe('  forcePush     ask  deny  remind  off')
 })
 test('detail: stage line for an experiment', () => {
   const text = (id: string) => detailRows(srow(id), view({ value: true }), 65).find(d => d.label === 'stage')?.text

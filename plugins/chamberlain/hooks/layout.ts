@@ -133,12 +133,11 @@ export function rowLayout(row: Row, state: { value: unknown; start: unknown; sel
     const len = all.reduce((n, p) => n + p.text.length, 0)
     // The widest gap, 5 down to 2, that fits every choice in `cells`.
     const gapIn = (cells: number) => [5, 4, 3, 2].find(g => len + g * (all.length - 1) <= cells)
-    // Too little room past the shared column: start 2 cells past the row's own name; none fits, the current one alone.
-    const own = NAME_COL + full.length + 2
+    // Too little room past the shared column: 2-cell gaps, ending where the other rows end, while that clears the row's own name by 2; else the current one alone.
     const gap = gapIn(room)
-    const ownGap = gap === undefined && own < valueCol ? gapIn(width - 2 - own) : undefined
+    const slide = width - 2 - tightOf(row)
     if (gap !== undefined) spans = centred(all, all.map(() => gap))
-    else if (ownGap !== undefined) spans = centred(all, all.map(() => ownGap), own)
+    else if (slide >= NAME_COL + full.length + 2) spans = centred(all, all.map(() => 2), slide)
     else spans = centred([at >= 0 ? (all[at] as Omit<Span, 'col'>) : { text: label(value), style: now, bold: true }], [])
   }
   const stage: Span[] = staged ? [{ text: staged.word, col: STAGE_COL, style: STAGE_STYLE[staged.word] }] : []
