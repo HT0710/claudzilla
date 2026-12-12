@@ -566,6 +566,105 @@ test('/rewind past a reply that offered nothing still brings the earlier suggest
   expect(shown).toEqual(['1B, 2A, then run executing-plans'])
 })
 
+test('Esc before the turn starts brings the band back, and the suggestion once the box is emptied', async ($, on) => {
+  let box = ''
+  const shown: string[] = []
+  const clock = mock.clock(on, { now: 0 })
+  engine(on)
+  on('session.messages', (_: any, e: any) => ({ value: e.last ? [{ role: 'assistant', text: LETTERS, toolUses: [], uuid: 'a1' }] : [] }) as any)
+  on('prompt.change', (_: any, e: any) => ({ text: e.text }))
+  on('prompt.submit', (_: any, e: any) => ({ text: e.text }) as any)
+  on('prompt.edit', (_: any, e: any) => { box = e.text.slice(0, e.start) + e.inputText + e.text.slice(e.end); return { text: box, cursor: e.start } })
+  on('prompt.suggest', (_: any, e: any) => { if (box) return { isShown: false }; shown.push(e.text); return { isShown: true } })
+  await $.turn.complete(done(LETTERS))
+  await $.prompt.submit({ text: 'two', wait: false, origin: { kind: 'composer' } })
+  box = 'two'
+  await $.prompt.change({ text: 'two', cursor: 3, origin: { kind: 'engine' } })
+  await clock.advance(BTW_WAIT_MS)
+  const ui = await $.ui.mount({ plugin: 'ballot', surface: 'terminal', ...BAND })
+  expect(await ui.find({ key: 'pick:A' })).toBeDefined()
+  await $.prompt.edit({ text: 'two', cursor: 3, start: 0, end: 3, inputText: '', origin: { kind: 'composer' } } as any)
+  await clock.advance(BTW_WAIT_MS)
+  expect(shown).toEqual(['A: no retry', 'A: no retry'])
+})
+
+test('an aborted turn, Esc mid-reply or before it, brings the suggestion back as it ends', async ($, on) => {
+  let running = false
+  const shown: string[] = []
+  const clock = mock.clock(on, { now: 0 })
+  on('turn.complete', () => { running = false; return { text: '' } })
+  on('prompt.submit', (_: any, e: any) => ({ text: e.text }) as any)
+  on('prompt.suggest', (_: any, e: any) => { if (running) return { isShown: false }; shown.push(e.text); return { isShown: true } })
+  await $.turn.complete(done(LETTERS))
+  await $.prompt.submit({ text: 'two', wait: false, origin: { kind: 'composer' } })
+  running = true
+  await $.turn.complete(done('The keeper', { reason: 'aborted', isAborted: true }))
+  await clock.advance(BTW_WAIT_MS)
+  expect(shown).toEqual(['A: no retry', 'A: no retry'])
+})
+
+test('an engine write that empties the box brings nothing back', async ($, on) => {
+  const shown: string[] = []
+  const clock = mock.clock(on, { now: 0 })
+  engine(on)
+  on('session.messages', (_: any, e: any) => ({ value: e.last ? [{ role: 'assistant', text: LETTERS, toolUses: [], uuid: 'a1' }] : [] }) as any)
+  on('prompt.change', (_: any, e: any) => ({ text: e.text }))
+  on('prompt.submit', (_: any, e: any) => ({ text: e.text }) as any)
+  on('prompt.suggest', (_: any, e: any) => { shown.push(e.text); return { isShown: true } })
+  await $.turn.complete(done(LETTERS))
+  await $.prompt.submit({ text: 'two', wait: false, origin: { kind: 'composer' } })
+  await $.prompt.change({ text: '', cursor: 0, origin: { kind: 'engine' } })
+  await clock.advance(BTW_WAIT_MS)
+  expect(shown).toEqual(['A: no retry'])
+})
+
+test('an answered turn drops the saved suggestion: a later Esc brings back nothing older', async ($, on) => {
+  const shown: string[] = []
+  const clock = mock.clock(on, { now: 0 })
+  engine(on)
+  on('session.messages', () => ({ value: [] }) as any)
+  on('prompt.submit', (_: any, e: any) => ({ text: e.text }) as any)
+  on('prompt.suggest', (_: any, e: any) => { shown.push(e.text); return { isShown: true } })
+  await $.turn.complete(done(LETTERS))
+  await $.prompt.submit({ text: 'two', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete(done('Nothing pending.'))
+  await $.prompt.submit({ text: 'three', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete(done('', { reason: 'aborted', isAborted: true }))
+  await clock.advance(BTW_WAIT_MS)
+  expect(shown).toEqual(['A: no retry'])
+})
+
+test('Esc after /clear brings back nothing from before it', async ($, on) => {
+  const shown: string[] = []
+  const clock = mock.clock(on, { now: 0 })
+  engine(on)
+  on('session.end', () => ({ sessionId: 's1' }))
+  on('prompt.submit', (_: any, e: any) => ({ text: e.text }) as any)
+  on('prompt.suggest', (_: any, e: any) => { shown.push(e.text); return { isShown: true } })
+  await $.turn.complete(done(LETTERS))
+  await $.prompt.submit({ text: 'two', wait: false, origin: { kind: 'composer' } })
+  await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
+  await $.prompt.submit({ text: 'three', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete(done('', { reason: 'aborted', isAborted: true }))
+  await clock.advance(BTW_WAIT_MS)
+  expect(shown).toEqual(['A: no retry'])
+})
+
+test('a resumed session (session.start) suggests from its last reply', async ($, on) => {
+  const shown: string[] = []
+  const clock = mock.clock(on, { now: 0 })
+  engine(on)
+  on('env.get', (_: any, e: any) => ({ value: ({ CLAUDE_CONFIG_DIR: '/cfg', HOME: '/home/u' } as Record<string, string>)[e.name] }))
+  on('session.id', () => ({ value: 's1' }))
+  on('fs.read', () => ({ value: '' }))
+  on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
+  on('session.messages', () => ({ value: [{ role: 'user', text: 'one', toolUses: [], uuid: 'u1' }, { role: 'assistant', text: LETTERS, toolUses: [], uuid: 'a1' }] }) as any)
+  on('prompt.suggest', (_: any, e: any) => { shown.push(e.text); return { isShown: true } })
+  await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
+  await clock.advance(BTW_WAIT_MS)
+  expect(shown).toEqual(['A: no retry'])
+})
+
 test('/clear (session.end) clears the band', async ($, on) => {
   engine(on)
   on('session.end', () => ({ sessionId: 's1' }))

@@ -22,8 +22,11 @@ let compact: string | null = null
 let handoff: string | null = null
 // The transcript row of the reply the band and suggestion were read from; a /rewind past it removes it.
 let shownAt: string | undefined
-// A /rewind left the old prompt in the box, so the suggestion of the reply it landed on waits for an empty box.
+// A /rewind, an interrupt or a resume brought a suggestion back that the box may refuse (text in it, a turn running):
+// it waits for an empty box or the turn's end.
 let rewound = false
+// What a sent prompt cleared: an interrupted turn gives no reply, so it comes back.
+let sent: { offer: Offer | null; compact: string | null; handoff: string | null } | null = null
 
 const t = tracer('ballot')
 // The band's last recorded state: a render runs on every scroll and keystroke, so only a change is traced.
@@ -206,7 +209,7 @@ const suggestion = (o: Offer) => {
 // A Stop hook's continuation ends the turn on its own reply ("no claim"), an assistant message right after the ask;
 // a tool call or a user message in between means the ask is stale.
 const carried = async ($: { session: { messages: () => Promise<{ role: string; text: string; toolUses: unknown[] }[]> } }) => {
-  for (const m of (await $.session.messages()).slice(0, -1).reverse()) {
+  for (const m of (await $.session.messages().catch(() => [])).slice(0, -1).reverse()) {
     if (m.role !== 'assistant' || m.toolUses.length) return null
     const found = m.text ? parse(m.text) : null
     if (found) return found
@@ -258,15 +261,44 @@ const readReply = async ($: EngineInterface, answer: string) => {
 }
 
 // Deferred: the box takes an edit only after the hook returns, and refuses a suggestion while it holds text.
-const suggestBack = ($: EngineInterface) => $.clock.after(0, async () => {
+const suggestBack = ($: EngineInterface, ms = 0) => $.clock.after(ms, async () => {
   const text = handoff ?? (offer ? suggestion(offer) : compact)
-  if (rewound && text) rewound = !(await $.prompt.suggest({ text })).isShown
+  if (!rewound || !text) return
+  rewound = !(await $.prompt.suggest({ text })).isShown
+  t.event('ballot.suggest', { back: true, ms, shown: !rewound }, 'debug')
 })
+
+// The transcript's last row, when it is a reply, gives the band and suggestion; what came before it is gone.
+const fromTranscript = async ($: EngineInterface) => {
+  offer = null
+  compact = null
+  handoff = null
+  shownAt = undefined
+  sent = null
+  const rows = await $.session.messages({ last: 1 }).catch(() => null)
+  const now = rows && !('deny' in rows) ? rows.at(-1) : undefined
+  if (now?.role === 'assistant' && now.text) await readReply($, now.text)
+  rewound = !!(handoff ?? (offer ? suggestion(offer) : compact))
+  $.ui.invalidate('ui.render')
+}
+
+// An interrupted turn gives no reply: what its sent prompt cleared comes back.
+const restoreSent = ($: EngineInterface) => {
+  if (!sent) return
+  ;({ offer, compact, handoff } = sent)
+  sent = null
+  rewound = !!(handoff ?? (offer ? suggestion(offer) : compact))
+  t.event('ballot.offer', { restored: rewound, after: 'interrupt' }, 'debug')
+  $.ui.invalidate('ui.render')
+}
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await t.start(traceIo($))
     FAINT = (await readPalette($)).palette.shared.muted
+    // A resumed session (--resume, --continue) opens on its last reply.
+    await fromTranscript($)
+    suggestBack($)
     return next(e)
   })
 
@@ -274,6 +306,7 @@ export const register: Register = on => {
     if (e.reason === 'answer' && !e.agentId) {
       const parsed = await readReply($, e.answer)
       rewound = false
+      sent = null
       t.event('ballot.offer', {
         matched: !!offer,
         source: parsed ? 'reply' : offer ? 'carried' : 'none',
@@ -288,6 +321,22 @@ export const register: Register = on => {
     const text = e.reason === 'answer' && !e.agentId ? (handoff ?? (offer ? suggestion(offer) : compact)) : null
     if (text) await $.prompt.suggest({ text })
     if (offer && e.reason === 'answer' && !e.agentId) t.event('ballot.suggest', { filled: !!text })
+    // An Esc that puts the prompt back in the box leaves it waiting for an empty box.
+    if (e.reason === 'aborted' && !e.agentId) {
+      restoreSent($)
+      suggestBack($)
+    }
+    return result
+  })
+
+  // /resume swaps the conversation; /clear, /branch and a rewind have their own paths.
+  on('session.load', async ($, e, next) => {
+    const result = await next(e)
+    if (!result.skip && e.id && !e.messages) {
+      await fromTranscript($)
+      // shortcut: the box still refuses a suggestion 200 ms after the picker closes (2.1.346); try every 250 ms for 3 s, drop it once one set then is kept.
+      for (let ms = 0; ms <= 3000; ms += 250) suggestBack($, ms)
+    }
     return result
   })
 
@@ -315,18 +364,12 @@ export const register: Register = on => {
     const after = at ? await $.session.messages({ after: at }).catch(() => null) : null
     // A turn that completed during the read set its own row.
     if (after && 'deny' in after && shownAt === at) {
-      offer = null
-      compact = null
-      handoff = null
-      shownAt = undefined
       // The reply the rewind landed on is the last one again: its band and suggestion come back.
-      const rows = await $.session.messages().catch(() => null)
-      const now = rows && !('deny' in rows) ? rows.at(-1) : undefined
-      if (now?.role === 'assistant' && now.text) await readReply($, now.text)
-      rewound = !!(handoff ?? (offer ? suggestion(offer) : compact))
+      await fromTranscript($)
       t.event('ballot.offer', { cleared: 'reply rewound', restored: rewound }, 'debug')
-      $.ui.invalidate('ui.render')
     }
+    // An Esc before the turn started hands the prompt back with no turn end and no new row.
+    else if (sent && e.origin.kind === 'engine' && e.text.trim() && after && !('deny' in after) && !after.length) restoreSent($)
     // A clear or an undo can empty the box here; while the box holds text the engine refuses, and `rewound` stays.
     if (rewound) suggestBack($)
     return next(e)
@@ -342,6 +385,8 @@ export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     t.turn()
     void t.flush(traceIo($))
+    // A prompt queued under a running turn finds them cleared already: the earlier copy stays.
+    if (offer || compact || handoff) sent = { offer, compact, handoff }
     compact = null
     handoff = null
     rewound = false
@@ -359,6 +404,7 @@ export const register: Register = on => {
     handoff = null
     rewound = false
     shownAt = undefined
+    sent = null
     $.ui.invalidate('ui.render')
     await t.flush(traceIo($))
     return next(e)
