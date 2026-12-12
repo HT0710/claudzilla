@@ -1262,6 +1262,8 @@ const colored = async (ui: any, color: string) => (await ui.findAll({ type: 'Tex
 // The card's bottom edge row, found by the Copy it holds.
 const edgeOf = async (ui: any) => (await ui.findAll({ type: 'Box' })).find((b: any) =>
   b.children.some((c: any) => c.type === 'Box' && c.children.some((x: any) => x.type === 'Button' && x.props.key === 'copy:p1')))
+// The card sits right of a margin, so the blank cells left of it are outside its hover scope.
+const cardPad = async (ui: any) => (await ui.findAll({ type: 'Box' })).find((b: any) => b.props.marginLeft !== undefined)?.props.marginLeft
 const width = (s: string) => [...s].reduce((n, c) => n + (/[\u1100-\uffff]/.test(c) && c.charCodeAt(0) > 0x2e80 ? 2 : 1), 0)
 
 for (const columns of [62, 80]) {
@@ -1272,8 +1274,9 @@ for (const columns of [62, 80]) {
     const lines = await colored(ui, '#e0a878')
     expect(lines.length).toBeGreaterThan(1)
     for (const l of lines) expect(width(l.text) + 4).toBeLessThanOrEqual(Math.floor(0.8 * columns))
-    const pad = (await ui.findAll({ type: 'Box' })).find((b: any) => b.props.flexDirection === 'row')?.props.paddingLeft
-    expect((await ui.find({ type: 'Text', text: /^╌*┴$/ }))?.text).toBe('╌'.repeat(pad) + '┴')
+    const pad = await cardPad(ui)
+    expect((await ui.find({ type: 'Text', text: /^╌+$/ }))?.text).toBe('╌'.repeat(pad))
+    expect(await ui.find({ type: 'Text', text: '┴' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: '─╯' })).toBeDefined()
   })
 }
@@ -1293,10 +1296,10 @@ test('CJK and tab lines keep the border aligned', async ($, on) => {
   const ui = await prompt($, '日本語のテキスト\n\tindented\nplain')
   expect((await ui.find({ type: 'Text', text: /^╭─*╮$/ }))?.text).toBe('╭' + '─'.repeat(18) + '╮')
   expect((await colored(ui, '#e0a878')).map((t: any) => t.text)).toEqual(['日本語のテキスト', ' indented', 'plain'])
-  expect((await ui.find({ type: 'Text', text: /^╌*┴$/ }))?.text).toBe('╌'.repeat(60) + '┴')
+  expect((await ui.find({ type: 'Text', text: /^╌+$/ }))?.text).toBe('╌'.repeat(60))
   expect(await ui.find({ type: 'Text', text: '─╯' })).toBeDefined()
-  const rows = (await ui.findAll({ type: 'Box' })).filter((b: any) => b.props.flexDirection === 'row')
-  expect(rows.map((b: any) => b.props.paddingLeft)).toEqual([60, 60, 60])
+  expect((await ui.findAll({ type: 'Box' })).filter((b: any) => b.props.flexDirection === 'row')).toHaveLength(3)
+  expect(await cardPad(ui)).toBe(60)
 })
 
 test('a prompt card keeps Copy hidden in its bottom edge until hover, and copies the prompt without paste tags', async ($, on) => {
@@ -1310,7 +1313,7 @@ test('a prompt card keeps Copy hidden in its bottom edge until hover, and copies
   const hidden = async () => (await ui.findAll({ type: 'Box' })).filter((b: any) => b.props.display === 'none').map((b: any) => b.children.find((c: any) => c.type === 'Button')?.props.key)
   expect(await hidden()).toEqual(['copy:p1'])
   // In the edge row, not over it: a row drawn over the edge leaves Copy's cells on screen once it hides.
-  expect((await edgeOf(ui)).children.map((c: any) => c.type)).toEqual(['Text', 'Box', 'Box', 'Text'])
+  expect((await edgeOf(ui)).children.map((c: any) => c.type)).toEqual(['Box', 'Text'])
   await ui.press({ key: 'copy:p1' })
   expect(copied).toEqual(['look:\n\tone'])
   await ui.redraw()
@@ -1322,9 +1325,9 @@ test('a card too narrow for Copy keeps it on the ╌ run, left of the card', asy
   native(on)
   nativePrompt(on)
   const ui = await prompt($, 'go')
-  expect((await edgeOf(ui)).children.map((c: any) => c.type)).toEqual(['Text', 'Box', 'Box', 'Text'])
+  expect((await edgeOf(ui)).children.map((c: any) => c.type)).toEqual(['Box', 'Text'])
   expect(await ui.find({ type: 'Text', text: '╌' })).toBeDefined()
-  expect((await ui.find({ type: 'Text', text: /^╌┴─*╯$/ }))?.text).toBe('╌┴' + '─'.repeat(4) + '╯')
+  expect((await ui.find({ type: 'Text', text: /^┴─*╯$/ }))?.text).toBe('┴' + '─'.repeat(4) + '╯')
 })
 
 // Like the engine, each row with a uuid names the one before it as its parentUuid; log rows have neither.
@@ -4235,7 +4238,7 @@ test('a group led by a hidden tool between two edits joins their run', async ($,
 })
 
 // A card's whole bottom edge, or its first piece when the edge holds Copy.
-const RULE = /^[╭╌](╌*┴(─*╯)?)?$/
+const RULE = /^[╭╌]╌*(┴(─*╯)?)?$/
 const ruleOf = async (ui: any) => (await ui.find({ type: 'Text', text: RULE }))?.text[0]
 
 for (const [name, tool, output, extra] of [
