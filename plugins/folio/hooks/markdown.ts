@@ -438,6 +438,8 @@ export function mdLayout(md: string, width: number, fit: Fit = {}): { rows: MdRo
     const prev = rows.at(-2)
     const h2 = !!last && !!prev && 'line' in last && 'level' in prev && last.line === 'row' && prev.level === 2
     if (rows.length && !h2) rows.push({ indent: 0, spans: [] }), lines.push(lines.at(-1)!)
+    // A heading draws at text size, so an H1 to H3 gets a second blank row to stand out.
+    if (rows.length && ((got[0]![0] as { level?: number }).level ?? 9) <= 3) rows.push({ indent: 0, spans: [] }), lines.push(lines.at(-1)!)
     for (const [row, line] of got) rows.push(row), lines.push(line)
   }
   return { rows, lines }

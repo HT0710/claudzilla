@@ -271,9 +271,9 @@ async function readHideEditDiff($: EngineInterface, cwd: string): Promise<{ hide
   return { hide, top }
 }
 
-type Part = { text: string } | { rule: string } | { code: { lang: string; body: string } } | { table: string }
+type Part = { text: string; head?: boolean } | { rule: string } | { code: { lang: string; body: string } } | { table: string }
 
-// Splits a reply at frame lines and fenced blocks, outside ``` / ~~~ fences.
+// Splits a reply at frame lines, fenced blocks and H1 to H3 headings below other text, outside ``` / ~~~ fences.
 export function split(text: string): Part[] {
   const parts: Part[] = []
   let chunk: string[] = []
@@ -282,10 +282,12 @@ export function split(text: string): Part[] {
   let pad = 0
   // The open fence's own lines, given back as text if it never closes.
   let held: string[] = []
+  let head = false
   const flush = () => {
     const t = chunk.join('\n').replace(/^\n+|\n+$/g, '')
-    if (t) parts.push({ text: t })
+    if (t) parts.push(head ? { text: t, head } : { text: t })
     chunk = []
+    head = false
   }
   const lines = text.split('\n')
   for (let i = 0; i < lines.length; i++) {
@@ -326,7 +328,11 @@ export function split(text: string): Part[] {
     if (rule) {
       flush()
       parts.push({ rule })
-    } else chunk.push(line)
+    } else {
+      // A heading draws at text size: in its own chunk it gets a blank row more above it.
+      if (/^#{1,3}\s+\S/.test(line) && (parts.some(p => !('rule' in p)) || chunk.some(l => l.trim()))) flush(), (head = true)
+      chunk.push(line)
+    }
   }
   if (fence) chunk.push(...held)
   flush()
@@ -2181,14 +2187,16 @@ export const register: Register = on => {
     const rules = parts.filter(p => 'rule' in p).length
     const codes = parts.filter(p => 'code' in p).length
     const tables = parts.filter(p => 'table' in p).length
+    const heads = parts.filter(p => 'head' in p).length
     // Only the fullscreen terminal hands a plain click on a link to the plugin.
     const found = e.surface === 'terminal' ? await Promise.all(parts.map(p => ('text' in p ? links($, p.text) : 'table' in p ? links($, p.table) : undefined))) : []
-    if (!rules && !codes && !tables && !found.some(f => f?.size)) {
+    if (!rules && !codes && !tables && !heads && !found.some(f => f?.size)) {
       note(e.requestId, 'plain', { split: false, reason: 'no frame lines' })
       return next(e)
     }
     if (rules) note(e.requestId, 'split', { split: true, rules, chunks: parts.length - rules, columns: e.viewport?.columns ?? 80, first: !!e.props.isFirstOfReply })
     else if (tables) note(e.requestId, 'table', { split: false, reason: 'tables', tables, codes })
+    else if (!codes && !found.some(f => f?.size)) note(e.requestId, 'heading', { split: true, heads })
     else note(e.requestId, codes ? 'fenced' : 'linked', { split: false, reason: codes ? 'code blocks' : 'file links', codes, links: found.filter(f => f?.size).length })
     const { Box, Text, Markdown, Button, Code, Link } = $.ui.resolve(e)
     // The engine indents only the block that draws the bullet, so later chunks take its two columns here.
@@ -2516,7 +2524,7 @@ export const register: Register = on => {
             </Box>
           )
         }
-        rows.push(isFirst ? drawn : <Box paddingLeft={indent}>{drawn}</Box>)
+        rows.push(isFirst ? drawn : <Box paddingLeft={indent} marginTop={p.head ? 1 : undefined}>{drawn}</Box>)
         isFirst = false
       }
     }
