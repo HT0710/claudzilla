@@ -22,9 +22,7 @@ export type Style = 'label' | 'claude' | 'text' | 'plain' | 'faint' | 'muted' | 
 export type Span = { text: string; col: number; style: Style; bold?: boolean; choice?: number }
 export type RowLayout = { text: string; spans: Span[] }
 
-export const NARROW = 55
 export const NAME_COL = 2
-export const VALUE_COL = 26
 export const STAGE_COL = 13
 const STAGE_W = 6
 const STAGE_STYLE = { new: 'fix', trial: 'warning', proven: 'success' } as const
@@ -62,6 +60,9 @@ const label = (v: unknown) => (v === true ? 'on' : v === false ? 'off' : String(
 const choicesOf = (row: Row): unknown[] => (row.kind === 'bool' ? [true, false] : (row.choices ?? []))
 const nameOf = (row: Row) => row.path.slice(row.path.lastIndexOf('.') + 1)
 
+// One value column for all rows: 2 cells past the longest name, or past the stage word on an experiment row.
+export const valueColOf = (rows: Row[]) => Math.max(0, ...rows.map(r => (r.stage ? STAGE_COL + STAGE_W : NAME_COL + nameOf(r).length))) + 2
+
 // Lays spans out on one line, cutting whatever passes `width`.
 function compose(spans: Span[], width: number): RowLayout {
   let text = ''
@@ -76,10 +77,10 @@ function compose(spans: Span[], width: number): RowLayout {
   return { text, spans: kept }
 }
 
-export function rowLayout(row: Row, state: { value: unknown; start: unknown; selected: boolean; pending: boolean }, width: number): RowLayout {
+export function rowLayout(row: Row, state: { value: unknown; start: unknown; selected: boolean; pending: boolean }, width: number, column: number): RowLayout {
   const { value, start, selected, pending } = state
   const changed = !same(value, start)
-  const valueCol = Math.min(VALUE_COL, Math.max(NAME_COL + 2, width - 2 - VALUE_W))
+  const valueCol = Math.min(column, Math.max(NAME_COL + 2, width - 2 - VALUE_W))
   // The stage word sits between the name and the choices when both fit; a row without it keeps the full name room.
   const staged = row.stage && STAGE_COL + STAGE_W < valueCol ? row.stage : undefined
   const fits = (staged ? STAGE_COL : valueCol) - NAME_COL - 1
@@ -87,7 +88,6 @@ export function rowLayout(row: Row, state: { value: unknown; start: unknown; sel
   const name: Span = { text: full.length <= fits ? full : `${full.slice(0, fits - 1)}…`, col: NAME_COL, style: 'plain' }
   const room = width - 3 - valueCol + 1
   const now: Style = pending ? 'warning' : selected ? 'claude' : 'text'
-  const roomy = width >= NARROW
   // Spans from `at`, 1 or more, centred as one unit in the value area.
   const centred = (parts: Omit<Span, 'col'>[], gap: number[]): Span[] => {
     const len = parts.reduce((n, p, i) => n + p.text.length + (gap[i] ?? 0), 0)
@@ -106,9 +106,14 @@ export function rowLayout(row: Row, state: { value: unknown; start: unknown; sel
     const val = selected ? `‹ ${label(value)} ›` : `  ${label(value)}  `
     const parts: Omit<Span, 'col'>[] = [{ text: val, style: now, bold: true, choice: 0 }]
     const gaps = [2]
-    if (roomy && row.range) {
-      parts.push({ text: `${row.range.min} to ${row.range.max}`, style: 'faint' })
-      if (changed) { gaps.push(2); parts.push({ text: label(start), style: 'muted' }) }
+    if (row.range) {
+      const range = `${row.range.min} to ${row.range.max}`
+      // Sized for the widest in-range value and the start value too, so an edit never hides the range.
+      const most = 4 + Math.max(`${row.range.min}`.length, `${row.range.max}`.length) + 2 + range.length + 2 + label(start).length
+      if (most <= room) {
+        parts.push({ text: range, style: 'faint' })
+        if (changed) { gaps.push(2); parts.push({ text: label(start), style: 'muted' }) }
+      }
     }
     const total = parts.reduce((n, p, i) => n + p.text.length + (gaps[i] ?? 0), 0)
     spans = centred(total > room ? parts.slice(0, 1) : parts, gaps)
@@ -117,8 +122,10 @@ export function rowLayout(row: Row, state: { value: unknown; start: unknown; sel
     const at = choices.findIndex(c => same(c, value))
     const from = choices.findIndex(c => same(c, start))
     const all = choices.map((c, i): Omit<Span, 'col'> => ({ text: label(c), choice: i, ...(i === at ? { style: now, bold: true } : { style: changed && i === from ? 'muted' : 'faint' }) }))
-    const total = all.reduce((n, p) => n + p.text.length, 0) + 5 * (all.length - 1)
-    if (roomy && total <= room) spans = centred(all, all.map(() => 5))
+    const len = all.reduce((n, p) => n + p.text.length, 0)
+    // The widest gap, 5 down to 2, that fits every choice; none fits, the current one alone.
+    const gap = [5, 4, 3, 2].find(g => len + g * (all.length - 1) <= room)
+    if (gap !== undefined) spans = centred(all, all.map(() => gap))
     else spans = centred([at >= 0 ? (all[at] as Omit<Span, 'col'>) : { text: label(value), style: now, bold: true }], [])
   }
   const stage: Span[] = staged ? [{ text: staged.word, col: STAGE_COL, style: STAGE_STYLE[staged.word] }] : []
