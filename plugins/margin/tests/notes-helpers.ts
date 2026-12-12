@@ -6,20 +6,21 @@ import { disk, props, ran, runOver, setup, store, tree } from './explorer-helper
 type Body = Parameters<TestBody>
 
 export const NOTE = '/repo/.claude/notes/20261212-140455.md'
+const ID = '20261212-140455.md'
 
 // A Notes tab on repo `/repo`, with `text` as its newest note; null leaves the folder empty (undefined would take the default).
-export const notesPane = async ($: Body[0], on: Body[1], text: string | null = 'one', pane: typeof props = props) => {
+export const notesPane = async ($: Body[0], on: Body[1], text: string | null = 'one', pane: typeof props = props, root = '/repo') => {
   resetNotes()
   await setup($, on)
-  runOver.fn = a => (a.includes('--git-common-dir') ? ran(0, '/repo/.git\n') : a.includes('info/exclude') ? ran(0, '.git/info/exclude\n') : a.includes('check-ignore') ? ran(1) : undefined)
+  runOver.fn = a => (a.includes('--git-common-dir') ? ran(0, `${root}/.git\n`) : a.includes('info/exclude') ? ran(0, '.git/info/exclude\n') : a.includes('check-ignore') ? ran(1) : undefined)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('ui.panes', () => ({ value: [{ id: 'margin', isPlaced: true }] }) as any)
   on('store.keys', () => ({ value: [] }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('tool.register', (_, e) => ({ value: { tool: `mcp__margin__${e.name}` } }) as any)
   store.set('tab', 'Notes')
-  tree.set('/repo/.claude/notes', text === null ? [] : [{ name: '20261212-140455.md', kind: 'file' }])
-  if (text !== null) disk.set(NOTE, { text, mtimeMs: Date.UTC(2026, 11, 12, 14, 4, 55) })
+  tree.set(`${root}/.claude/notes`, text === null ? [] : [{ name: ID, kind: 'file' }])
+  if (text !== null) disk.set(`${root}/.claude/notes/${ID}`, { text, mtimeMs: Date.UTC(2026, 11, 12, 14, 4, 55) })
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: pane, requestId: 'margin' })
   await $.session.start({ source: 'startup', cwd: '/repo', surface: null, isInteractive: false } as any)
   return ui

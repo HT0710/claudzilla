@@ -160,6 +160,15 @@ export async function notesTick($: EngineInterface): Promise<string[]> {
   return st.trace.splice(0)
 }
 
+export async function fillPath($: EngineInterface): Promise<void> {
+  const path = state.path
+  if (!path) return
+  const cwd = await $.session.cwd()
+  const ref = path.startsWith(`${cwd}/`) ? path.slice(cwd.length + 1) : path
+  const { isFilled } = await $.prompt.fill({ text: /\s/.test(ref) ? `@"${ref}" ` : `@${ref} `, mode: 'insert' })
+  if (!isFilled) $.ui.toast('Could not fill the prompt box.')
+}
+
 const PLACEHOLDER = 'Write a note. It saves as you type and stays across sessions.'
 
 export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
@@ -190,7 +199,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
           <Text bold color={HUD.label}>Notes</Text>
         </Box>
         {st.stamp && (
-          <Button plain key="notes:at" onPress={() => undefined}>
+          <Button plain key="notes:at" onPress={() => void fillPath($)}>
             <Text color={HUD.action}>@</Text>
           </Button>
         )}
