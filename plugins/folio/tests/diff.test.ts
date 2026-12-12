@@ -164,21 +164,31 @@ test('a long pair with a short middle is trimmed, then compared', () => {
 const hunk = (body: string) => parseDiff('diff', body)![0]!
 
 test('below 90 columns a two-sided hunk stacks, and from 90 it pairs', () => {
-  expect(layoutOf(hunk('-a\n+b'), 89, [40, 41])).toBe('stack')
-  expect(layoutOf(hunk('-a\n+b'), 90, [40, 41])).toBe('pair')
+  expect(layoutOf(hunk('-a\n+b'), 89, [40, 41], 100)).toBe('stack')
+  expect(layoutOf(hunk('-a\n+b'), 90, [40, 41], 100)).toBe('pair')
 })
 test('a hunk with only removed or only added lines is one card', () => {
-  expect(layoutOf(hunk('-a'), 140, [62, 63])).toBe('before')
-  expect(layoutOf(hunk('+b'), 140, [62, 63])).toBe('after')
-  expect(layoutOf(hunk('-a'), 89, [40, 41])).toBe('before')
+  expect(layoutOf(hunk('-a'), 140, [62, 63], 100)).toBe('before')
+  expect(layoutOf(hunk('+b'), 140, [62, 63], 100)).toBe('after')
+  expect(layoutOf(hunk('-a'), 89, [40, 41], 100)).toBe('before')
 })
 test('a pair stacks when a box-drawing line is wider than its card, since a wrap breaks the drawing', () => {
   const art = (n: number) => '└' + '─'.repeat(n - 2) + '┘'
-  expect(layoutOf(hunk(`-${art(46)}\n+${art(47)}`), 108, [46, 47])).toBe('pair')
-  expect(layoutOf(hunk(`-${art(47)}\n+${art(47)}`), 108, [46, 47])).toBe('stack')
-  expect(layoutOf(hunk(`-${'word '.repeat(20)}\n+${'word '.repeat(20)}x`), 108, [46, 47])).toBe('pair')
+  expect(layoutOf(hunk(`-${art(46)}\n+${art(47)}`), 108, [46, 47], 100)).toBe('pair')
+  expect(layoutOf(hunk(`-${art(47)}\n+${art(47)}`), 108, [46, 47], 100)).toBe('stack')
+  expect(layoutOf(hunk(`-${'word '.repeat(20)}\n+${'word '.repeat(20)}x`), 108, [46, 47], 100)).toBe('pair')
   // A tab draws 2 cells wide, so a 45-cell drawing after a tab overflows a 46-cell card.
-  expect(layoutOf(hunk(`-\t${art(45)}\n+${art(45)}`), 108, [46, 47])).toBe('stack')
+  expect(layoutOf(hunk(`-\t${art(45)}\n+${art(45)}`), 108, [46, 47], 100)).toBe('stack')
+  // Box art stacks even when it is too wide for a stacked card too.
+  expect(layoutOf(hunk(`-${art(101)}\n+${art(101)}`), 108, [46, 47], 100)).toBe('stack')
+})
+test('a pair stacks when a line wraps in its card but fits a stacked one', () => {
+  const line = 'x'.repeat(60)
+  expect(layoutOf(hunk(`-${line}\n+${line}`), 108, [46, 47], 100)).toBe('stack')
+  expect(layoutOf(hunk(` ${line}\n-a\n+b`), 108, [46, 47], 100)).toBe('stack')
+  expect(layoutOf(hunk(`-${line}\n+${'x'.repeat(100)}`), 108, [46, 47], 100)).toBe('stack')
+  // A line too wide for a stacked card wraps either way, so the pair keeps its side-by-side rows.
+  expect(layoutOf(hunk(`-${line}\n+${'x'.repeat(101)}`), 108, [46, 47], 100)).toBe('pair')
 })
 test('the two cards split the room less the 3-column gap', () => {
   expect(pairWidths(136)).toEqual([66, 67])
