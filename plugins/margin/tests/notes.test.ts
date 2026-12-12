@@ -573,3 +573,12 @@ test('save: an Enter from a field drawn before a poll reload writes nothing', as
   expect(notesOnly(writes)).toHaveLength(0)
   expect(disk.get(NOTE)!.text).toBe('two')
 })
+
+test('after Edit: a change the call made reloads the tab at once', async ($, on) => {
+  on('tool.call', () => (disk.set(NOTE, { text: 'two', mtimeMs: 2 }), { result: { stdout: '', stderr: '' } }) as any)
+  const ui = await notesPane($, on)
+  await $.tool.call({ tool: 'Edit', file_path: NOTE } as any)
+  await until(async () => /reloaded \d\d:\d\d/.test(await status(ui)), ui)
+  expect(await status(ui)).toMatch(/reloaded \d\d:\d\d/)
+  expect((await ui.find({ key: (await keyMatching(ui, /^notes:field:\d+$/))! }))!.props.value).toBe('two')
+})
