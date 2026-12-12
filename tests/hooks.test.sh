@@ -790,6 +790,12 @@ ust 1a2b3c4d "5h\t62\n5h_reset\t1\n$PRO"
 check_eq "usage: dropped window hidden, levels kept" 'Usage: ctx ~0k · cache cold, new session · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
 ust 1a2b3c4d "5h\t0\ntier\tteam\n"
 check_eq "usage: zero with no reset stays" 'Usage: ctx ~0k · cache cold, new session · 5h 0%' "$(ul prompt=q)"
+# Offsets sit 20 s under the minute, so the rounded-up minutes hold while the hook starts.
+NOW=$(date +%s)
+ust 1a2b3c4d "5h\t92\n5h_reset\t$((NOW + 38*60 - 20))\nwk\t85\nwk_reset\t$((NOW + 2*86400 + 3*3600 + 600))\n$PRO"
+check_eq "usage: reset time at 80% or more" 'Usage: ctx ~0k · cache cold, new session · 5h 92% ($0.35 per 1% plan est, ~$3 left, resets in 38m) · week 85% ($2.2 per 1% plan est, ~$33 left, resets in 2d 3h) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
+ust 1a2b3c4d "5h\t80\n5h_reset\t$((NOW + 4*3600 + 40*60 - 20))\nwk\t79\nwk_reset\t$((NOW + 600))\ntier\tteam\n"
+check_eq "usage: reset time with no ratio, none under 80%" 'Usage: ctx ~0k · cache cold, new session · 5h 80% (resets in 4h 40m) · week 79%' "$(ul prompt=q)"
 ust 1a2b3c4d '{not json'; printf '{not json' > "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
 check_eq "usage: corrupt account and fit" 'Usage: ctx ~0k · cache cold, new session' "$(ul prompt=q)"
 printf '{not json' > "$STATE/hud-$SID"
