@@ -1,0 +1,184 @@
+import { expect, test } from 'claude-code/testing'
+import type { EngineInterface } from 'claude-code'
+
+import { ensureExclude, latestNote, noteId, noteRoot, readNote, resetFallback, saveNote, statNote } from '../hooks/notes-file'
+
+type Ran = { exitCode: number; stdout: string }
+type Disk = Map<string, { text: string; mtimeMs: number }>
+type Entry = { name: string; kind: 'file' | 'dir'; size: number; mtimeMs: number }
+
+// The test client has no fs, process or session; this stands for the engine `$` the file layer takes.
+const engine = (over: { disk?: Disk; writes?: string[]; failRead?: string; write?: 'versioned' | 'ignored' | 'refused'; run?: (argv: string[], cwd?: string) => Ran; list?: Entry[]; root?: string } = {}) => {
+  resetFallback()
+  const $ = {
+    process: { run: async (argv: string[], init?: { cwd?: string }) => over.run?.(argv, init?.cwd) ?? { exitCode: 0, stdout: '' } },
+    session: { root: async () => over.root ?? '/repo', cwd: async () => over.root ?? '/repo' },
+    fs: {
+      stat: async (path: string) => {
+        const f = over.disk?.get(path)
+        if (!f) throw new Error('ENOENT')
+        return { kind: 'file', size: f.text.length, mtimeMs: f.mtimeMs, isLink: false }
+      },
+      read: async (path: string) => {
+        if (path === over.failRead) throw new Error('EIO')
+        const f = over.disk?.get(path)
+        if (!f) throw new Error('ENOENT')
+        return f.text
+      },
+      write: async (path: string, text: string, opts?: { ifVersion: number }) => {
+        over.writes?.push(path)
+        if (opts && over.write === 'refused') return { isSet: false, version: 9 }
+        over.disk!.set(path, { text, mtimeMs: (over.disk!.get(path)?.mtimeMs ?? 0) + 1 })
+        return opts && over.write !== 'ignored' ? { isSet: true, version: 5 } : undefined
+      },
+      list: async () => { if (!over.list) throw new Error('ENOENT'); return over.list },
+    },
+  } as unknown as EngineInterface
+  return $
+}
+
+test('noteRoot: a worktree gets the main clone', async () => {
+  const $ = engine({ run: argv => (argv.includes('--git-common-dir') ? { exitCode: 0, stdout: '/repo/.git\n' } : { exitCode: 1, stdout: '' }), root: '/repo-wt' })
+  expect(await noteRoot($)).toBe('/repo')
+})
+
+test('noteRoot: outside git gets the project root', async () => {
+  const $ = engine({ run: () => ({ exitCode: 128, stdout: '' }), root: '/home/me/proj' })
+  expect(await noteRoot($)).toBe('/home/me/proj')
+})
+
+test('noteRoot: a submodule gets its own top level', async () => {
+  const $ = engine({ run: argv => (argv.includes('--git-common-dir') ? { exitCode: 0, stdout: '/super/.git/modules/sub\n' } : argv.includes('--show-toplevel') ? { exitCode: 0, stdout: '/super/sub\n' } : { exitCode: 1, stdout: '' }), root: '/super/sub' })
+  expect(await noteRoot($)).toBe('/super/sub')
+})
+
+test('latestNote: the newest .md file', async () => {
+  const f = (name: string, mtimeMs: number): Entry => ({ name, kind: 'file', size: 1, mtimeMs })
+  const $ = engine({ list: [f('a.md', 1), f('b.md', 2), f('x.txt', 3)] })
+  expect(await latestNote($, '/repo')).toBe('/repo/.claude/notes/b.md')
+})
+
+test('latestNote: no .md gives undefined', async () => {
+  expect(await latestNote(engine({ list: [{ name: 'x.txt', kind: 'file', size: 1, mtimeMs: 1 }] }), '/repo')).toBeUndefined()
+  expect(await latestNote(engine(), '/repo')).toBeUndefined()
+})
+
+test('noteId: local time', () => {
+  expect(noteId(new Date(2026, 11, 12, 14, 4, 55).getTime())).toBe('20261212-140455')
+})
+
+const P = '/repo/.claude/notes/a.md'
+const at = (text: string, mtimeMs = 1): Disk => new Map([[P, { text, mtimeMs }]])
+
+test('readNote: stats then reads', async () => {
+  const $ = engine({ disk: at('hi', 7) })
+  expect(await readNote($, P)).toEqual({ text: 'hi', stamp: { mtimeMs: 7, size: 2 } })
+  expect(await statNote($, '/none')).toBeUndefined()
+  expect(await readNote($, '/none')).toBeUndefined()
+})
+
+test('saveNote: a create onto an existing file misses and writes nothing', async () => {
+  const disk = at('old')
+  const writes: string[] = []
+  expect(await saveNote(engine({ disk, writes }), P, 'new', 0)).toBe('miss')
+  expect(writes).toEqual([])
+  expect(disk.get(P)!.text).toBe('old')
+})
+
+test('saveNote: a create lands and returns a stamp', async () => {
+  const disk: Disk = new Map()
+  const out = await saveNote(engine({ disk, write: 'versioned' }), P, 'new', 0)
+  expect(out).toEqual({ stamp: { version: 5, mtimeMs: 1, size: 3 }, ignored: false })
+  expect(disk.get(P)!.text).toBe('new')
+})
+
+test('saveNote: isSet false answers miss', async () => {
+  const disk = at('old')
+  expect(await saveNote(engine({ disk, write: 'refused' }), P, 'new', { version: 3, mtimeMs: 1, size: 3 })).toBe('miss')
+  expect(disk.get(P)!.text).toBe('old')
+})
+
+test('saveNote: an undefined answer lands, reports ignored, and later saves use the fallback', async () => {
+  const disk: Disk = new Map()
+  const $ = engine({ disk, write: 'ignored' })
+  const first = await saveNote($, P, 'one', 0)
+  expect(first).toMatchObject({ ignored: true })
+  expect(disk.get(P)!.text).toBe('one')
+  const { stamp } = first as { stamp: { mtimeMs: number; size: number } }
+  disk.set(P, { text: 'other', mtimeMs: 50 })
+  expect(await saveNote($, P, 'two', { version: 5, ...stamp })).toBe('miss')
+  expect(disk.get(P)!.text).toBe('other')
+})
+
+test('saveNote: no version, mtime moved since the read, misses and writes nothing', async () => {
+  const disk = at('old', 9)
+  expect(await saveNote(engine({ disk }), P, 'new', { mtimeMs: 1, size: 3 })).toBe('miss')
+  expect(disk.get(P)!.text).toBe('old')
+})
+
+test('saveNote: no version, nothing moved, writes plainly', async () => {
+  const disk = at('old', 1)
+  const out = await saveNote(engine({ disk }), P, 'new!', { mtimeMs: 1, size: 3 })
+  expect(out).toMatchObject({ ignored: false, stamp: { size: 4 } })
+  expect(disk.get(P)!.text).toBe('new!')
+})
+
+const gitRun = (o: { top?: number; listed?: string; ignored?: number } = {}) => (argv: string[]): Ran =>
+  argv.includes('--git-path') ? { exitCode: o.top ?? 0, stdout: '.git/info/exclude\n' }
+  : argv.includes('ls-files') ? { exitCode: 0, stdout: o.listed ?? '' }
+  : argv.includes('check-ignore') ? { exitCode: o.ignored ?? 1, stdout: '' }
+  : { exitCode: 0, stdout: '' }
+const EX = '/repo/.git/info/exclude'
+
+test('ensureExclude: appends .claude/notes/ once', async () => {
+  const disk: Disk = new Map([[EX, { text: '*.log', mtimeMs: 1 }]])
+  const writes: string[] = []
+  const $ = engine({ disk, writes, run: gitRun() })
+  await ensureExclude($, '/repo')
+  await ensureExclude($, '/repo')
+  expect(writes).toEqual([EX])
+  expect(disk.get(EX)!.text).toBe('*.log\n.claude/notes/\n')
+})
+
+test('ensureExclude: skips a folder git ignores', async () => {
+  const writes: string[] = []
+  await ensureExclude(engine({ disk: new Map(), writes, run: gitRun({ ignored: 0 }) }), '/repo')
+  expect(writes).toEqual([])
+})
+
+test('ensureExclude: skips a folder git tracks', async () => {
+  const writes: string[] = []
+  await ensureExclude(engine({ disk: new Map(), writes, run: gitRun({ listed: '.claude/notes/a.md\n' }) }), '/repo')
+  expect(writes).toEqual([])
+})
+
+test('ensureExclude: outside git writes nothing and does not throw', async () => {
+  const writes: string[] = []
+  await ensureExclude(engine({ disk: new Map(), writes, run: gitRun({ top: 128 }) }), '/repo')
+  expect(writes).toEqual([])
+})
+
+test('saveNote: a create after the flag is set does not report ignored again', async () => {
+  const disk: Disk = new Map()
+  const $ = engine({ disk, write: 'ignored' })
+  expect(await saveNote($, P, 'one', 0)).toMatchObject({ ignored: true })
+  const Q = '/repo/.claude/notes/b.md'
+  expect(await saveNote($, Q, 'two', 0)).toMatchObject({ ignored: false })
+  expect(disk.get(Q)!.text).toBe('two')
+})
+
+test('ensureExclude: an unreadable exclude file is left alone', async () => {
+  const disk: Disk = new Map([[EX, { text: '*.log\n', mtimeMs: 1 }]])
+  const writes: string[] = []
+  await ensureExclude(engine({ disk, writes, failRead: EX, run: gitRun() }), '/repo')
+  expect(writes).toEqual([])
+  expect(disk.get(EX)!.text).toBe('*.log\n')
+})
+
+test('ensureExclude: a missing exclude file gets just the line', async () => {
+  const disk: Disk = new Map()
+  const writes: string[] = []
+  await ensureExclude(engine({ disk, writes, run: gitRun() }), '/repo')
+  expect(writes).toEqual([EX])
+  expect(disk.get(EX)!.text).toBe('.claude/notes/\n')
+})

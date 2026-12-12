@@ -1,0 +1,81 @@
+import type { EngineInterface } from 'claude-code'
+
+import { gitArgs, projectRoot, statOf } from './explorer-load'
+
+export const NOTE_DIR = '.claude/notes'
+
+export async function noteRoot($: EngineInterface): Promise<string> {
+  const start = await $.session.root().catch(() => '')
+  const git = async (...args: string[]) => {
+    const run = await $.process.run(gitArgs(...args), start ? { cwd: start } : undefined).catch(() => undefined)
+    return run?.exitCode === 0 ? run.stdout.split('\n')[0]!.trim() : ''
+  }
+  const common = await git('rev-parse', '--path-format=absolute', '--git-common-dir')
+  if (common.endsWith('/.git')) return common.slice(0, -5) || '/'
+  return (common && (await git('rev-parse', '--show-toplevel'))) || projectRoot($)
+}
+
+export function noteId(ms: number): string {
+  const d = new Date(ms)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
+}
+
+export async function latestNote($: EngineInterface, root: string): Promise<string | undefined> {
+  const dir = `${root}/${NOTE_DIR}`
+  const list = await $.fs.list(dir).catch(() => undefined)
+  const newest = (list ?? []).filter(x => x.kind === 'file' && x.name.endsWith('.md')).sort((a, b) => b.mtimeMs - a.mtimeMs)[0]
+  return newest && `${dir}/${newest.name}`
+}
+
+export type Stamp = { version?: number; mtimeMs: number; size: number }
+
+// Set once an engine answers a conditional write without `isSet`: it ignored the condition.
+let fallback = false
+export const resetFallback = (): void => void (fallback = false)
+
+export async function statNote($: EngineInterface, path: string): Promise<Stamp | undefined> {
+  const st = await statOf($, path)
+  return st && { mtimeMs: st.mtimeMs, size: st.size }
+}
+
+export async function readNote($: EngineInterface, path: string): Promise<{ text: string; stamp: Stamp } | undefined> {
+  const stamp = await statNote($, path)
+  if (!stamp) return undefined
+  const text = await $.fs.read(path).then(String, () => undefined)
+  return text === undefined ? undefined : { text, stamp }
+}
+
+export async function saveNote($: EngineInterface, path: string, text: string, last: Stamp | 0): Promise<{ stamp: Stamp; ignored: boolean } | 'miss'> {
+  const now = await statNote($, path)
+  if (last === 0 ? now : false) return 'miss'
+  const version = last === 0 ? 0 : fallback ? undefined : last.version
+  if (version === undefined && last !== 0 && (!now || now.mtimeMs !== last.mtimeMs || now.size !== last.size)) return 'miss'
+  let ignored = false
+  let answer: { isSet?: boolean; version?: number } | undefined
+  if (version === undefined) await $.fs.write(path, text)
+  else {
+    answer = (await $.fs.write(path, text, { ifVersion: version })) as typeof answer
+    if (answer?.isSet === false) return 'miss'
+    if (answer?.isSet === undefined) (ignored = !fallback, fallback = true)
+  }
+  const after = await statNote($, path)
+  const stamp: Stamp = { mtimeMs: after?.mtimeMs ?? 0, size: after?.size ?? text.length }
+  if (typeof answer?.version === 'number') stamp.version = answer.version
+  return { stamp, ignored }
+}
+
+export async function ensureExclude($: EngineInterface, root: string): Promise<void> {
+  const run = (...args: string[]) => $.process.run(gitArgs(...args), { cwd: root }).catch(() => undefined)
+  const path = await run('rev-parse', '--git-path', 'info/exclude')
+  if (path?.exitCode !== 0) return
+  const [tracked, ignored] = await Promise.all([run('ls-files', NOTE_DIR), run('check-ignore', '-q', '--no-index', `${NOTE_DIR}/x.md`)])
+  if (tracked?.stdout.trim() || ignored?.exitCode === 0) return
+  const rel = path.stdout.split('\n')[0]!.trim()
+  const file = rel.startsWith('/') ? rel : `${root}/${rel}`
+  const cur = await $.fs.read(file).then(String, () => undefined)
+  if (cur === undefined && (await statOf($, file))) return
+  const old = cur ?? ''
+  if (old.split('\n').includes(`${NOTE_DIR}/`)) return
+  await $.fs.write(file, `${old && !old.endsWith('\n') ? `${old}\n` : old}${NOTE_DIR}/\n`)
+}
