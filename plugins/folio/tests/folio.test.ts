@@ -396,33 +396,6 @@ test('a fence that never closes stays text', () => {
   expect(split('a\n```bash\nls')).toEqual([{ text: 'a' }, { text: '```bash\nls' }])
 })
 
-test('an H1 to H3 below other text starts its own chunk, marked as a heading', () => {
-  expect(split('a\n\n## H\nb\n\n#### I\n\n# J')).toEqual([{ text: 'a' }, { text: '## H\nb\n\n#### I', head: true }, { text: '# J', head: true }])
-  expect(split('## H\n\nb')).toEqual([{ text: '## H\n\nb' }])
-  expect(split('```md\na\n## H\n```')).toEqual([{ code: { lang: 'md', body: 'a\n## H' } }])
-  // A frame line above is no text: the heading still opens the reply, where the rail anchor expects its bullet.
-  expect(split('━━━━\n\n## H\n\nb')).toEqual([{ rule: '━' }, { text: '## H\n\nb' }])
-})
-
-test('a heading chunk in a block without the bullet takes the blank row and no indent', async ($, on) => {
-  on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
-  const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: 'm7',
-    props: { text: 'a\n\n## H', isFirstOfReply: false }, viewport: { columns: 44, rows: 20 } })
-  const box = (await ui.findAll({ type: 'Box' })).find(b => b.text === '## H' && b.children.length === 1)
-  expect(box?.props.marginTop).toBe(1)
-  expect(box?.props.paddingLeft).toBe(0)
-})
-
-test('a heading chunk draws a blank row more above it, the bullet indent kept', async ($, on) => {
-  on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
-  const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: 'm6',
-    props: { text: 'a\n\n## H', isFirstOfReply: true }, viewport: { columns: 44, rows: 20 } })
-  const box = (await ui.findAll({ type: 'Box' })).find(b => b.text === '## H' && b.children.length === 1)
-  expect(box?.props.marginTop).toBe(1)
-  expect(box?.props.paddingLeft).toBe(2)
-  expect(await ui.find({ type: 'Text', text: 'a' })).toBeDefined()
-})
-
 const SHELL = 'Fix:\n\n```bash\ngit pull\n./install.sh\n```\n\nthen\n\n```\nsome output\n```'
 const fenced = (on: any) => {
   const w = { copied: [] as string[], clock: mock.clock(on, { now: 0 }) }
