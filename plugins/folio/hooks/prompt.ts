@@ -59,9 +59,10 @@ export const stamp = (ms: number, now = Date.now()) => {
 export type ReadText = (path: string, offset: number, length: number) => Promise<string>
 // `rows`: per prompt id prefix, the text of each attachment row the engine draws under its card; `last` is the prompt still collecting them.
 // `calls`: the same per tool call id, for a tool hook's rows; `results`: calls whose result was read, so their rows are all in.
+// `stops`: per reply id prefix right after stop hook rows, the text of each row the engine draws there ('' for the `∷ Ran N stop hooks` row); `stopChain`: the summary or reply block the next reply block chains from, with the texts it takes.
 // `owner`: per prompt or attachment uuid, the prompt id prefix whose card the rows chained from it draw under.
-export type Scan = { offset: number; times: Map<string, number>; rows: Map<string, string[]>; calls: Map<string, string[]>; results: Set<string>; owner: Map<string, string>; last: string; run: Promise<unknown>; skipping: boolean }
-export const newScan = (): Scan => ({ offset: 0, times: new Map(), rows: new Map(), calls: new Map(), results: new Set(), owner: new Map(), last: '', run: Promise.resolve(), skipping: false })
+export type Scan = { offset: number; times: Map<string, number>; rows: Map<string, string[]>; calls: Map<string, string[]>; results: Set<string>; owner: Map<string, string>; stops: Map<string, string[]>; stopChain: { last: string; texts: string[] }; last: string; run: Promise<unknown>; skipping: boolean }
+export const newScan = (): Scan => ({ offset: 0, times: new Map(), rows: new Map(), calls: new Map(), results: new Set(), owner: new Map(), stops: new Map(), stopChain: { last: '', texts: [] }, last: '', run: Promise.resolve(), skipping: false })
 
 // Attachment types the engine's renderer draws as one `⎿` row; any other type renders null (Claude Code 2.1.335).
 const DRAWN = new Set(['file', 'directory', 'at_mention_reference', 'compact_file_reference', 'nested_memory', 'dynamic_skill', 'hook_system_message', 'skill_listing', 'agent_listing_delta', 'hook_blocking_error'])
@@ -124,6 +125,27 @@ const scanMore = async (read: ReadText, path: string, scan: Scan, found: () => b
       if (!line.includes('"parentUuid":')) continue
       // Any other row, such as the reply, ends the run of attachments under the card.
       scan.last = ''
+      // Every reply block chained from a summary with context sits under its rows, whichever block draws first.
+      const stop = line.includes('"subtype":"stop_hook_summary"')
+      if (stop || line.includes('"type":"assistant"')) {
+        try {
+          const row = JSON.parse(line)
+          const chain = scan.stopChain
+          if (stop) {
+            const ctx = (Array.isArray(row.hookAdditionalContext) ? row.hookAdditionalContext : []).filter((c: unknown) => typeof c === 'string' && c)
+            scan.stopChain = { last: row.uuid, texts: ctx.length ? ['', ...ctx.map((c: string) => `Stop hook says: ${c}`)] : [] }
+          } else if (chain.texts.length && row.parentUuid === chain.last && typeof row.uuid === 'string') {
+            scan.stops.set(row.uuid.slice(0, ID_PREFIX), chain.texts)
+            chain.last = row.uuid
+          } else {
+            chain.texts = []
+            // A known empty entry stops the next draws reading again for a reply with no stop rows.
+            if (typeof row.uuid === 'string') scan.stops.set(row.uuid.slice(0, ID_PREFIX), [])
+          }
+        } catch {}
+        continue
+      }
+      scan.stopChain.texts = []
       if (!line.includes('"type":"user"') && !line.includes('"queued_command"')) continue
       try {
         const row = JSON.parse(line)
@@ -160,5 +182,12 @@ export function sentAt(read: ReadText, path: string, scan: Scan, id: string, chu
 export function callsSeen(read: ReadText, path: string, scan: Scan, ids: string[], chunk = 4 * 1024 * 1024): Promise<unknown> {
   if (!path) return Promise.resolve()
   scan.run = scan.run.then(() => scanMore(read, path, scan, () => ids.every(id => scan.results.has(id)), chunk)).catch(() => {})
+  return scan.run
+}
+
+// Reads until the reply's stop hook rows are in or the file ends.
+export function stopsSeen(read: ReadText, path: string, scan: Scan, key: string, chunk = 4 * 1024 * 1024): Promise<unknown> {
+  if (!path) return Promise.resolve()
+  scan.run = scan.run.then(() => scanMore(read, path, scan, () => scan.stops.has(key), chunk)).catch(() => {})
   return scan.run
 }

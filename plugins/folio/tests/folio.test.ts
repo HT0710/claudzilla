@@ -4324,6 +4324,72 @@ test('the reply after a call with a hook message paints the rail over its wrappe
   expect(await gaps(ui)).toEqual({ marginTop: -2, gaps: 2 })
 })
 
+// The engine draws `∷ Ran N stop hooks` and one `⎿  Stop hook says:` row per context entry between two replies.
+const stopSummary = (ctx: string[]) => ({ type: 'system', subtype: 'stop_hook_summary', uuid: 'sum1', hookAdditionalContext: ctx })
+const nextReply = async ($: any, on: any, rows: object[]) => {
+  native(on)
+  nativePrompt(on)
+  on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
+  transcript(on, '/t/s.jsonl', [sentRow, { type: 'assistant', uuid: 'm1' }, ...rows])
+  await prompt($, 'hi')
+  await reply($, 'm1')
+  const ui = await reply($, 'm2')
+  await ui.redraw()
+  return ui
+}
+
+test('the reply after stop hook rows paints the rail beside them and leaves the ∷ row bare', async ($, on) => {
+  // `Stop hook says: ` and 100 more characters: 2 lines at 80 columns, plus the ∷ row.
+  const ui = await nextReply($, on, [stopSummary([TWO]), { type: 'assistant', uuid: 'm2' }])
+  const root = await ui.find({ type: 'Box' })
+  expect(root.props.marginTop).toBe(-3)
+  expect(root.children[0].type).toBe('Box')
+  expect(root.children[0].props.height).toBe(1)
+  expect(root.children.filter((k: any) => k.type === 'Text' && flat(k) === '│').length).toBe(2)
+})
+
+test('a reply after a reply with no stop hook rows does not reach up, and its later draws read nothing', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
+  const file = chained([sentRow, { type: 'assistant', uuid: 'm1' }, stopSummary([]), { type: 'assistant', uuid: 'm2' }]).map(r => JSON.stringify(r)).join('\n') + '\n'
+  let reads = 0
+  on('session.info', () => ({ value: { transcriptPath: '/t/s.jsonl' } }))
+  on('fs.read', (_: any, e: any) => (reads++, { value: file.slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? file.length)) }))
+  await prompt($, 'hi')
+  await reply($, 'm1')
+  const ui = await reply($, 'm2')
+  await ui.redraw()
+  expect(await ui.find({ type: 'Box' })).toBeUndefined()
+  const once = reads
+  for (let i = 0; i < 3; i++) await ui.redraw()
+  expect(reads).toBe(once)
+})
+
+test('a reply drawn before its row is written reads again while the stop summary waits for it', async ($, on) => {
+  // Live on 2.1.346 the reply's last draw came before its transcript row, so one read found nothing.
+  native(on)
+  nativePrompt(on)
+  const clock = mock.clock(on, { now: 0 })
+  on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
+  const rows = chained([sentRow, { type: 'assistant', uuid: 'm1' }, stopSummary([TWO]), { type: 'assistant', uuid: 'm2' }])
+  const text = (n: number) => rows.slice(0, n).map(r => JSON.stringify(r)).join('\n') + '\n'
+  let file = text(3)
+  let reads = 0
+  on('session.info', () => ({ value: { transcriptPath: '/t/s.jsonl' } }))
+  on('fs.read', (_: any, e: any) => (reads++, { value: file.slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? file.length)) }))
+  await prompt($, 'hi')
+  await reply($, 'm1')
+  const ui = await reply($, 'm2')
+  await ui.redraw()
+  file = text(4)
+  const before = reads
+  await clock.advance(100)
+  expect(reads).toBeGreaterThan(before)
+  // No hand redraw: the retry's own redraw must bring the rail.
+  expect((await ui.find({ type: 'Box' }))?.props.marginTop).toBe(-3)
+})
+
 test('a tool row paints no rail over hook rows: the engine draws them after the whole block of tool rows', async ($, on) => {
   native(on)
   nativePrompt(on)
