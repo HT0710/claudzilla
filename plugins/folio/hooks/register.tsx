@@ -4,7 +4,7 @@ import { mdRows, tableAt, type MdRow } from './markdown'
 import { href, linked, mentions } from './mentions'
 import { layoutOf, pairWidths, parseDiff, type Hunk as DiffHunk } from './diff'
 import { DEFAULTS, readPalette } from './palette'
-import { callsSeen, cells as textCells, foldLines, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, newScan, rowLines, sentAt, splitAsk, stamp, stopsSeen, tidy, unpaste, widest, wrap } from './prompt'
+import { callsSeen, cells as textCells, doneAt, foldLines, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, newScan, rowLines, sentAt, splitAsk, stamp, stopsSeen, tidy, unpaste, widest, wrap } from './prompt'
 import type { ReadText, Scan } from './prompt'
 import { alignNumeric, isWide, padTable } from './table'
 import { tracer } from './trace'
@@ -1865,6 +1865,54 @@ export const register: Register = on => {
     joinTraced.add(key)
     t.event('folio.hookrows', data)
   }
+  // The turn's closing line becomes the reply rail's corner; its waiting, ctrl+o and windowed forms stay the engine's.
+  on('ui.render', { component: 'TurnDuration' }, async ($, e, next) => {
+    const line = await next(e)
+    if (e.surface !== 'terminal' || !e.viewport?.isFullscreen || e.props.isExpanded || e.props.waitingFor) return line
+    const id = e.requestId
+    if (!transcriptPath) {
+      void $.session.info().then(i => {
+        if (i.transcriptPath && i.transcriptPath !== transcriptPath) { transcriptPath = i.transcriptPath; $.ui.invalidate('ui.render') }
+      }, () => {})
+    }
+    // The done time is the line's own turn_duration row's, so a resumed chat shows the turn's time, not the resume's.
+    let done: string | undefined
+    if (transcriptPath) {
+      let scan = scans.get(transcriptPath)
+      if (!scan) scans.set(transcriptPath, scan = newScan())
+      const ms = scan.times.get(id.slice(0, ID_PREFIX))
+      if (ms !== undefined) done = doneAt(ms)
+      else if (!seeking.has(id)) {
+        if (seeking.size > 500) seeking.clear()
+        seeking.add(id)
+        const s = scan
+        const path = transcriptPath
+        const read: ReadText = (f, offset, length) => $.fs.read(f, { offset, length }) as Promise<string>
+        // The engine writes the row about as the line first draws, so it reads again a few times.
+        const look = (tries: number) => void sentAt(read, path, s, id).then(v => {
+          if (v !== undefined) { seeking.delete(id); $.ui.invalidate('ui.render') }
+          else if (tries > 0) void $.clock.after(RESCAN_MS, () => look(tries - 1))
+          else seeking.delete(id)
+        }, () => seeking.delete(id))
+        look(RESCANS)
+      }
+    }
+    const { Box, Text } = $.ui.resolve(e)
+    // The │ row stands where the engine leaves its blank row, so the corner meets the rail.
+    return (
+      <Box flexDirection="column">
+        <Text color="promptBorder">│</Text>
+        <Box>
+          <Text color="promptBorder">{'╰─ '}</Text>
+          {/* shortcut: the props carry no budget or hidden-messages count, so a line showing them loses them; keep the engine's line once one shows. */}
+          <Text color="inactive">{`✻ ${e.props.word} for ${durationText(e.props.durationMs)}${done ? ` · done ${done}` : ''} `}</Text>
+          <Box width={1} flexGrow={1} height={1} overflow="hidden">
+            <Text color="promptBorder">{'─'.repeat(400)}</Text>
+          </Box>
+        </Box>
+      </Box>
+    )
+  })
   on('ui.render', { component: ['CommandOutput', 'Placed'] }, async ($, e, next) => {
     // The same wait as folio's own rows, so after a reload the rows above are placed first.
     await reopen(e, () => $.session.messages({ last: 1 }))
@@ -2176,18 +2224,20 @@ export const register: Register = on => {
   })
 
   // A reply still streaming skips the hook below, so md-display.pl draws its lines from this width.
+  // ` full` tells it folio's turn line closes a TL;DR reply, so it leaves out its own closing line.
   on('ui.render', { component: ['UserMessage', 'AssistantMessage'] }, async ($, e, next) => {
     const columns = e.surface === 'terminal' ? e.viewport?.columns : undefined
+    const full = columns && e.viewport?.isFullscreen ? ' full' : ''
     let sid = ''
     try { if (columns) sid = await $.session.id() } catch {}
     // Keyed by session too: a /clear can go on under a new id with no session.end reaching folio.
-    if (sid && `${sid}:${columns}` !== wroteColumns) {
-      wroteColumns = `${sid}:${columns}`
+    if (sid && `${sid}:${columns}${full}` !== wroteColumns) {
+      wroteColumns = `${sid}:${columns}${full}`
       try {
         // $.fs can't see owner or mode, so sh makes and checks the private per-user dir that rules-guard.mjs uses (no group or other bits; setgid ok); no output, no write.
         // Checked on every write, never cached: a tmp cleaner could delete the dir and another user re-make it.
         const r = await $.process.run(['sh', '-c', 'd="$1/claudzilla-rules-$(id -u)"; mkdir -m 700 -p "$d" 2>/dev/null; [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && case "$(ls -ld "$d")" in d???--[-S]--[-T]*) printf %s "$d" ;; *) exit 1 ;; esac', 'sh', (await $.env.get('TMPDIR')) || '/tmp'])
-        if (r.exitCode === 0 && r.stdout) await $.fs.write(`${r.stdout}/cols-${sid}`, String(columns))
+        if (r.exitCode === 0 && r.stdout) await $.fs.write(`${r.stdout}/cols-${sid}`, `${columns}${full}`)
       } catch {}
     }
     return next(e)
