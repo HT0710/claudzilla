@@ -1530,6 +1530,15 @@ test("a narrow chat draws the rule without fill; another plugin's row is left al
   expect(await rule($, w.placed[0]!, 80, 'other')).toBeUndefined()
 })
 
+test('a plugin beneath still sees the rule row it replaces', async ($, on) => {
+  let seen = 0
+  on('ui.render', { component: 'Placed' }, () => { seen++; return { type: 'Text' as const, children: ['engine'] } })
+  const ui = await $.ui.mount({ plugin: 'herald', surface: 'terminal', component: 'Placed', requestId: 'row-1', props: { id: ruleId('juliet'), plugin: 'herald' }, viewport: { columns: 80, rows: 20 } })
+  expect(seen).toBe(1)
+  expect(await ui.find({ type: 'Text', text: /known as juliet/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'engine' })).toBeUndefined()
+})
+
 test('a rule row draws from its id alone, as after /reload-plugins, any letters in the name', async ($, on) => {
   on('ui.render', { component: 'Placed' }, () => ({ type: 'Text' as const, children: ['engine'] }))
   expect(ruleId('next.js-café')).toMatch(/^name-[A-Za-z0-9_-]+$/)
