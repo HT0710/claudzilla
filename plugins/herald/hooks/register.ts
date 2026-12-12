@@ -828,15 +828,18 @@ export const register: Register = on => {
     return { ...r, sessionTitle: title }
   })
 
-  on('ui.render', { component: 'Placed' }, ($, e, next) => {
+  // Both rule hooks run next even when they replace the row: plugins beneath still track it, as folio spaces the row under the rule.
+  on('ui.render', { component: 'Placed' }, async ($, e, next) => {
     const { id, plugin } = e.props
-    return plugin === 'herald' && e.surface === 'terminal' && id.startsWith('name-') && !hidden.has(id) ? drawRule($, e, ruleName(id), colors) : next(e)
+    const native = await next(e)
+    return plugin === 'herald' && e.surface === 'terminal' && id.startsWith('name-') && !hidden.has(id) ? drawRule($, e, ruleName(id), colors) : native
   })
 
   // Herald's own /rename shows the rule in place of the engine's `Session renamed to:` row. The echo row above it reaches no plugin hook.
-  on('ui.render', { component: 'CommandOutput' }, ($, e, next) => {
+  on('ui.render', { component: 'CommandOutput' }, async ($, e, next) => {
     const { command, args, isErrored } = e.props
-    return command === 'rename' && !isErrored && e.surface === 'terminal' && sent.has(args) ? drawRule($, e, args, colors) : next(e)
+    const native = await next(e)
+    return command === 'rename' && !isErrored && e.surface === 'terminal' && sent.has(args) ? drawRule($, e, args, colors) : native
   })
 
   on('session.measure', async ($, e, next) => {
