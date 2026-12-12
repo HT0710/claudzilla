@@ -2180,7 +2180,6 @@ export const register: Register = on => {
             {row.length || prefix ? row.map(s => (s.paint.backgroundColor ? <Text backgroundColor={s.paint.backgroundColor}>{s.text}</Text> : s.text)) : ' '}
           </Text>
         ))
-      const shaded = (rows: Span[][]) => rows.findIndex(row => row.some(s => s.paint.backgroundColor))
       // The space a row breaks at stays plain, so shading never ends in a blank cell.
       const plainEnd = (row: Span[]) => {
         const last = row.at(-1)
@@ -2214,16 +2213,17 @@ export const register: Register = on => {
           const gap = (arrow: boolean) => <Box width={3}><Text color="promptBorder">{arrow ? ' → ' : '   '}</Text></Box>
           const both = (l: any, r: any, arrow: boolean) => <Box>{col(wl, l, key('l'))}{gap(arrow)}{col(wr, r, key('r'))}</Box>
           lines.push(both(top('Before'), top('After'), false))
+          const body: [any, any][] = []
           for (const r of hunk.rows) {
             const [lc, rc] = [cut(r.left ?? [], 'diffRemovedWord', wl), cut(r.right ?? [], 'diffAddedWord', wr)]
             const [l, rt] = [draw(lc), draw(rc)]
-            // The arrow sits by the first shaded row, so a wrap never leaves it beside unchanged text.
-            const hits = [shaded(lc), shaded(rc)].filter(i => i >= 0)
-            const at = hits.length ? Math.min(...hits) : 0
             // The shorter side pads with blank rows, so the next line starts level on both cards.
             for (let n = 0; n < Math.max(l.length, rt.length); n++)
-              lines.push(both(side(edge, wl, l[n] ?? <Text>{' '}</Text>, 'l'), side(edge, wr, rt[n] ?? <Text>{' '}</Text>, 'r'), n === at && r.block !== undefined))
+              body.push([side(edge, wl, l[n] ?? <Text>{' '}</Text>, 'l'), side(edge, wr, rt[n] ?? <Text>{' '}</Text>, 'r')])
           }
+          // One arrow per pair, on its middle row, so it stays put however the lines wrap.
+          const mid = Math.floor((body.length - 1) / 2)
+          body.forEach(([l, rt], n) => lines.push(both(l, rt, n === mid)))
           lines.push(both(bottom(key('l'), before), bottom(key('r'), after), false))
         } else {
           const stacked = layout === 'stack' ? unified(hunk) : []
