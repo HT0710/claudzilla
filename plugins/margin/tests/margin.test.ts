@@ -1040,27 +1040,34 @@ test('the rail group sits in the middle, 12 rows with the blank after each tab',
   expect(railTop(3)).toBe(0)
 })
 
-test('the rail buttons hide from the bottom: Settings, then Worlds, then Guide', () => {
-  expect(railRows(19, 10, 5)).toEqual({ guide: 15, worlds: 16, settings: 17 })
-  expect(railRows(18, 10, 5)).toEqual({ guide: 15, worlds: 16, settings: -1 })
-  expect(railRows(17, 10, 5)).toEqual({ guide: 15, worlds: -1, settings: -1 })
-  expect(railRows(16, 10, 5)).toEqual({ guide: -1, worlds: -1, settings: -1 })
+test('the bottom rail buttons hide from the bottom: Worlds, then Guide', () => {
+  expect(railRows(19, 10, 5)).toEqual({ guide: 16, worlds: 17, settings: 0 })
+  expect(railRows(18, 10, 5)).toEqual({ guide: 15, worlds: 16, settings: 0 })
+  expect(railRows(17, 10, 5)).toEqual({ guide: 15, worlds: -1, settings: 0 })
+  expect(railRows(16, 10, 5)).toEqual({ guide: -1, worlds: -1, settings: 0 })
 })
 
-test('Guide and Worlds sit above the corner; Settings hides at 19 rows', async ($, on) => {
+test('Settings takes the top row once a blank row parts it from the first tab', () => {
+  expect(railRows(19, 2, 5).settings).toBe(0)
+  expect(railRows(19, 1, 5).settings).toBe(-1)
+  expect(railRows(19, 0, 5).settings).toBe(-1)
+})
+
+test('Guide and Worlds sit above the corner; Settings sits on the top row', async ($, on) => {
   noHistory(on)
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
   const last = props.scroll.bodyRows - 2
   expect((await textsUnder(ui, `rail:${last - 2}`)).map(t => t.text).join('')).toContain(ICON.Guide)
   expect((await textsUnder(ui, `rail:${last - 1}`)).map(t => t.text).join('')).toContain(ICON.Worlds)
-  expect(await ui.find({ key: 'settings' })).toBeUndefined()
+  expect((await textsUnder(ui, 'rail:0')).map(t => t.text).join('')).toContain(ICON.Settings)
   expect((await ui.find({ type: 'Text', text: ` ${ICON.Guide} ` }))?.props.inverse).toBeFalsy()
   expect((await ui.find({ type: 'Text', text: ` ${ICON.Worlds} ` }))?.props.inverse).toBeFalsy()
   expect((await wideRows(ui)).rows.at(-3)).toContain('Guide')
   expect((await wideRows(ui)).rows.at(-2)).toContain('Worlds')
+  expect((await wideRows(ui)).rows[1]).toContain('Settings')
 })
 
-// 16 body rows leave room under the last tab for one button: the Guide stays, Worlds and Settings hide.
+// 16 body rows leave room under the last tab for one button: the Guide stays and Worlds hides. Settings hides because only one row sits above the tabs.
 test('a pane with room for one button draws the Guide but not Worlds or Settings', async ($, on) => {
   noHistory(on)
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: 16 } }, requestId: 'margin' })
@@ -1069,12 +1076,12 @@ test('a pane with room for one button draws the Guide but not Worlds or Settings
   expect(await ui.find({ key: 'settings' })).toBeUndefined()
 })
 
-test('a pane with room for two buttons draws Guide and Worlds', async ($, on) => {
+test('a pane with room for two buttons and two rows above the tabs draws Guide, Worlds and Settings', async ($, on) => {
   noHistory(on)
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: 18 } }, requestId: 'margin' })
   expect(await ui.find({ key: 'guide' })).toBeDefined()
   expect(await ui.find({ key: 'worlds' })).toBeDefined()
-  expect(await ui.find({ key: 'settings' })).toBeUndefined()
+  expect(await ui.find({ key: 'settings' })).toBeDefined()
 })
 
 for (const key of ['Worlds', 'wide:Worlds'])
