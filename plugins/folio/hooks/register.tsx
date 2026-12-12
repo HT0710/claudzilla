@@ -2,7 +2,7 @@ import type { Elements, EngineInterface, Register, RenderNode, Timer, ToolGroupC
 
 import { mdRows, tableAt, type MdRow } from './markdown'
 import { href, linked, mentions } from './mentions'
-import { layoutOf, pairWidths, parseDiff, unified, type Hunk as DiffHunk } from './diff'
+import { layoutOf, pairWidths, parseDiff, type Hunk as DiffHunk } from './diff'
 import { DEFAULTS, readPalette } from './palette'
 import { callsSeen, cells as textCells, foldLines, ID_PREFIX, newScan, rowLines, sentAt, splitAsk, stamp, stopsSeen, tidy, widest, wrap } from './prompt'
 import type { ReadText, Scan } from './prompt'
@@ -2193,13 +2193,12 @@ export const register: Register = on => {
       const edge = 'promptBorder'
       // One line as rows that fit a card `width` wide: a cut could hide the changed words, so it wraps under its text.
       // Each span gets its own paint so cutSpans never merges two changed spans into one shaded piece.
-      const cut = (list: { text: string; changed: boolean }[], bg: string, width: number, prefix = '') =>
-        cutSpans(list.map(s => ({ text: tabs(s.text), paint: s.changed ? { backgroundColor: bg } : {} })), width - 4 - prefix.length).map(plainEnd)
-      const draw = (rows: Span[][], prefix = '') =>
-        rows.map((row, n) => (
+      const cut = (list: { text: string; changed: boolean }[], bg: string, width: number) =>
+        cutSpans(list.map(s => ({ text: tabs(s.text), paint: s.changed ? { backgroundColor: bg } : {} })), width - 4).map(plainEnd)
+      const draw = (rows: Span[][]) =>
+        rows.map(row => (
           <Text wrap="truncate-end">
-            {prefix ? <Text>{n ? ' '.repeat(prefix.length) : prefix}</Text> : null}
-            {row.length || prefix ? row.map(s => (s.paint.backgroundColor ? <Text backgroundColor={s.paint.backgroundColor}>{s.text}</Text> : s.text)) : ' '}
+            {row.length ? row.map(s => (s.paint.backgroundColor ? <Text backgroundColor={s.paint.backgroundColor}>{s.text}</Text> : s.text)) : ' '}
           </Text>
         ))
       // The space a row breaks at stays plain, so shading never ends in a blank cell.
@@ -2224,8 +2223,9 @@ export const register: Register = on => {
         ))
       const out: any[] = []
       hunks.forEach((hunk, hi) => {
-        const layout = layoutOf(hunk, columns)
         const [wl, wr] = pairWidths(room)
+        // A wrapped box-drawing line breaks apart, so such a hunk stacks at full width instead.
+        const layout = layoutOf(hunk, columns, [wl - 4, wr - 4])
         const key = (s: string) => `copy:${block}:${hi}:${s}`
         const before = hunk.rows.flatMap(r => (r.left ? [plain(r.left)] : [])).join('\n')
         const after = hunk.rows.flatMap(r => (r.right ? [plain(r.right)] : [])).join('\n')
@@ -2248,18 +2248,19 @@ export const register: Register = on => {
           body.forEach(([l, rt], n) => lines.push(both(l, rt, n === mid)))
           lines.push(both(bottom(key('l'), before), bottom(key('r'), after), false))
         } else {
-          const stacked = layout === 'stack' ? unified(hunk) : []
-          const one = layout === 'stack' ? stacked.map(u => ({ prefix: `${u.sign} `, list: u.spans, bg: u.sign === '-' ? 'diffRemovedWord' : 'diffAddedWord' }))
-            : hunk.rows.flatMap(r => {
-                const list = layout === 'before' ? r.left : r.right
-                return list ? [{ prefix: '', list, bg: layout === 'before' ? 'diffRemovedWord' : 'diffAddedWord' }] : []
-              })
-          const k = key(layout === 'stack' ? 's' : layout === 'before' ? 'l' : 'r')
-          const text = layout === 'stack' ? stacked.map(u => u.sign + plain(u.spans)).join('\n') : layout === 'before' ? before : after
-          lines.push(col(room, top(layout === 'stack' ? undefined : layout === 'before' ? 'Before' : 'After'), k))
-          for (const l of one)
-            for (const row of draw(cut(l.list, l.bg, room, l.prefix), l.prefix)) lines.push(col(room, side(edge, room, row, 'l'), k))
-          lines.push(col(room, bottom(k, text), k))
+          const card = (s: 'l' | 'r') => {
+            const k = key(s)
+            lines.push(col(room, top(s === 'l' ? 'Before' : 'After'), k))
+            for (const r of hunk.rows) {
+              const list = s === 'l' ? r.left : r.right
+              if (list) for (const row of draw(cut(list, s === 'l' ? 'diffRemovedWord' : 'diffAddedWord', room))) lines.push(col(room, side(edge, room, row, 'l'), k))
+            }
+            lines.push(col(room, bottom(k, s === 'l' ? before : after), k))
+          }
+          if (layout !== 'after') card('l')
+          if (layout === 'stack')
+            lines.push(<Box width={room}><Text>{' '.repeat(Math.floor((room - 1) / 2))}</Text><Text color={edge}>↓</Text></Box>)
+          if (layout !== 'before') card('r')
         }
         lines.forEach((node, n) => {
           const first = bullet && hi === 0 && n === 0
