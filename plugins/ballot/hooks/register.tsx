@@ -1,4 +1,4 @@
-import type { Register } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
 
 import { DEFAULTS, readPalette } from './palette'
 import { tracer } from './trace'
@@ -22,6 +22,8 @@ let compact: string | null = null
 let handoff: string | null = null
 // The transcript row of the reply the band and suggestion were read from; a /rewind past it removes it.
 let shownAt: string | undefined
+// A /rewind left the old prompt in the box, so the suggestion of the reply it landed on waits for an empty box.
+let rewound = false
 
 const t = tracer('ballot')
 // The band's last recorded state: a render runs on every scroll and keystroke, so only a change is traced.
@@ -242,6 +244,25 @@ export function handoffSpan(answer: string): string | null {
   return found
 }
 
+// Reads the band and dim suggestion from a reply, and the transcript row it sits on.
+const readReply = async ($: EngineInterface, answer: string) => {
+  const parsed = parse(answer)
+  offer = parsed ?? await carried($)
+  // A Next that asks nothing still names the next step: the engine's guess of it stays.
+  compact = offer || /^(\*\*)?Next:\1/m.test(answer) ? null : compactCommand(answer)
+  handoff = handoffSpan(answer)
+  // Stored for a reply that offered nothing too: a /rewind past it lands on one that may.
+  const last = await $.session.messages({ last: 1 }).catch(() => null)
+  shownAt = last && !('deny' in last) ? last.at(-1)?.uuid : undefined
+  return parsed
+}
+
+// Deferred: the box takes an edit only after the hook returns, and refuses a suggestion while it holds text.
+const suggestBack = ($: EngineInterface) => $.clock.after(0, async () => {
+  const text = handoff ?? (offer ? suggestion(offer) : compact)
+  if (rewound && text) rewound = !(await $.prompt.suggest({ text })).isShown
+})
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await t.start(traceIo($))
@@ -251,13 +272,8 @@ export const register: Register = on => {
 
   on('turn.complete', async ($, e, next) => {
     if (e.reason === 'answer' && !e.agentId) {
-      const parsed = parse(e.answer)
-      offer = parsed ?? await carried($)
-      // A Next that asks nothing still names the next step: the engine's guess of it stays.
-      compact = offer || /^(\*\*)?Next:\1/m.test(e.answer) ? null : compactCommand(e.answer)
-      handoff = handoffSpan(e.answer)
-      const last = offer || compact || handoff ? await $.session.messages({ last: 1 }).catch(() => null) : null
-      shownAt = last && !('deny' in last) ? last.at(-1)?.uuid : undefined
+      const parsed = await readReply($, e.answer)
+      rewound = false
       t.event('ballot.offer', {
         matched: !!offer,
         source: parsed ? 'reply' : offer ? 'carried' : 'none',
@@ -296,16 +312,31 @@ export const register: Register = on => {
   // /rewind sends no prompt but puts the rewound one back in the box: the reply the band came from is gone.
   on('prompt.change', async ($, e, next) => {
     const at = shownAt
-    const after = (offer || compact || handoff) && at ? await $.session.messages({ after: at }).catch(() => null) : null
+    const after = at ? await $.session.messages({ after: at }).catch(() => null) : null
     // A turn that completed during the read set its own row.
     if (after && 'deny' in after && shownAt === at) {
-      t.event('ballot.offer', { cleared: 'reply rewound' }, 'debug')
       offer = null
       compact = null
       handoff = null
+      shownAt = undefined
+      // The reply the rewind landed on is the last one again: its band and suggestion come back.
+      const rows = await $.session.messages().catch(() => null)
+      const now = rows && !('deny' in rows) ? rows.at(-1) : undefined
+      if (now?.role === 'assistant' && now.text) await readReply($, now.text)
+      rewound = !!(handoff ?? (offer ? suggestion(offer) : compact))
+      t.event('ballot.offer', { cleared: 'reply rewound', restored: rewound }, 'debug')
       $.ui.invalidate('ui.render')
     }
+    // A clear or an undo can empty the box here; while the box holds text the engine refuses, and `rewound` stays.
+    if (rewound) suggestBack($)
     return next(e)
+  })
+
+  // Keys that empty the box come here, not to prompt.change.
+  on('prompt.edit', async ($, e, next) => {
+    const box = await next(e)
+    if (rewound && !box.text.trim()) suggestBack($)
+    return box
   })
 
   on('prompt.submit', async ($, e, next) => {
@@ -313,6 +344,7 @@ export const register: Register = on => {
     void t.flush(traceIo($))
     compact = null
     handoff = null
+    rewound = false
     if (offer) {
       t.event('ballot.offer', { cleared: 'prompt sent' }, 'debug')
       offer = null
@@ -325,6 +357,8 @@ export const register: Register = on => {
     offer = null
     compact = null
     handoff = null
+    rewound = false
+    shownAt = undefined
     $.ui.invalidate('ui.render')
     await t.flush(traceIo($))
     return next(e)
