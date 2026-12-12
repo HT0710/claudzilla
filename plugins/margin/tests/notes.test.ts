@@ -179,3 +179,112 @@ test('status: stays typing when text was typed during the write', async ($, on) 
   await ui.redraw()
   expect(await status(ui)).toMatch(/saved \d\d:\d\d/)
 })
+
+const toastsOf = (on: Parameters<Parameters<typeof test>[1]>[1]) => {
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => (toasts.push(String((e as any).text)), { value: undefined }))
+  return toasts
+}
+const until = async (ok: () => Promise<boolean>, ui: Ui) => {
+  for (let i = 0; i < 40 && !(await ok()); i++) await ui.redraw()
+}
+const CHANGED = 'Note changed on disk: reloaded, your unsaved typing was dropped.'
+
+test('poll: another writer changes the file, the tab reloads with no toast', async ($, on) => {
+  const toasts = toastsOf(on)
+  const ui = await notesPane($, on)
+  const before = await keyMatching(ui, /^notes:field:\d+$/)
+  disk.set(NOTE, { text: 'two', mtimeMs: 2 })
+  await clock.advance(5000)
+  await until(async () => /reloaded \d\d:\d\d/.test(await status(ui)), ui)
+  expect(toasts).toEqual([])
+  expect(await keyMatching(ui, /^notes:field:\d+$/)).not.toBe(before)
+  expect((await ui.find({ key: (await keyMatching(ui, /^notes:field:\d+$/))! }))!.props.value).toBe('two')
+})
+
+test('poll: typing is not reloaded over, and the save misses', async ($, on) => {
+  const toasts = toastsOf(on)
+  recordWrites(on)
+  const ui = await notesPane($, on)
+  await clock.advance(4500)
+  disk.set(NOTE, { text: 'two', mtimeMs: 2 })
+  await send(ui, 'one mine', 'change')
+  const before = await keyMatching(ui, /^notes:field:\d+$/)
+  await clock.advance(500)
+  await ui.redraw()
+  expect(toasts).toEqual([])
+  await clock.advance(500)
+  await waitFor(() => toasts.length > 0)
+  expect(toasts).toEqual([CHANGED])
+  expect(disk.get(NOTE)!.text).toBe('two')
+  await ui.redraw()
+  expect(await keyMatching(ui, /^notes:field:\d+$/)).not.toBe(before)
+})
+
+test("poll: the tab's own save is not a change", async ($, on) => {
+  const toasts = toastsOf(on)
+  recordWrites(on)
+  const ui = await notesPane($, on)
+  await send(ui, 'two', 'change')
+  await clock.advance(1000)
+  await waitFor(() => disk.get(NOTE)?.text === 'two')
+  await clock.advance(5000)
+  await ui.redraw()
+  expect(await status(ui)).toMatch(/saved \d\d:\d\d/)
+  expect(toasts).toEqual([])
+})
+
+test('ifVersion miss at tab level', async ($, on) => {
+  const toasts = toastsOf(on)
+  let writes = 0
+  on('fs.write', ((_, e: any) => {
+    if (!e.path.includes('/.claude/notes/')) return { value: undefined }
+    writes++
+    if (writes === 2) return { value: { isSet: false, version: 4 } }
+    disk.set(e.path, { text: e.text, mtimeMs: 2 })
+    return { value: { isSet: true, version: 3 } }
+  }) as any)
+  const ui = await notesPane($, on, null)
+  await send(ui, 'one a', 'submit')
+  await waitFor(() => writes === 1)
+  await ui.redraw()
+  await send(ui, 'one ab', 'submit')
+  await waitFor(() => toasts.length > 0)
+  expect(toasts).toEqual([CHANGED])
+  await ui.redraw()
+  expect(await status(ui)).toMatch(/reloaded \d\d:\d\d/)
+})
+
+test('a save leads to a redraw', async ($, on) => {
+  recordWrites(on)
+  let drawn = 0
+  on('ui.invalidate', (() => (drawn++, { value: undefined })) as any)
+  const ui = await notesPane($, on)
+  drawn = 0
+  await send(ui, 'one 2', 'change')
+  expect(drawn).toBe(1)
+  await send(ui, 'one 23', 'change')
+  expect(drawn).toBe(1)
+  await clock.advance(1000)
+  await waitFor(() => drawn > 1)
+})
+
+test('poll: typing that starts during the poll read is kept', async ($, on) => {
+  const toasts = toastsOf(on)
+  const writes = recordWrites(on)
+  const ui = await notesPane($, on)
+  const before = await keyMatching(ui, /^notes:field:\d+$/)
+  disk.set(NOTE, { text: 'two', mtimeMs: 2 })
+  hold.reads = []
+  await clock.advance(5000)
+  await waitFor(() => hold.reads!.length > 0)
+  await send(ui, 'one mine', 'change')
+  hold.reads.splice(0).forEach(release => release())
+  hold.reads = undefined
+  await new Promise(done => setTimeout(done, 50))
+  await ui.redraw()
+  expect(await status(ui)).toContain('typing')
+  expect(await keyMatching(ui, /^notes:field:\d+$/)).toBe(before)
+  expect(toasts).toEqual([])
+  expect(notesOnly(writes)).toHaveLength(0)
+})

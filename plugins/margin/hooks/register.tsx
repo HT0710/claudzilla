@@ -13,7 +13,7 @@ import { blankOnce, changedOnDisk, checkOpenFile, draw as drawFile, closeEmptyFi
 import { autoFetch, draw as drawGit, resetGitReads } from './tab-git'
 import { draw as drawHistory } from './tab-history'
 import { draw as drawUsage, readUsage } from './tab-usage'
-import { draw as drawNotes } from './tab-notes'
+import { draw as drawNotes, notesTick } from './tab-notes'
 import { draw as drawOverview, resetStepsHeld, same } from './tab-overview'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
@@ -1252,6 +1252,7 @@ export const register: Register = (on, options) => {
     $.clock.every(5_000, () => {
       void (async () => {
         if ((await read($, tab)) === 'Explorer' && (await isPlaced($))) await checkOpenFile($)
+        if ((await read($, tab)) === 'Notes' && (await isPlaced($))) for (const line of await notesTick($)) t.event(line)
       })()
     })
     for (const name of Object.keys(KEYS)) await $.command.register({ name: tabCommand(name), description: `Margin: ${name} tab`, immediate: true })
