@@ -58,8 +58,8 @@ test('a row shrinks its choice gaps to 2 before it shows only the current value'
   expect(at(54)).toContain('ask     deny     remind     off')
   expect(at(44)).toContain('ask   deny   remind   off')
   expect(at(42)).toContain('ask  deny  remind  off')
-  expect(at(40)).toContain('remind')
-  expect(at(40)).not.toContain('deny')
+  expect(at(36)).toContain('remind')
+  expect(at(36)).not.toContain('deny')
 })
 test('number row: value with blank ‹ › cells, 2 spaces, range', () => {
   const l = rowLayout(row('rulesGuard.subjectMax'), st(50), 65, COL)
@@ -217,6 +217,13 @@ test('experiment row width does not change on select, and a narrow row drops the
     expect(a.spans.find(s => s.choice === 0)?.col).toBe(b.spans.find(s => s.choice === 0)?.col)
   }
   expect(rowLayout(srow('baton'), st(true), 22, SCOL).text).not.toContain('trial')
+})
+test('a 43-column pane shows every choice, starting past a row\'s own name when the value column leaves too little room', () => {
+  const { width } = block(43)
+  for (const r of staged.filter(x => x.kind === 'choice')) {
+    expect(rowLayout(r, st(r.default), width, SCOL).spans.filter(s => s.choice !== undefined).length).toBe(r.choices!.length)
+  }
+  expect(rowLayout(row('herald.names'), st('task'), width, SCOL).text).toBe('  names  task     nickname     off')
 })
 test('the value column sits 2 cells past the longest name, or past an experiment row\'s stage word', () => {
   expect(valueColOf(rows)).toBe(17)
