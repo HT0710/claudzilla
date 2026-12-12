@@ -801,7 +801,7 @@ export const register: Register = on => {
     // A /clear or resume goes on under a new session id, which needs its own cols file.
     wroteColumns = ''
     transcriptPath = ''
-    for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queued, delivered, unsure, rescans, hooking, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf]) rows.clear()
+    for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queued, delivered, unsure, rescans, hooking, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks]) rows.clear()
     running = false
     idle = undefined
     redrawAll = () => {}
@@ -894,6 +894,8 @@ export const register: Register = on => {
   // The row placed before each row, and each tool row's calls: the engine draws a call's hook message rows between the two.
   const rowBefore = new Map<string, string>()
   const callIds = new Map<string, string[]>()
+  // Rows folio leaves as drawn, a command's output or another plugin's placed row: the row under one sits two blank lines down, off the rail.
+  const breaks = new Set<string>()
   // Rows whose calls' transcript read is under way.
   const seeking = new Set<string>()
   let prevRow: string | undefined
@@ -981,8 +983,10 @@ export const register: Register = on => {
   // A folio tool row sits 2 columns in: blank with no section open, else a rail of `lines` lines beside it and on the
   // gap line above. `margin` 0 joins the row to the one above.
   const framed = ({ Box, Text }: Elements['terminal'], frame: Frame | undefined, columns: number, content: RenderNode, lines = 1, margin = 1, prefix: RenderNode = '│ ', id?: string) => {
-    if (!frame) return <Box flexDirection="column" marginTop={margin}>{content}</Box>
-    if (!frame.open) return <Box flexDirection="column" marginTop={margin} paddingLeft={2}>{content}</Box>
+    // Under a break row: two blank lines, as above a prompt, and no rail up into them.
+    const parted = !!margin && !!id && breaks.has(rowBefore.get(id) ?? '')
+    if (!frame) return <Box flexDirection="column" marginTop={parted ? 2 : margin}>{content}</Box>
+    if (!frame.open) return <Box flexDirection="column" marginTop={parted ? 2 : margin} paddingLeft={2}>{content}</Box>
     const prompt = id && promptBefore.get(id)
     if (prompt && !framedAfter.has(prompt)) { framedAfter.add(prompt); redrawAll() }
     // The first row after an image or mention prompt reaches up over the engine's rows, each drawn at column 0-1.
@@ -991,8 +995,8 @@ export const register: Register = on => {
     const imgs = joins ? promptHeight(prompt, columns) : 0
     if (prompt) joinNote(joins ? 'join' : 'miss', prompt, joins ? { row: id, imgs } : { row: id, joinRow: joinRow.get(prompt), margin })
     return (
-      <Box flexDirection="column" marginTop={imgs ? -imgs : undefined}>
-        {!!margin && Array.from({ length: imgs + 1 }, () => <Text color="promptBorder">│</Text>)}
+      <Box flexDirection="column" marginTop={imgs ? -imgs : parted ? 2 : undefined}>
+        {!!margin && !parted && Array.from({ length: imgs + 1 }, () => <Text color="promptBorder">│</Text>)}
         <Box>
           <Box width={2}>{typeof prefix === 'string' ? <Text color="promptBorder">{[prefix, ...Array(lines - 1).fill('│ ')].join('\n')}</Text> : prefix}</Box>
           <Box flexDirection="column" flexGrow={1}>{content}</Box>
@@ -1493,6 +1497,9 @@ export const register: Register = on => {
       if (lastRow && frameOf(lastRow) === old) lastRow = e.requestId
       const first = e.props.calls.find((c: ToolGroupCall) => c.tool_use_id && !HIDDEN_TOOLS.has(c.tool))?.tool_use_id
       const owner = first && segmentOf(first)?.owner
+      // A row under a break row hands that neighbour on: the group drawn in its place sits two blank lines down too.
+      const under = first && [...rowBefore].find(([id, before]) => breaks.has(before) && callIds.get(id)?.includes(first))?.[1]
+      if (under) rowBefore.set(e.requestId, under)
       // Only the row this group grew from hands its join over: another row in the run keeps it, even while this group's
       // live row has not recorded its calls yet or a failed edit cuts the run.
       const grewFrom = (id: string) => !first || (callIds.get(id)?.includes(first) ?? true)
@@ -1799,6 +1806,16 @@ export const register: Register = on => {
     joinTraced.add(key)
     t.event('folio.hookrows', data)
   }
+  on('ui.render', { component: ['CommandOutput', 'Placed'] }, async ($, e, next) => {
+    // The same wait as folio's own rows, so after a reload the rows above are placed first.
+    await reopen(e, () => $.session.messages({ last: 1 }))
+    if (e.surface === 'terminal' && !breaks.has(e.requestId)) {
+      breaks.add(e.requestId)
+      prevRow = e.requestId
+    }
+    return next(e)
+  })
+
   on('ui.render', { component: ['UserMessage', 'AssistantMessage', 'ToolGroup', 'ToolUse'] }, async ($, e, next) => {
     // Before any row is placed: after a reload a finish row can draw in the same pass as its launch row.
     if (e.component === 'ToolUse' && e.props.tool === 'Agent') {
@@ -1878,6 +1895,11 @@ export const register: Register = on => {
       const { Box, Text } = $.ui.resolve(e)
       // A bare Box leaves the engine's ∷ row intact: a Text would blank its cell.
       out = <Box flexDirection="column" marginTop={-above}>{Array.from({ length: above }, (_, i) => stop && !i ? <Box height={1} /> : <Text color="promptBorder">│</Text>)}{hooked}</Box>
+    }
+    // The engine leaves one blank line above a reply; under a break row it gets two, as above a prompt.
+    if (e.component === 'AssistantMessage' && breaks.has(rowBefore.get(e.requestId) ?? '')) {
+      const { Box } = $.ui.resolve(e)
+      out = <Box flexDirection="column" marginTop={1}>{out}</Box>
     }
     if (!imgs) return out
     joinNote('reply', prompt!, { row: e.requestId, imgs })
