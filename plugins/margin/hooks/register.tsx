@@ -1633,9 +1633,9 @@ export const register: Register = (on, options) => {
 
   // A tool call may change the repo; the built-in read-only ones never do, and each reread is 5 git runs.
   on('tool.call', async ($, e, next) => {
-    await Promise.resolve().then(() => beforeEdit($, e as { tool: string } & Record<string, unknown>)).catch(() => undefined)
-    if (['Bash', 'Edit', 'Write'].includes(e.tool)) for (const line of await notesTick($).catch(() => [])) t.event(line)
+    await beforeEdit($, e as { tool: string } & Record<string, unknown>).catch(() => undefined)
     const result = await next(e)
+    if (['Bash', 'Edit', 'Write'].includes(e.tool)) for (const line of await notesTick($).catch(() => [])) t.event(line)
     if (EDITS.has(e.tool) && !('deny' in result) && !result.isError) {
       const at = e as { file_path?: unknown; notebook_path?: unknown }
       const path = at.file_path ?? at.notebook_path
