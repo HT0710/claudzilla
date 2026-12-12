@@ -13,7 +13,7 @@ import { blankOnce, changedOnDisk, checkOpenFile, draw as drawFile, closeEmptyFi
 import { autoFetch, draw as drawGit, resetGitReads } from './tab-git'
 import { draw as drawHistory } from './tab-history'
 import { draw as drawUsage, readUsage } from './tab-usage'
-import { draw as drawNotes, notesTick } from './tab-notes'
+import { beforeEdit, draw as drawNotes, notesTick } from './tab-notes'
 import { draw as drawOverview, resetStepsHeld, same } from './tab-overview'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
@@ -1633,6 +1633,8 @@ export const register: Register = (on, options) => {
 
   // A tool call may change the repo; the built-in read-only ones never do, and each reread is 5 git runs.
   on('tool.call', async ($, e, next) => {
+    await Promise.resolve().then(() => beforeEdit($, e as { tool: string } & Record<string, unknown>)).catch(() => undefined)
+    if (['Bash', 'Edit', 'Write'].includes(e.tool)) for (const line of await notesTick($).catch(() => [])) t.event(line)
     const result = await next(e)
     if (EDITS.has(e.tool) && !('deny' in result) && !result.isError) {
       const at = e as { file_path?: unknown; notebook_path?: unknown }
