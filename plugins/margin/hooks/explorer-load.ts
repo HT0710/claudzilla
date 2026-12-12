@@ -116,8 +116,9 @@ export async function listNames($: EngineInterface, folder: string, onCap?: () =
 export async function gitStatus($: EngineInterface, root: string): Promise<{ path: string; xy: string }[] | undefined> {
   const config = await $.process.run(gitArgs('-C', root, 'config', '--get', 'status.showUntrackedFiles')).catch(() => undefined)
   const mode = untrackedFlag(config?.exitCode === 0 ? config.stdout : '')
-  const run = await $.process.run(gitArgs('-C', root, 'status', '--porcelain=v1', '-z', `--untracked-files=${mode}`)).catch(() => undefined)
-  if (run?.exitCode !== 0) return undefined
+  // A run that throws (the engine dropped its draw) rejects, so the caller can tell it from a git that answered.
+  const run = await $.process.run(gitArgs('-C', root, 'status', '--porcelain=v1', '-z', `--untracked-files=${mode}`))
+  if (run.exitCode !== 0) return undefined
   return parseStatusZ(run.stdout).changes
 }
 
@@ -138,10 +139,10 @@ export const AGE_SH: string[] = [
   'fi',
 ]
 
-/** Newest-file age per file and folder under `page`; undefined when the scan failed. */
+/** Newest-file age per file and folder under `page`; undefined when the scan failed, a rejection when the run threw. */
 export async function scanAges($: EngineInterface, page: string): Promise<Scan | undefined> {
-  const run = await $.process.run(['sh', '-c', AGE_SH.join('\n'), 'sh', page]).catch(() => undefined)
-  if (run?.exitCode !== 0) return undefined
+  const run = await $.process.run(['sh', '-c', AGE_SH.join('\n'), 'sh', page])
+  if (run.exitCode !== 0) return undefined
   return run.isStdoutTruncated ? { capped: true, at: new Map() } : parseScan(run.stdout, page)
 }
 
