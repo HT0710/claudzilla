@@ -601,7 +601,7 @@ function onPrompt(d) {
   if (s.panel && !MACHINE_PROMPT.test(p)) {
     // Stop checks the transcript from here for this turn's report.
     try { s.reportFrom = statSync(d.transcript_path).size; } catch { s.reportFrom = 0; /* not written yet */ }
-    lines.push(`Side panel: call \`${INTENT_TOOL}\` with ${isOn("bursar") ? "wants, take, estimate {usd, min} for the whole turn and steps" : "wants, take and steps"} as this reply's first block, even if you call no other tool.`);
+    lines.push(`Side panel: call \`${INTENT_TOOL}\` with ${isOn("bursar") ? "wants, take, estimate {usd, min} for the whole turn and steps" : "wants, take and steps"} as this reply's first block, even if you call no other tool. A skill your rules require for this prompt still comes right after it, in the same message.`);
   }
   // A background agent's result carries the last request on: the panel keeps its report and follows pings.
   else if (s.panel && (p.startsWith("<task-notification>") || /^<agent-message[ >]/.test(p)))
