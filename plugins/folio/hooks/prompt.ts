@@ -60,6 +60,12 @@ export const stamp = (ms: number, now = Date.now()) => {
   return d.toDateString() === new Date(now).toDateString() ? hm : `${weekday} ${d.getDate()} ${month} ${hm}`
 }
 
+// The turn line's `done 3:12 am`, in the engine's own 12-hour form.
+export const doneAt = (ms: number) => {
+  const d = new Date(ms)
+  return `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${d.getHours() < 12 ? 'am' : 'pm'}`
+}
+
 export type ReadText = (path: string, offset: number, length: number) => Promise<string>
 // `rows`: per prompt id prefix, the text of each attachment row the engine draws under its card; `last` is the prompt still collecting them.
 // `calls`: the same per tool call id, for a tool hook's rows; `results`: calls whose result was read, so their rows are all in.
@@ -174,6 +180,15 @@ const scanMore = async (read: ReadText, path: string, scan: Scan, found: () => b
       const after = scan.stopChain.hidden ? resultOf(line, scan.stopChain.last) : ''
       if (after) scan.stopChain = { last: after, texts: scan.stopChain.texts }
       else scan.stopChain.texts = []
+      // A turn line's done time is its turn_duration row's.
+      if (line.includes('"subtype":"turn_duration"')) {
+        try {
+          const row = JSON.parse(line)
+          const ms = Date.parse(row.timestamp)
+          if (typeof row.uuid === 'string' && Number.isFinite(ms)) scan.times.set(row.uuid.slice(0, ID_PREFIX), ms)
+        } catch {}
+        continue
+      }
       if (!line.includes('"type":"user"') && !line.includes('"queued_command"')) continue
       try {
         const row = JSON.parse(line)
