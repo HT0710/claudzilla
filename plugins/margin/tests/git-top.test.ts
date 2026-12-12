@@ -1212,6 +1212,31 @@ test('description: code in a heading draws bold, code in link text keeps the cod
   expect((await ui.find({ type: 'Text', text: /^b\.ts$/ }))?.props.color).toBe('permission')
 })
 
+test('description: a fence draws as a framed card with a Copy that copies its body', async ($, on) => {
+  quiet(on)
+  const copied: string[] = []
+  on('ui.copy', (_, e) => (copied.push(e.text), { value: { isCopied: true } }) as any)
+  withPr(on, repoOn('a'), [prJson()], viewJson({ body: '```sh\nnpm test\n```' }))
+  const ui = await openPr($)
+  expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toEqual(expect.arrayContaining(['╭─ ', '╰']))
+  expect((await ui.find({ type: 'Code' }))?.props.source).toBe('npm test')
+  expect((await ui.find({ type: 'Text', text: '⧉ Copy' }))).toBeDefined()
+  await ui.press({ key: 'm:code:0' })
+  await ui.redraw()
+  expect(copied).toEqual(['npm test'])
+  expect(await ui.find({ type: 'Text', text: '✓ Copied' })).toBeDefined()
+})
+
+test('description: show all keeps each fence Copy key unique', async ($, on) => {
+  quiet(on)
+  withPr(on, repoOn('a'), [prJson()], viewJson({ body: `\`\`\`sh\nnpm test\n\`\`\`\n\n${LONG}` }))
+  const ui = await openPr($)
+  await ui.press({ key: 'm:all:DESCRIPTION' })
+  expect(await ui.find({ type: 'Button', key: 's:code:0' })).toBeDefined()
+  const keys = (await ui.findAll({ type: 'Button' })).map(b => b.key)
+  expect(new Set(keys).size).toBe(keys.length)
+})
+
 test('checks failed first; heading N of M passed', async ($, on) => {
   quiet(on)
   withPr(on, repoOn('a'), [prJson({ statusCheckRollup: [checkRun('a-ok', 'SUCCESS'), checkRun('b-run', ''), checkRun('c-bad', 'FAILURE')] })])
