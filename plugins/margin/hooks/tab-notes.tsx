@@ -17,7 +17,7 @@ type State = {
   gen: number
   excluded: boolean
   deleted: boolean
-  lost: boolean
+  lost: string
   trace: string[]
   saving?: boolean
   again?: boolean
@@ -25,7 +25,7 @@ type State = {
   loading?: Promise<void>
 }
 
-const fresh = (): State => ({ text: '', remount: 0, status: '', gen: 0, excluded: false, deleted: false, lost: false, trace: [] })
+const fresh = (): State => ({ text: '', remount: 0, status: '', gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
 // Module state outlives a mount; tests reset it through resetNotes.
 let state = fresh()
 
@@ -34,8 +34,14 @@ export function resetNotes(): void {
   resetFallback()
 }
 
+// Typing over a deleted note drops its path, so the next save creates a new one.
+function startOver(st: State): void {
+  if (st.deleted) (st.deleted = false, st.path = undefined, st.stamp = undefined)
+}
+
 function typeIn($: EngineInterface, v: string): void {
   const st = state
+  startOver(st)
   st.text = v
   st.typed = v
   if (st.status !== 'typing') (st.status = 'typing', $.ui.invalidate('ui.render'))
@@ -48,7 +54,7 @@ export async function saveNow($: EngineInterface, typed?: string): Promise<void>
 }
 
 async function save($: EngineInterface, st: State, typed?: string): Promise<void> {
-  if (typed !== undefined) (st.text = typed, st.typed = typed)
+  if (typed !== undefined) (startOver(st), st.text = typed, st.typed = typed)
   if (st.typed === undefined) return
   if (st.saving) return void (st.again = true)
   st.saving = true
@@ -102,7 +108,9 @@ async function reloadFromDisk($: EngineInterface, toast: boolean): Promise<void>
   const st = state
   if (!st.path) return
   const read = await readNote($, st.path)
-  if (!read || (!toast && st.typed !== undefined)) return
+  if (!read) return await markDeleted($)
+  if (!toast && st.typed !== undefined) return
+  st.deleted = false
   st.text = read.text
   st.stamp = read.stamp
   st.typed = undefined
@@ -112,13 +120,42 @@ async function reloadFromDisk($: EngineInterface, toast: boolean): Promise<void>
   $.ui.invalidate('ui.render')
 }
 
+async function markDeleted($: EngineInterface): Promise<void> {
+  const st = state
+  if (st.deleted) return
+  st.lost = st.text
+  st.text = ''
+  st.typed = undefined
+  st.stamp = undefined
+  st.deleted = true
+  st.remount++
+  st.status = `deleted ${clock(await $.clock.now())}`
+  $.ui.invalidate('ui.render')
+}
+
+export async function restoreNote($: EngineInterface): Promise<void> {
+  const st = state
+  if (!st.path || !st.deleted) return
+  const done = await saveNote($, st.path, st.lost, 0).catch(() => undefined)
+  if (!st.deleted) return
+  if (!done) return $.ui.toast('Could not restore the note.')
+  if (done === 'miss') return await reloadFromDisk($, true)
+  st.text = st.lost
+  st.stamp = done.stamp
+  st.deleted = false
+  st.typed = undefined
+  st.remount++
+  st.status = `saved ${clock(await $.clock.now())}`
+  $.ui.invalidate('ui.render')
+}
+
 export async function notesTick($: EngineInterface): Promise<string[]> {
   const st = state
   if (st.path && !st.deleted && !st.saving) {
     const now = await statNote($, st.path)
     const was = st.stamp
     const same = was && now && was.mtimeMs === now.mtimeMs && was.size === now.size
-    if (now && !same && st.typed === undefined) await reloadFromDisk($, false)
+    if (!same && st.typed === undefined) await reloadFromDisk($, false)
   }
   return st.trace.splice(0)
 }
@@ -159,6 +196,14 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
         )}
       </Box>
       <Input key={key} value={seedOf(key, st.text)} placeholder={PLACEHOLDER} submitLabel="save" onInput={v => typeIn($, v)} onSubmit={v => void saveNow($, v)} rows={Math.max(2, rows - 2 - (st.deleted ? 1 : 0))} />
+      {st.deleted && (
+        <Box key="notes:bar">
+          <Text color={HUD.dirty}>Note file was deleted. </Text>
+          <Button plain key="notes:restore" onPress={() => void restoreNote($)}>
+            <Text color={HUD.action}>[restore]</Text>
+          </Button>
+        </Box>
+      )}
       <Box key="notes:status">{line(ctx.el, <Text color={HUD.faint}>{st.status}</Text>, <Text color={HUD.faint}>{file}</Text>)}</Box>
     </Box>
   )
