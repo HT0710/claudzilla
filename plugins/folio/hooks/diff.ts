@@ -1,3 +1,5 @@
+import { cells } from './prompt'
+
 export type Span = { text: string; changed: boolean }
 // block: change block id, counted from 0 across the fence. Undefined on context rows.
 export type Row = { left?: Span[]; right?: Span[]; block?: number }
@@ -147,35 +149,23 @@ export function parseDiff(lang: string, body: string): Hunk[] | undefined {
 export type Layout = 'pair' | 'before' | 'after' | 'stack'
 const STACK_BELOW = 90
 
-export function layoutOf(hunk: Hunk, columns: number): Layout {
-  if (columns < STACK_BELOW) return 'stack'
+const BOX = /[─-╿]/
+const wide = (spans: Span[] | undefined, width: number) => {
+  const text = spans?.map(s => s.text).join('').replace(/\t/g, '  ') ?? ''
+  return BOX.test(text) && cells(text) > width
+}
+
+// inner: text widths of the Before and After cards side by side.
+export function layoutOf(hunk: Hunk, columns: number, inner: [number, number]): Layout {
   const changed = hunk.rows.filter(r => r.block !== undefined)
   const left = changed.some(r => r.left)
   const right = changed.some(r => r.right)
-  return !right ? 'before' : !left ? 'after' : 'pair'
+  if (!right) return 'before'
+  if (!left) return 'after'
+  return columns < STACK_BELOW || hunk.rows.some(r => wide(r.left, inner[0]) || wide(r.right, inner[1])) ? 'stack' : 'pair'
 }
 
 export function pairWidths(room: number): [number, number] {
   const left = Math.floor((room - 3) / 2)
   return [left, room - 3 - left]
-}
-
-export function unified(hunk: Hunk): { sign: ' ' | '-' | '+'; spans: Span[] }[] {
-  const out: { sign: ' ' | '-' | '+'; spans: Span[] }[] = []
-  const rows = hunk.rows
-  for (let i = 0; i < rows.length;) {
-    const row = rows[i]!
-    if (row.block === undefined) {
-      out.push({ sign: ' ', spans: row.left ?? [] })
-      i++
-      continue
-    }
-    let end = i
-    while (rows[end]?.block === row.block) end++
-    const block = rows.slice(i, end)
-    for (const r of block) if (r.left) out.push({ sign: '-', spans: r.left })
-    for (const r of block) if (r.right) out.push({ sign: '+', spans: r.right })
-    i += block.length
-  }
-  return out
 }
