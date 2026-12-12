@@ -2276,77 +2276,71 @@ export const register: Register = on => {
         const isWrapped = wrapped.has(block)
         const cutNow = cmd ? output.some(l => wide(text(l))) : body.split('\n').some(wide)
         const wrapKey = `wrap:${block}`
-        const wrapHover = { scope: wrapKey, color: 'text' }
         const runLabel = live.has(block) ? '■ Stop' : armed.has(block) ? '▶ Run? click again' : ran ? '▶ Run again' : '▶ Run'
         const runColor = live.has(block) ? 'error' : armed.has(block) ? 'warning' : 'success'
+        const copyKey = `copy:${block}`
+        const outKey = `copyout:${block}`
+        const run = cmd ? (
+          <Button key={`run:${block}`} plain onPress={() => void press($, cmd, block).catch(() => undefined)}>
+            <Text color={runColor}>{runLabel}</Text>
+          </Button>
+        ) : null
+        const wrap = cutNow ? (
+          <Button key={wrapKey} plain onPress={() => { isWrapped ? wrapped.delete(block) : wrapped.add(block); $.ui.invalidate('ui.render') }}>
+            <Text color="text">{isWrapped ? '→ Unwrap' : '↩ Wrap'}</Text>
+          </Button>
+        ) : null
+        // Hide and the output's Copy wait for the end: half an output is not worth taking.
+        const hide = shown && !live.has(block) ? (
+          <Button key={`hide:${block}`} plain onPress={() => { hidden.add(block); $.ui.invalidate('ui.render') }}>
+            <Text color="error">{'✕ Hide'}</Text>
+          </Button>
+        ) : null
+        // A section's bottom edge holds its buttons, as on tables and diff cards. Its Copy waits hidden until the section is hovered, first, so the buttons after it never move.
+        const bar = (left: string, corner: string, label: any, k: string | null, copyText: string, ...after: any[]) => {
+          const rest = after.filter(Boolean)
+          return line(edge, left, rest.length ? ` ─${corner}` : `─${corner}`, label, (
+            <Box>
+              {k ? (
+                <Box {...(copied.has(k) ? { display: 'flex' } : { display: 'none', hover: { display: 'flex', scope: k } })}>
+                  <Text>{' '}</Text>
+                  {copyButton(k, copyText)}
+                  {rest.length ? <Text color={edge}>{' │'}</Text> : <Text>{' '}</Text>}
+                </Box>
+              ) : null}
+              {rest.map((b, n) => <Box>{n ? <Text color={edge}>{' │'}</Text> : null}<Text>{' '}</Text>{b}</Box>)}
+            </Box>
+          ))
+        }
         const card = (
           <Box flexDirection="column" width={room}>
-            {line(
-              edge,
-              lang ? '╭─ ' : '╭─',
-              ' ─╮',
-              lang ? <Box><Text color="subtle">{lang}</Text><Text>{' '}</Text></Box> : null,
-              <Box>
-                <Text>{' '}</Text>
-                {cmd ? (
-                  <Box>
-                    <Button key={`run:${block}`} plain onPress={() => void press($, cmd, block).catch(() => undefined)}>
-                      <Text color={runColor}>{runLabel}</Text>
-                    </Button>
-                    <Text color={edge}>{' │ '}</Text>
-                  </Box>
-                ) : null}
-                {copyButton(`copy:${block}`, body)}
-              </Box>,
-            )}
-            {(cmd || isWrapped ? body.split('\n').flatMap(l => cutSpans([{ text: l, paint: {} }], room - 4)) : body.split('\n').map(l => [{ text: l, paint: {} }])).map((r, n) =>
-              side(
-                edge,
-                room,
-                r.some(s => s.href) ? (
-                  // Link takes inline children only, so a row with a split URL drops Code's syntax colour.
-                  <Text color="text" wrap="truncate-end">{r.map(s => (s.href ? <Link href={s.href}>{s.text}</Link> : s.text))}</Text>
-                ) : (
-                  <Code source={r.map(s => s.text).join('') || ' '} language={lang || undefined} wrap="truncate-end" />
-                ),
-                `c${n}`,
-              ),
-            )}
-            {shown
-              ? line(
+            <Box flexDirection="column" hover={{ scope: copyKey }}>
+              {line(edge, lang ? '╭─ ' : '╭─', '─╮', lang ? <Box><Text color="subtle">{lang}</Text><Text>{' '}</Text></Box> : null, null)}
+              {(cmd || isWrapped ? body.split('\n').flatMap(l => cutSpans([{ text: l, paint: {} }], room - 4)) : body.split('\n').map(l => [{ text: l, paint: {} }])).map((r, n) =>
+                side(
                   edge,
-                  '├─ ',
-                  live.has(block) ? '─┤' : ' ─┤',
-                  <Box><Text color="subtle">{ran.end ? `output · ${ran.end}` : 'output'}</Text><Text>{' '}</Text></Box>,
-                  live.has(block) ? null : (
-                    <Box>
-                      <Text>{' '}</Text>
-                      <Button key={`hide:${block}`} plain onPress={() => { hidden.add(block); $.ui.invalidate('ui.render') }}>
-                        <Text color="error">{'✕ Hide'}</Text>
-                      </Button>
-                      <Text color={edge}>{' │ '}</Text>
-                      {copyButton(`copyout:${block}`, ran.text)}
-                    </Box>
+                  room,
+                  r.some(s => s.href) ? (
+                    // Link takes inline children only, so a row with a split URL drops Code's syntax colour.
+                    <Text color="text" wrap="truncate-end">{r.map(s => (s.href ? <Link href={s.href}>{s.text}</Link> : s.text))}</Text>
+                  ) : (
+                    <Code source={r.map(s => s.text).join('') || ' '} language={lang || undefined} wrap="truncate-end" />
                   ),
-                )
-              : null}
-            {(cmd && isWrapped ? output.flatMap(l => cutSpans(l, room - 4, SHOWN)) : output).map((l, n) =>
-              side(edge, room, <Text wrap="truncate-end">{l.length ? l.map(s => { const t = Object.keys(s.paint).length ? <Text {...s.paint}>{s.text}</Text> : s.text; return s.href ? <Link href={s.href}>{t}</Link> : t }) : ' '}</Text>, `o${n}`),
-            )}
-            {line(
-              edge,
-              '╰',
-              cutNow ? ' ─╯' : '╯',
-              null,
-              cutNow ? (
-                <Box>
-                  <Text>{' '}</Text>
-                  <Button key={wrapKey} plain hover={wrapHover} onPress={() => { isWrapped ? wrapped.delete(block) : wrapped.add(block); $.ui.invalidate('ui.render') }}>
-                    <Text color="inactive" hover={wrapHover}>{isWrapped ? '→ Unwrap' : '↩ Wrap'}</Text>
-                  </Button>
-                </Box>
-              ) : null,
-            )}
+                  `c${n}`,
+                ),
+              )}
+              {shown
+                ? bar('├─ ', '┤', <Box><Text color="subtle">{ran.end ? `output · ${ran.end}` : 'output'}</Text><Text>{' '}</Text></Box>, copyKey, body, run)
+                : bar('╰', '╯', null, copyKey, body, run, wrap)}
+            </Box>
+            {shown ? (
+              <Box flexDirection="column" hover={{ scope: outKey }}>
+                {(cmd && isWrapped ? output.flatMap(l => cutSpans(l, room - 4, SHOWN)) : output).map((l, n) =>
+                  side(edge, room, <Text wrap="truncate-end">{l.length ? l.map(s => { const t = Object.keys(s.paint).length ? <Text {...s.paint}>{s.text}</Text> : s.text; return s.href ? <Link href={s.href}>{t}</Link> : t }) : ' '}</Text>, `o${n}`),
+                )}
+                {bar('╰', '╯', null, live.has(block) ? null : outKey, ran.text, hide, wrap)}
+              </Box>
+            ) : null}
           </Box>
         )
         // A reply that opens with a block carries its bullet on the card, not on the next text.
