@@ -421,6 +421,11 @@ function ratiosOf(acct, rec, fit) {
   return rs;
 }
 const levelsOf = (rs) => rs.length ? { notice: 5 * Math.min(...rs), ask: 15 * Math.min(...rs) } : null;
+// Rounded up, so a reset never reads sooner than it is.
+function untilText(sec) {
+  const m = Math.max(1, Math.ceil(sec / 60)), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : `${m}m`;
+}
 function usageLine(ctx, cache, acct, rec, fit) {
   const parts = [`ctx ~${Math.round(ctx / 1000)}k`], num = (n) => String(Number(n.toFixed(2)));
   if (cache) parts.push(cache);
@@ -430,7 +435,9 @@ function usageLine(ctx, cache, acct, rec, fit) {
     const v = windowValue(rec, w, nowSec);
     const fitted = fit[acct]?.[w], r = fitted ?? PLAN[rec.tier]?.[w], has = typeof r === "number" && Number.isFinite(r);
     if (v === null) continue;
-    parts.push(has ? `${name} ${v}% ($${num(r)} per 1%${fitted == null ? " plan est" : ""}, ~$${Math.round((100 - v) * r)} left)` : `${name} ${v}%`);
+    const reset = v >= 80 && rec[w + "_reset"] !== undefined ? `resets in ${untilText(rec[w + "_reset"] - nowSec)}` : "";
+    const note = [has && `$${num(r)} per 1%${fitted == null ? " plan est" : ""}`, has && `~$${Math.round((100 - v) * r)} left`, reset].filter(Boolean).join(", ");
+    parts.push(note ? `${name} ${v}% (${note})` : `${name} ${v}%`);
   }
   const line = parts.join(" · ");
   return `Usage: ${line}${lv ? ` · notice ~$${num(lv.notice)}, ask ~$${num(lv.ask)}` : ""}`;
