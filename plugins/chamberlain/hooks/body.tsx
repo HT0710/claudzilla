@@ -22,7 +22,7 @@ const Body = (props: BodyProps, surface: ClientSurface<S>) => {
   const { palette, views, split } = props
   const all = entries(props.rows)
   const { left, width } = block(surface.columns)
-  const column = valueColOf(props.rows)
+  const column = valueColOf(props.rows, width)
   const first = props.rows[0]
   const init: S = { sel: first ? first.path : '', off: 0, seq: props.ack, edits: [], note: null, wheelSeq: props.wheel.seq }
   const current = (): S => live(surface.state ?? init, props.ack) as S
