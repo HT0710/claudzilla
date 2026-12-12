@@ -387,3 +387,39 @@ test('deleted: typing while restore writes keeps the typed text', async ($, on) 
   expect(writes[writes.length - 1].text).toBe('typed')
   expect(await keyMatching(ui, /^notes:field:\d+$/)).toBe(before)
 })
+
+test('@ fills the prompt with the note path relative to the session folder', async ($, on) => {
+  const filled: Array<{ text: string; mode: string }> = []
+  on('prompt.fill', (_, e) => (filled.push(e as any), { isFilled: true }) as any)
+  const ui = await notesPane($, on)
+  await ui.press({ key: 'notes:at' })
+  await waitFor(() => filled.length > 0)
+  expect(filled[0]).toMatchObject({ text: '@.claude/notes/20261212-140455.md ', mode: 'insert' })
+})
+
+test('@ gives the absolute path when the note lives outside the session folder', async ($, on) => {
+  const filled: Array<{ text: string }> = []
+  on('prompt.fill', (_, e) => (filled.push(e as any), { isFilled: true }) as any)
+  const ui = await notesPane($, on, 'far', props, '/elsewhere')
+  await ui.press({ key: 'notes:at' })
+  await waitFor(() => filled.length > 0)
+  expect(filled[0]!.text).toBe('@/elsewhere/.claude/notes/20261212-140455.md ')
+})
+
+test('@ toasts when the prompt box refuses the fill', async ($, on) => {
+  const toasts = toastsOf(on)
+  on('prompt.fill', () => ({ isFilled: false }) as any)
+  const ui = await notesPane($, on)
+  await ui.press({ key: 'notes:at' })
+  await waitFor(() => toasts.length > 0)
+  expect(toasts).toEqual(['Could not fill the prompt box.'])
+})
+
+test('@ quotes a path with a space', async ($, on) => {
+  const filled: Array<{ text: string }> = []
+  on('prompt.fill', (_, e) => (filled.push(e as any), { isFilled: true }) as any)
+  const ui = await notesPane($, on, 'far', props, '/my project')
+  await ui.press({ key: 'notes:at' })
+  await waitFor(() => filled.length > 0)
+  expect(filled[0]!.text).toBe('@"/my project/.claude/notes/20261212-140455.md" ')
+})
