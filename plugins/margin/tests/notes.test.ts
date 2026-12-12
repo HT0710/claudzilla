@@ -288,3 +288,102 @@ test('poll: typing that starts during the poll read is kept', async ($, on) => {
   expect(toasts).toEqual([])
   expect(notesOnly(writes)).toHaveLength(0)
 })
+
+test('deleted: the bar and [restore] appear once the file is gone', async ($, on) => {
+  const ui = await notesPane($, on)
+  disk.delete(NOTE)
+  await clock.advance(5000)
+  await until(async () => /deleted \d\d:\d\d/.test(await status(ui)), ui)
+  expect(textOf(await ui.find({ key: 'notes:bar' }))).toContain('Note file was deleted.')
+  expect(textOf(await ui.find({ key: 'notes:restore' }))).toContain('[restore]')
+})
+
+test('deleted: restore writes the last text back', async ($, on) => {
+  const toasts = toastsOf(on)
+  const writes: { path: string; text: string }[] = []
+  on('fs.write', ((_, e: any) => {
+    writes.push({ path: e.path, text: e.text })
+    disk.set(e.path, { text: e.text, mtimeMs: 2 })
+    return { value: { isSet: true, version: 1 } }
+  }) as any)
+  const ui = await notesPane($, on)
+  disk.delete(NOTE)
+  await clock.advance(5000)
+  await until(async () => /deleted \d\d:\d\d/.test(await status(ui)), ui)
+  await clock.advance(5000)
+  await ui.press({ key: 'notes:restore' })
+  await waitFor(() => notesOnly(writes).length === 1)
+  expect(notesOnly(writes)).toEqual([{ path: NOTE, text: 'one' }])
+  await until(async () => (await ui.find({ key: 'notes:bar' })) === undefined, ui)
+  expect(await ui.find({ key: 'notes:bar' })).toBeUndefined()
+  expect(await status(ui)).toMatch(/saved \d\d:\d\d/)
+  expect(toasts).toEqual([])
+})
+
+test('deleted: typing starts a new note with a new id', async ($, on) => {
+  const writes = recordWrites(on)
+  const ui = await notesPane($, on)
+  disk.delete(NOTE)
+  await clock.advance(5000)
+  await until(async () => /deleted \d\d:\d\d/.test(await status(ui)), ui)
+  await send(ui, 'fresh', 'submit')
+  await waitFor(() => notesOnly(writes).length === 1)
+  const path = notesOnly(writes)[0].path
+  expect(path).toMatch(/\/\.claude\/notes\/\d{8}-\d{6}\.md$/)
+  expect(path).not.toBe(NOTE)
+})
+
+const gone = async (ui: Awaited<ReturnType<typeof notesPane>>) => {
+  disk.delete(NOTE)
+  await clock.advance(5000)
+  await until(async () => /deleted \d\d:\d\d/.test(await status(ui)), ui)
+}
+
+test('deleted: a write that throws toasts and keeps the bar', async ($, on) => {
+  const toasts = toastsOf(on)
+  on('fs.write', (() => ({ deny: 'EIO' })) as any)
+  const ui = await notesPane($, on)
+  await gone(ui)
+  await ui.press({ key: 'notes:restore' })
+  await waitFor(() => toasts.length > 0)
+  expect(toasts).toEqual(['Could not restore the note.'])
+  await ui.redraw()
+  expect(await ui.find({ key: 'notes:bar' })).toBeDefined()
+})
+
+test('deleted: restore finds the file back, reloads it and toasts', async ($, on) => {
+  const toasts = toastsOf(on)
+  recordWrites(on)
+  const ui = await notesPane($, on)
+  await gone(ui)
+  disk.set(NOTE, { text: 'other', mtimeMs: 3 })
+  await ui.press({ key: 'notes:restore' })
+  await waitFor(() => toasts.length > 0)
+  expect(toasts).toEqual([CHANGED])
+  await until(async () => (await ui.find({ key: 'notes:bar' })) === undefined, ui)
+  expect(disk.get(NOTE)!.text).toBe('other')
+  expect(await status(ui)).toMatch(/reloaded \d\d:\d\d/)
+})
+
+test('deleted: typing while restore writes keeps the typed text', async ($, on) => {
+  const writes: { path: string; text: string }[] = []
+  const release: Array<() => void> = []
+  on('fs.write', ((_, e: any) => {
+    writes.push({ path: e.path, text: e.text })
+    disk.set(e.path, { text: e.text, mtimeMs: 2 })
+    const answer = { value: { isSet: true, version: 1 } }
+    return writes.length === 1 ? new Promise(done => release.push(() => done(answer))) : answer
+  }) as any)
+  const ui = await notesPane($, on)
+  await gone(ui)
+  await ui.press({ key: 'notes:restore' })
+  await waitFor(() => release.length > 0)
+  const before = await keyMatching(ui, /^notes:field:\d+$/)
+  await send(ui, 'typed', 'submit')
+  release.splice(0).forEach(r => r())
+  await waitFor(() => writes.length >= 2)
+  await new Promise(done => setTimeout(done, 50))
+  await ui.redraw()
+  expect(writes[writes.length - 1].text).toBe('typed')
+  expect(await keyMatching(ui, /^notes:field:\d+$/)).toBe(before)
+})
