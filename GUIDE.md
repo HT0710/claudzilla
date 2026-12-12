@@ -167,7 +167,7 @@ Some rules apply only to certain files:
 
 - **Python:** these rules load once Claude reads a `.py`, `.pyi`, `.ipynb`, `pyproject.toml` or `requirements` file. An existing project keeps its own tools. New code uses `uv` for packages, `pyproject.toml` for dependencies, `ruff check --fix` and `ruff format` for lint and formatting, and `pytest` for tests.
 - **Comments:** if the project has a comment style, Claude matches it. Otherwise it writes a comment only to explain a reason the code cannot show, and never history such as "was X, now Y": git holds that.
-- **Writing:** docs, memory, commits, PRs, issues and outside messages get plain, full sentences: one idea per bullet, under 40 words, no arrows or nested parentheses. Chat replies stay terse. `/rule-review` counts slips in its `writing` row.
+- **Writing:** docs, memory, commits, PRs, issues and outside messages get plain, full sentences: one idea per bullet, under 40 words, no arrows or nested parentheses. Chat replies stay terse. `/rule-review` counts slips in its `writing` row. The `writing` gate in the levels table blocks commit, PR and issue bodies that break them.
 
 Claude Code's [common workflows](https://code.claude.com/docs/en/common-workflows) show how to explore code, fix bugs and refactor with Claude.
 
@@ -321,6 +321,12 @@ By default, the guard blocks these and tells Claude what to do instead:
 | commit a staged `.env` file | unstages it |
 | add a worktree inside the repository | puts it at `../<repo>-<slug>` |
 | search with an unquoted glob in `--include=` or `--exclude=`, in zsh | escapes the glob, such as `--include=\*.ts` |
+
+The writing check reads commit messages and the bodies of `gh pr` and `gh issue` create, edit and comment. When one has a tell word, an arrow, a dash connector, nested parentheses or a paragraph over 60 words, the guard reminds Claude to rewrite it in plain full sentences. It skips code, quoted text, tables, blockquotes and HTML comments.
+
+A `.md` file that Claude writes or edits gets a reminder instead of a block, once per file in each turn. Files in `/tmp` and `.superpowers/sdd/` are skipped, and so is a turn that runs `caveman-compress`.
+
+Set `writing` to `deny` to block the command instead, or to `off` to stop the check.
 
 On each commit, the guard also reminds Claude, without blocking, when the message body has a line over 72 characters, a `Verify:` line with no result, or more than 2 staged files with no `Why:` or `Impact:` line. Set `commitBody` to `off` to stop it.
 

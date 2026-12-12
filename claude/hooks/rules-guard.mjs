@@ -13,6 +13,7 @@ const MSG = {
   debugTrigger: "Auto: invoke superpowers:systematic-debugging; stop after Phase 3, fix on go.",
   reviewTrigger: "Auto: invoke superpowers:receiving-code-review.",
   debugGate: "Debug turn: systematic-debugging stops at Phase 3 — propose the fix and wait for go unless the user asked for a direct edit.",
+  writing: "Writing rule (writing.md): this text breaks it.",
   doneClaim: "Claimed done without verification-before-completion. No command ran after your last edit: run a check (tests, build) and report its output, or invoke superpowers:verification-before-completion if unsure what to check.",
 };
 // Keyword and claim matches can't read intent; the model judges. MSG stays whole inside so firedRules counts old and new fires.
@@ -43,7 +44,7 @@ const GATE = ["deny", "remind", "off"];
 const HOLD = ["ask", ...GATE];
 const LEVELS = {
   pushVerify: GATE, prSkill: GATE, forcePush: HOLD, discard: HOLD, hookBypass: HOLD, mainCommit: GATE,
-  commitSubject: GATE, sessionLink: GATE, envStaged: GATE, worktreePath: GATE, quoteGlob: GATE,
+  commitSubject: GATE, writing: ["remind", "deny", "off"], sessionLink: GATE, envStaged: GATE, worktreePath: GATE, quoteGlob: GATE,
   debugTrigger: ["remind", "off"], reviewTrigger: ["remind", "off"], debugGate: ["remind", "off"], commitBody: ["remind", "off"], releaseSync: ["off", "remind"],
   specExclude: ["on", "off"],
   doneClaim: ["now", "flag", "off"], tldr: ["flag", "off"], nextLabel: ["flag", "off"], emoji: ["flag", "off"], brInTable: ["flag", "off"], boxAlign: ["flag", "off"], tableWidth: ["flag", "off"],
@@ -87,6 +88,7 @@ const DESCRIBE = {
   "rules.prSkill": "Opening or editing a PR waits until the pr skill ran.",
   "rules.mainCommit": "A commit on main or master is held: branch first. allowMain turns it off for a solo repo.",
   "rules.commitSubject": "A commit subject longer than subjectMax, or without one of commitTypes, is held.",
+  "rules.writing": "A commit message, gh pr or gh issue body, or .md edit that breaks writing.md gets a reminder. Set deny to hold the commit or body.",
   "rules.sessionLink": "A commit or PR text that holds a Claude session link is held.",
   "rules.envStaged": "A commit with a .env file staged is held.",
   "rules.worktreePath": "git worktree add inside the repo is held; worktrees go at ../<repo>-<slug>.",
@@ -197,7 +199,7 @@ const unquote = (text) => text.replace(/`[^`\n]*`|"[^"\n]*"|“[^”\n]*”/g, "
 // "write the failing tests" is a TDD step, not a bug report.
 const TDD_ASK = /\b(?:write|add|writing|adding)[ \t]+(?:(?:the|a|some|new)[ \t]+)?failing[ \t]+(?:[\w-]+[ \t]+)?tests?\b/gi;
 const triggerText = (text) => unquote(text).replace(TDD_ASK, "");
-const fresh = () => ({ skills: [], checked: false, debug: false, debugNudged: false, edited: false, ended: false, flags: [], judged: "", panel: false, reportFrom: -1 });
+const fresh = () => ({ skills: [], checked: false, debug: false, debugNudged: false, writingNudged: [], edited: false, ended: false, flags: [], judged: "", panel: false, reportFrom: -1 });
 // Per user and private, because tmpdir is shared on Linux: another user's planted dir or symlink would get our writes or plant state.
 // md-display.pl, hud.pl and folio use the same dir and check.
 function stateDir() {
@@ -721,6 +723,20 @@ function segments(cmd) {
   return segs.filter((t) => t[0]);
 }
 
+// The text up to the first ; & | or newline outside quotes and parentheses.
+function segmentOf(cmd) {
+  let q = null, depth = 0;
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i];
+    if (q) { if (c === q) q = null; else if (c === "\\" && q === '"') i++; }
+    else if (c === "'" || c === '"') q = c;
+    else if (c === "\\") i++;
+    else if (c === "(") depth++;
+    else if (c === ")") depth--;
+    else if (!depth && /[;&|\n]/.test(c)) return cmd.slice(0, i);
+  }
+  return cmd;
+}
 // Full message, -m values joined by a blank line as git does; null when the command doesn't show it.
 // With dir, a `-F <file>` that already exists is read.
 function commitMessage(full, dir) {
@@ -728,16 +744,21 @@ function commitMessage(full, dir) {
   const at = full.search(/\bgit\b[^\n;&|]*?\bcommit\b/);
   const cmd = at === -1 ? full : full.slice(at);
   const doc = cmd.match(HEREDOC_RE);
-  const vals = [...cmd.matchAll(/(?:^|\s)(?:-[a-zA-Z]*m|--message)(?:\s+|=)("(?:[^"\\]|\\.)*"|'[^']*'|\S+)/g)]
+  const vals = [...segmentOf(cmd).matchAll(/(?:^|\s)(?:-[a-zA-Z]*m|--message)(?:\s+|=)("(?:[^"\\]|\\.)*"|'[^']*'|\S+)/g)]
     .map((m) => m[1].replace(/^(["'])([\s\S]*)\1$/, "$2"))
     .map((v) => (!v.startsWith("$") ? v : v.startsWith("$(") && doc ? doc[3] : null));
   if (vals.length) return vals[0] == null ? null : vals.filter((v) => v != null).join("\n\n");
   const f = cmd.split(/[\n;&|]/)[0].match(/(?:^|\s)(?:-F|--file)(?:\s+|=)(\S+)/);
   if (f?.[1] === "-") return doc ? doc[3] : null;
   // Written earlier in the same command: the hook would read the old file.
-  if (!f || !dir || new RegExp(`>\\s*['"]?${escapeRe(f[1])}['"]?(?:\\s|$)`).test(full.slice(0, at))) return null;
+  if (!f || !dir || writtenBefore(f[1], full.slice(0, at))) return null;
+  return readBody(dir, f[1]);
+}
+// The hook would read the old file when the command writes it first.
+const writtenBefore = (f, before) => new RegExp(`>\\s*['"]?${escapeRe(f)}['"]?(?:\\s|$)`).test(before);
+function readBody(dir, f) {
   try {
-    const p = resolve(dir, home(f[1])), st = statSync(p);
+    const p = resolve(dir, home(f)), st = statSync(p);
     // A fifo or device would block or never end.
     return st.isFile() && st.size < 1e6 ? readFileSync(p, "utf8") : null;
   } catch { return null; }
@@ -771,7 +792,7 @@ function bodyProblem(msg, staged) {
 const stagedEnv = (staged) => staged.map((f) => f.split("/").pop())
   .some((f) => /^\.env(\..+)?$/.test(f) && !/^\.env\.(example|sample|template)$/.test(f));
 
-function checkCommit(dir, cmd, hit, cfg, branch) {
+function checkCommit(dir, cmd, hit, cfg, branch, skills) {
   hit("sessionLink", SESSION_RE.test(cmd) && WHY.sessionLink);
   hit("mainCommit", !cfg.allowMain && ["main", "master"].includes(branch ?? repoOf(dir).branch) && WHY.mainCommit);
   const list = gitOut(dir, "--no-optional-locks", "diff", "--cached", "--name-only");
@@ -781,7 +802,9 @@ function checkCommit(dir, cmd, hit, cfg, branch) {
   // Unknown staged set: hold the commit, a failed look must not read as no .env.
   hit("envStaged", unknown ? "Could not list staged files (git timed out): check no .env file is staged before committing (git.md:22)." : stagedEnv(staged) && WHY.envStaged, unknown);
   hit("commitSubject", subjectProblem(cmd, cfg));
-  hit("commitBody", bodyProblem(commitMessage(cmd, dir), staged.length));
+  const msg = commitMessage(cmd, dir);
+  hit("commitBody", bodyProblem(msg, staged.length));
+  hit("writing", msg != null && !writingExempt("", skills) && writingMsg(writingSlip(msg)));
 }
 
 function worktreePath(a) {
@@ -977,7 +1000,7 @@ function checkGit(t, cwd, cmd, s, hits, branches, stale) {
     case "worktree": return hit("worktreePath", a[0] === "add" && insideRepo(dir, worktreePath(a.slice(1))) && WHY.worktreePath);
     case "commit":
       bypass(skipsHooks(a));
-      return checkCommit(dir, cmd, hit, cfg, branches.get(root())?.cur);
+      return checkCommit(dir, cmd, hit, cfg, branches.get(root())?.cur, s.skills);
   }
 }
 
@@ -1103,7 +1126,7 @@ function checkBash(cmd, cwd, s) {
   const hits = [], branches = new Map(), was = s.checked;
   const globFlag = zshGlobFlag(cmd);
   if (globFlag) hitter(loadConfig(cwd).cfg, hits)("quoteGlob", WHY.quoteGlob.replace(/Escape it:.*/, `Escape it: ${globFlag.replace(/[*?]/g, "\\$&")}`));
-  let stale = false;
+  let stale = false, ghN = 0;
   for (const t of expand(cmd)) {
     if (t[0] === "cd" && t[1]) { cwd = resolve(cwd, home(t[1])); continue; }
     if (t[0] === "git") checkGit(t, cwd, cmd, s, hits, branches, stale);
@@ -1111,6 +1134,8 @@ function checkBash(cmd, cwd, s) {
       const pr = ghPr(t, cwd, cmd);
       if (pr) prGates(pr, cwd, cmd, s, hits);
       else if (ghWords(t).slice(0, 2).join(" ") === "pr merge") releaseSync(cwd, hits);
+      writingHit(cwd, hits, ghBody(t, cmd, cwd, ghN), s);
+      if (isGhWrite(t)) ghN++;
     }
     // Any other command counts as the check, even earlier in this same command line.
     else if (hasSkill(s, VERIFY) && !NOT_CHECK.has(t[0])) s.checked = true;
@@ -1164,6 +1189,7 @@ function onPreTool(d) {
   if (pr) {
     const hits = [];
     prGates(pr, d.cwd ?? process.cwd(), JSON.stringify(d.tool_input ?? {}), s, hits);
+    if (typeof d.tool_input?.body === "string") writingHit(d.cwd ?? process.cwd(), hits, d.tool_input.body, s);
     return report(hits);
   }
   if (d.tool_name === "Skill") {
@@ -1178,13 +1204,24 @@ function onPreTool(d) {
   const file = String(d.tool_input?.file_path ?? d.tool_input?.notebook_path ?? "");
   const specDir = SPEC_DIRS.find((s) => file.includes(`/${s}/`));
   if (cfg.rules.specExclude === "on" && d.tool_name === "Write" && specDir) excludeSpecs(file, specDir);
+  const wmsg = mdWritingMsg(d, cfg, file, s);
   // The debug gate waits for the user's go, which a dispatched subagent already has.
-  if (d.agent_id) return;
+  if (d.agent_id) return wmsg && out("PreToolUse", { additionalContext: wmsg });
   let ctx;
-  if (cfg.rules.debugGate === "remind" && s.debug && !s.debugNudged) { s.debugNudged = true; ctx = nudge("debugGate"); }
+  if (wmsg && !s.writingNudged.includes(file)) { s.writingNudged.push(file); ctx = wmsg; }
+  if (cfg.rules.debugGate === "remind" && s.debug && !s.debugNudged) { s.debugNudged = true; ctx = [ctx, nudge("debugGate")].filter(Boolean).join("\n\n"); }
   if (!notWork(file)) s.edited = true;
   if (ctx) out("PreToolUse", { additionalContext: ctx });
   save(d.session_id, s);
+}
+// Reminder for new writing slips in a .md Write or Edit; null when quiet.
+function mdWritingMsg(d, cfg, file, s) {
+  if (!file.endsWith(".md") || file.startsWith("/tmp/") || cfg.rules.writing === "off" || writingExempt(file, s.skills)) return null;
+  const i = d.tool_input ?? {}, edit = d.tool_name === "Edit";
+  const text = edit ? i.new_string : d.tool_name === "Write" ? i.content : null;
+  if (typeof text !== "string") return null;
+  const old = edit ? i.old_string : readBody(d.cwd ?? process.cwd(), file);
+  return writingMsg(newWritingSlips(text, old ?? undefined, file));
 }
 
 const EDGE_L = "│├┤┼└", EDGE_R = "│├┤┼┘";
@@ -1284,6 +1321,79 @@ function tableWidth(msg) {
   return widest;
 }
 const proseOf = (msg) => unquote(msg.replace(/```[\s\S]*?```/g, ""));
+// Persisted text (writing.md): .md writes, commit messages, PR and issue bodies.
+const PERSISTS = /\bgit\b[^\n;&|]*?\bcommit\b|\bgh\s+(?:pr|issue)\s+(?:create|edit|comment)\b/;
+const BODY = /(?:^|\s)(?:-[a-zA-Z]*m|--message|-b|--body)(?:\s+|=)("(?:[^"\\]|\\.)*"|'[^']*')/;
+const TELLS = /\b(?:[Dd]elve|[Ss]eamless|[Rr]obust|[Ll]everag|[Cc]omprehensive)[a-z]*\b|\b[Ii]t['’]s worth noting\b/;
+// Problems as {kind, quote}: tell word, arrow, dash as a connector, nested parentheses, or a paragraph or bullet
+// over 60 words; tables, blockquotes, HTML comments, MEMORY.md index lines and code don't count.
+// 60, not the rule's 40: slack so only clear run-ons count.
+function writingSlip(text, file = "") {
+  let t = text.replace(/<!--[\s\S]*?-->/g, "").replace(/^[ \t]*[|>].*$/gm, "");
+  if (/(?:^|\/)MEMORY\.md$/.test(file)) t = t.replace(/^\s*- \[[^\]]*\]\([^)]*\.md\).*$/gm, "");
+  // CLAUDE.md §2 plan lines keep their `→ verify:` arrow; same length keeps the indexes.
+  // A link target is a path, not prose, so `(see [x](a.md))` holds no nested parentheses.
+  const keep = (s) => s.replace(/→ verify:/g, "_ verify:").replace(/\]\([^()\s]*\)/g, (l) => "]" + "_".repeat(l.length - 1));
+  const prose = keep(proseOf(t.replace(/~~~[\s\S]*?~~~/g, "")));
+  // The raw line behind the masked line holding the first non-space character at i.
+  const mask = (r) => keep(proseOf(r)).trim();
+  const rawLines = t.split("\n");
+  const quote = (i) => {
+    while (i < prose.length && /\s/.test(prose[i])) i++;
+    const end = prose.indexOf("\n", i);
+    const line = prose.slice(prose.lastIndexOf("\n", i - 1) + 1, end < 0 ? undefined : end).trim();
+    return (rawLines.find((r) => mask(r) === line) ?? line).trim().slice(0, 40);
+  };
+  const out = [];
+  for (const [kind, re] of [["tell word", TELLS], ["nested parentheses", /\([^()]*\(/], ["dash", /—|\s–\s/], ["arrow", /→|=>|->/]]) {
+    const m = re.exec(prose);
+    if (m) out.push({ kind, quote: quote(m.index) });
+  }
+  let at = 0;
+  for (const p of prose.split(/\n\s*\n|\n(?=\s*(?:[-*+]|\d+[.)]|#+)\s)/)) {
+    const i = prose.indexOf(p, at); at = i + p.length;
+    if (p.split(/\s+/).filter(Boolean).length > 60) { out.push({ kind: "long paragraph", quote: quote(i + p.length - p.trimStart().length) }); break; }
+  }
+  return out;
+}
+// Problems in text whose kind old doesn't already have.
+function newWritingSlips(text, old, file) {
+  const had = new Set(writingSlip(old ?? "", file).map((p) => p.kind));
+  return writingSlip(text, file).filter((p) => !had.has(p.kind));
+}
+const writingExempt = (file = "", skills = []) => file.includes("/.superpowers/sdd/") || skills.some((s) => s === "caveman-compress" || s.endsWith(":caveman-compress"));
+// The -m/--body value; a heredoc only when that value is $(…) or the body is read from stdin.
+function bodyOf(full) {
+  const cmd = full.slice(full.search(PERSISTS));
+  const v = cmd.match(BODY)?.[1].slice(1, -1);
+  const stdin = v === undefined && /(?:^|\s)(?:-F|--file|--body-file)(?:\s+|=)?-(?:\s|$)/.test(cmd);
+  return v?.startsWith("$(") || stdin ? cmd.match(HEREDOC_RE)?.[3] : v;
+}
+const isGhWrite = (t) => { const a = ghWords(t); return ["pr", "issue"].includes(a[0]) && ["create", "edit", "comment"].includes(a[1]); };
+// The body of a `gh pr|issue create|edit|comment` segment, else null; n counts such segments before this one.
+function ghBody(t, full, dir, n = 0) {
+  if (!isGhWrite(t)) return null;
+  const a = ghWords(t);
+  const at = [...full.matchAll(/\bgh\b[^\n;&|]*?\b(?:pr|issue)\s+(?:create|edit|comment)\b/g)][n]?.index ?? 0;
+  const heredoc = () => full.slice(at).match(HEREDOC_RE)?.[3] ?? null;
+  for (let i = 2; i < a.length; i++) {
+    const m = a[i].match(/^(--body|--body-file)=(.*)$/s);
+    const flag = m ? m[1] : a[i];
+    const v = m ? m[2] : a[i + 1];
+    if (v === undefined) continue;
+    if (["--body", "-b"].includes(flag)) return v.includes("$(") ? heredoc() : v;
+    if (["--body-file", "-F"].includes(flag)) return v === "-" ? heredoc() : dir && !writtenBefore(v, full.slice(0, at)) ? readBody(dir, v) : null;
+  }
+  return null;
+}
+function writingMsg(problems) {
+  if (!problems.length) return null;
+  const rows = problems.map((p) => `- ${p.kind}: "${p.quote}"`);
+  return `${MSG.writing} Fix each problem listed:\n${rows.join("\n")}\nLong paragraphs and bullets: over 60 words (writing.md asks for under 40).\nNot checked: text in backticks or double quotes, code fences, table rows, blockquote lines and HTML comments.`;
+}
+function writingHit(cwd, hits, body, s) {
+  if (body != null && !writingExempt("", s.skills)) hitter(loadConfig(cwd).cfg, hits)("writing", writingMsg(writingSlip(body)));
+}
 function formatFlags(msg, cfg, cols = 0) {
   const on = (id) => cfg.rules[id] !== "off";
   const prose = proseOf(msg);
@@ -1418,6 +1528,6 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
 }
 
 export {
-  CLAIM_RE, CONFIG_DIR, DEFAULTS, HEREDOC_RE, MACHINE_PROMPT, MSG, SESSION_RE, VERIFY, WHY,
-  commitSubject, describeSettings, expand, firedRules, forceFlag, formatFlags, skipsHooks, ghPr, git, gitParse, keywordRe, loadConfig, mcpPr, nudge, prDescribes, proseOf, notWork, subjectProblem, triggerText, unchecked, unquote, writes,
+  BODY, CLAIM_RE, CONFIG_DIR, DEFAULTS, HEREDOC_RE, MACHINE_PROMPT, MSG, PERSISTS, SESSION_RE, TELLS, VERIFY, WHY,
+  bodyOf, ghBody, writingMsg, commitSubject, describeSettings, expand, firedRules, forceFlag, formatFlags, skipsHooks, ghPr, git, gitParse, keywordRe, loadConfig, mcpPr, nudge, prDescribes, proseOf, notWork, subjectProblem, triggerText, unchecked, unquote, writes, writingExempt, writingSlip, newWritingSlips,
 };
