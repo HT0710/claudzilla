@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { split } from '../hooks/register'
-import { alignNumeric } from '../hooks/table'
+import { alignNumeric, padTable } from '../hooks/table'
 
 test('a numeric column aligns right, a placeholder included', () => {
   expect(alignNumeric('| # | n |\n|---|---|\n| **1** | 12 |\n| **2** | — |'))
@@ -24,6 +24,18 @@ test('signs, currency, separators, units and a space before a unit count as numb
 
 test('an escaped pipe is one cell', () => {
   expect(alignNumeric('| k | n |\n|---|---|\n| x \\| y | 3 |')).toBe('| k | n |\n|---|---:|\n| x \\| y | 3 |')
+})
+
+test('padTable pads each column to its widest cell and keeps each alignment', () => {
+  expect(padTable('| a | mid | c |\n|:---|:---:|---:|\n| long | x | 1 |')).toBe(
+    '| a    | mid | c |\n|:-----|:---:|--:|\n| long |  x  | 1 |',
+  )
+})
+
+test('padTable fills a short row and keeps a row with extra cells whole', () => {
+  expect(padTable('| a | b |\n|---|---|\n| x |\n| 1 | 2 | 3 |')).toBe(
+    '| a | b |   |\n|---|---|---|\n| x |   |   |\n| 1 | 2 | 3 |',
+  )
 })
 
 test('a top-level table is a table part', () => {
@@ -317,13 +329,13 @@ test('the bottom line spans cells 1 to width + 2, with Copy hidden and shown', a
   await check()
 })
 
-test('Copy puts the table as written on the clipboard, and says so for 2 s', async ($, on) => {
+test('Copy puts the table as padded Markdown on the clipboard, and says so for 2 s', async ($, on) => {
   const copied: string[] = []
   const clock = mock.clock(on, { now: 0 })
   on('ui.copy', (_: any, e: any) => { copied.push(e.text); return { value: { isCopied: true } } })
   const ui = await draw($, on, 'm2', `Intro\n\n${TABLE}`)
   await ui.press({ key: 'copy:table:m2:1' })
-  expect(copied).toEqual([TABLE])
+  expect(copied).toEqual(['| # | n       |\n|--:|---------|\n| 1 | x \\| yz |'])
   await ui.redraw()
   expect((await ui.find({ key: 'copy:table:m2:1' }))?.text).toBe('✓ Copied')
   expect((await ui.findAll({ type: 'Box' })).some((b: any) => b.props.display === 'flex')).toBe(true)
@@ -339,7 +351,7 @@ test('two tables in one reply each copy their own table', async ($, on) => {
   const B = '| item | cost |\n|---|---|\n| tea | 4 |'
   const ui = await draw($, on, 'm3', `${A}\n\nmid\n\n${B}`)
   await ui.press({ key: 'copy:table:m3:2' })
-  expect(copied).toEqual([B])
+  expect(copied).toEqual(['| item | cost |\n|------|-----:|\n| tea  |    4 |'])
 })
 
 test('a table narrower than 13 cells has no Copy', async ($, on) => {

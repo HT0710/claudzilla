@@ -6,7 +6,7 @@ import { layoutOf, pairWidths, parseDiff, type Hunk as DiffHunk } from './diff'
 import { DEFAULTS, readPalette } from './palette'
 import { callsSeen, cells as textCells, foldLines, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, newScan, rowLines, sentAt, splitAsk, stamp, stopsSeen, tidy, unpaste, widest, wrap } from './prompt'
 import type { ReadText, Scan } from './prompt'
-import { alignNumeric, isWide } from './table'
+import { alignNumeric, isWide, padTable } from './table'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
 
@@ -2428,7 +2428,7 @@ export const register: Register = on => {
             </Box>
             <Box {...(copied.has(copyKey) ? { display: 'flex' } : { display: 'none', hover: { display: 'flex' } })}>
               <Text>{' '}</Text>
-              {copyButton(copyKey, p.table)}
+              {copyButton(copyKey, padTable(alignNumeric(p.table)))}
               <Text>{' '}</Text>
             </Box>
             {edge('─', DIVIDER)}
