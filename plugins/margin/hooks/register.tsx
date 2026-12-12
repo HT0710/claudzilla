@@ -13,6 +13,7 @@ import { blankOnce, changedOnDisk, checkOpenFile, draw as drawFile, closeEmptyFi
 import { autoFetch, draw as drawGit, resetGitReads } from './tab-git'
 import { draw as drawHistory } from './tab-history'
 import { draw as drawUsage, readUsage } from './tab-usage'
+import { draw as drawNotes } from './tab-notes'
 import { draw as drawOverview, resetStepsHeld, same } from './tab-overview'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
@@ -29,11 +30,11 @@ const t = tracer('margin')
 let lastPane = ''
 
 const PANE = 'margin'
-export type RailTab = 'Overview' | 'History' | 'Explorer' | 'Git' | 'Usage'
-export const RAIL: RailTab[] = ['Overview', 'History', 'Explorer', 'Git', 'Usage']
+export type RailTab = 'Overview' | 'History' | 'Explorer' | 'Git' | 'Usage' | 'Notes'
+export const RAIL: RailTab[] = ['Overview', 'History', 'Explorer', 'Git', 'Usage', 'Notes']
 const TABS = RAIL
 // The tabs with an alt key: each runs /margin-<tab>.
-const KEYS: Record<RailTab, string> = { Overview: 'o', History: 'h', Explorer: 'e', Git: 'g', Usage: 'u' }
+const KEYS: Record<RailTab, string> = { Overview: 'o', History: 'h', Explorer: 'e', Git: 'g', Usage: 'u', Notes: 'n' }
 // The Guide and Worlds buttons on the rail's bottom rows: primer's pane, not margin tabs.
 const GUIDE = /^(wide:)?(Guide|Worlds)$/
 const SETTINGS = /^(wide:)?Settings$/
@@ -1801,6 +1802,8 @@ export const register: Register = (on, options) => {
       out = await drawGit($, { ...ctx, readGh: () => readGh($), readCommitView: sha => readCommitView($, sha), readPrView: (n, failed) => readPrView($, n, failed), rerunFailed: runs => rerunFailed($, runs) })
     } else if (current === 'Usage') {
       out = await drawUsage($, ctx)
+    } else if (current === 'Notes') {
+      out = await drawNotes($, ctx)
     } else {
       viewing = e.props.view?.agentId
       const at = await $.clock.now()
