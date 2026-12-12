@@ -1717,14 +1717,14 @@ export const register: Register = on => {
     const open = openGroups.has(id)
     const askOpen = openGroups.has(`ask:${id}`)
     const row = (l: string) => (
-      <Box flexDirection="row" paddingLeft={off}>
+      <Box flexDirection="row">
         <Text color="promptBorder">│</Text>
         <Box width={w - 2} paddingX={PAD}><Text color={CARD}>{l}</Text></Box>
         <Text color="promptBorder">│</Text>
       </Box>
     )
     const foldRow = (key: string, n: number, isOpen: boolean) => Client && (
-      <Box flexDirection="row" paddingLeft={off}>
+      <Box flexDirection="row">
         <Text color="promptBorder">│</Text>
         <Box width={w - 2} paddingX={PAD}>
           <Client key={key} module="./fold.tsx" width="100%" height={1} props={{ pieces: pieces(n, isOpen), lit: LIT }} />
@@ -1738,31 +1738,54 @@ export const register: Register = on => {
     // A card too narrow for it keeps Copy on the ╌ run, left of the card.
     const inside = w - 2 >= textCells('✓ Copied') + 4
     const edge = corner + '╌'.repeat(off - 1) + '┴' + '─'.repeat(w - 2) + '╯'
-    const bottom = !e.viewport?.isFullscreen ? <Text color="promptBorder">{edge}</Text> : (
+    const fill = (c: string) => (
+      <Box width={1} flexGrow={1} height={1} overflow="hidden">
+        <Text color="promptBorder">{c.repeat(400)}</Text>
+      </Box>
+    )
+    // A narrow card's last ╌ before ┴ rides with Copy, so that cell reveals nothing while Copy hides.
+    const copyBox = (gap?: string) => (
+      <Box {...(isCopied ? { display: 'flex' } : { display: 'none', hover: { display: 'flex', scope: copyKey } })}>
+        <Text>{' '}</Text>
+        <Button key={copyKey} plain onPress={press => void copy($, copyKey, unpaste(p.text), press.surface).catch(() => undefined)}>
+          <Text color={isCopied ? 'success' : 'text'}>{isCopied ? '✓ Copied' : '⧉ Copy'}</Text>
+        </Button>
+        <Text>{' '}</Text>
+        {gap && <Text color="promptBorder">{gap}</Text>}
+      </Box>
+    )
+    // The hover scope covers the card's own cells and Copy, never the ╌ run or blank cells left of the card.
+    const bottom = !e.viewport?.isFullscreen ? <Text color="promptBorder">{edge}</Text> : inside ? (
       <Box>
-        <Text color="promptBorder">{inside ? edge.slice(0, off + 1) : corner}</Text>
-        <Box width={1} flexGrow={1} height={1} overflow="hidden">
-          <Text color="promptBorder">{(inside ? '─' : '╌').repeat(400)}</Text>
+        <Text color="promptBorder">{edge.slice(0, off)}</Text>
+        <Box flexGrow={1} hover={{ scope: copyKey }}>
+          <Text color="promptBorder">┴</Text>
+          {fill('─')}
+          {copyBox()}
+          <Text color="promptBorder">─╯</Text>
         </Box>
-        <Box {...(isCopied ? { display: 'flex' } : { display: 'none', hover: { display: 'flex', scope: copyKey } })}>
-          <Text>{' '}</Text>
-          <Button key={copyKey} plain onPress={press => void copy($, copyKey, unpaste(p.text), press.surface).catch(() => undefined)}>
-            <Text color={isCopied ? 'success' : 'text'}>{isCopied ? '✓ Copied' : '⧉ Copy'}</Text>
-          </Button>
-          <Text>{' '}</Text>
+      </Box>
+    ) : (
+      <Box>
+        <Text color="promptBorder">{corner}</Text>
+        {fill('╌')}
+        <Box hover={{ scope: copyKey }}>
+          {copyBox('╌')}
+          <Text color="promptBorder">{edge.slice(off)}</Text>
         </Box>
-        <Text color="promptBorder">{inside ? '─╯' : edge.slice(off - 1)}</Text>
       </Box>
     )
     return (
-      <Box flexDirection="column" width="100%" marginTop={2} marginBottom={tag ? -1 : 0} hover={{ scope: copyKey }}>
-        <Box paddingLeft={off}><Text color="promptBorder">{'╭' + '─'.repeat(w - 2) + '╮'}</Text></Box>
-        {before.map(row)}
-        {fold && foldRow(`fold:${id}`, fold.n, open)}
-        {(open ? after : fold?.rest ?? after).map(row)}
-        {ask?.rows.map(row)}
-        {ask && ask.n > 0 && foldRow(`ask:${id}`, ask.n, askOpen)}
-        {askOpen && ask?.rest.map(row)}
+      <Box flexDirection="column" width="100%" marginTop={2} marginBottom={tag ? -1 : 0}>
+        <Box flexDirection="column" marginLeft={off} hover={{ scope: copyKey }}>
+          <Text color="promptBorder">{'╭' + '─'.repeat(w - 2) + '╮'}</Text>
+          {before.map(row)}
+          {fold && foldRow(`fold:${id}`, fold.n, open)}
+          {(open ? after : fold?.rest ?? after).map(row)}
+          {ask?.rows.map(row)}
+          {ask && ask.n > 0 && foldRow(`ask:${id}`, ask.n, askOpen)}
+          {askOpen && ask?.rest.map(row)}
+        </Box>
         {bottom}
         {tag && <Box paddingLeft={Math.max(0, columns - 1 - textCells(tag))}><Text color={FAINT}>{tag}</Text></Box>}
       </Box>
