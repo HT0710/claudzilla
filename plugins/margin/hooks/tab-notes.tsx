@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 import { HUD, clock, line } from './kit'
 import type { TabCtx, TabDraw } from './kit'
-import { NOTE_DIR, ensureExclude, latestNote, noteId, noteRoot, readNote, resetFallback, saveNote } from './notes-file'
+import { NOTE_DIR, ensureExclude, latestNote, noteId, noteRoot, readNote, resetFallback, saveNote, statNote } from './notes-file'
 import type { Stamp } from './notes-file'
 import { seedOf } from './tab-file'
 
@@ -38,7 +38,7 @@ function typeIn($: EngineInterface, v: string): void {
   const st = state
   st.text = v
   st.typed = v
-  st.status = 'typing'
+  if (st.status !== 'typing') (st.status = 'typing', $.ui.invalidate('ui.render'))
   const at = ++st.gen
   $.clock.after(1000, () => (st.gen === at ? void save($, st) : undefined))
 }
@@ -84,17 +84,43 @@ async function saveOnce($: EngineInterface, st: State): Promise<void> {
         }
       }
     }
-    if (done === 'miss') return
+    if (done === 'miss') return st.path ? await reloadFromDisk($, true) : undefined
     st.stamp = done.stamp
     st.savedAt = await $.clock.now()
     if (st.text === text) {
       st.typed = undefined
       st.status = `saved ${clock(st.savedAt)}`
+      $.ui.invalidate('ui.render')
     }
     if (done.ignored) st.trace.push('notes: the engine ignored the write condition, using mtime and size')
   } catch {
     st.status = 'typing'
   }
+}
+
+async function reloadFromDisk($: EngineInterface, toast: boolean): Promise<void> {
+  const st = state
+  if (!st.path) return
+  const read = await readNote($, st.path)
+  if (!read || (!toast && st.typed !== undefined)) return
+  st.text = read.text
+  st.stamp = read.stamp
+  st.typed = undefined
+  st.remount++
+  st.status = `reloaded ${clock(await $.clock.now())}`
+  if (toast) $.ui.toast('Note changed on disk: reloaded, your unsaved typing was dropped.')
+  $.ui.invalidate('ui.render')
+}
+
+export async function notesTick($: EngineInterface): Promise<string[]> {
+  const st = state
+  if (st.path && !st.deleted && !st.saving) {
+    const now = await statNote($, st.path)
+    const was = st.stamp
+    const same = was && now && was.mtimeMs === now.mtimeMs && was.size === now.size
+    if (now && !same && st.typed === undefined) await reloadFromDisk($, false)
+  }
+  return st.trace.splice(0)
 }
 
 const PLACEHOLDER = 'Write a note. It saves as you type and stays across sessions.'
