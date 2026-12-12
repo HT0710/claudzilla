@@ -6,7 +6,7 @@ Open it with alt+s, the Settings button under Worlds in the margin rail, or `/cl
 
 - **Where it saves:** a pane edit never writes a file your project commits. A value shared with your project goes to `.claude/claudzilla.local.json`, and a default for all projects goes to `~/.claude/claudzilla.json`. `allowMain` is meant for one repo, so turning it on writes the repo's `.claude/claudzilla.local.json`.
 - **Not covered:** lists, such as the guard's word lists, stay file edits ([CONFIGURATION.md](../../CONFIGURATION.md)).
-- **Experiments:** each experimental row shows its stage: `new` in its first release, `trial` while it is off by default or newly on by default, and `proven` once it has been on by default for a shipped release.
+- **Experiments:** each experimental row shows its stage: `new` in its first release, `trial` while it is off by default or newly on by default, and `proven` once it has been on by default for a shipped release. A pane too narrow for every row's choices drops the stage words from the list, and the row's detail still shows its stage.
 
 ## Install
 

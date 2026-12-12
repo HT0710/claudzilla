@@ -229,6 +229,14 @@ test('the value column sits 2 cells past the longest name, or past an experiment
   expect(valueColOf(rows)).toBe(17)
   expect(valueColOf(staged)).toBe(21)
 })
+test('a pane under 47 columns hides the stage words, so every choice row lines up at the names-only column', () => {
+  const col = (pane: number) => valueColOf(staged, block(pane).width)
+  expect(col(47)).toBe(21)
+  expect(col(45)).toBe(17)
+  const { width } = block(45)
+  expect(rowLayout(row('hud.layout'), st('full'), width, col(45)).text).toBe('  layout         full   compact   minimal')
+  expect(rowLayout(srow('baton'), st(true), width, col(45)).text).not.toContain('trial')
+})
 test('detail: stage line for an experiment', () => {
   const text = (id: string) => detailRows(srow(id), view({ value: true }), 65).find(d => d.label === 'stage')?.text
   expect(text('steward')).toBe('proven: since v1.8, on by default since v1.9')
