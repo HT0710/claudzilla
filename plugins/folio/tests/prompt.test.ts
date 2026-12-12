@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { callsSeen, cells, newScan, rowLines, sentAt, stamp, tidy, widest, wrap } from '../hooks/prompt'
+import { callsSeen, cells, newScan, rowLines, sentAt, stamp, stopsSeen, tidy, widest, wrap } from '../hooks/prompt'
 
 test('cells counts CJK and emoji as 2', () => {
   expect(cells('界a')).toBe(3)
@@ -123,6 +123,28 @@ test('a tool hook message counts for its call once the call\'s result is read', 
   expect(rowLines(scan.calls.get('t1'), 66)).toBe(5)
   expect(rowLines(scan.calls.get('t2'), 66)).toBe(0)
 })
+
+const reply = (uuid: string, parent: string) => `{"type":"assistant","uuid":"${uuid}","parentUuid":"${parent}"}\n`
+const summary = (uuid: string, parent: string, ctx: string[]) =>
+  `{"parentUuid":"${parent}","type":"system","subtype":"stop_hook_summary","uuid":"${uuid}","hookAdditionalContext":${JSON.stringify(ctx)}}\n`
+
+test('a stop hook summary counts its rows for every reply block chained from it', async () => {
+  const f = reply('r0', 'null') + summary('s1', 'r0', [TWO_ROWS]) + reply('r1', 's1') + reply('r2', 'r1') + summary('s2', 'r2', [])
+  const scan = newScan()
+  await sentAt(fake(() => f), 'p', scan, 'zz')
+  expect(rowLines(scan.stops.get('r1'), 66)).toBe(1 + wrap(`Stop hook says: ${TWO_ROWS}`, 61).length)
+  expect(scan.stops.get('r2')).toEqual(scan.stops.get('r1'))
+  // A reply with no stop rows is known as empty, so its draws stop reading.
+  expect(scan.stops.get('r0')).toEqual([])
+})
+
+test('a stop hook summary with no context draws no rows', async () => {
+  const scan = newScan()
+  await stopsSeen(fake(() => reply('r0', 'null') + summary('s1', 'r0', []) + reply('r1', 's1')), 'p', scan, 'r1')
+  expect(scan.stops.get('r1')).toEqual([])
+})
+
+const TWO_ROWS = 'alpha beta gamma delta '.repeat(5).trim()
 
 const under = (prompt: string) => att('file', '', prompt) + att('hook_additional_context', '', 'x-file') + att('directory', '', 'x-hook_additional_context')
 
