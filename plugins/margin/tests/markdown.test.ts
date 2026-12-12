@@ -52,6 +52,12 @@ test('a heading wraps, and its rule sits under the last row', () => {
   expect(mdRows('## ', 8)).toEqual([])
 })
 
+test('H1 to H3 get a second blank row above them; H4 and the first block do not', () => {
+  expect(texts('### T\n\na\n\n### U\n\nb\n\n#### V', 4)).toEqual(['T', '', 'a', '', '', 'U', '', 'b', '', 'V'])
+  // An H2 rule already stands for the first blank row.
+  expect(texts('a\n\n## T\n\n## U', 4)).toEqual(['a', '', '', 'T', '────', '', 'U', '────'])
+})
+
 test('an H1 keeps the blank row after its rule; an H2 drops that blank row', () => {
   expect(mdLayout('# T\n\nbody', 8).lines).toEqual([0, 0, 0, 2])
   expect(mdLayout('## T\n\nbody', 8).lines).toEqual([0, 0, 2])
