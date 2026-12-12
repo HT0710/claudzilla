@@ -407,7 +407,7 @@ const fenced = (on: any) => {
 test('a shell fence gets Run and Copy, an untagged one Copy only', async ($, on) => {
   fenced(on)
   const ui = await mount($, 'f1', { text: SHELL, isFirstOfReply: true })
-  expect((await ui.findAll({ type: 'Button' })).map((b: any) => b.props.key)).toEqual(['run:f1:1', 'copy:f1:1', 'copy:f1:3'])
+  expect((await ui.findAll({ type: 'Button' })).map((b: any) => b.props.key)).toEqual(['copy:f1:1', 'run:f1:1', 'copy:f1:3'])
   // The card's top edge names the language; an untagged block's is bare.
   expect((await ui.findAll({ type: 'Text', text: /^╭─/ })).map((x: any) => x.text)).toEqual(['╭─ ', '╭─'])
   expect(await ui.find({ type: 'Text', text: 'bash' })).toBeDefined()
@@ -436,6 +436,39 @@ test('a second Copy press keeps its own 2 s', async ($, on) => {
   await clock.advance(1000)
   await ui.redraw()
   expect((await ui.find({ key: 'copy:f6:1' }))?.text).toBe('✓ Copied')
+})
+
+test('a code card keeps Copy hidden in its bottom edge until hover, and shown while it says Copied', async ($, on) => {
+  fenced(on)
+  const ui = await mount($, 'f7', { text: SHELL, isFirstOfReply: true })
+  // The test tree carries no hover props, so the reveal on hover is checked live.
+  const hidden = async () => (await ui.findAll({ type: 'Box' })).filter((b: any) => b.props.display === 'none').map((b: any) => b.children.find((c: any) => c.type === 'Button')?.props.key)
+  expect(await hidden()).toEqual(['copy:f7:1', 'copy:f7:3'])
+  // Top edges carry no buttons; Run sits in the bash card's bottom edge, after the hidden Copy.
+  const ends = async (corner: string) => (await ui.findAll({ type: 'Text' })).map((x: any) => x.text).filter((t: string) => t.length <= 3 && t.endsWith(corner))
+  expect(await ends('╮')).toEqual(['─╮', '─╮'])
+  expect(await ends('╯')).toEqual([' ─╯', '─╯'])
+  await ui.press({ key: 'copy:f7:1' })
+  await ui.redraw()
+  expect(await hidden()).toEqual(['copy:f7:3'])
+})
+
+test("after a run the code's Copy and Run sit on the middle edge, the output's Copy and Hide on the bottom edge", async ($, on) => {
+  const w = fenced(on)
+  shell(on)
+  const ui = await mount($, 'f8', { text: SHELL, isFirstOfReply: true })
+  await twice(ui, w, 'run:f8:1')
+  await ui.redraw()
+  expect((await ui.findAll({ type: 'Button' })).map((b: any) => b.props.key)).toEqual(['copy:f8:1', 'run:f8:1', 'copyout:f8:1', 'hide:f8:1', 'copy:f8:3'])
+  const hidden = (await ui.findAll({ type: 'Box' })).filter((b: any) => b.props.display === 'none').map((b: any) => b.children.find((c: any) => c.type === 'Button')?.props.key)
+  expect(hidden).toEqual(['copy:f8:1', 'copyout:f8:1', 'copy:f8:3'])
+  expect((await ui.findAll({ type: 'Text' })).map((x: any) => x.text).filter((t: string) => t.length <= 3 && /[┤╯]$/.test(t))).toEqual([' ─┤', ' ─╯', '─╯'])
+})
+
+test('Wrap draws in the text colour, as Copy does', async ($, on) => {
+  fenced(on)
+  const ui = await mount($, 'f9', { text: `\`\`\`\necho ${'x'.repeat(80)}\n\`\`\``, isFirstOfReply: true })
+  expect((await ui.find({ type: 'Text', text: '↩ Wrap' }))?.props.color).toBe('text')
 })
 
 // Answers process.spawn beneath the mod with the result's output; each run's argv lands in `ran`.
@@ -621,8 +654,8 @@ test('output shows while the command runs, and Stop ends it', async ($, on) => {
   // Hide and the output's Copy wait for the end: half an output is not worth taking.
   expect(await ui.find({ key: 'hide:r5:1' })).toBeUndefined()
   expect(await ui.find({ key: 'copyout:r5:1' })).toBeUndefined()
-  // The edge runs on to the corner, no gap where the buttons will go.
-  expect(await ui.find({ type: 'Text', text: /^─┤$/ })).toBeDefined()
+  // The bottom edge runs on to the corner, no gap where Hide will go.
+  expect((await ui.findAll({ type: 'Text' })).map((x: any) => x.text).filter((t: string) => t.length <= 3 && t.endsWith('╯'))).toEqual(['─╯', '─╯'])
   await clock.advance(200)
   await ui.press({ key: 'run:r5:1' })
   await ui.redraw()
