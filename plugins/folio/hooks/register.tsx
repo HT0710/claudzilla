@@ -1897,10 +1897,16 @@ export const register: Register = on => {
         look(RESCANS)
       }
     }
-    const { Box, Text } = $.ui.resolve(e)
+    // Copy takes the turn's last reply as written, as /copy does; it shows while the pointer is on the line.
+    const answer = scans.get(transcriptPath)?.answers.get(id.slice(0, ID_PREFIX))
+    const copyKey = `copy:turn:${id}`
+    const isCopied = copied.has(copyKey)
+    // The turn's last reply block joins this group, so a pointer on the text Copy takes shows it.
+    const group = `turn:${id.slice(0, ID_PREFIX)}`
+    const { Box, Text, Button } = $.ui.resolve(e)
     // The │ row stands where the engine leaves its blank row, so the corner meets the rail.
     return (
-      <Box flexDirection="column">
+      <Box flexDirection="column" hover={{ scope: group }}>
         <Text color="promptBorder">│</Text>
         <Box>
           <Text color="promptBorder">{'╰─ '}</Text>
@@ -1909,6 +1915,16 @@ export const register: Register = on => {
           <Box width={1} flexGrow={1} height={1} overflow="hidden">
             <Text color="promptBorder">{'─'.repeat(400)}</Text>
           </Box>
+          {answer && (
+            <Box {...(isCopied ? { display: 'flex' } : { display: 'none', hover: { display: 'flex', scope: group } })}>
+              <Text>{' '}</Text>
+              <Button key={copyKey} plain onPress={press => void copy($, copyKey, answer, press.surface).catch(() => undefined)}>
+                <Text color={isCopied ? 'success' : 'text'}>{isCopied ? '✓ Copied' : '⧉ Copy'}</Text>
+              </Button>
+              <Text> </Text>
+              <Text color="promptBorder">─</Text>
+            </Box>
+          )}
         </Box>
       </Box>
     )
@@ -2003,6 +2019,12 @@ export const register: Register = on => {
     if (e.component === 'AssistantMessage' && breaks.has(rowBefore.get(e.requestId) ?? '')) {
       const { Box } = $.ui.resolve(e)
       out = <Box flexDirection="column" marginTop={1}>{out}</Box>
+    }
+    // The turn's last reply block lights its turn line's Copy (the line's hook names the group).
+    const turn = e.component === 'AssistantMessage' && e.surface === 'terminal' && e.viewport?.isFullscreen && transcriptPath ? scans.get(transcriptPath)?.turnOf.get(e.requestId.slice(0, ID_PREFIX)) : undefined
+    if (turn) {
+      const { Box } = $.ui.resolve(e)
+      out = <Box flexDirection="column" hover={{ scope: `turn:${turn}` }}>{out}</Box>
     }
     if (!imgs) return out
     joinNote('reply', prompt!, { row: e.requestId, imgs })

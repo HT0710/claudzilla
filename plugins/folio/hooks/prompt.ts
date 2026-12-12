@@ -71,8 +71,10 @@ export type ReadText = (path: string, offset: number, length: number) => Promise
 // `calls`: the same per tool call id, for a tool hook's rows; `results`: calls whose result was read, so their rows are all in.
 // `stops`: per reply id prefix or tool call id right after stop hook rows, the text of each row the engine draws there ('' for the `∷ Ran N stop hooks` row); `stopChain`: the summary or reply block the next reply block chains from, with the texts it takes; `hidden` when that block is a call that draws no row.
 // `owner`: per prompt or attachment uuid, the prompt id prefix whose card the rows chained from it draw under.
-export type Scan = { offset: number; times: Map<string, number>; rows: Map<string, string[]>; calls: Map<string, string[]>; results: Set<string>; owner: Map<string, string>; stops: Map<string, string[]>; stopChain: { last: string; texts: string[]; hidden?: boolean }; last: string; run: Promise<unknown>; skipping: boolean }
-export const newScan = (): Scan => ({ offset: 0, times: new Map(), rows: new Map(), calls: new Map(), results: new Set(), owner: new Map(), stops: new Map(), stopChain: { last: '', texts: [] }, last: '', run: Promise.resolve(), skipping: false })
+// `answers`: per turn line id prefix, the text of the turn's last reply block; `turnOf` maps that block's id prefix back to the turn.
+// `lastText` and `lastTextRow`: the newest reply block read.
+export type Scan = { answers: Map<string, string>; turnOf: Map<string, string>; lastText: string; lastTextRow: string; offset: number; times: Map<string, number>; rows: Map<string, string[]>; calls: Map<string, string[]>; results: Set<string>; owner: Map<string, string>; stops: Map<string, string[]>; stopChain: { last: string; texts: string[]; hidden?: boolean }; last: string; run: Promise<unknown>; skipping: boolean }
+export const newScan = (): Scan => ({ answers: new Map(), turnOf: new Map(), lastText: '', lastTextRow: '', offset: 0, times: new Map(), rows: new Map(), calls: new Map(), results: new Set(), owner: new Map(), stops: new Map(), stopChain: { last: '', texts: [] }, last: '', run: Promise.resolve(), skipping: false })
 
 // Attachment types the engine's renderer draws as one `⎿` row; any other type renders null (Claude Code 2.1.335).
 const DRAWN = new Set(['file', 'directory', 'at_mention_reference', 'compact_file_reference', 'nested_memory', 'dynamic_skill', 'hook_system_message', 'skill_listing', 'agent_listing_delta', 'hook_blocking_error'])
@@ -156,6 +158,8 @@ const scanMore = async (read: ReadText, path: string, scan: Scan, found: () => b
           // A tool row is keyed by its call id, not by its block's uuid.
           const blocks: any[] = Array.isArray(row.message?.content) ? row.message.content : []
           const uses = blocks.filter(c => c?.type === 'tool_use' && typeof c.id === 'string')
+          const said = blocks.filter(c => c?.type === 'text').map(c => String(c.text ?? '')).join('\n\n')
+          if (row.type === 'assistant' && said.trim()) { scan.lastText = said; scan.lastTextRow = String(row.uuid ?? '').slice(0, ID_PREFIX) }
           const calls: string[] = uses.map((c: any) => c.id)
           if (stop) {
             const ctx = (Array.isArray(row.hookAdditionalContext) ? row.hookAdditionalContext : []).filter((c: unknown) => typeof c === 'string' && c)
@@ -185,8 +189,15 @@ const scanMore = async (read: ReadText, path: string, scan: Scan, found: () => b
         try {
           const row = JSON.parse(line)
           const ms = Date.parse(row.timestamp)
-          if (typeof row.uuid === 'string' && Number.isFinite(ms)) scan.times.set(row.uuid.slice(0, ID_PREFIX), ms)
+          if (typeof row.uuid === 'string') {
+            const id = row.uuid.slice(0, ID_PREFIX)
+            if (Number.isFinite(ms)) scan.times.set(id, ms)
+            if (scan.lastText) scan.answers.set(id, scan.lastText)
+            if (scan.lastTextRow) scan.turnOf.set(scan.lastTextRow, id)
+          }
         } catch {}
+        // The next turn's reply starts fresh, so a turn with no text has no Copy.
+        scan.lastText = scan.lastTextRow = ''
         continue
       }
       if (!line.includes('"type":"user"') && !line.includes('"queued_command"')) continue
