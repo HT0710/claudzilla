@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { cells, foldLines, splitAsk, stamp } from '../hooks/prompt'
+import { cells, doneAt, foldLines, splitAsk, stamp } from '../hooks/prompt'
 import { agentLabel, cutPath, durationText, runText, split, writeTargets } from '../hooks/register'
 
 const text = '━━━━\n\n**TL;DR** x\n\n──\n\n## H\n\n┈┈\n\nmore\n\n```text\n━━━━\n```\n\n━━━━'
@@ -315,6 +315,18 @@ test("records the chat's width for md-display.pl once per change", async ($, on)
     props: { text: 'hi', origin: { kind: 'composer' } }, viewport: { columns: 103, rows: 20 } })
   await ui.redraw()
   expect(writes).toEqual([['/t/claudzilla-rules-7/cols-s1', '103']])
+})
+
+test("marks the width file in fullscreen, where folio's turn line closes a TL;DR reply", async ($, on) => {
+  const writes: [string, string][] = []
+  on('ui.render', { component: 'UserMessage' }, () => ({ type: 'Text' as const, children: ['you'] }))
+  on('env.get', (_: any, e: any) => ({ value: e.name === 'TMPDIR' ? '/t' : undefined }))
+  on('session.id', () => ({ value: 's1' }))
+  on('fs.write', (_: any, e: any) => { writes.push([e.path, e.text]); return { value: undefined } })
+  on('process.run', (_: any, e: any) => ({ value: { exitCode: 0, stdout: e.argv.at(-1) === '/t' ? '/t/claudzilla-rules-7' : '', stderr: '' } }))
+  await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'u1',
+    props: { text: 'hi', origin: { kind: 'composer' } }, viewport: { columns: 103, rows: 20, isFullscreen: true } })
+  expect(writes).toEqual([['/t/claudzilla-rules-7/cols-s1', '103 full']])
 })
 
 test('the width is not written when the state dir fails its owner and mode check', async ($, on) => {
@@ -5912,4 +5924,27 @@ test('a pair draws one arrow, on its middle row', async ($, on) => {
   const arrowRows = (await ui.findAll({ type: 'Box' })).filter((b: any) => b.text.includes(' → ') && b.text.includes('│'))
   expect(arrowRows.length).toBeGreaterThan(0)
   expect(arrowRows.every((b: any) => b.text.includes('keep2'))).toBe(true)
+})
+
+const engineTurn = (on: any) => on('ui.render', { component: 'TurnDuration' }, () => ({ type: 'Text' as const, children: ['engine line'] }))
+const mountTurn = ($: any, id: string, props: object, viewport: object = VIEW) =>
+  $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'TurnDuration', requestId: id, props: { word: 'Crunched', durationMs: 89000, ...props }, viewport })
+
+test("the turn line closes the reply rail, with the transcript's done time", async ($, on) => {
+  engineTurn(on)
+  const at = Date.parse('2026-12-12T19:48:37Z')
+  transcript(on, '/t/s.jsonl', [{ type: 'system', subtype: 'turn_duration', uuid: 't1', timestamp: new Date(at).toISOString(), durationMs: 89000 }])
+  const ui = await mountTurn($, 't1', {})
+  expect(await ui.find({ type: 'Text', text: `✻ Crunched for 1m 29s · done ${doneAt(at)} ` })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '╰─ ' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'engine line' })).toBeUndefined()
+})
+
+test("waiting, ctrl+o and windowed turn lines stay the engine's", async ($, on) => {
+  engineTurn(on)
+  const cases = [[{ waitingFor: { agents: [], workflows: 0 } }, VIEW], [{ isExpanded: true }, VIEW], [{}, { columns: 80, rows: 20 }]] as const
+  for (const [i, [props, viewport]] of cases.entries()) {
+    const ui = await mountTurn($, `w${i}`, props, viewport)
+    expect(await ui.find({ type: 'Text', text: 'engine line' })).toBeDefined()
+  }
 })

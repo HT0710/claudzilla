@@ -1145,6 +1145,10 @@ check_eq "frame: state dir is private" drwx------ "$(ls -ld "$STATE" | cut -c1-1
 printf 34 >"$STATE/cols-mdw"
 out=$(node -e 'console.log(JSON.stringify({ hook_event_name: "MessageDisplay", session_id: "mdw", message_id: "w", final: true, delta: "**TL;DR** x\n" }))' | COLUMNS=24 perl "$MD")
 check "frame: chat width file beats COLUMNS" sub "$out" ":\"$(printf '━%.0s' {1..30})\\n"
+# fullscreen folio closes a TL;DR reply with its own turn line, so md-display leaves out the heavy closer
+printf '34 full' >"$STATE/cols-mdf"
+out=$(node -e 'console.log(JSON.stringify({ hook_event_name: "MessageDisplay", session_id: "mdf", message_id: "wf", final: true, delta: "**TL;DR** x\n" }))' | COLUMNS=24 perl "$MD")
+check "frame: fullscreen folio, heavy line above TL;DR only" [ "$(grep -o "$(printf '━%.0s' {1..30})" <<<"$out" | wc -l)" -eq 1 ]
 # folio's state dir check, pulled from plugins/folio/hooks/register.tsx and run for real: same answer as rules-guard's 077 test
 FOLIO_SH=$(perl -ne 'print $1 if /process\.run\(\[\x27sh\x27, \x27-c\x27, \x27([^\x27]+)\x27/' "$REPO/plugins/folio/hooks/register.tsx")
 fcheck() { sh -c "$FOLIO_SH" sh "$1"; }

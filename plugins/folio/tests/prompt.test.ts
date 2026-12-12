@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { callsSeen, cells, newScan, rowLines, sentAt, stamp, stopsSeen, tidy, widest, wrap } from '../hooks/prompt'
+import { callsSeen, cells, doneAt, newScan, rowLines, sentAt, stamp, stopsSeen, tidy, widest, wrap } from '../hooks/prompt'
 
 test('cells counts CJK and emoji as 2', () => {
   expect(cells('界a')).toBe(3)
@@ -73,6 +73,17 @@ const fake = (get: () => string) => async (_p: string, off: number, len: number)
 test('sentAt returns the row\'s time, also when a row is cut by a chunk edge (chunk 100)', async () => {
   const f = row('a') + row('b') + row('c')
   expect(await sentAt(fake(() => f), 'p', newScan(), 'c', 100)).toBe(T)
+})
+
+test("sentAt returns a turn_duration row's time, the turn line's done time", async () => {
+  const f = row('a') + '{"type":"system","subtype":"turn_duration","uuid":"t1","parentUuid":"a","timestamp":"2026-11-24T10:00:00Z","durationMs":3000}\n'
+  expect(await sentAt(fake(() => f), 'p', newScan(), 't1')).toBe(T)
+})
+
+test("doneAt gives the engine's 12-hour clock", () => {
+  expect(doneAt(new Date(2026, 11, 13, 3, 12).getTime())).toBe('3:12 am')
+  expect(doneAt(new Date(2026, 11, 13, 12, 5).getTime())).toBe('12:05 pm')
+  expect(doneAt(new Date(2026, 11, 13, 0, 0).getTime())).toBe('12:00 am')
 })
 
 test('a CJK line cut at a chunk edge leaves the offset on that line\'s start', async () => {

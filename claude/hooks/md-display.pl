@@ -22,9 +22,11 @@ my $t = $d->{delta} // '';
 my %s;
 if ($sf && open my $fh, '<', $sf) { %s = map { $_ => 1 } split //, <$fh> // ''; }
 # COLUMNS is the whole terminal; folio writes the chat's width, narrower while the margin docks.
+# ` full` after it: folio draws the fullscreen turn line, which closes the frame instead of the heavy line.
 my $cols = $ENV{COLUMNS} // 0;
+my $full;
 my ($sid) = ($d->{session_id} // '') =~ /^([\w-]+)$/;
-if ($sid && $dir && open my $ch, '<', "$dir/cols-$sid") { my ($c) = (<$ch> // '') =~ /^(\d+)/; $cols = $c if $c; }
+if ($sid && $dir && open my $ch, '<', "$dir/cols-$sid") { my ($c, $f) = (<$ch> // '') =~ /^(\d+)( full)?/; $cols = $c if $c; $full = $f; }
 my $w = $cols > 20 ? $cols - 4 : 76;
 my ($heavy, $sep, $group) = ('━' x $w, '─' x int($w / 2), '┈' x int($w / 4));
 
@@ -43,7 +45,7 @@ for (split /^/m, $t) {
   if ($s{p} && /\n\z/) { $_ .= "\n$sep\n\n"; @s{qw(p e)} = (0, 1); }
   $o .= $_;
 }
-$o .= ($o =~ /\n\z/ ? "\n" : "\n\n") . "$heavy\n" if $d->{final} && $s{o};
+$o .= ($o =~ /\n\z/ ? "\n" : "\n\n") . "$heavy\n" if $d->{final} && $s{o} && !$full;
 
 if ($sf) {
   my $keep = join '', grep { $s{$_} } qw(o c f t p e);
