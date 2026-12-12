@@ -211,8 +211,7 @@ const suggestion = (o: Offer) => {
 const carried = async ($: { session: { messages: () => Promise<{ role: string; text: string; toolUses: unknown[] }[]> } }) => {
   for (const m of (await $.session.messages().catch(() => [])).slice(0, -1).reverse()) {
     if (m.role !== 'assistant' || m.toolUses.length) return null
-    const found = m.text ? parse(m.text) : null
-    if (found) return found
+    if (m.text && (parse(m.text) || handoffSpan(m.text) || compactCommand(m.text))) return m.text
   }
   return null
 }
@@ -250,10 +249,12 @@ export function handoffSpan(answer: string): string | null {
 // Reads the band and dim suggestion from a reply, and the transcript row it sits on.
 const readReply = async ($: EngineInterface, answer: string) => {
   const parsed = parse(answer)
-  offer = parsed ?? await carried($)
+  // A reply with no ask or handoff may be a Stop hook's continuation: the reply before it gives the band and suggestion.
+  const reply = parsed || handoffSpan(answer) ? answer : ((await carried($)) ?? answer)
+  offer = parse(reply)
   // A Next that asks nothing still names the next step: the engine's guess of it stays.
-  compact = offer || /^(\*\*)?Next:\1/m.test(answer) ? null : compactCommand(answer)
-  handoff = handoffSpan(answer)
+  compact = offer || /^(\*\*)?Next:\1/m.test(reply) ? null : compactCommand(reply)
+  handoff = handoffSpan(reply)
   // Stored for a reply that offered nothing too: a /rewind past it lands on one that may.
   const last = await $.session.messages({ last: 1 }).catch(() => null)
   shownAt = last && !('deny' in last) ? last.at(-1)?.uuid : undefined
