@@ -866,6 +866,20 @@ test('handoff span: cleared on session end', async ($, on) => {
   expect(shown).toEqual([`/claudzilla handoff ${ASK}`, 'run the tests'])
 })
 
+test('a Stop hook continuation keeps the handoff span or Compact command before it', async ($, on) => {
+  const shown: string[] = []
+  let transcript: object[] = []
+  engine(on)
+  on('prompt.suggest', (_: any, e: any) => { shown.push(e.text); return { isShown: true } })
+  on('session.messages', () => ({ value: transcript }) as any)
+  const last = { role: 'assistant', text: 'no claim', toolUses: [] }
+  for (const ask of [NEXT(ASK), 'Done.\n\n' + CLINE]) {
+    transcript = [{ role: 'assistant', text: ask, toolUses: [] }, last]
+    await $.turn.complete(done('no claim'))
+  }
+  expect(shown).toEqual([`/claudzilla handoff ${ASK}`, '/claudzilla compact'])
+})
+
 test('handoff span: the Compact suggestion still shows when no handoff Next', async ($, on) => {
   const shown = shownOf(on)
   await $.turn.complete(done('Done.\n\n' + CLINE))
