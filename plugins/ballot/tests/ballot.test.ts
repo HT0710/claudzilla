@@ -650,6 +650,26 @@ test('Esc after /clear brings back nothing from before it', async ($, on) => {
   expect(shown).toEqual(['A: no retry'])
 })
 
+test('/resume (session.end, reason resume) suggests from the resumed reply once the new session is bound', async ($, on) => {
+  let id = 's1'
+  let transcript = [{ role: 'assistant', text: PICKS, toolUses: [], uuid: 'a1' }]
+  const shown: string[] = []
+  const clock = mock.clock(on, { now: 0 })
+  engine(on)
+  on('session.id', () => ({ value: id }))
+  on('session.end', () => ({ sessionId: 's1' }))
+  on('session.messages', () => ({ value: transcript }) as any)
+  on('prompt.suggest', (_: any, e: any) => { shown.push(e.text); return { isShown: true } })
+  await $.turn.complete(done(PICKS))
+  await $.session.end({ reason: 'resume', sessionId: 's1', resume: { id: 's1' } })
+  await clock.advance(250)
+  id = 's2'
+  transcript = [{ role: 'assistant', text: LETTERS, toolUses: [], uuid: 'b1' }]
+  await clock.advance(250)
+  await clock.advance(250)
+  expect(shown).toEqual(['1B, 2A, then run executing-plans', 'A: no retry'])
+})
+
 test('a resumed session (session.start) suggests from its last reply', async ($, on) => {
   const shown: string[] = []
   const clock = mock.clock(on, { now: 0 })
