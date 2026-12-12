@@ -379,7 +379,7 @@ Claude Code's [status line](https://code.claude.com/docs/en/statusline) page exp
 ### The margin
 <!-- topic: margin -->
 
-If you installed the margin, it is a pane with a narrow rail of five icons down its right edge: Overview, History, Explorer, Git and Usage. Hover the rail and it widens to show each tab's name. It shows how Claude read your request and what it is doing, and it lets you move around a long chat without scrolling. The Guide button at the foot of the rail opens this guide at its start, or keeps your place if it is already open. The Worlds button under it, or alt+w, opens the guide on *Lore*, the first page of *Worlds*. The Settings button under Worlds, or alt+s, opens the settings pane, described under *Other plugins*. If you did not install it, run `~/claudzilla/install.sh --add margin` in a terminal.
+If you installed the margin, it is a pane with a narrow rail of six icons down its right edge: Overview, History, Explorer, Git, Usage and Notes. Hover the rail and it widens to show each tab's name. It shows how Claude read your request and what it is doing, and it lets you move around a long chat without scrolling. The Guide button at the foot of the rail opens this guide at its start, or keeps your place if it is already open. The Worlds button under it, or alt+w, opens the guide on *Lore*, the first page of *Worlds*. The Settings button under Worlds, or alt+s, opens the settings pane, described under *Other plugins*. If you did not install it, run `~/claudzilla/install.sh --add margin` in a terminal.
 
 To open or close the margin, type `/margin`, or press a tab's key (see the key table). A new session opens it if you left it open, and the first session opens it too; on a terminal under 144 columns it waits for room (110 once you have opened it yourself); a tab key shows it at any width. In the fullscreen layout, on a terminal 110 columns or wider, it docks beside the chat; otherwise it opens over the prompt. It opens on the Overview tab; click a tab's icon or name, or press its key, to switch. Each tab key opens the margin on that tab, switches to it when another tab shows, and closes the margin when that tab already shows. The key letter is underlined in the tab name on the widened rail. On macOS, alt is the Option key, and your terminal must send it as Meta; see [Option key shortcuts on macOS](https://code.claude.com/docs/en/terminal-config#enable-option-key-shortcuts-on-macos).
 
@@ -425,6 +425,8 @@ Each commit shows its subject and age; unpushed commits are bright and counted a
 The mouse wheel scrolls each list. The `⇕` rule between CHANGES and COMMITS sets how the rows are shared: drag it or turn the wheel over it, and each side keeps at least one row; click it to move it to the top, and click it there to move it to the bottom. The [margin README](https://github.com/HT0710/claudzilla/blob/main/plugins/margin/README.md) has the full detail.
 
 **Usage** shows where the context window and the money went. CONTEXT fills a grid of 100 squares by category, like `/context`, with a legend of tokens and percent; a narrow pane shows the legend without the grid. SPENT shows what the session, today, this week or this month cost at API list prices, split by cause: agents, chat, cache re-read and compaction. Hover the `for session ▾` chip and click a span in its menu. Under it, Breakdown splits the same dollars by model, agent, session or day; hover the `by model ▾` chip to pick, and scroll a long list with the wheel. The tab reads when it opens, after a span pick and after each main-chat reply while it shows. After the first read, each other span is read once in the background, so its first pick draws at once. A week or month read takes a while the first time, then reads a cache. Without `node` or the `hooks/cost-trace.mjs` file, SPENT says `Could not read the cost log.`
+
+**Notes** is one note per project, for things you want to keep beside the chat. It saves as you type, 1 second after you stop, and when you press Enter. Enter saves; ctrl+j or alt+enter types a new line. The note is the file `.claude/notes/<id>.md` in the main clone, so worktrees share it, and the first save adds `.claude/notes/` to `.git/info/exclude`, unless git already ignores or tracks that folder. The `@` button puts the note's path in the prompt box. When another session changes the note, the tab reloads it.
 
 ### The ballot card
 <!-- topic: ballot -->
@@ -938,7 +940,7 @@ Every part of claudzilla is a creature with a name. Most come from the print sho
   - **Memory:** it forgets a session's entries when that session ends, and any entry after 30 minutes.
   - **First seen:** v1.6.
 - **margin:** a chronicler who lives in the side pane. It writes down Claude's plan and your prompts, and keeps a file view and git close at hand.
-  - **Lair:** it keeps five tabs on a narrow rail down its edge: Overview, History, Explorer, Git and Usage.
+  - **Lair:** it keeps six tabs on a narrow rail down its edge: Overview, History, Explorer, Git, Usage and Notes.
   - **Habit:** click a prompt in History, and the chat scrolls to it. `⟲ rewind` opens the `/rewind` picker.
   - **First seen:** v1.0, then called panel.
 - **primer:** the keeper of this guide, who lives in the Primer tab beside the margin. Call it with `/claudzilla [topic]`, and it opens one page at a time.
