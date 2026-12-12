@@ -144,6 +144,39 @@ test('a stop hook summary with no context draws no rows', async () => {
   expect(scan.stops.get('r1')).toEqual([])
 })
 
+const toolRow = (uuid: string, parent: string, id: string, name = 'Bash') =>
+  `{"type":"assistant","uuid":"${uuid}","parentUuid":"${parent}","message":{"content":[{"type":"tool_use","id":"${id}","name":"${name}","input":{}}]}}\n`
+const resultRow = (uuid: string, parent: string, id: string) =>
+  `{"type":"user","uuid":"${uuid}","parentUuid":"${parent}","message":{"content":[{"type":"tool_result","tool_use_id":"${id}"}]}}\n`
+// Live on 2.1.346: summary, thinking, margin's intent call and its result, then the next row drawn.
+const hidden = () => reply('r0', 'null') + summary('s1', 'r0', [TWO_ROWS]) + reply('r1', 's1') + toolRow('r2', 'r1', 'i1', 'mcp__margin__intent') + resultRow('u1', 'r2', 'i1')
+
+test('a hidden call and its result pass the stop rows on to the tool call after them', async () => {
+  const scan = newScan()
+  await stopsSeen(fake(() => hidden() + toolRow('r3', 'u1', 't1') + resultRow('u2', 'r3', 't1') + reply('r4', 'u2')), 'p', scan, 'r4')
+  expect(scan.stops.get('t1')).toEqual(scan.stops.get('r1'))
+  expect(scan.stops.get('t1')?.length).toBe(2)
+  // A drawn call's result ends the chain: the reply after it sits under the call, not the stop rows.
+  expect(scan.stops.get('r4')).toEqual([])
+})
+
+test('a hidden call and its result pass the stop rows on to the reply after them', async () => {
+  const scan = newScan()
+  await stopsSeen(fake(() => hidden() + reply('r3', 'u1')), 'p', scan, 'r3')
+  expect(scan.stops.get('r3')?.length).toBe(2)
+})
+
+test('a tool call chained from a stop hook summary gets its rows by call id', async () => {
+  // Live: summary, then a thinking block, then the Bash call; a tool row's id is its call's, not the block's uuid.
+  const f = toolRow('r0', 'null', 't0') + summary('s1', 'r0', [TWO_ROWS]) + reply('r1', 's1') + toolRow('r2', 'r1', 't1')
+  const scan = newScan()
+  await stopsSeen(fake(() => f), 'p', scan, 't1')
+  expect(scan.stops.get('t1')).toEqual(scan.stops.get('r1'))
+  expect(scan.stops.get('t1')?.length).toBe(2)
+  // A call with no stop rows is known as empty, so its draws stop reading.
+  expect(scan.stops.get('t0')).toEqual([])
+})
+
 const TWO_ROWS = 'alpha beta gamma delta '.repeat(5).trim()
 
 const under = (prompt: string) => att('file', '', prompt) + att('hook_additional_context', '', 'x-file') + att('directory', '', 'x-hook_additional_context')

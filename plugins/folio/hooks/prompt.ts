@@ -59,9 +59,9 @@ export const stamp = (ms: number, now = Date.now()) => {
 export type ReadText = (path: string, offset: number, length: number) => Promise<string>
 // `rows`: per prompt id prefix, the text of each attachment row the engine draws under its card; `last` is the prompt still collecting them.
 // `calls`: the same per tool call id, for a tool hook's rows; `results`: calls whose result was read, so their rows are all in.
-// `stops`: per reply id prefix right after stop hook rows, the text of each row the engine draws there ('' for the `∷ Ran N stop hooks` row); `stopChain`: the summary or reply block the next reply block chains from, with the texts it takes.
+// `stops`: per reply id prefix or tool call id right after stop hook rows, the text of each row the engine draws there ('' for the `∷ Ran N stop hooks` row); `stopChain`: the summary or reply block the next reply block chains from, with the texts it takes; `hidden` when that block is a call that draws no row.
 // `owner`: per prompt or attachment uuid, the prompt id prefix whose card the rows chained from it draw under.
-export type Scan = { offset: number; times: Map<string, number>; rows: Map<string, string[]>; calls: Map<string, string[]>; results: Set<string>; owner: Map<string, string>; stops: Map<string, string[]>; stopChain: { last: string; texts: string[] }; last: string; run: Promise<unknown>; skipping: boolean }
+export type Scan = { offset: number; times: Map<string, number>; rows: Map<string, string[]>; calls: Map<string, string[]>; results: Set<string>; owner: Map<string, string>; stops: Map<string, string[]>; stopChain: { last: string; texts: string[]; hidden?: boolean }; last: string; run: Promise<unknown>; skipping: boolean }
 export const newScan = (): Scan => ({ offset: 0, times: new Map(), rows: new Map(), calls: new Map(), results: new Set(), owner: new Map(), stops: new Map(), stopChain: { last: '', texts: [] }, last: '', run: Promise.resolve(), skipping: false })
 
 // Attachment types the engine's renderer draws as one `⎿` row; any other type renders null (Claude Code 2.1.335).
@@ -72,6 +72,18 @@ const draws = (a: { type?: string; isInitial?: boolean; hookEvent?: string; adde
     : a.type === 'hook_blocking_error' ? a.hookEvent !== 'Stop' && a.hookEvent !== 'SubagentStop'
       : DRAWN.has(a.type ?? '')
 const ATTACHMENT = /"attachment":\{"type":"(\w+)"/
+// Margin's intent report: its row draws nothing, so it must not break a run of edits.
+export const INTENT_TOOL = 'mcp__margin__intent'
+// Tools drawn as an empty row, by another plugin or the engine: folio never folds, counts or joins them.
+export const HIDDEN_TOOLS = new Set(['mcp__primer__compact_draft', 'ListAgents'])
+// The uuid of the tool result row that answers `parent`, else ''.
+const resultOf = (line: string, parent: string) => {
+  if (!line.includes('"tool_result"')) return ''
+  try {
+    const row = JSON.parse(line)
+    return row.parentUuid === parent && typeof row.uuid === 'string' ? row.uuid : ''
+  } catch { return '' }
+}
 // A tool hook's row follows its call, not the prompt.
 const TOOL_HOOKS = new Set(['PreToolUse', 'PostToolUse', 'PostToolUseFailure'])
 // Only a hook message is long enough to wrap; '' stands for a one-line row.
@@ -131,21 +143,33 @@ const scanMore = async (read: ReadText, path: string, scan: Scan, found: () => b
         try {
           const row = JSON.parse(line)
           const chain = scan.stopChain
+          // A tool row is keyed by its call id, not by its block's uuid.
+          const blocks: any[] = Array.isArray(row.message?.content) ? row.message.content : []
+          const uses = blocks.filter(c => c?.type === 'tool_use' && typeof c.id === 'string')
+          const calls: string[] = uses.map((c: any) => c.id)
           if (stop) {
             const ctx = (Array.isArray(row.hookAdditionalContext) ? row.hookAdditionalContext : []).filter((c: unknown) => typeof c === 'string' && c)
             scan.stopChain = { last: row.uuid, texts: ctx.length ? ['', ...ctx.map((c: string) => `Stop hook says: ${c}`)] : [] }
           } else if (chain.texts.length && row.parentUuid === chain.last && typeof row.uuid === 'string') {
             scan.stops.set(row.uuid.slice(0, ID_PREFIX), chain.texts)
+            for (const id of calls) scan.stops.set(id, chain.texts)
             chain.last = row.uuid
+            // A call that draws no row passes the stop rows on to the row after its result.
+            chain.hidden = uses.length > 0 && uses.every((c: any) => c.name === INTENT_TOOL || HIDDEN_TOOLS.has(c.name))
+            // A reply's text takes the stop rows: a call after it sits under the reply, not under them.
+            if (blocks.some(c => c?.type === 'text' && String(c.text ?? '').trim())) chain.texts = []
           } else {
             chain.texts = []
             // A known empty entry stops the next draws reading again for a reply with no stop rows.
             if (typeof row.uuid === 'string') scan.stops.set(row.uuid.slice(0, ID_PREFIX), [])
+            for (const id of calls) scan.stops.set(id, [])
           }
         } catch {}
         continue
       }
-      scan.stopChain.texts = []
+      const after = scan.stopChain.hidden ? resultOf(line, scan.stopChain.last) : ''
+      if (after) scan.stopChain = { last: after, texts: scan.stopChain.texts }
+      else scan.stopChain.texts = []
       if (!line.includes('"type":"user"') && !line.includes('"queued_command"')) continue
       try {
         const row = JSON.parse(line)
