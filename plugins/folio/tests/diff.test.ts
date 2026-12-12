@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { layoutOf, pairWidths, parseDiff, unified, type Span } from '../hooks/diff'
+import { layoutOf, pairWidths, parseDiff, type Span } from '../hooks/diff'
 
 const text = (s?: Span[]) => s?.map(x => x.text).join('')
 
@@ -163,23 +163,25 @@ test('a long pair with a short middle is trimmed, then compared', () => {
 
 const hunk = (body: string) => parseDiff('diff', body)![0]!
 
-test('below 90 columns every hunk stacks, and from 90 a changed hunk pairs', () => {
-  expect(layoutOf(hunk('-a\n+b'), 89)).toBe('stack')
-  expect(layoutOf(hunk('-a\n+b'), 90)).toBe('pair')
+test('below 90 columns a two-sided hunk stacks, and from 90 it pairs', () => {
+  expect(layoutOf(hunk('-a\n+b'), 89, [40, 41])).toBe('stack')
+  expect(layoutOf(hunk('-a\n+b'), 90, [40, 41])).toBe('pair')
 })
 test('a hunk with only removed or only added lines is one card', () => {
-  expect(layoutOf(hunk('-a'), 140)).toBe('before')
-  expect(layoutOf(hunk('+b'), 140)).toBe('after')
+  expect(layoutOf(hunk('-a'), 140, [62, 63])).toBe('before')
+  expect(layoutOf(hunk('+b'), 140, [62, 63])).toBe('after')
+  expect(layoutOf(hunk('-a'), 89, [40, 41])).toBe('before')
+})
+test('a pair stacks when a box-drawing line is wider than its card, since a wrap breaks the drawing', () => {
+  const art = (n: number) => '└' + '─'.repeat(n - 2) + '┘'
+  expect(layoutOf(hunk(`-${art(46)}\n+${art(47)}`), 108, [46, 47])).toBe('pair')
+  expect(layoutOf(hunk(`-${art(47)}\n+${art(47)}`), 108, [46, 47])).toBe('stack')
+  expect(layoutOf(hunk(`-${'word '.repeat(20)}\n+${'word '.repeat(20)}x`), 108, [46, 47])).toBe('pair')
+  // A tab draws 2 cells wide, so a 45-cell drawing after a tab overflows a 46-cell card.
+  expect(layoutOf(hunk(`-\t${art(45)}\n+${art(45)}`), 108, [46, 47])).toBe('stack')
 })
 test('the two cards split the room less the 3-column gap', () => {
   expect(pairWidths(136)).toEqual([66, 67])
-})
-test('stacked lines list each block removed first, then added', () => {
-  // Row by row this would read -a, +c, -b, so the test catches that.
-  expect(unified(hunk('-a\n-b\n+c')).map(l => l.sign + l.spans.map(s => s.text).join(''))).toEqual(['-a', '-b', '+c'])
-})
-test('a context line keeps its place in the unified order', () => {
-  expect(unified(hunk('-a\n ctx')).map(l => l.sign)).toEqual(['-', ' '])
 })
 test('git extended header lines are skipped', () => {
   const nf = parseDiff('diff', 'diff --git a/n b/n\nnew file mode 100644\nindex 0000000..e69de29\n--- /dev/null\n+++ b/n\n@@ -0,0 +1 @@\n+hi')!

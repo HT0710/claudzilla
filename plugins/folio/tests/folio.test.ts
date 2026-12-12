@@ -5702,12 +5702,13 @@ test('each diff card has its own Copy, hidden until hover, that copies its side'
     '## Install\nRun `./install.sh` from the clone root.\nIt links `~/.claude` into the clone.',
   ])
 })
-test('at 80 columns each stacked card copies its hunk as diff lines', async ($, on) => {
+test('at 80 columns each stacked card copies its own side', async ($, on) => {
   const w = fenced(on)
   const ui = await mountDiff($, 'd8', fence(SAMPLE), 80)
-  expect(await copyKeys(ui)).toEqual([0, 1, 2, 3, 4].map(h => `copy:d8:0:${h}:s`))
-  await ui.press({ key: 'copy:d8:0:0:s' })
-  expect(w.copied).toEqual([' const exp = token.exp\n-if (now < exp) {\n+if (now <= exp) {\n   return true\n }'])
+  const sides = ['0:l', '0:r', '1:l', '1:r', '2:l', '2:r', '3:r', '4:l', '4:r']
+  expect(await copyKeys(ui)).toEqual(sides.map(s => `copy:d8:0:${s}`))
+  await ui.press({ key: 'copy:d8:0:0:l' })
+  expect(w.copied).toEqual(['const exp = token.exp\nif (now < exp) {\n  return true\n}'])
 })
 test('a tab draws as 2 spaces, and Copy keeps the tab', async ($, on) => {
   const w = fenced(on)
@@ -5726,15 +5727,23 @@ test('diff card lines take the default colour, as reply text does', async ($, on
   const ui = await mountDiff($, 'd10', fence(SAMPLE), 140)
   expect(await count(ui, { wrap: 'truncate-end', color: 'text' })).toBe(0)
 })
-test('at 80 columns each hunk stacks, with no labels and no arrows', async ($, on) => {
+test('at 80 columns a hunk draws Before above After, joined by a down arrow', async ($, on) => {
   const ui = await mountDiff($, 'd3', fence(SAMPLE), 80)
-  expect(await count(ui, { text: 'Before' })).toBe(0)
-  expect(await count(ui, { text: 'After' })).toBe(0)
+  expect(await count(ui, { text: 'Before', bold: true })).toBe(4)
+  expect(await count(ui, { text: 'After', bold: true })).toBe(5)
+  expect(await count(ui, { text: '↓', color: 'promptBorder' })).toBe(4)
   expect(await count(ui, { text: ' → ' })).toBe(0)
-  expect(await count(ui, { text: '- ' })).toBe(4)
-  expect(await count(ui, { text: '+ ' })).toBe(7)
-  expect(await count(ui, { text: '  ' })).toBe(6)
+  expect(await count(ui, { text: '- ' })).toBe(0)
+  expect(await count(ui, { backgroundColor: 'diffRemovedWord' })).toBe(4)
+  expect(await count(ui, { backgroundColor: 'diffAddedWord' })).toBe(7)
   expect(await count(ui, { text: '## Test', color: '#808286' })).toBe(1)
+})
+test('a box-drawing line too wide for its side card stacks the hunk', async ($, on) => {
+  const art = (n: number) => '└' + '─'.repeat(n - 2) + '┘'
+  const ui = await mountDiff($, 'd14', fence(`-${art(69)}\n+${art(70)}`), 108)
+  expect(await count(ui, { text: '↓', color: 'promptBorder' })).toBe(1)
+  expect(await count(ui, { text: ' → ' })).toBe(0)
+  expect(await diffRowsOf(ui, '─')).toHaveLength(2)
 })
 test('a headerless fence draws one pair', async ($, on) => {
   const ui = await mountDiff($, 'd4', fence('-  timeout: 5\n+  timeout: 10\n   retries: 3'), 140)
@@ -5770,13 +5779,13 @@ test('a line wider than its card wraps, the shading follows it, and the other si
   expect(await count(ui, { text: ' → ' })).toBe(1)
   expect(await count(ui, { text: '│ ' })).toBe(6)
 })
-test('a stacked line wraps under its text, with its sign on the first row only', async ($, on) => {
+test('a stacked line wraps inside its full-width card', async ($, on) => {
   const ui = await mountDiff($, 'd12', fence('-' + LONG + '\n+y'), 80)
   const rows = await diffRowsOf(ui, 'w')
+  // 80 columns leave 72 cells inside a stacked card.
   expect(rows).toHaveLength(3)
-  expect(rows[0]!.startsWith('- w0 ')).toBe(true)
-  expect(rows.slice(1).every(r => r.startsWith('  w'))).toBe(true)
-  expect(await count(ui, { text: '- ' })).toBe(1)
+  expect(rows.every(r => r.length <= 72)).toBe(true)
+  expect(rows.join('')).toBe(LONG)
 })
 test('a pair draws one arrow, on its middle row', async ($, on) => {
   const ui = await mountDiff($, 'd13', fence(' keep1\n-old1\n+new1\n keep2\n-old2\n+new2\n keep3'), 140)
