@@ -512,6 +512,60 @@ test('/rewind past the reply clears the band; another box write keeps it', async
   expect(await ui.find({ key: 'pick:A' })).toBeUndefined()
 })
 
+test('/rewind to an earlier reply puts its suggestion back once the box is emptied', async ($, on) => {
+  let transcript = [
+    { role: 'user', text: 'one', toolUses: [], uuid: 'u1' },
+    { role: 'assistant', text: PICKS, toolUses: [], uuid: 'a1' },
+    { role: 'user', text: 'two', toolUses: [], uuid: 'u2' },
+    { role: 'assistant', text: LETTERS, toolUses: [], uuid: 'a2' },
+  ]
+  const shown: string[] = []
+  const clock = mock.clock(on, { now: 0 })
+  engine(on)
+  on('session.messages', (_: any, e: any) => {
+    if (e.last) return { value: transcript.slice(-e.last) }
+    if (!e.after) return { value: transcript }
+    const at = transcript.findIndex(m => m.uuid === e.after)
+    return { value: at < 0 ? { deny: 'gone' } : transcript.slice(at + 1) } as any
+  })
+  on('prompt.change', (_: any, e: any) => ({ text: e.text }))
+  on('prompt.edit', (_: any, e: any) => ({ text: e.text.slice(0, e.start) + e.inputText + e.text.slice(e.end), cursor: e.start }))
+  on('prompt.suggest', (_: any, e: any) => { shown.push(e.text); return { isShown: true } })
+  await $.turn.complete(done(LETTERS))
+  transcript = transcript.slice(0, 2)
+  await $.prompt.change({ text: 'two', cursor: 3, origin: { kind: 'engine' } })
+  await clock.advance(BTW_WAIT_MS)
+  await $.prompt.edit({ text: 'two', cursor: 3, start: 0, end: 3, inputText: '', origin: { kind: 'composer' } } as any)
+  await clock.advance(BTW_WAIT_MS)
+  expect(shown).toEqual(['A: no retry', '1B, 2A, then run executing-plans'])
+})
+
+test('/rewind past a reply that offered nothing still brings the earlier suggestion back on a clear', async ($, on) => {
+  let transcript = [
+    { role: 'user', text: 'one', toolUses: [], uuid: 'u1' },
+    { role: 'assistant', text: PICKS, toolUses: [], uuid: 'a1' },
+    { role: 'user', text: 'two', toolUses: [], uuid: 'u2' },
+    { role: 'assistant', text: 'Nothing pending.', toolUses: [], uuid: 'a2' },
+  ]
+  const shown: string[] = []
+  const clock = mock.clock(on, { now: 0 })
+  engine(on)
+  on('session.messages', (_: any, e: any) => {
+    if (e.last) return { value: transcript.slice(-e.last) }
+    if (!e.after) return { value: transcript }
+    const at = transcript.findIndex(m => m.uuid === e.after)
+    return { value: at < 0 ? { deny: 'gone' } : transcript.slice(at + 1) } as any
+  })
+  on('prompt.change', (_: any, e: any) => ({ text: e.text }))
+  on('prompt.suggest', (_: any, e: any) => { shown.push(e.text); return { isShown: true } })
+  await $.turn.complete(done('Nothing pending.'))
+  transcript = transcript.slice(0, 2)
+  await $.prompt.change({ text: 'two', cursor: 3, origin: { kind: 'engine' } })
+  await $.prompt.change({ text: '', cursor: 0, origin: { kind: 'clear' } })
+  await clock.advance(BTW_WAIT_MS)
+  expect(shown).toEqual(['1B, 2A, then run executing-plans'])
+})
+
 test('/clear (session.end) clears the band', async ($, on) => {
   engine(on)
   on('session.end', () => ({ sessionId: 's1' }))
