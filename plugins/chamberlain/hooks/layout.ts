@@ -60,8 +60,16 @@ const label = (v: unknown) => (v === true ? 'on' : v === false ? 'off' : String(
 const choicesOf = (row: Row): unknown[] => (row.kind === 'bool' ? [true, false] : (row.choices ?? []))
 const nameOf = (row: Row) => row.path.slice(row.path.lastIndexOf('.') + 1)
 
-// One value column for all rows: 2 cells past the longest name, or past the stage word on an experiment row.
-export const valueColOf = (rows: Row[]) => Math.max(0, ...rows.map(r => (r.stage ? STAGE_COL + STAGE_W : NAME_COL + nameOf(r).length))) + 2
+// Cells a row's choices take at 2-cell gaps.
+const tightOf = (row: Row) => choicesOf(row).reduce((n: number, c, i) => n + label(c).length + (i ? 2 : 0), 0)
+
+// One value column for all rows: 2 cells past the longest name, or past the stage word on an experiment row
+// while every row's choices still fit past it in `width`; narrower, the stage words go.
+export function valueColOf(rows: Row[], width = Infinity) {
+  const past = (staged: boolean) => Math.max(0, ...rows.map(r => (staged && r.stage ? STAGE_COL + STAGE_W : NAME_COL + nameOf(r).length))) + 2
+  const col = past(true)
+  return rows.every(r => tightOf(r) <= width - 2 - col) ? col : past(false)
+}
 
 // Lays spans out on one line, cutting whatever passes `width`.
 function compose(spans: Span[], width: number): RowLayout {
