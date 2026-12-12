@@ -721,15 +721,23 @@ function segments(cmd) {
   return segs.filter((t) => t[0]);
 }
 
+// The commit's own args, so heredoc bodies, quotes and other commands don't count as its flags.
+function commitArgs(full) {
+  const t = expand(full).find((t) => t[0] === "git" && gitParse(t, ".").sub === "commit");
+  return t ? gitParse(t, ".").a : null;
+}
+
 // Full message, -m values joined by a blank line as git does; null when the command doesn't show it.
 // With dir, a `-F <file>` that already exists is read.
 function commitMessage(full, dir) {
   // Only flags after `git … commit`, so `python -m x && git commit` isn't read as a message.
   const at = full.search(/\bgit\b[^\n;&|]*?\bcommit\b/);
   const cmd = at === -1 ? full : full.slice(at);
-  const doc = cmd.match(HEREDOC_RE);
-  const vals = [...cmd.matchAll(/(?:^|\s)(?:-[a-zA-Z]*m|--message)(?:\s+|=)("(?:[^"\\]|\\.)*"|'[^']*'|\S+)/g)]
-    .map((m) => m[1].replace(/^(["'])([\s\S]*)\1$/, "$2"))
+  const found = cmd.match(HEREDOC_RE);
+  // A heredoc opened on a later line belongs to a later command.
+  const doc = found && !cmd.slice(0, found.index).replace(/\\\n/g, "").includes("\n") ? found : null;
+  const a = commitArgs(full) ?? [], w = a.includes("--") ? a.slice(0, a.indexOf("--")) : a;
+  const vals = w.flatMap((x, i) => /^-[a-zA-Z]*m$/.test(x) || x === "--message" ? w.slice(i + 1, i + 2) : x.startsWith("--message=") ? [x.slice(10)] : [])
     .map((v) => (!v.startsWith("$") ? v : v.startsWith("$(") && doc ? doc[3] : null));
   if (vals.length) return vals[0] == null ? null : vals.filter((v) => v != null).join("\n\n");
   const f = cmd.split(/[\n;&|]/)[0].match(/(?:^|\s)(?:-F|--file)(?:\s+|=)(\S+)/);
@@ -743,7 +751,8 @@ function commitMessage(full, dir) {
   } catch { return null; }
 }
 
-const commitSubject = (full) => commitMessage(full)?.split("\n")[0].trim() ?? null;
+// --fixup/--squash: git writes the subject from an existing commit.
+const commitSubject = (full) => commitArgs(full)?.some((x) => /^--(?:fixup|squash)(?:=|$)/.test(x)) ? null : commitMessage(full)?.split("\n")[0].trim() ?? null;
 
 function subjectProblem(cmd, cfg) {
   const subj = commitSubject(cmd);
@@ -780,8 +789,10 @@ function checkCommit(dir, cmd, hit, cfg, branch) {
   const staged = (list ?? "").split("\n").filter(Boolean);
   // Unknown staged set: hold the commit, a failed look must not read as no .env.
   hit("envStaged", unknown ? "Could not list staged files (git timed out): check no .env file is staged before committing (git.md:22)." : stagedEnv(staged) && WHY.envStaged, unknown);
-  hit("commitSubject", subjectProblem(cmd, cfg));
-  hit("commitBody", bodyProblem(commitMessage(cmd, dir), staged.length));
+  const subj = subjectProblem(cmd, cfg), body = bodyProblem(commitMessage(cmd, dir), staged.length);
+  const tmp = (subj || body) && scratch(dir);
+  hit("commitSubject", !tmp && subj);
+  hit("commitBody", !tmp && body);
 }
 
 function worktreePath(a) {
