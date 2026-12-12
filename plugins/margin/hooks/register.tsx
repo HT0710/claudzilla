@@ -48,14 +48,14 @@ const openGuide = async ($: EngineInterface, topic?: string) => {
     if (err instanceof TypeError) $.ui.toast('Could not open the Guide: is primer installed?')
   }
 }
-// The Guide, Worlds and Settings rows; -1 hides one. The lowest hides first, and a blank row stays under the last tab.
+// The Guide, Worlds and Settings rows; -1 hides one. Guide and Worlds sit above the corner, the lowest hiding first,
+// with a blank row under the last tab; Settings takes the top row once a blank row parts it from the first tab.
 export const railRows = (inner: number, top: number, span: number) => {
-  const all = inner > top + span + 3
   const both = inner > top + span + 2
   return {
-    guide: all ? inner - 4 : both ? inner - 3 : inner > top + span + 1 ? inner - 2 : -1,
-    worlds: all ? inner - 3 : both ? inner - 2 : -1,
-    settings: all ? inner - 2 : -1,
+    guide: both ? inner - 3 : inner > top + span + 1 ? inner - 2 : -1,
+    worlds: both ? inner - 2 : -1,
+    settings: top >= 2 ? 0 : -1,
   }
 }
 // The border column and the 3 columns of a tab's cell.
@@ -1839,7 +1839,7 @@ export const register: Register = (on, options) => {
     const top = railTop(inner)
     // The rail's last row ends it with ├, unless a short pane puts a tab there.
     const cornerRow = inner >= top + SPAN ? inner - 1 : -1
-    // Hidden when a short pane leaves no blank row between the last tab and the Guide row; Settings, then Worlds, hide first.
+    // Hidden when a short pane leaves no blank row between the last tab and the Guide row; Worlds hides first.
     const { guide: guideRow, worlds: worldsRow, settings: settingsRow } = railRows(inner, top, SPAN)
     // A modal hides the rules' rows from the person: nothing joins.
     const joined = new Set(modalShown ? [] : out.rules)
