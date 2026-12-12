@@ -166,7 +166,6 @@ export type Fit = { max?: number; gap?: number; gapMax?: number; bar?: boolean; 
 const MIN = 28
 const MAX = 48
 const FLOOR = 16
-const EXTRA = 3
 
 // Long columns (natural > MIN) share the room the short ones leave, by text length `len`; cap is min(natural, max).
 const longCols = (natural: number[]) => natural.flatMap((n, c) => (n > MIN ? [c] : []))
@@ -223,7 +222,7 @@ const fitWidths = (natural: number[], len: number[], width: number, max: number,
 }
 
 // A table that fits `width` draws as a grid: bold header, a rule under it, the first column split off by a bar.
-// A long cell wraps inside its column; a table too wide even then draws as a list.
+// A long cell wraps inside its column; a table too wide even then, or taller wrapped than stacked, draws stacked.
 const tableRows = (lines: string[], at: number[], width: number, { max = MAX, gap: gapCells = 2, gapMax = gapCells, bar = true, apart: spaced = false }: Fit): [MdRow, number][] => {
   const head = cells(lines[0]!)
   const body = lines.slice(2).map(cells)
@@ -294,19 +293,29 @@ const tableRows = (lines: string[], at: number[], width: number, { max = MAX, ga
     return grid(extra ? t.map((x, c) => (c === t.length - 1 ? x + extra : x)) : t, g, extra)
   }
   const scroll = scrollWidths(natural, len, width, max, seps)
-  if (sum(scroll) <= width) return tight(scroll)
-  const fit = fitWidths(natural, len, width, max, seps)
-  if (fit && (head.length === 1 || grid(fit).length - (grid(scroll).length + 1) <= EXTRA)) return tight(fit)
+  const fit = sum(scroll) <= width ? scroll : fitWidths(natural, len, width, max, seps)
+  const wrapped = fit && tight(fit)
+  if (wrapped && head.length === 1) return wrapped
   // A cell with marks of its own stays unbolded: ** around them would collide with their delimiters.
   const bold = (c: string) => (c && c.search(MARK) < 0 ? `**${c}**` : c)
-  // A table that does not fit reads as one entry per data row: the first cell bold, the rest as `name: value`.
-  const texts: [string, number][] = body.length
-    ? body.map((r, k) => {
-        const rest = head.flatMap((name, i) => (i && r[i] ? [name ? `${name}: ${r[i]}` : r[i]!] : []))
-        return [bold(r[0] ?? '') + (rest.length ? ` — ${rest.join(' · ')}` : ''), at[k + 2]!]
-      })
-    : [[head.filter(Boolean).map(bold).join(' · '), at[0]!]]
-  return texts.flatMap(([text, n]) => wrap(text, {}, Math.max(1, width)).map(spans => line(spans, n)))
+  if (!body.length) return wrapped || wrap(head.filter(Boolean).map(bold).join(' · '), {}, Math.max(1, width)).map(spans => line(spans, at[0]!))
+  // Stacked, as the chat draws a table too wide for it: a bold `name:` line per field, wrapped 2 cells in, a line between rows.
+  const hang = width > 2 ? 2 : 0
+  // A row of empty cells draws nothing, so it gets no line either.
+  const fields = body
+    .map((r, k) =>
+      head.flatMap((name, i) =>
+        r[i] ? wrap(`${name ? `${bold(`${name}:`)} ` : ''}${r[i]}`, {}, Math.max(1, width - hang)).map((spans, j): [MdRow, number] => [{ indent: j ? hang : 0, spans }, at[k + 2]!]) : [],
+      ),
+    )
+    .filter(lines => lines.length)
+  // The line between rows carries the source line of the row above it, as a grid's does.
+  const stacked = fields.flatMap((lines, n): [MdRow, number][] => [
+    ...(n ? [line([{ text: ' '.repeat(Math.max(0, Math.min(40, width))) }], fields[n - 1]![0]![1], 'row')] : []),
+    ...lines,
+  ])
+  // The shorter form wins; a tie keeps the grid.
+  return wrapped && wrapped.length <= stacked.length ? wrapped : stacked
 }
 
 // The marker that ends a row: two trailing spaces, or an odd run of backslashes (an even run is an escaped backslash).

@@ -127,13 +127,15 @@ test('column widths share the room by text length, and a long word breaks at its
 })
 
 test('a long column clamps at 48, and room no other long column takes stays unused', () => {
-  const md = '| a | b |\n|---|---|\n| ' + 'x'.repeat(100) + ' | b |'
+  // The two short rows keep the grid shorter than its stacked form.
+  const md = '| a | b |\n|---|---|\n| ' + 'x'.repeat(100) + ' | b |\n| y | z |\n| y | z |'
   expect(texts(md, 80)).toEqual([
     'a' + ' '.repeat(47) + ' │ b',
     '─'.repeat(49) + '┼' + '─'.repeat(2),
     'x'.repeat(48) + ' │ b',
     'x'.repeat(48) + ' │  ',
     'x'.repeat(4) + ' '.repeat(44) + ' │  ',
+    ...Array.from({ length: 2 }, () => [' '.repeat(48) + ' │  ', 'y' + ' '.repeat(47) + ' │ z']).flat(),
   ])
 })
 
@@ -148,12 +150,14 @@ test('an aligned column aligns each wrapped line of its cell', () => {
 })
 
 test('a wrapped row with an empty cell keeps a blank line in that column', () => {
-  const md = '| a | b |\n|---|---|\n| ' + 'x'.repeat(40) + ' |  |'
+  // The two short rows keep the grid shorter than its stacked form.
+  const md = '| a | b |\n|---|---|\n| ' + 'x'.repeat(40) + ' |  |\n| y | z |\n| y | z |'
   expect(texts(md, 40)).toEqual([
     'a' + ' '.repeat(35) + ' │ b',
     '─'.repeat(37) + '┼' + '─'.repeat(2),
     'x'.repeat(36) + ' │  ',
     'x'.repeat(4) + ' '.repeat(32) + ' │  ',
+    ...Array.from({ length: 2 }, () => [' '.repeat(36) + ' │  ', 'y' + ' '.repeat(35) + ' │ z']).flat(),
   ])
 })
 
@@ -171,12 +175,14 @@ test('a body row that wraps gets a blank row after it, and a table of one-line r
 })
 
 test('a header wraps inside its column, stays bold, and has its rule under its last line', () => {
-  const md = '| alpha beta gamma delta epsilon zeta | b |\n|---|---|\n| x | y |'
+  // The second row keeps the grid shorter than its stacked form, where the long name wraps on every row.
+  const md = '| alpha beta gamma delta epsilon zeta | b |\n|---|---|\n| x | y |\n| z | w |'
   expect(texts(md, 36)).toEqual([
     'alpha beta gamma delta epsilon' + ' '.repeat(2) + ' │ b',
     'zeta' + ' '.repeat(28) + ' │  ',
     '─'.repeat(33) + '┼' + '─'.repeat(2),
     'x' + ' '.repeat(31) + ' │ y',
+    'z' + ' '.repeat(31) + ' │ w',
   ])
   expect(mdRows(md, 36)[0].spans.filter(s => s.bold).map(s => s.text)).toEqual(['alpha beta gamma delta epsilon', 'b'])
   expect(mdRows(md, 36)[1].spans.filter(s => s.bold).map(s => s.text)).toEqual(['zeta'])
@@ -208,22 +214,30 @@ test('the spec example at 50 columns draws its fit layout: three rows for scribe
   expect(mdLayout(md, 50).lines).toEqual([0, 1, 2, 2, 2, 2, 3])
 })
 
-test('a table 4 rows taller than its scroll layout draws the list', () => {
+// 200 x at 20 cols: the fit grid takes 2 + 13 lines at width 16; stacked takes a, b, then 12 lines at 18.
+test('a wrapped grid taller than its stacked form draws stacked: one label line per field, wraps 2 cells in', () => {
   const md = '| a | b |\n|---|---|\n| x | ' + 'x'.repeat(200) + ' |'
-  expect(texts(md, 20)).toEqual(['x — b:', ...Array.from({ length: 10 }, () => 'x'.repeat(20))])
+  expect(texts(md, 20)).toEqual(['a: x', 'b:', ...Array.from({ length: 11 }, () => '  ' + 'x'.repeat(18)), '  xx'])
 })
 
-// 140 x at 20 cols: fit width 16 wraps to 9 lines, scroll width 28 to 5, so 11 - (7 + 1) = 3 = EXTRA.
-test('a table exactly EXTRA rows taller than its scroll layout keeps its fit layout', () => {
-  const md = '| a | b |\n|---|---|\n| x | ' + 'x'.repeat(140) + ' |'
-  const fit = texts(md, 20)
-  expect(fit).toHaveLength(11)
-  expect(fit[2]).toBe('x │ ' + 'x'.repeat(16))
+// The clamped columns fit 70 cells, but 499 cells wrap to 11 lines at 48; stacked wraps them to 8 at 68.
+test('a grid whose clamped columns fit but wrap taller than its stacked form draws stacked', () => {
+  const md = `| a | b |\n|---|---|\n| x | ${Array.from({ length: 100 }, () => 'word').join(' ')} |`
+  expect(mdRows(md, 70).some(r => 'line' in r && r.line === 'head')).toBe(false)
+  expect(texts(md, 70)[0]).toBe('a: x')
 })
 
-test('a long column that would fall below FLOOR draws the list', () => {
+test('a long column that would fall below FLOOR draws stacked', () => {
   const md = '| a | b |\n|---|---|\n| x | ' + 'x'.repeat(56) + ' |'
-  expect(texts(md, 18)).toEqual(['x — b:', 'x'.repeat(18), 'x'.repeat(18), 'x'.repeat(18), 'x'.repeat(2)])
+  expect(texts(md, 18)).toEqual(['a: x', 'b:', '  ' + 'x'.repeat(16), '  ' + 'x'.repeat(16), '  ' + 'x'.repeat(16), '  ' + 'x'.repeat(8)])
+})
+
+test('the line between stacked rows is at most 40 cells', () => {
+  const cell = 'x'.repeat(20)
+  const row = `| ${cell} | ${cell} | ${cell} | ${cell} | ${cell} |`
+  const rows = mdRows(`| a | b | c | d | e |\n|---|---|---|---|---|\n${row}\n${row}`, 80)
+  const line = rows.find(r => 'line' in r && r.line === 'row')
+  expect(line && 'spans' in line ? line.spans.map(s => s.text).join('').length : 0).toBe(40)
 })
 
 test('a one-column table too wide draws its fit layout, with a header and a rule', () => {
@@ -232,6 +246,7 @@ test('a one-column table too wide draws its fit layout, with a header and a rule
   expect(mdLayout(md, 20).lines).toEqual([0, 1, 2, 2])
 })
 
+// Its stacked form takes 4 lines too (a, b:, then 18 + 12), so this also pins the tie that keeps the grid.
 test('a long column at exactly FLOOR keeps its fit layout, with no bar', () => {
   const md = '| a | b |\n|---|---|\n| x | ' + 'x'.repeat(30) + ' |'
   expect(texts(md, 20)).toEqual([
@@ -300,32 +315,31 @@ test('each row keeps its source line; the top row for a source line is its item 
   expect(mdTopFor(lines, 0)).toBe(0)
 })
 
-test('a grid one column too wide draws as the list, which keeps column names', () => {
+test('a grid one column too wide draws stacked, a line row between table rows', () => {
   const md = '| # | file | status |\n|---|---|---|\n| 1 | a.ts | ok |\n| 2 | b.ts | failed |'
   expect(texts(md, 16)[0]).toEqual('# │ file  status')
-  expect(texts(md, 15)).toEqual(['1 — file: a.ts', '· status: ok', '2 — file: b.ts', '· status:', 'failed'])
+  expect(texts(md, 15)).toEqual(['#: 1', 'file: a.ts', 'status: ok', ' '.repeat(15), '#: 2', 'file: b.ts', 'status:', '  failed'])
+  expect(marksOf(mdRows(md, 15))).toEqual(['', '', '', 'row', '', '', '', ''])
 })
 
-test('a pane one column wide breaks a word wider than the pane across rows', () => {
-  expect(texts('| x | y |\n|---|---|\n| 1 | 2 |', 1)).toEqual(['1', '—', 'y', ':', '2'])
+test('a pane one column wide breaks a word wider than the pane across rows, with no wrap indent', () => {
+  expect(texts('| x | y |\n|---|---|\n| 1 | 2 |', 1)).toEqual(['x', ':', '1', 'y', ':', '2'])
 })
 
-test('a pane of width 0 draws the list without hanging', () => {
-  expect(texts('| x | y |\n|---|---|\n| 1 | 2 |', 0)).toEqual(['1', '—', 'y', ':', '2'])
+test('a pane of width 0 draws stacked without hanging', () => {
+  expect(texts('| x | y |\n|---|---|\n| 1 | 2 |', 0)).toEqual(['x', ':', '1', 'y', ':', '2'])
 })
 
-test('a blank header name drops its label; a blank value drops its cell', () => {
-  expect(texts('| name |  |\n|---|---|\n| x | 1 |', 7)).toEqual(['x — 1'])
-  expect(texts('| name | n |\n|---|---|\n| x |  |', 7)).toEqual(['x'])
+test('a blank header name drops its label; a blank value drops its field', () => {
+  expect(texts('| name |  |\n|---|---|\n| x | 1 |', 7)).toEqual(['name:', '  x', '1'])
+  expect(texts('| name | n |\n|---|---|\n| x |  |', 7)).toEqual(['name:', '  x'])
 })
 
-test("a list row's first cell is bold unless it has its own marks", () => {
-  expect(mdRows('| a | b |\n|---|---|\n| **foo** | 1 |\n| plain | 2 |\n| `x` | 3 |', 8)).toEqual([
-    { indent: 0, spans: [{ bold: true, text: 'foo' }, { text: ' — b:' }] },
-    { indent: 0, spans: [{ text: '1' }] },
-    { indent: 0, spans: [{ bold: true, text: 'plain' }, { text: ' —' }] },
-    { indent: 0, spans: [{ text: 'b: 2' }] },
-    { indent: 0, spans: [{ code: true, text: 'x' }, { text: ' — b: 3' }] },
+test('a stacked label is bold unless the column name has its own marks', () => {
+  expect(mdRows('| a | `b` |\n|---|---|\n| foo | 1 |', 6)).toEqual([
+    { indent: 0, spans: [{ bold: true, text: 'a:' }] },
+    { indent: 2, spans: [{ text: 'foo' }] },
+    { indent: 0, spans: [{ code: true, text: 'b' }, { text: ': 1' }] },
   ])
 })
 
@@ -333,8 +347,8 @@ test('a header-only table too wide for the grid draws its column names', () => {
   expect(texts('| a | b |\n|---|---|', 4)).toEqual(['a ·', 'b'])
 })
 
-test('a list keeps its source lines: every wrapped piece of an entry, and the header-only entry', () => {
-  expect(mdLayout('# T\n\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |', 4).lines).toEqual([0, 0, 0, 4, 4, 5, 5])
+test('a stacked table keeps its source lines: every wrapped piece of a row, the line after it, and the header-only entry', () => {
+  expect(mdLayout('# T\n\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |', 4).lines).toEqual([0, 0, 0, 4, 4, 4, 4, 4, 5, 5, 5, 5])
   expect(mdLayout('# T\n\n| a | b |\n|---|---|', 4).lines).toEqual([0, 0, 0, 2, 2])
 })
 
@@ -428,20 +442,29 @@ test('front matter closes at the next --- line', () => {
     { indent: 0, spans: [{ text: 'B' }] },
   ])
 })
-test('a table whose gaps cannot reach 3 draws as the list, with no rule', () => {
+test('a table whose gaps cannot reach 3 draws stacked, with no rule', () => {
   const rows = mdRows('| a | b |\n|---|---|\n| 1 | 2 |', 4, TABLE)
-  expect(flatRows(rows)).toEqual(['1 —', 'b: 2'])
-  expect(marksOf(rows)).toEqual(['', ''])
+  expect(flatRows(rows)).toEqual(['a:', '1', 'b:', '2'])
+  expect(marksOf(rows)).toEqual(['', '', '', ''])
 })
-test('the list form of a too-wide table has no line marks', () => {
-  const rows = mdRows('| name | value |\n|---|---|\n| alpha | beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron |', 20, TABLE)
-  expect(flatRows(rows)[0]).toBe('alpha — value: beta')
-  expect(marksOf(rows).every(m => m === '')).toBe(true)
+test('a stacked table marks only the line between rows, none after the last', () => {
+  const rows = mdRows('| name | value |\n|---|---|\n| alpha | beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron |\n| b | c |', 20, TABLE)
+  expect(flatRows(rows)[0]).toBe('name: alpha')
+  const marks = marksOf(rows)
+  expect(marks.filter(Boolean)).toEqual(['row'])
+  expect(flatRows(rows).slice(marks.indexOf('row') + 1)).toEqual(['name: b', 'value: c'])
+})
+
+test('a stacked table drops body rows with no text, so row lines never touch or sit at an end', () => {
+  const rows = mdRows('| name | value |\n|---|---|\n|  |  |\n| x | 1 |\n|  |  |\n| y | 2 |\n|  |  |', 11, TABLE)
+  expect(flatRows(rows)).toEqual(['name: x', 'value: 1', ' '.repeat(11), 'name: y', 'value: 2'])
+  expect(marksOf(rows)).toEqual(['', '', 'row', '', ''])
 })
 
 test('a wrapped table with gapMax trims each column to its widest line, so the gaps are equal and within gap..gapMax', () => {
   const word = (c: string, n: number, k: number) => Array.from({ length: n }, () => c.repeat(k)).join(' ')
-  const md = `| a | b | c |\n|---|---|---|\n| ${word('a', 9, 8)} | ${word('b', 12, 6)} | ${word('c', 7, 9)} |\n| ${word('a', 3, 8)} | ${word('b', 4, 6)} | ${word('c', 9, 9)} |`
+  // The three short rows keep the grid shorter than its stacked form.
+  const md = `| a | b | c |\n|---|---|---|\n| ${word('a', 9, 8)} | ${word('b', 12, 6)} | ${word('c', 7, 9)} |\n| ${word('a', 3, 8)} | ${word('b', 4, 6)} | ${word('c', 9, 9)} |${'\n| a | b | c |'.repeat(3)}`
   const width = 70
   const gaps = (fit: object) => {
     const rows = flatRows(mdRows(md, width, { gap: 3, bar: false, ...fit }))
@@ -465,7 +488,7 @@ test('a wrapped table with gapMax reaches width exactly, the rounding remainder 
   let checked = 0
   for (let width = 50; width <= 130; width++) {
     const rows = flatRows(mdRows(md, width, { gap: 3, bar: false, gapMax: 6 }))
-    // A width too narrow for a grid draws the list form.
+    // A width too narrow for a grid draws the stacked form.
     if (!/^─+$/.test(rows[1]!)) continue
     const longest = Math.max(...rows.map(t => t.length))
     const ends = (c: string) => Math.max(...rows.map(t => t.lastIndexOf(c)))
