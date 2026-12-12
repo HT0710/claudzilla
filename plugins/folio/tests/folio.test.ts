@@ -5948,3 +5948,24 @@ test("waiting, ctrl+o and windowed turn lines stay the engine's", async ($, on) 
     expect(await ui.find({ type: 'Text', text: 'engine line' })).toBeDefined()
   }
 })
+
+test("the turn line's Copy shows on hover and copies the turn's last reply", async ($, on) => {
+  engineTurn(on)
+  const copied: string[] = []
+  const clock = mock.clock(on, { now: 0 })
+  on('ui.copy', (_: any, e: any) => { copied.push(e.text); return { value: { isCopied: true } } })
+  transcript(on, '/t/copy.jsonl', [
+    { type: 'assistant', uuid: 'r1', message: { content: [{ type: 'text', text: 'final **md**' }] } },
+    { type: 'system', subtype: 'turn_duration', uuid: 'c1', timestamp: '1970-01-01T00:00:00.000Z', durationMs: 3000 },
+  ])
+  const ui = await mountTurn($, 'c1', {})
+  expect((await ui.find({ key: 'copy:turn:c1' }))?.text).toBe('⧉ Copy')
+  expect((await ui.findAll({ type: 'Box' })).filter((b: any) => b.props.display === 'none').map((b: any) => b.children.find((c: any) => c.type === 'Button')?.props.key)).toContain('copy:turn:c1')
+  await ui.press({ key: 'copy:turn:c1' })
+  expect(copied).toEqual(['final **md**'])
+  await ui.redraw()
+  expect((await ui.find({ key: 'copy:turn:c1' }))?.text).toBe('✓ Copied')
+  await clock.advance(2000)
+  await ui.redraw()
+  expect((await ui.find({ key: 'copy:turn:c1' }))?.text).toBe('⧉ Copy')
+})
