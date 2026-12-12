@@ -1680,6 +1680,27 @@ test('a notification the engine draws keeps the rail on the next gap', async ($,
   expect(await rail(fold, OWN)).toBe(1)
 })
 
+// Rows folio leaves as drawn, such as herald's name rule.
+const breakRows = [
+  ["a command's output", 'CommandOutput', { command: 'rename', args: 'x', text: 'Session renamed to: x', isErrored: false }],
+  ["another plugin's placed row", 'Placed', { id: 'name-x', plugin: 'herald' }],
+] as const
+const breakRow = ($: any, component: string, props: object, id = 'b1') =>
+  $.ui.mount({ plugin: 'folio', surface: 'terminal', component, requestId: id, props, viewport: VIEW })
+
+for (const [name, component, props] of breakRows) {
+  test(`a row under ${name} sits two blank lines below it, with no rail between`, async ($, on) => {
+    native(on)
+    on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+    await said($, 'a1')
+    await breakRow($, component, props)
+    const fold = await twoReads($)
+    expect(await rail(fold, GAP)).toBe(0)
+    expect(await rail(fold, OWN)).toBe(1)
+    expect((await fold.find({ type: 'Box' }))?.props.marginTop).toBe(2)
+  })
+}
+
 for (const [tool, output] of [['Agent', { status: 'async_launched' }], ['Skill', { success: true }]] as const) {
   test(`${tool}: a row first drawn before its output keeps the rail on the next gap`, async ($, on) => {
     native(on)
@@ -3882,6 +3903,18 @@ test('a group the engine re-keys keeps its rail', async ($, on) => {
   expect(await rail(final, OWN)).toBe(1)
 })
 
+test('a group under a break row keeps its two blank lines once the engine re-keys it', async ($, on) => {
+  native(on)
+  on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  await said($, 'a1')
+  await breakRow($, 'Placed', breakRows[1][2])
+  const live = await mountGroup($, 'collapsed-toolu_x000', reads('r1', 'r2'))
+  await live.unmount()
+  const final = await mountGroup($, 'collapsed-uuid', reads('r1', 'r2'))
+  expect(await rail(final, GAP)).toBe(0)
+  expect((await final.find({ type: 'Box' }))?.props.marginTop).toBe(2)
+})
+
 test('an agent launch row with a reply below it stays forked when a later section holds its finish row', async ($, on) => {
   finished(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
@@ -4864,6 +4897,17 @@ test('a reply after a summary row gets a gap', async ($, on) => {
   await replyAt($, 'a0', onScr(4), 80, { isSummary: true })
   expect(await railBox(await replyAt($, 'a1', onScr(4)))).toEqual({ n: 4, top: 0 })
 })
+
+for (const [name, component, props] of breakRows) {
+  test(`a reply under ${name} gets a second blank line, with no rail up into it`, async ($, on) => {
+    railSetup(on)
+    await replyAt($, 'a0', onScr(4))
+    await breakRow($, component, props)
+    const ui = await replyAt($, 'a1', onScr(4))
+    expect(await railBox(ui)).toEqual({ n: 3, top: 1 })
+    expect((await ui.find({ type: 'Box' }))?.props.marginTop).toBe(1)
+  })
+}
 
 test('the rail Box is the first child of its wrapper, before the reply tree', async ($, on) => {
   railSetup(on)
