@@ -30,21 +30,30 @@ export const notesFiles = async ($: Body[0], on: Body[1], files: Record<string, 
 export const notesPane = ($: Body[0], on: Body[1], text: string | null = 'one', pane: typeof props = props, root = '/repo') =>
   notesFiles($, on, text === null ? {} : { [ID.slice(0, -3)]: { text, mtimeMs: Date.UTC(2026, 11, 12, 14, 4, 55) } }, pane, root)
 
-// Records every fs.write and keeps its text on the disk. It answers undefined, as 2.1.326 does.
+// Records every fs.write and keeps its text on the disk. It answers the create condition as 2.1.346 does.
 export const recordWrites = (on: Body[1]) => {
   const writes: { path: string; text: string }[] = []
   on('fs.write', ((_, e: any) => {
     writes.push({ path: e.path, text: e.text })
     disk.set(e.path, { text: e.text, mtimeMs: Date.now() })
-    return { value: undefined }
+    return { value: { isSet: true, version: writes.length } }
   }) as any)
   return writes
 }
 
-// Records every fs.remove. A path in `stale` answers isDeleted false and stays; any other leaves the disk and the folder.
+// Records every fs.remove and fs.rename. A path in `stale` answers isDeleted false and stays; any other leaves the disk and the folder. A rename moves the file and its folder entry.
 export const recordFs = (on: Body[1]) => {
   const removes: { path: string; ifVersion?: number }[] = []
+  const renames: { from: string; to: string }[] = []
   const stale = new Set<string>()
+  on('fs.rename', ((_, e: any) => {
+    renames.push({ from: e.from, to: e.to })
+    const file = disk.get(e.from)
+    if (file) (disk.delete(e.from), disk.set(e.to, file))
+    const dir = e.from.slice(0, e.from.lastIndexOf('/'))
+    tree.set(dir, (tree.get(dir) ?? []).map(x => (x.name === e.from.slice(dir.length + 1) ? { ...x, name: e.to.slice(dir.length + 1) } : x)))
+    return { value: undefined }
+  }) as any)
   on('fs.remove', ((_, e: any) => {
     removes.push({ path: e.path, ifVersion: e.ifVersion })
     if (stale.has(e.path)) return { value: { isDeleted: false } }
@@ -54,5 +63,5 @@ export const recordFs = (on: Body[1]) => {
     tree.set(dir, (tree.get(dir) ?? []).filter(x => x.name !== e.path.slice(at + 1)))
     return { value: { isDeleted: true } }
   }) as any)
-  return { removes, stale }
+  return { removes, renames, stale }
 }
