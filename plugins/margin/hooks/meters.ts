@@ -56,7 +56,8 @@ const MIN_BAR = 1
 
 const costSide = (v: number | null): string => (v === null ? '—' : `$${v.toFixed(2)}`)
 
-export const costFigure = (spent: number | null, est: number): string => `${costSide(spent)} / ${costSide(est)}`
+// The estimate drops trailing zeros ($0.8, $14); the spent side keeps two decimals while it ticks.
+export const costFigure = (spent: number | null, est: number): string => `${costSide(spent)} / $${+est.toFixed(2)}`
 
 const clock = (s: number): string => {
   const two = (n: number) => String(n).padStart(2, '0')
@@ -66,10 +67,10 @@ const clock = (s: number): string => {
 // Tenths of a second under a minute, so the counter visibly runs.
 const timeSpentText = (ms: number): string => (ms < 60_000 ? `${(Math.floor(Math.max(0, ms) / 100) / 10).toFixed(1)}s` : clock(Math.floor(ms / 1000)))
 
-// The estimate rounds to the unit it shows: whole seconds under an hour, whole minutes from it.
+// The estimate rounds to the unit it shows: whole seconds under an hour, whole minutes from it; a zero last unit goes (12m, 4h).
 const timeEstText = (ms: number): string => {
   const s = ms / 1000
-  return clock(s < 3599.5 ? Math.round(s) : Math.round(s / 60) * 60)
+  return clock(s < 3599.5 ? Math.round(s) : Math.round(s / 60) * 60).replace(/ 00[sm]$/, '')
 }
 
 export const timeFigure = (spentMs: number, estMs: number): string => `${timeSpentText(spentMs)} / ${timeEstText(estMs)}`
