@@ -92,3 +92,15 @@ export async function ensureExclude($: EngineInterface, root: string): Promise<v
   if (old.split('\n').includes(`${NOTE_DIR}/`)) return
   await $.fs.write(file, `${old && !old.endsWith('\n') ? `${old}\n` : old}${NOTE_DIR}/\n`)
 }
+
+export function cleanName(raw: string): string {
+  const name = raw
+    .trim()
+    .replace(/[/\u0000-\u001f\u007f]/g, '')
+    .replace(/\.md$/, '')
+    .replace(/^\.+/, '')
+    .trim()
+  return Array.from(name).slice(0, 100).join('')
+}
+
+export const isUnnamed = (name: string): boolean => /^(Untitled( \d+)?|\d{8}-\d{6})$/.test(name)
