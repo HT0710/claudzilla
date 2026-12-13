@@ -4,7 +4,7 @@ import type { Modal } from '../types'
 import { CARD as MENU_BG, HUD, PAD, basicGlyphs } from './kit'
 import { contentFrame, modalFrame } from './modal'
 import type { TabCtx, TabDraw } from './kit'
-import { NOTE_DIR, cleanName, createNamed, ensureExclude, listNotes, noteId, noteRoot, readNote, removeNote, renameNote, resetFallback, saveNote, statNote } from './notes-file'
+import { NOTE_DIR, cleanName, createDraft, createNamed, ensureExclude, isUnnamed, listNotes, noteRoot, readNote, removeNote, renameNote, resetFallback, saveNote, statNote } from './notes-file'
 import type { NoteRow, Stamp } from './notes-file'
 import { cellsOf } from './explorer-layout'
 import { wrapLines } from './tab-overview'
@@ -114,19 +114,16 @@ async function saveOnce($: EngineInterface, st: State): Promise<void> {
       await ensureExclude($, root).catch(() => undefined)
       st.excluded = true
     }
-    const now = await $.clock.now()
     let done: Awaited<ReturnType<typeof saveNote>>
     if (st.path) done = await saveNote($, st.path, text, st.stamp ?? 0)
-    else {
-      done = 'miss'
-      for (const at of [now, now + 1000]) {
-        const path = `${root}/${NOTE_DIR}/${noteId(at)}.md`
-        done = await saveNote($, path, text, 0)
-        if (done !== 'miss') {
-          st.path = path
-          break
-        }
-      }
+    else if (text.trim() === '') {
+      if (st.text === text) st.typed = undefined
+      return
+    } else {
+      const made = await createDraft($, root, text)
+      if (!made) return void $.ui.toast('Could not save the note.')
+      st.path = made.path
+      done = made
     }
     if (done === 'miss') return st.path ? await reloadFromDisk($, true) : undefined
     st.stamp = done.stamp
@@ -193,6 +190,10 @@ export async function beforeEdit($: EngineInterface, call: { tool: string } & Re
 export async function goCards($: EngineInterface): Promise<void> {
   const st = state
   await saveNow($)
+  if (st.path && st.stamp && !st.deleted && st.typed === undefined && st.text.trim() === '' && isUnnamed(nameOf(st))) {
+    const gone = await removeNote($, st.path, st.stamp).catch(() => ($.ui.toast('Could not delete the note.'), 'miss'))
+    if (gone === 'removed') Object.assign(st, { path: undefined, text: '', stamp: undefined })
+  }
   st.root ??= await noteRoot($)
   st.cards = await listNotes($, st.root, st.cards)
   st.view = 'cards'
