@@ -1,4 +1,6 @@
+import { atom, read } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
+import type { Modal } from '../types'
 import { HUD, PAD, basicGlyphs } from './kit'
 import type { TabCtx, TabDraw } from './kit'
 import { NOTE_DIR, ensureExclude, listNotes, noteId, noteRoot, readNote, resetFallback, saveNote, statNote } from './notes-file'
@@ -7,6 +9,8 @@ import { cellsOf } from './explorer-layout'
 import { ageText } from './explorer-recent'
 import { capWidth, fieldPad, fitField, seedOf } from './tab-file'
 
+const modal = atom({ plugin: 'margin', key: 'modal' } as const, null as Modal | null)
+
 type State = {
   root?: string
   path?: string
@@ -14,6 +18,7 @@ type State = {
   cards?: NoteRow[]
   search: string
   searchN: number
+  top: number
   text: string
   stamp?: Stamp
   typed?: string
@@ -30,7 +35,7 @@ type State = {
   loading?: Promise<void>
 }
 
-const fresh = (): State => ({ view: 'note', search: '', searchN: 0, text: '', remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
+const fresh = (): State => ({ view: 'note', search: '', searchN: 0, top: 0, text: '', remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
 // Module state outlives a mount; tests reset it through resetNotes.
 let state = fresh()
 
@@ -184,6 +189,7 @@ export async function goCards($: EngineInterface): Promise<void> {
   st.view = 'cards'
   st.search = ''
   st.searchN++
+  st.top = 0
   $.ui.invalidate('ui.render')
 }
 
@@ -228,6 +234,14 @@ export async function fillPath($: EngineInterface): Promise<void> {
 }
 
 const EDGE = 4
+const CARD = 4
+
+// `rows`: the card viewport. `below` counts the cut card too.
+export function cardWindow(total: number, top: number, rows: number): { top: number; full: number; above: number; below: number } {
+  const at = Math.max(0, Math.min(top, total - 1))
+  const full = Math.min(Math.floor(rows / CARD), total - at)
+  return { top: at, full, above: at, below: Math.max(0, total - at - full) }
+}
 
 const nameOf = (st: State): string => st.path?.slice(st.path.lastIndexOf('/') + 1).replace(/\.md$/, '') ?? 'Untitled'
 
@@ -290,6 +304,34 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     )
     const q = st.search.toLowerCase()
     const shown = st.cards.filter(c => c.name.toLowerCase().includes(q) || c.text.toLowerCase().includes(q))
+    const room = Math.max(0, rows - 5)
+    const win = cardWindow(shown.length, st.top, room)
+    st.top = win.top
+    const setTop = (to: number) => {
+      st.top = Math.max(0, Math.min(to, shown.length - 1))
+      $.ui.invalidate('ui.render')
+    }
+    const open = await read($, modal)
+    // The rule runs over both margins to the rail, which joins it.
+    const cue = (key: string, arrow: string, n: number, press: () => void) => {
+      const mid = ` ${n} more `
+      const fill = Math.max(0, W + 2 * PAD - 2 - mid.length)
+      return (
+        <Box key={`${key}-row`} flexShrink={0} marginX={-PAD}>
+          <Text color="promptBorder">{`${'╌'.repeat(Math.floor(fill / 2))} `}</Text>
+          <Button plain key={key} onPress={press}>
+            <Text bold color="promptBorder">{arrow}</Text>
+          </Button>
+          <Text color={HUD.faint}>{mid}</Text>
+          <Text color="promptBorder">{'╌'.repeat(Math.ceil(fill / 2))}</Text>
+        </Box>
+      )
+    }
+    const blank = (key: string) => (
+      <Box key={`${key}-row`} flexShrink={0}>
+        <Text> </Text>
+      </Box>
+    )
     const searchKey = `notes:search:${st.searchN}`
     const label = !st.search ? 'type text to find ' : cellsOf(st.search) > W - cellsOf('notes with ') - 9 ? '' : 'notes with '
     const edge = (l: string, r: string) => <Text color="promptBorder">{`${l}${'─'.repeat(inner + 2)}${r}`}</Text>
@@ -311,45 +353,49 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
             <Text>{' '.repeat(fieldPad(label, st.search, 'open', W, W))}</Text>
             <Text color={HUD.faint}>{label}</Text>
             <Box width={capWidth(st.search, 'open', W - (st.search ? cellsOf(label) : 0))} flexShrink={0}>
-              <Input key={searchKey} value={seedOf(searchKey, st.search)} submitLabel="open" autoFocus onInput={v => ((st.search = fitField($, v, W - 9, st.search, () => st.searchN++)), $.ui.invalidate('ui.render'))} onSubmit={() => (shown[0] ? void openNote($, shown[0].path) : undefined)} />
+              <Input key={searchKey} value={seedOf(searchKey, st.search)} submitLabel="open" autoFocus onInput={v => ((st.search = fitField($, v, W - 9, st.search, () => st.searchN++)), (st.top = 0), $.ui.invalidate('ui.render'))} onSubmit={() => (shown[0] ? void openNote($, shown[0].path) : undefined)} />
             </Box>
           </Box>
-          {shown.length === 0 && (
-            <Box key="notes:empty">
-              <Text color={HUD.faint}>{st.cards.length === 0 ? 'No notes yet.' : `No note matches "${st.search}".`}</Text>
-            </Box>
-          )}
-          {shown.map(card => {
-            const age = ageText(card.stamp.mtimeMs, now)
-            const name = cutLine(card.name, Math.max(1, inner - cellsOf(age) - 1))
-            const first = matchPreview(card, st.search, inner)
-            return (
-              <Button plain key={`notes:card:${card.name}`} onPress={() => void openNote($, card.path)}>
-                <Box flexDirection="column">
-                  {edge('╭', '╮')}
-                  {side(
-                    <Text>
-                      <Text bold>{name}</Text>
-                      <Text>{' '.repeat(Math.max(1, inner - cellsOf(name) - cellsOf(age)))}</Text>
-                      <Text color={HUD.faint}>{age}</Text>
-                    </Text>,
-                  )}
-                  {side(
-                    <Text>
-                      <Text color={HUD.faint}>{first}</Text>
-                      <Text>{' '.repeat(Math.max(0, inner - cellsOf(first)))}</Text>
-                    </Text>,
-                  )}
-                  {edge('╰', '╯')}
-                </Box>
-              </Button>
-            )
-          })}
+          {win.above > 0 ? cue('notes:up', '↑', win.above, () => setTop(0)) : blank('notes:up')}
+          <Box height={room} flexShrink={0} flexDirection="column" overflow="hidden">
+            {shown.length === 0 && (
+              <Box key="notes:empty">
+                <Text color={HUD.faint}>{st.cards.length === 0 ? 'No notes yet.' : `No note matches "${st.search}".`}</Text>
+              </Box>
+            )}
+            {shown.slice(win.top, win.top + Math.ceil(room / CARD)).map((card, i) => {
+              const age = ageText(card.stamp.mtimeMs, now)
+              const name = cutLine(card.name, Math.max(1, inner - cellsOf(age) - 1))
+              const first = matchPreview(card, st.search, inner)
+              return (
+                <Button plain key={`notes:card:${card.name}`} onPress={() => void openNote($, card.path)}>
+                  <Box key={`notes:clip:${card.name}`} flexDirection="column" height={Math.min(CARD, room - i * CARD)} flexShrink={0} overflow="hidden">
+                    {edge('╭', '╮')}
+                    {side(
+                      <Text>
+                        <Text bold>{name}</Text>
+                        <Text>{' '.repeat(Math.max(1, inner - cellsOf(name) - cellsOf(age)))}</Text>
+                        <Text color={HUD.faint}>{age}</Text>
+                      </Text>,
+                    )}
+                    {side(
+                      <Text>
+                        <Text color={HUD.faint}>{first}</Text>
+                        <Text>{' '.repeat(Math.max(0, inner - cellsOf(first)))}</Text>
+                      </Text>,
+                    )}
+                    {edge('╰', '╯')}
+                  </Box>
+                </Button>
+              )
+            })}
+          </Box>
+          {win.below > 0 ? cue('notes:down', '↓', win.below, () => setTop(win.top + Math.max(1, win.full))) : blank('notes:down')}
         </Box>
       ),
-      zones: [],
+      zones: open ? [] : [{ tab: 'Notes', kind: 'list', from: 4, to: 4 + room, offset: ctx.props.scroll.offset, wheel: async by => setTop(win.top + by) }],
       trace: { tab: 'Notes' },
-      rules: [1],
+      rules: [1, ...(win.above > 0 ? [3] : []), ...(win.below > 0 ? [rows - 1] : [])],
     }
   }
   const basic = await basicGlyphs($)
