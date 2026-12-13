@@ -128,11 +128,59 @@ export async function renameNote($: EngineInterface, root: string, from: string,
   return to
 }
 
+function sameStamp(now: Stamp, last: Stamp): boolean {
+  return now.version !== undefined && last.version !== undefined ? now.version === last.version : now.mtimeMs === last.mtimeMs && now.size === last.size
+}
+
 export async function removeNote($: EngineInterface, path: string, last: Stamp): Promise<'removed' | 'miss'> {
   const now = await statNote($, path)
   if (!now) return 'miss'
-  const same = now.version !== undefined && last.version !== undefined ? now.version === last.version : now.mtimeMs === last.mtimeMs && now.size === last.size
-  if (!same) return 'miss'
+  if (!sameStamp(now, last)) return 'miss'
   const answer = (await (last.version === undefined ? $.fs.remove(path) : $.fs.remove(path, { ifVersion: last.version }))) as { isDeleted?: boolean } | undefined
   return answer?.isDeleted === false ? 'miss' : 'removed'
+}
+
+export const TRASH_DIR = `${NOTE_DIR}/.trash`
+
+export function timeId(ms: number): string {
+  const d = new Date(ms)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
+}
+
+async function trashPath($: EngineInterface, root: string, name: string, ms: number): Promise<string> {
+  const dir = `${root}/${TRASH_DIR}`
+  const taken = new Set((await $.fs.list(dir).catch(() => [])).map(x => x.name.toLowerCase()))
+  for (let n = 1; ; n++) {
+    const head = `${timeId(ms)} `
+    const tail = `${n === 1 ? '' : ` ${n}`}.md`
+    const cut = Array.from(name)
+    while (cut.length && new TextEncoder().encode(head + cut.join('') + tail).length > 255) cut.pop()
+    const file = head + cut.join('') + tail
+    if (!taken.has(file.toLowerCase())) return `${dir}/${file}`
+  }
+}
+
+export async function trashNote($: EngineInterface, root: string, path: string, name: string, last: Stamp, ms: number): Promise<'moved' | 'miss'> {
+  const now = await statNote($, path)
+  if (!now || !sameStamp(now, last)) return 'miss'
+  await $.fs.rename(path, await trashPath($, root, name, ms))
+  return 'moved'
+}
+
+export async function trashText($: EngineInterface, root: string, name: string, text: string, ms: number): Promise<boolean> {
+  return (await saveNote($, await trashPath($, root, name, ms), text, 0)) !== 'miss'
+}
+
+export async function sweepTrash($: EngineInterface, root: string, ms: number): Promise<void> {
+  const dir = `${root}/${TRASH_DIR}`
+  const list = await $.fs.list(dir).catch(() => [])
+  await Promise.all(
+    list.map(async x => {
+      const m = x.kind === 'file' && /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2}) /.exec(x.name)
+      if (!m) return
+      const [y, mo, d, h, mi, sec] = m.slice(1).map(Number)
+      if (ms - new Date(y!, mo! - 1, d, h, mi, sec).getTime() > 30 * 86_400_000) await $.fs.remove(`${dir}/${x.name}`).catch(() => undefined)
+    }),
+  )
 }
