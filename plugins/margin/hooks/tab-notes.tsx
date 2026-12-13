@@ -1,14 +1,17 @@
 import type { EngineInterface } from 'claude-code'
-import { HUD, PAD } from './kit'
+import { HUD, PAD, basicGlyphs } from './kit'
 import type { TabCtx, TabDraw } from './kit'
 import { NOTE_DIR, ensureExclude, listNotes, noteId, noteRoot, readNote, resetFallback, saveNote, statNote } from './notes-file'
-import type { Stamp } from './notes-file'
+import type { NoteRow, Stamp } from './notes-file'
 import { cellsOf } from './explorer-layout'
+import { ageText } from './explorer-recent'
 import { seedOf } from './tab-file'
 
 type State = {
   root?: string
   path?: string
+  view: 'cards' | 'note'
+  cards?: NoteRow[]
   text: string
   stamp?: Stamp
   typed?: string
@@ -25,7 +28,7 @@ type State = {
   loading?: Promise<void>
 }
 
-const fresh = (): State => ({ text: '', remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
+const fresh = (): State => ({ view: 'note', text: '', remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
 // Module state outlives a mount; tests reset it through resetNotes.
 let state = fresh()
 
@@ -171,9 +174,38 @@ export async function beforeEdit($: EngineInterface, call: { tool: string } & Re
   if ((await real(at)) === (await real(state.path))) await saveNow($)
 }
 
+export async function goCards($: EngineInterface): Promise<void> {
+  const st = state
+  await saveNow($)
+  st.root ??= await noteRoot($)
+  st.cards = await listNotes($, st.root, st.cards)
+  st.view = 'cards'
+  $.ui.invalidate('ui.render')
+}
+
+export async function openNote($: EngineInterface, path: string): Promise<void> {
+  const st = state
+  const read = await readNote($, path)
+  if (!read) return void (st.cards = undefined, $.ui.invalidate('ui.render'))
+  Object.assign(st, { view: 'note', path, text: read.text, stamp: read.stamp, typed: undefined, deleted: false })
+  st.remount++
+  $.ui.invalidate('ui.render')
+}
+
+export async function newDraft($: EngineInterface): Promise<void> {
+  const st = state
+  Object.assign(st, { view: 'note', path: undefined, stamp: undefined, text: '', typed: undefined, deleted: false })
+  st.remount++
+  $.ui.invalidate('ui.render')
+}
+
 export async function notesTick($: EngineInterface): Promise<string[]> {
   const st = state
-  if (st.path && !st.deleted && !st.saving) {
+  if (st.view === 'cards' && st.root && !st.saving) {
+    st.cards = await listNotes($, st.root, st.cards)
+    $.ui.invalidate('ui.render')
+  }
+  if (st.view === 'note' && st.path && !st.deleted && !st.saving) {
     const now = await statNote($, st.path)
     const was = st.stamp
     const same = was && now && was.mtimeMs === now.mtimeMs && was.size === now.size
@@ -225,9 +257,80 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   })
   await st.loading
   const rows = Math.max(0, ctx.props.scroll.bodyRows)
+  const W = ctx.props.bodyColumns - 2 * PAD
+  const rule = (
+    <Box marginX={-PAD}>
+      <Text color="promptBorder">{'─'.repeat(W + 2 * PAD)}</Text>
+    </Box>
+  )
+  if (st.view === 'cards') {
+    st.cards ??= await listNotes($, st.root!)
+    const now = await $.clock.now()
+    // One blank cell, the frame and one pad space on each side: the tab's columns minus 6.
+    const inner = Math.max(1, ctx.props.bodyColumns - 6)
+    const side = (text: any) => (
+      <Text>
+        <Text color="promptBorder">│ </Text>
+        {text}
+        <Text color="promptBorder"> │</Text>
+      </Text>
+    )
+    const edge = (l: string, r: string) => <Text color="promptBorder">{`${l}${'─'.repeat(inner + 2)}${r}`}</Text>
+    return {
+      body: (
+        <Box flexDirection="column" height={rows} flexShrink={0}>
+          <Box height={1} flexShrink={0}>
+            <Box key="notes:title" width={W} justifyContent="center">
+              <Text bold color={HUD.label}>Notes</Text>
+            </Box>
+            <Box position="absolute" top={0} right={0}>
+              <Button plain key="notes:new" onPress={() => void newDraft($)}>
+                <Text color={HUD.action}>+ new</Text>
+              </Button>
+            </Box>
+          </Box>
+          {rule}
+          {st.cards.length === 0 && (
+            <Box key="notes:empty">
+              <Text color={HUD.faint}>No notes yet.</Text>
+            </Box>
+          )}
+          {st.cards.map(card => {
+            const age = ageText(card.stamp.mtimeMs, now)
+            const name = cutLine(card.name, Math.max(1, inner - cellsOf(age) - 1))
+            const first = cutLine(card.text.split('\n')[0]!, inner)
+            return (
+              <Button plain key={`notes:card:${card.name}`} onPress={() => void openNote($, card.path)}>
+                <Box flexDirection="column">
+                  {edge('╭', '╮')}
+                  {side(
+                    <Text>
+                      <Text bold>{name}</Text>
+                      <Text>{' '.repeat(Math.max(1, inner - cellsOf(name) - cellsOf(age)))}</Text>
+                      <Text color={HUD.faint}>{age}</Text>
+                    </Text>,
+                  )}
+                  {side(
+                    <Text>
+                      <Text color={HUD.faint}>{first}</Text>
+                      <Text>{' '.repeat(Math.max(0, inner - cellsOf(first)))}</Text>
+                    </Text>,
+                  )}
+                  {edge('╰', '╯')}
+                </Box>
+              </Button>
+            )
+          })}
+        </Box>
+      ),
+      zones: [],
+      trace: { tab: 'Notes' },
+      rules: [1],
+    }
+  }
+  const basic = await basicGlyphs($)
   const mount = st.remount
   const key = `notes:field:${mount}`
-  const W = ctx.props.bodyColumns - 2 * PAD
   // Room beside the edge buttons on both sides, so the title stays centred.
   const title = cutLine(nameOf(st), Math.max(1, W - 2 * EDGE))
   const body = (
@@ -236,15 +339,18 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
         <Box key="notes:title" width={W} justifyContent="center">
           <Text bold color={HUD.label}>{title}</Text>
         </Box>
+        <Box position="absolute" top={0} left={0}>
+          <Button plain key="notes:back" onPress={() => void goCards($)}>
+            <Text color="claude">{basic ? '‹' : String.fromCharCode(0xea9b)}</Text>
+          </Button>
+        </Box>
         <Box position="absolute" top={0} right={0}>
           <Button plain key="notes:at" onPress={() => (st.stamp ? void fillPath($) : undefined)}>
             <Text color={st.stamp ? HUD.action : HUD.faint}>@</Text>
           </Button>
         </Box>
       </Box>
-      <Box marginX={-PAD}>
-        <Text color="promptBorder">{'─'.repeat(W + 2 * PAD)}</Text>
-      </Box>
+      {rule}
       <Input key={key} value={seedOf(key, st.text)} placeholder={PLACEHOLDER} submitLabel="save" autoFocus onInput={v => typeIn($, v, mount)} onSubmit={v => void submit($, v, mount)} rows={Math.max(2, rows - 2 - (st.deleted ? 1 : 0))} />
       {st.deleted && (
         <Box key="notes:bar">

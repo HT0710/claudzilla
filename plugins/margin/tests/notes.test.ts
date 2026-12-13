@@ -3,8 +3,8 @@ import { expect, test } from 'claude-code/testing'
 import { HUD, ICON } from '../hooks/kit'
 import { cutLine, resetNotes } from '../hooks/tab-notes'
 import { resetSeeds } from '../hooks/tab-file'
-import { clock, disk, hold, keyMatching, props, realPaths, textOf, waitFor } from './explorer-helpers'
-import { NOTE, notesPane, recordWrites } from './notes-helpers'
+import { clock, disk, hold, keyMatching, props, realPaths, textOf, tree, waitFor } from './explorer-helpers'
+import { NOTE, notesFiles, notesPane, recordWrites } from './notes-helpers'
 import { noteId } from '../hooks/notes-file'
 
 // The colour of the first Text inside a node.
@@ -33,12 +33,13 @@ test('cutLine: a longer line ends in … at the width', () => {
   expect(cutLine('abcdefghij', 5)).toBe('abcd…')
 })
 
-test('header: a title longer than the room is cut with … and the edge button stays drawn', async ($, on) => {
+test('header: a title longer than the room is cut with … and both edge buttons stay drawn', async ($, on) => {
   const ui = await notesPane($, on, 'one', { ...props, bodyColumns: 20 })
   const title = textOf(await ui.find({ key: 'notes:title' }))
   expect(title.endsWith('…')).toBe(true)
   expect(title.length).toBeLessThan('20261212-140455'.length)
   expect(await ui.find({ key: 'notes:at' })).toBeDefined()
+  expect(await ui.find({ key: 'notes:back' })).toBeDefined()
 })
 
 test('with no note the @ button is faint and does nothing; after the first save it is the action colour and fills the path', async ($, on) => {
@@ -609,4 +610,102 @@ test('after Edit: a change the call made reloads the tab at once', async ($, on)
   await $.tool.call({ tool: 'Edit', file_path: NOTE } as any)
   await until(async () => (await keyMatching(ui, /^notes:field:\d+$/)) !== before, ui)
   expect((await ui.find({ key: (await keyMatching(ui, /^notes:field:\d+$/))! }))!.props.value).toBe('two')
+})
+
+const two = { a: { text: 'first note', mtimeMs: 1 }, b: { text: 'second note\nmore', mtimeMs: 3 } }
+const cardKeys = async (ui: Ui) => (await ui.findAll({})).map(n => n.key).filter((k): k is string => !!k && /^notes:card:[^:]+$/.test(k))
+const toCards = async (ui: Ui) => (await ui.press({ key: 'notes:back' }), await ui.redraw())
+
+test('cards: newest change first', async ($, on) => {
+  const ui = await notesFiles($, on, two)
+  await toCards(ui)
+  expect(await cardKeys(ui)).toEqual(['notes:card:b', 'notes:card:a'])
+  expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('Notes')
+})
+
+test('cards: a click opens the note in the field', async ($, on) => {
+  const ui = await notesFiles($, on, two)
+  await toCards(ui)
+  await ui.press({ key: 'notes:card:b' })
+  await ui.redraw()
+  expect((await ui.find({ key: (await keyMatching(ui, /^notes:field:\d+$/))! }))!.props.value).toBe('second note\nmore')
+  expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('b')
+})
+
+test('cards: + new opens an Untitled draft and writes no file', async ($, on) => {
+  const writes = recordWrites(on)
+  const ui = await notesFiles($, on, two)
+  await toCards(ui)
+  await ui.press({ key: 'notes:new' })
+  await ui.redraw()
+  expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('Untitled')
+  expect((await ui.find({ key: (await keyMatching(ui, /^notes:field:\d+$/))! }))!.props.value).toBe('')
+  expect(writes).toEqual([])
+})
+
+test('cards: back shows the cards, and a redraw keeps them', async ($, on) => {
+  const ui = await notesFiles($, on, two)
+  await toCards(ui)
+  await ui.redraw()
+  expect(await cardKeys(ui)).toHaveLength(2)
+  expect(await keyMatching(ui, /^notes:field:\d+$/)).toBeUndefined()
+})
+
+test('cards: the tab reopens the view left in this session', async ($, on) => {
+  const ui = await notesFiles($, on, two)
+  await toCards(ui)
+  await ui.press({ key: 'Explorer' })
+  await ui.redraw()
+  await ui.press({ key: 'Notes' })
+  await ui.redraw()
+  expect(await cardKeys(ui)).toHaveLength(2)
+})
+
+test('leave: pending typing saves when another tab is pressed', async ($, on) => {
+  const writes = recordWrites(on)
+  const ui = await notesPane($, on)
+  await send(ui, 'abc', 'change')
+  await ui.press({ key: 'Explorer' })
+  expect(notesOnly(writes)).toEqual([{ path: NOTE, text: 'abc' }])
+})
+
+test('cards: with no notes says so', async ($, on) => {
+  const ui = await notesPane($, on, null)
+  await toCards(ui)
+  expect(textOf(await ui.find({ key: 'notes:empty' }))).toBe('No notes yet.')
+})
+
+test('cards: a note saved elsewhere appears on the next tick', async ($, on) => {
+  const ui = await notesFiles($, on, two)
+  await toCards(ui)
+  tree.set('/repo/.claude/notes', [...tree.get('/repo/.claude/notes')!, { name: 'c.md', kind: 'file' }])
+  disk.set('/repo/.claude/notes/c.md', { text: 'third', mtimeMs: 9 })
+  await clock.advance(5000)
+  for (let i = 0; i < 100 && !(await cardKeys(ui)).includes('notes:card:c'); i++) (await new Promise(done => setTimeout(done, 5)), await ui.redraw())
+  expect((await cardKeys(ui))[0]).toBe('notes:card:c')
+})
+
+const longName = 'n'.repeat(60)
+// textOf joins the four card rows with no break; the top edge gives the row width.
+const cardRow = (text: string, i: number) => {
+  const w = text.indexOf('╮') + 1
+  return [...text].slice(i * w, (i + 1) * w).join('')
+}
+
+test('cards: a long name keeps its age and is cut with …', async ($, on) => {
+  const ui = await notesFiles($, on, { [longName]: { text: 'body', mtimeMs: Date.now() } })
+  await toCards(ui)
+  const row = cardRow(textOf(await ui.find({ key: `notes:card:${longName}` })), 1)
+  expect(row.slice(0, 2)).toBe('│ ')
+  const inner = row.slice(2, -2)
+  expect([...inner].length).toBe(row.length - 4)
+  expect(row.length).toBe(props.bodyColumns - 4 - 2)
+  expect(inner.endsWith('…' + ' ' + 'now')).toBe(true)
+})
+
+test("cards: a long first line is cut with … at the card's inner width", async ($, on) => {
+  const ui = await notesFiles($, on, { a: { text: 'x'.repeat(80), mtimeMs: 1 } })
+  await toCards(ui)
+  const row = cardRow(textOf(await ui.find({ key: 'notes:card:a' })), 2)
+  expect(row).toBe(`│ ${'x'.repeat(props.bodyColumns - 4 - 7)}… │`)
 })
