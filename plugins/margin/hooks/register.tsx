@@ -13,7 +13,7 @@ import { blankOnce, changedOnDisk, checkOpenFile, draw as drawFile, closeEmptyFi
 import { autoFetch, draw as drawGit, resetGitReads } from './tab-git'
 import { draw as drawHistory } from './tab-history'
 import { draw as drawUsage, readUsage } from './tab-usage'
-import { beforeEdit, draw as drawNotes, notesTick, saveNow } from './tab-notes'
+import { beforeEdit, draw as drawNotes, notesEscape, notesTick, notesWantsEscape, saveNow } from './tab-notes'
 import { draw as drawOverview, resetStepsHeld, same } from './tab-overview'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
@@ -1004,7 +1004,12 @@ const rerunFailed = async ($: EngineInterface, runs: string[]) => {
     rerunning = false
   }
 }
+// Unpins the Notes menu card for any press but its own; the field is not the card.
+const unpinNotes = ($: EngineInterface, element?: string) => {
+  if (!element?.startsWith('notes:menu') && notesEscape()) $.ui.invalidate('ui.render')
+}
 const pick = async ($: EngineInterface, next: Tab) => {
+  unpinNotes($)
   if (next !== (await read($, tab)) && (await read($, modal))) await setModal($, () => null)
   // Picking Git reads the repo afresh: it may have changed outside this chat.
   if (next === 'Git') resetGitReads()
@@ -1031,7 +1036,7 @@ const closePane = ($: EngineInterface) => $.ui.close({ id: PANE })
 // A pinned menu card takes it too, to unpin.
 const fieldShown = async ($: EngineInterface) => fieldOpen() && (await read($, tab)) === 'Explorer'
 const wantsEscape = async ($: EngineInterface) =>
-  !!(await read($, modal)) || ((await fieldShown($)) && fieldTakesEscape()) || (menuPinned() && (await read($, tab)) === 'Explorer')
+  !!(await read($, modal)) || ((await fieldShown($)) && fieldTakesEscape()) || (menuPinned() && (await read($, tab)) === 'Explorer') || (notesWantsEscape() && (await read($, tab)) === 'Notes')
 let fieldDrawn = ''
 const paneArgs = async ($: EngineInterface) => {
   escapeSent.value = await wantsEscape($)
@@ -1283,6 +1288,11 @@ export const register: Register = (on, options) => {
     }
     // Escape with the menu card pinned unpins it; the pane stays.
     if (e.origin.kind === 'person' && (await read($, tab)) === 'Explorer' && (await unpinMenu($))) return { deny: 'unpinned the menu' } as never
+    // Escape with the Notes menu pinned unpins it; the pane stays.
+    if (e.origin.kind === 'person' && (await read($, tab)) === 'Notes' && notesEscape()) {
+      $.ui.invalidate('ui.render')
+      return { deny: 'closed a Notes layer' } as never
+    }
     // Escape with a name field, or an empty find field, open closes the field; the pane stays. A find field with text is not sent Escape, so the close mark closes the pane.
     if (e.origin.kind === 'person' && (await fieldShown($)) && fieldTakesEscape()) {
       await closeOnEscape($)
@@ -1503,6 +1513,7 @@ export const register: Register = (on, options) => {
     // Down or Up from the name field: steps the lit result, and the ring stays in the field.
     if ((await stepName($, e.element).catch(() => false)) || (await stepRecent($, e.element).catch(() => false))) return {}
     await closeEmptyField($, e).catch(() => undefined)
+    if (e.element?.startsWith('notes:field:')) unpinNotes($)
     return next(e)
   })
 
@@ -1513,6 +1524,7 @@ export const register: Register = (on, options) => {
     await closeEmptyField($, e).catch(() => undefined)
     // A press off the pinned menu card unpins it; Wrap lines and Show git diff are settings that keep it.
     if (e.element !== 'menu' && e.element !== 'info' && e.element !== 'wrap' && e.element !== 'show-diff') await unpinMenu($).catch(() => undefined)
+    unpinNotes($, e.element)
     // An open modal takes every press: its own act; any other closes the top layer and does nothing else.
     // A tab press closes it whole and switches.
     // The open row's own Button (`open:`) closes the whole modal through its onPress.
@@ -1545,6 +1557,7 @@ export const register: Register = (on, options) => {
     if (e.requestId === PANE && typeof e.element === 'string' && (e.element === 'explorer:gutter' || e.element === 'explorer:vbar' || e.element === 'explorer:hbar' || (e.element.startsWith('row:') && (e.data as { press?: boolean } | undefined)?.press))) {
       await closeEmptyField($, e).catch(() => undefined)
       await unpinMenu($).catch(() => undefined)
+      unpinNotes($)
     }
     if (e.requestId === PANE && typeof e.element === 'string' && e.element.startsWith('explorer:')) {
       await explorerPost($, e)
@@ -1794,7 +1807,7 @@ export const register: Register = (on, options) => {
     const ctx: TabCtx = { props: { ...e.props, bodyColumns: e.props.bodyColumns - RAIL_COLUMNS, scroll: { ...e.props.scroll, bodyRows: inner } }, signal: next.signal, el: elements, pick: tab => pick($, tab), setModal: change => setModal($, change) }
     const field = fieldOpen() && current === 'Explorer' ? (fieldText() ? 'text' : 'empty') : ''
     // A pin change asks for Escape or gives it back, as a field does.
-    const pinned = menuPinned() && current === 'Explorer' ? 'pinned' : ''
+    const pinned = (menuPinned() && current === 'Explorer') || (notesWantsEscape() && current === 'Notes') ? 'pinned' : ''
     if (field + pinned !== fieldDrawn) {
       fieldDrawn = field + pinned
       $.clock.after(0, () => syncEscape($))

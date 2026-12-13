@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import { HUD, ICON } from '../hooks/kit'
 import { cardWindow, cutLine, resetNotes } from '../hooks/tab-notes'
 import { resetSeeds } from '../hooks/tab-file'
-import { clock, disk, hold, keyMatching, props, realPaths, store, textOf, tree, waitFor } from './explorer-helpers'
+import { clock, disk, hold, keyMatching, props, realPaths, runs, store, textOf, tree, waitFor } from './explorer-helpers'
 import { NOTE, notesFiles, notesPane, recordWrites } from './notes-helpers'
 import { noteId } from '../hooks/notes-file'
 
@@ -11,17 +11,20 @@ import { noteId } from '../hooks/notes-file'
 const colourOf = (n: any): string | undefined => (!n || typeof n !== 'object' ? undefined : n.type === 'Text' ? n.props?.color : [n?.children, n?.props?.children].flat().map(colourOf).find(Boolean))
 
 test("the note view's header reads the note name, and the field has its placeholder and submit label", async ($, on) => {
-  const ui = await notesPane($, on)
+  const ui = await notesPane($, on, 'one', { ...props, bodyColumns: 60 })
   expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('20261212-140455')
   const field = (await ui.find({ key: (await keyMatching(ui, /^notes:field:\d+$/))! }))!.props
   expect(field.placeholder).toBe('Write a note. It saves as you type and stays across sessions.')
+  const buttons = (await ui.findAll({ type: 'Button' })).map((b: any) => b.props.key ?? b.key)
+  expect(buttons.indexOf('notes:mention')).toBe(buttons.indexOf('notes:menu') - 1)
   expect(field.submitLabel).toBe('save')
 })
 
 test('the tab opens the newest note in its field', async ($, on) => {
   const ui = await notesPane($, on)
   expect((await ui.find({ key: (await keyMatching(ui, /^notes:field:\d+$/))! }))!.props.value).toBe('one')
-  expect(await ui.find({ key: 'notes:at' })).toBeDefined()
+  expect(await ui.find({ key: 'notes:menu' })).toBeDefined()
+  expect(await ui.find({ key: 'notes:at' })).toBeUndefined()
   expect(await ui.find({ key: 'notes:status' })).toBeUndefined()
 })
 
@@ -38,29 +41,8 @@ test('header: a title longer than the room is cut with … and both edge buttons
   const title = textOf(await ui.find({ key: 'notes:title' }))
   expect(title.endsWith('…')).toBe(true)
   expect(title.length).toBeLessThan('20261212-140455'.length)
-  expect(await ui.find({ key: 'notes:at' })).toBeDefined()
+  expect(await ui.find({ key: 'notes:menu' })).toBeDefined()
   expect(await ui.find({ key: 'notes:back' })).toBeDefined()
-})
-
-test('with no note the @ button is faint and does nothing; after the first save it is the action colour and fills the path', async ($, on) => {
-  const filled: Array<{ text: string }> = []
-  on('prompt.fill', (_, e) => (filled.push(e as any), { isFilled: true }) as any)
-  const writes: { path: string; text: string }[] = []
-  on('fs.write', ((_, e: any) => (writes.push({ path: e.path, text: e.text }), disk.set(e.path, { text: e.text, mtimeMs: 1 }), { value: { isSet: true, version: 1 } })) as any)
-  const ui = await notesPane($, on, null)
-  const at = async () => (await ui.find({ key: 'notes:at' }))!
-  expect(colourOf(await at())).toBe(HUD.faint)
-  await ui.press({ key: 'notes:at' })
-  expect(filled).toEqual([])
-  await send(ui, 'x', 'change')
-  await clock.advance(1000)
-  await waitFor(() => notesOnly(writes).length > 0)
-  await ui.redraw()
-  for (let i = 0; i < 20 && colourOf(await at()) !== HUD.action; i++) (await new Promise(done => setTimeout(done, 5)), await ui.redraw())
-  expect(colourOf(await at())).toBe(HUD.action)
-  await ui.press({ key: 'notes:at' })
-  await waitFor(() => filled.length > 0)
-  expect(filled[0]!.text).toMatch(/^@.*\.claude\/notes\//)
 })
 
 test('Notes is the last rail tab', async ($, on) => {
@@ -482,40 +464,126 @@ test('deleted: typing while restore writes keeps the typed text', async ($, on) 
   expect(field!.props.value).toBe('typed')
 })
 
-test('@ fills the prompt with the note path relative to the session folder', async ($, on) => {
+const mention = async (ui: Ui) => ui.press({ key: 'notes:mention' })
+
+test('mention: the @ button appends @ and the relative path with no trailing space', async ($, on) => {
   const filled: Array<{ text: string; mode: string }> = []
   on('prompt.fill', (_, e) => (filled.push(e as any), { isFilled: true }) as any)
   const ui = await notesPane($, on)
-  await ui.press({ key: 'notes:at' })
+  await mention(ui)
   await waitFor(() => filled.length > 0)
-  expect(filled[0]).toMatchObject({ text: '@.claude/notes/20261212-140455.md ', mode: 'insert' })
+  expect(filled[0]).toMatchObject({ text: '@.claude/notes/20261212-140455.md', mode: 'append' })
 })
 
-test('@ gives the absolute path when the note lives outside the session folder', async ($, on) => {
+test('mention: the @ button gives the absolute path when the note lives outside the session folder', async ($, on) => {
   const filled: Array<{ text: string }> = []
   on('prompt.fill', (_, e) => (filled.push(e as any), { isFilled: true }) as any)
   const ui = await notesPane($, on, 'far', props, '/elsewhere')
-  await ui.press({ key: 'notes:at' })
+  await mention(ui)
   await waitFor(() => filled.length > 0)
-  expect(filled[0]!.text).toBe('@/elsewhere/.claude/notes/20261212-140455.md ')
+  expect(filled[0]!.text).toBe('@/elsewhere/.claude/notes/20261212-140455.md')
 })
 
-test('@ toasts when the prompt box refuses the fill', async ($, on) => {
+test('mention: the @ button toasts when the prompt box refuses the fill', async ($, on) => {
   const toasts = toastsOf(on)
   on('prompt.fill', () => ({ isFilled: false }) as any)
   const ui = await notesPane($, on)
-  await ui.press({ key: 'notes:at' })
+  await mention(ui)
   await waitFor(() => toasts.length > 0)
   expect(toasts).toEqual(['Could not fill the prompt box.'])
 })
 
-test('@ quotes a path with a space', async ($, on) => {
+test('mention: the @ button quotes a path with a space', async ($, on) => {
   const filled: Array<{ text: string }> = []
   on('prompt.fill', (_, e) => (filled.push(e as any), { isFilled: true }) as any)
   const ui = await notesPane($, on, 'far', props, '/my project')
-  await ui.press({ key: 'notes:at' })
+  await mention(ui)
   await waitFor(() => filled.length > 0)
-  expect(filled[0]!.text).toBe('@"/my project/.claude/notes/20261212-140455.md" ')
+  expect(filled[0]!.text).toBe('@"/my project/.claude/notes/20261212-140455.md"')
+})
+
+const menuCard = async (ui: Ui) => await ui.find({ key: 'notes:menu-card' })
+const hoverOf = async (ui: Ui, key: string) => {
+  const walk = (n: any): any => (!n || typeof n !== 'object' ? undefined : Array.isArray(n) ? n.map(walk).find(Boolean) : n.props?.key === key ? n : walk([n.children, n.props?.children]))
+  return walk(await ui.drawn())?.hover
+}
+
+test('menu: opens on hover, pins on a click, and a second click unpins', async ($, on) => {
+  const ui = await notesPane($, on)
+  expect((await menuCard(ui))!.props.display).toBe('none')
+  expect(await hoverOf(ui, 'notes:menu-card')).toEqual({ scope: 'notes:menu', display: 'flex' })
+  expect(await hoverOf(ui, 'notes:menu')).toEqual({ scope: 'notes:menu' })
+  await ui.press({ key: 'notes:menu' })
+  await ui.redraw()
+  expect((await menuCard(ui))!.props.display).toBe('flex')
+  expect(await hoverOf(ui, 'notes:menu-card')).toBeUndefined()
+  await ui.press({ key: 'notes:menu' })
+  await ui.redraw()
+  expect((await menuCard(ui))!.props.display).toBe('none')
+})
+
+// A person's Escape reaches the ui.close hook, which the test engine cannot send as a person; the pane asking for Escape is what is checked.
+test('menu: pinned, the pane asks for Escape; unpinned, it gives it back', async ($, on) => {
+  const opens: unknown[] = []
+  on('ui.open', (_, e) => (opens.push((e as any).closeOnEscape), { value: { isPlaced: true } }) as any)
+  const ui = await notesPane($, on)
+  await ui.press({ key: 'notes:menu' })
+  await ui.redraw()
+  await clock.advance(0)
+  expect(opens.at(-1)).toBe(true)
+  await ui.press({ key: 'notes:menu' })
+  await ui.redraw()
+  await clock.advance(0)
+  expect(opens.at(-1)).toBeUndefined()
+})
+
+test('menu: Copy path copies .claude/notes/<name>.md and toasts it', async ($, on) => {
+  const toasts = toastsOf(on)
+  const copied: string[] = []
+  on('ui.copy', (_, e) => (copied.push(e.text), { value: { isCopied: true } }) as any)
+  const ui = await notesPane($, on)
+  await ui.press({ key: 'notes:menu:copy-path' })
+  await waitFor(() => toasts.length > 0)
+  expect(copied).toEqual(['.claude/notes/20261212-140455.md'])
+  expect(toasts).toEqual(['copied .claude/notes/20261212-140455.md'])
+})
+
+test('menu: Copy absolute path copies the full path and toasts it', async ($, on) => {
+  const toasts = toastsOf(on)
+  const copied: string[] = []
+  on('ui.copy', (_, e) => (copied.push(e.text), { value: { isCopied: true } }) as any)
+  const ui = await notesPane($, on)
+  await ui.press({ key: 'notes:menu:copy-abs' })
+  await waitFor(() => toasts.length > 0)
+  expect(copied).toEqual([NOTE])
+  expect(toasts).toEqual([`copied ${NOTE}`])
+})
+
+test('menu: Open in editor runs the editor launcher and toasts opened <name>', async ($, on) => {
+  const toasts = toastsOf(on)
+  const ui = await notesPane($, on)
+  runs.length = 0
+  await ui.press({ key: 'notes:menu:open-editor' })
+  await waitFor(() => toasts.length > 0)
+  expect(runs.find(a => a[0] === 'sh' && a.at(-1) === NOTE)).toBeDefined()
+  expect(toasts).toEqual(['opened 20261212-140455'])
+})
+
+test('menu: Show in folder runs the folder launcher and toasts opened <name>', async ($, on) => {
+  const toasts = toastsOf(on)
+  const ui = await notesPane($, on)
+  runs.length = 0
+  await ui.press({ key: 'notes:menu:show-folder' })
+  await waitFor(() => toasts.length > 0)
+  expect(runs.find(a => a[0] === 'sh' && a.at(-2) === NOTE && a.at(-1) === `file://${NOTE}`)).toBeDefined()
+  expect(toasts).toEqual(['opened 20261212-140455'])
+})
+
+test('menu: items are in order, with a divider before Delete', async ($, on) => {
+  const ui = await notesPane($, on)
+  const keys = (await ui.findAll({})).map(n => n.key).filter((k): k is string => !!k && /^notes:menu(:|-rule:)/.test(k))
+  expect(keys).toEqual(['notes:menu:copy-path', 'notes:menu:copy-abs', 'notes:menu:open-editor', 'notes:menu:show-folder', 'notes:menu-rule:2', 'notes:menu:delete'])
+  expect(colourOf(await ui.find({ key: 'notes:menu:delete' }))).toBe('error')
 })
 
 test('before Edit: unsaved typing saves first', async ($, on) => {
@@ -862,4 +930,37 @@ test('scroll: a new search starts at the top', async ($, on) => {
   await ui.redraw()
   await find(ui, 'note')
   expect((await cardKeys(ui))[0]).toBe('notes:card:c10')
+})
+
+test('menu: pressing a rail tab unpins the card', async ($, on) => {
+  const ui = await notesPane($, on)
+  await ui.press({ key: 'notes:menu' })
+  await ui.redraw()
+  await ui.press({ key: 'Overview' })
+  await ui.redraw()
+  await ui.press({ key: 'Notes' })
+  await ui.redraw()
+  expect((await menuCard(ui))!.props.display).toBe('none')
+})
+
+test('menu: on a draft the file items are faint and do nothing; after the first save they work', async ($, on) => {
+  const filled: Array<{ text: string }> = []
+  on('prompt.fill', (_, e) => (filled.push(e as any), { isFilled: true }) as any)
+  const toasts = toastsOf(on)
+  on('fs.write', ((_, e: any) => (disk.set(e.path, { text: e.text, mtimeMs: 2 }), { value: { isSet: true, version: 3 } })) as any)
+  const ui = await notesPane($, on, null)
+  for (const id of ['copy-path', 'copy-abs', 'open-editor', 'show-folder']) expect(colourOf(await ui.find({ key: `notes:menu:${id}` }))).toBe(HUD.faint)
+  expect(colourOf(await ui.find({ key: 'notes:menu:delete' }))).toBe('error')
+  expect(colourOf(await ui.find({ key: 'notes:mention' }))).toBe(HUD.faint)
+  await mention(ui)
+  expect(filled).toEqual([])
+  await send(ui, 'x', 'change')
+  await clock.advance(1000)
+  await waitFor(() => [...disk.keys()].some(k => k.includes('/.claude/notes/') && disk.get(k)!.text === 'x'))
+  await until(async () => colourOf(await ui.find({ key: 'notes:mention' })) !== HUD.faint, ui)
+  expect(toasts).toEqual([])
+  expect(colourOf(await ui.find({ key: 'notes:mention' }))).not.toBe(HUD.faint)
+  await mention(ui)
+  await waitFor(() => filled.length > 0)
+  expect(filled[0]!.text).toMatch(/^@.*\.claude\/notes\//)
 })

@@ -1,13 +1,14 @@
 import { atom, read } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type { Modal } from '../types'
-import { HUD, PAD, basicGlyphs } from './kit'
+import { CARD as MENU_BG, HUD, PAD, basicGlyphs } from './kit'
 import type { TabCtx, TabDraw } from './kit'
 import { NOTE_DIR, ensureExclude, listNotes, noteId, noteRoot, readNote, resetFallback, saveNote, statNote } from './notes-file'
 import type { NoteRow, Stamp } from './notes-file'
 import { cellsOf } from './explorer-layout'
 import { ageText } from './explorer-recent'
-import { capWidth, fieldPad, fitField, seedOf } from './tab-file'
+import { OPEN_EDITOR_SH, SHOW_IN_FOLDER_SH } from './explorer-load'
+import { capWidth, copyText, fieldPad, fitField, seedOf } from './tab-file'
 
 const modal = atom({ plugin: 'margin', key: 'modal' } as const, null as Modal | null)
 
@@ -16,6 +17,7 @@ type State = {
   path?: string
   view: 'cards' | 'note'
   cards?: NoteRow[]
+  menuPinned: boolean
   search: string
   searchN: number
   top: number
@@ -35,7 +37,7 @@ type State = {
   loading?: Promise<void>
 }
 
-const fresh = (): State => ({ view: 'note', search: '', searchN: 0, top: 0, text: '', remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
+const fresh = (): State => ({ view: 'note', menuPinned: false, search: '', searchN: 0, top: 0, text: '', remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
 // Module state outlives a mount; tests reset it through resetNotes.
 let state = fresh()
 
@@ -187,6 +189,7 @@ export async function goCards($: EngineInterface): Promise<void> {
   st.root ??= await noteRoot($)
   st.cards = await listNotes($, st.root, st.cards)
   st.view = 'cards'
+  st.menuPinned = false
   st.search = ''
   st.searchN++
   st.top = 0
@@ -224,16 +227,23 @@ export async function notesTick($: EngineInterface): Promise<string[]> {
   return st.trace.splice(0)
 }
 
-export async function fillPath($: EngineInterface): Promise<void> {
-  const path = state.path
-  if (!path) return
+export async function fillPath($: EngineInterface, path: string): Promise<void> {
   const cwd = await $.session.cwd()
   const ref = path.startsWith(`${cwd}/`) ? path.slice(cwd.length + 1) : path
-  const { isFilled } = await $.prompt.fill({ text: /\s/.test(ref) ? `@"${ref}" ` : `@${ref} `, mode: 'insert' })
+  const { isFilled } = await $.prompt.fill({ text: /\s/.test(ref) ? `@"${ref}"` : `@${ref}`, mode: 'append' })
   if (!isFilled) $.ui.toast('Could not fill the prompt box.')
 }
 
-const EDGE = 4
+export const notesWantsEscape = (): boolean => state.view === 'note' && state.menuPinned
+
+export function notesEscape(): boolean {
+  if (!notesWantsEscape()) return false
+  state.menuPinned = false
+  return true
+}
+
+const LABEL = 18
+const MENU_ROWS = 6
 const CARD = 4
 
 // `rows`: the card viewport. `below` counts the cut card too.
@@ -401,8 +411,82 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const basic = await basicGlyphs($)
   const mount = st.remount
   const key = `notes:field:${mount}`
-  // Room beside the edge buttons on both sides, so the title stays centred.
-  const title = cutLine(nameOf(st), Math.max(1, W - 2 * EDGE))
+  const backGlyph = basic ? '‹' : String.fromCharCode(0xea9b)
+  const menuGlyph = basic ? '≡' : String.fromCharCode(0xeb94)
+  // Room beside the wider edge button and a 2-cell gap, on both sides, so the title stays centred.
+  const edge = Math.max(cellsOf(backGlyph), cellsOf(`@ mention  ${menuGlyph}`)) + 2
+  const title = cutLine(nameOf(st), Math.max(1, W - 2 * edge))
+  const name = nameOf(st)
+  const live = !!st.path
+  // The card is 8 rows at top 1; a shorter body lifts it beside the menu button and drops the divider.
+  const short = rows < 10
+  const unpin = () => {
+    st.menuPinned = false
+    $.ui.invalidate('ui.render')
+  }
+  const item = (id: string, label: string, act: (path: string) => unknown, color?: string) => (
+    <Button
+      plain
+      key={`notes:menu:${id}`}
+      onPress={async () => {
+        unpin()
+        if (st.path) await act(st.path)
+      }}
+    >
+      <Text color={color ?? (live ? undefined : HUD.faint)}>{label.padEnd(LABEL)}</Text>
+    </Button>
+  )
+  const divider = (id: string) => (
+    <Box key={`notes:menu-rule:${id}`} marginLeft={-1}>
+      <Text color="promptBorder">{'─'.repeat(LABEL + 1)}</Text>
+    </Box>
+  )
+  // The divider's last cell sits on the covered border column, so it is drawn over the cover.
+  const cover = (row: number) => (
+    <Box key={`notes:menu-cover:${row}`} position="absolute" top={row} right={0}>
+      <Text color="promptBorder">─</Text>
+    </Box>
+  )
+  const menu = (
+    <Box
+      key="notes:menu-card"
+      position="absolute"
+      top={short ? 0 : 1}
+      right={short ? 2 : -PAD}
+      display={st.menuPinned ? 'flex' : 'none'}
+      hover={st.menuPinned ? undefined : { scope: 'notes:menu', display: 'flex' }}
+    >
+      <Box flexDirection="column" borderStyle="round" borderColor="promptBorder" backgroundColor={MENU_BG} paddingLeft={1}>
+        {item('copy-path', 'Copy path', async () => {
+          const rel = `${NOTE_DIR}/${name}.md`
+          if (await copyText($, rel)) $.ui.toast(`copied ${rel}`)
+        })}
+        {item('copy-abs', 'Copy absolute path', async p => {
+          if (await copyText($, p)) $.ui.toast(`copied ${p}`)
+        })}
+        {item('open-editor', 'Open in editor', async p => {
+          const launched = await $.process.run(['sh', '-c', OPEN_EDITOR_SH, 'sh', p]).catch(() => undefined)
+          $.ui.toast(launched?.exitCode === 0 ? `opened ${name}` : `failed to open ${name}`)
+        })}
+        {item('show-folder', 'Show in folder', async p => {
+          const uri = `file://${p.split('/').map(encodeURIComponent).join('/')}`
+          const launched = await $.process.run(['sh', '-c', SHOW_IN_FOLDER_SH, 'sh', p, uri]).catch(() => undefined)
+          $.ui.toast(launched?.exitCode === 0 ? `opened ${name}` : `failed to open ${name}`)
+        })}
+        {!short && divider('2')}
+        {item('delete', 'Delete', () => undefined, 'error')}
+      </Box>
+      {!short && (
+        <Box position="absolute" top={0} left={0}>
+          <Text color="promptBorder">┬</Text>
+        </Box>
+      )}
+      {!short && cover(0)}
+      {!short && <Box position="absolute" top={1} bottom={1} right={0} width={1} backgroundColor={MENU_BG} />}
+      {!short && cover(MENU_ROWS - 1)}
+      {!short && cover(MENU_ROWS + 1)}
+    </Box>
+  )
   const body = (
     <Box flexDirection="column" height={rows} flexShrink={0}>
       <Box height={1} flexShrink={0}>
@@ -411,12 +495,24 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
         </Box>
         <Box position="absolute" top={0} left={0}>
           <Button plain key="notes:back" onPress={() => void goCards($)}>
-            <Text color="claude">{basic ? '‹' : String.fromCharCode(0xea9b)}</Text>
+            <Text color="claude">{backGlyph}</Text>
           </Button>
         </Box>
         <Box position="absolute" top={0} right={0}>
-          <Button plain key="notes:at" onPress={() => (st.stamp ? void fillPath($) : undefined)}>
-            <Text color={st.stamp ? HUD.action : HUD.faint}>@</Text>
+          <Button plain key="notes:mention" onPress={() => void (st.path && fillPath($, st.path))}>
+            <Text color={live ? HUD.action : HUD.faint}>@ mention</Text>
+          </Button>
+          <Text>  </Text>
+          <Button
+            plain
+            key="notes:menu"
+            hover={st.menuPinned ? undefined : { scope: 'notes:menu' }}
+            onPress={() => {
+              st.menuPinned = !st.menuPinned
+              $.ui.invalidate('ui.render')
+            }}
+          >
+            <Text color="claude" inverse={st.menuPinned}>{menuGlyph}</Text>
           </Button>
         </Box>
       </Box>
@@ -430,7 +526,14 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
           </Button>
         </Box>
       )}
+      {menu}
     </Box>
   )
-  return { body, zones: [], trace: { tab: 'Notes' }, rules: [1] }
+  return {
+    body,
+    zones: [],
+    trace: { tab: 'Notes' },
+    rules: [1, ...(!short && st.menuPinned ? [MENU_ROWS + 2] : [])],
+    tees: short || st.menuPinned ? [] : [{ row: MENU_ROWS + 2, scope: 'notes:menu' }],
+  }
 }
