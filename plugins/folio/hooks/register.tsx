@@ -1277,7 +1277,8 @@ export const register: Register = on => {
     const elements = $.ui.resolve(e)
     const columns = e.viewport.columns ?? 80
     // A group drawn before its first call holds only thinking: its native line sits on the rail and joins the card.
-    if (!calls.length) return framed(elements, frameOf(e.requestId), columns, native, 1, 1, undefined, e.requestId)
+    // The engine draws a blank row above the line's text, so the rail runs 2 rows.
+    if (!calls.length) return framed(elements, frameOf(e.requestId), columns, native, 2, 1, undefined, e.requestId)
     if (!('Client' in elements)) return native
     const root = await $.session.root().catch(() => '')
     const known = shownCalls(calls).filter(c => c.tool_use_id)

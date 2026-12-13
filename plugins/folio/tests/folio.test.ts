@@ -4923,7 +4923,7 @@ test('a group drawn with only thinking draws its line on the rail and joins the 
   await prompt($, 'hi')
   const thinking = await mountGroup($, 'collapsed-thinking', [])
   expect(await rail(thinking, GAP)).toBe(1)
-  expect(await rail(thinking, OWN)).toBe(1)
+  expect(await rail(thinking, /^│ \n│ $/)).toBe(1)
   const bash = await mountGroup($, 'collapsed-bash', [call('b1', 'Bash', { command: 'echo 1' })])
   expect(await rail(bash, OWN)).toBe(1)
   await $.session.end({ reason: 'other' })
