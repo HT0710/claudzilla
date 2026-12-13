@@ -13,6 +13,11 @@ const STATES = {
   stopped: { frames: ['■'], every: 1, word: 'stopped', lead: 'after' },
 }
 
+export const leftColumn = (state: FooterState, steps: number): number => {
+  const s = STATES[state]
+  return Math.max(Math.max(...s.frames.map(f => f.length)) + 1 + s.word.length, steps)
+}
+
 // Compact units: 4s, 1m 4s, 1h 2m 5s; seconds stay, as the counter ticks each second.
 export const duration = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000))
