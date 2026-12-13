@@ -193,7 +193,7 @@ test('a table under a code card, a diff card or another table gets 2 blank rows;
 test('the table Box is mono off the terminal, so other surfaces draw the grid in a monospaced cell', async ($, on) => {
   const ui = await draw($, on, 'mm', 'Intro\n\n| a | b |\n|---|---|\n| 1 | 2 |', true, 'desktop')
   const box: any = await ui.find({ type: 'Box', key: 'table:mm:1' })
-  // Claude Code 2.1.326, the CI pin, refuses mono and draws the reply itself, so there is no Box to check.
+  // Claude Code 2.1.326 refuses mono and draws the reply itself, so there is no Box to check.
   if (box) expect(box.props.mono).toBe(true)
 })
 
