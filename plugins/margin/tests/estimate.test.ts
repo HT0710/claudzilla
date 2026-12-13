@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
-import { ESTIMATE_SCHEMA, barColours, bursarOn, figureColour, keepEstimate, keepSpend, meterEstimate, meterPieces, readEstimate, readSpend } from '../hooks/meters'
-import { footerParts } from '../hooks/footer'
+import { ESTIMATE_SCHEMA, barColours, bursarOn, costFigure, figureColour, keepEstimate, keepSpend, leftPad, meterEstimate, meterPieces, readEstimate, readSpend, stackedRows, timeFigure } from '../hooks/meters'
+import { footerParts, leftColumn } from '../hooks/footer'
 import { DEFAULTS } from '../hooks/palette'
 
 const C = { label: DEFAULTS.shared.label, note: DEFAULTS.hud.note, track: DEFAULTS.hud.track, border: 'promptBorder', rampLow: DEFAULTS.hud.rampLow, rampHigh: DEFAULTS.hud.rampHigh, rampHot: DEFAULTS.hud.rampHot, fix: DEFAULTS.margin.types.fix }
@@ -93,4 +93,49 @@ test('meterPieces rounds the time estimate: 7.3333 reads 7.3m, 12.4 reads 12m', 
 test('meterPieces shows time spent with one decimal under 10 min: 0.25 reads 0.3, 2 reads 2.0, 12.4 reads 12', () => {
   const text = (spent: number) => meterPieces(80, { spent: 0.4, est: 2.5 }, { spent, est: 15 }, C).map(p => p.text).join('')
   expect([text(0.25), text(2), text(12.4)].map(s => s.slice(s.lastIndexOf(' ') + 1))).toEqual(['0.3/15m', '2.0/15m', '12/15m'])
+})
+
+const plain = (row: { text: string }[]) => row.map(p => p.text).join('')
+const barCount = (row: { text: string }[]) => (plain(row).match(/[▰▱]/g) ?? []).length
+const TIME = { spent: 10_680_000, est: 14_400_000 }
+test('costFigure: two decimals, dash for unknown spend', () => {
+  expect([costFigure(10.08, 14), costFigure(0.02, 0.01), costFigure(null, 0.01)]).toEqual(['$10.08 / $14.00', '$0.02 / $0.01', '— / $0.01'])
+})
+test('timeFigure: seconds, minutes and seconds, hours and minutes; spent drops partial units', () => {
+  expect([timeFigure(42_000, 240_000), timeFigure(245_000, 720_000), timeFigure(10_714_000, 14_400_000)]).toEqual(['42s / 4m00s', '4m05s / 12m00s', '2h58m / 4h00m'])
+})
+test('timeFigure: the estimate rounds to the unit it shows', () => {
+  expect([timeFigure(0, 7.3333 * 60_000), timeFigure(0, 59.9999 * 60_000)]).toEqual(['0s / 7m20s', '0s / 1h00m'])
+})
+test('leftPad: the odd cell goes right', () => expect([leftPad(10, 7), leftPad(9, 8), leftPad(9, 9)]).toEqual([1, 0, 0]))
+test('leftColumn: as wide as the wider row, widest frame counted', () => {
+  expect([leftColumn('working', 9), leftColumn('working', 11), leftColumn('waiting', 0), leftColumn('planning', 7)]).toEqual([9, 11, 11, 10])
+})
+test('stackedRows: one bar length, both figures end at the right edge', () => {
+  const [a, b] = stackedRows(41, { spent: 10.08, est: 14 }, TIME, C)
+  expect([plain(a).length, plain(b).length, barCount(a), barCount(b), plain(a).endsWith('$10.08 / $14.00'), plain(b).endsWith('2h58m / 4h00m')]).toEqual([41, 41, 19, 19, true, true])
+})
+test('stackedRows: a spend one digit wider than the estimate keeps the bar length and the full figure', () => {
+  // A short time estimate keeps the time reserve (12) under the cost reserve (14), so only the cost reserve can hold the bar.
+  const [a] = stackedRows(41, { spent: 10.2, est: 9.5 }, { spent: 42_000, est: 50_000 }, C)
+  const [ref] = stackedRows(41, { spent: 9.5, est: 9.5 }, { spent: 42_000, est: 50_000 }, C)
+  expect([plain(a).endsWith('$10.20 / $9.50'), plain(a).length, barCount(a) === barCount(ref)]).toEqual([true, 41, true])
+})
+test('stackedRows: a time spent one digit wider than the estimate keeps the bar length and the full figure', () => {
+  // A 10h00m estimate makes the time reserve (15) wider than the cost reserve (14), so only the time reserve can hold the bar.
+  const [, b] = stackedRows(41, { spent: 0.5, est: 0.5 }, { spent: 36_300_000, est: 36_000_000 }, C)
+  const [, ref] = stackedRows(41, { spent: 0.5, est: 0.5 }, { spent: 18_000_000, est: 36_000_000 }, C)
+  expect([plain(b).endsWith('10h05m / 10h00m'), plain(b).length, barCount(b) === barCount(ref)]).toEqual([true, 41, true])
+})
+test('stackedRows: a spend 10x the estimate shows the full figure and a shorter bar', () => {
+  const [a, b] = stackedRows(41, { spent: 1400, est: 14 }, TIME, C)
+  expect([plain(a).endsWith('$1400.00 / $14.00'), plain(a).length, barCount(a), barCount(b)]).toEqual([true, 41, 18, 18])
+})
+test('stackedRows: unknown spend reads the dash with no cost bar; the time bar keeps its length', () => {
+  const [a, b] = stackedRows(41, { spent: null, est: 14 }, TIME, C)
+  expect([plain(a), barCount(a), barCount(b)]).toEqual([`cost ${' '.repeat(26)}— / $14.00`, 0, 19])
+})
+test('stackedRows: below four bar cells the bars drop', () => {
+  const [a, b] = stackedRows(20, { spent: 10.08, est: 14 }, TIME, C)
+  expect([plain(a), plain(b), barCount(a) + barCount(b)]).toEqual(['cost $10.08 / $14.00', 'time   2h58m / 4h00m', 0])
 })

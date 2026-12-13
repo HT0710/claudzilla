@@ -91,3 +91,49 @@ export function meterPieces(width: number, cost: { spent: number | null; est: nu
   const room = barRoom('cost', costSpent, costEst, width)
   return half('cost', costSpent, costEst, costRatio, width, c, room >= MIN_BAR ? room : 0)
 }
+
+const costSide = (v: number | null): string => (v === null ? '—' : `$${v.toFixed(2)}`)
+
+export const costFigure = (spent: number | null, est: number): string => `${costSide(spent)} / ${costSide(est)}`
+
+const clock = (s: number): string => {
+  const two = (n: number) => String(n).padStart(2, '0')
+  return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m${two(s % 60)}s` : `${Math.floor(s / 3600)}h${two(Math.floor(s / 60) % 60)}m`
+}
+
+const timeSpentText = (ms: number): string => clock(Math.max(0, Math.floor(ms / 1000)))
+
+// The estimate rounds to the unit it shows: whole seconds under an hour, whole minutes from it.
+const timeEstText = (ms: number): string => {
+  const s = ms / 1000
+  return clock(s < 3599.5 ? Math.round(s) : Math.round(s / 60) * 60)
+}
+
+export const timeFigure = (spentMs: number, estMs: number): string => `${timeSpentText(spentMs)} / ${timeEstText(estMs)}`
+
+export const leftPad = (width: number, len: number): number => Math.floor((width - len) / 2)
+
+export function stackedRows(room: number, cost: { spent: number | null; est: number }, time: { spent: number; est: number }, c: MeterColours): [Piece[], Piece[]] {
+  const costEst = costSide(cost.est)
+  const timeEst = timeEstText(time.est)
+  const costFig = costFigure(cost.spent, cost.est)
+  const timeFig = timeFigure(time.spent, time.est)
+  // Reserve room for a spent figure that grows: cost one digit wider than the estimate, time a fixed 6 cells. A growing figure then never shrinks the bar.
+  const costReserve = costEst.length + 1 + 3 + costEst.length
+  const timeReserve = 6 + 3 + timeEst.length
+  const w = Math.max(costReserve, timeReserve, costFig.length, timeFig.length)
+  const n = room - 6 - w
+  const bars = n >= MIN_BAR
+  const row = (title: string, fig: string, ratio: number | null): Piece[] => {
+    const head: Piece = { text: `${title} `, color: c.label }
+    const slash = fig.indexOf(' / ')
+    const figure: Piece[] = [{ text: fig.slice(0, slash), color: ratio === null ? c.note : figureColour(ratio, c) }, { text: fig.slice(slash), color: c.note }]
+    const showBar = bars && ratio !== null
+    const pad = { text: ' '.repeat(Math.max(0, room - head.text.length - (showBar ? n : 0) - fig.length)), color: c.note }
+    if (!showBar) return [head, pad, ...figure]
+    const lit = Math.round(Math.min(ratio, 1) * n)
+    const cells = barColours(ratio, n, c).map((color, i) => ({ text: ratio > 1 || i < lit ? '▰' : '▱', color }))
+    return [head, ...cells, pad, ...figure]
+  }
+  return [row('cost', costFig, cost.spent === null ? null : cost.spent / cost.est), row('time', timeFig, time.spent / time.est)]
+}
