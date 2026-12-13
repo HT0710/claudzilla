@@ -5955,22 +5955,22 @@ test("the turn line closes the reply rail, with the transcript's done time", asy
   expect(await ui.find({ type: 'Text', text: 'engine line' })).toBeUndefined()
 })
 
-test('a waiting turn line forks the rail and counts what it waits on', async ($, on) => {
+test('a waiting turn line ends the rail and counts what it waits on', async ($, on) => {
   engineTurn(on)
   const agents = [{ id: 'a1', agentType: 'general-purpose' }, { id: 'a2', agentType: 'taster' }]
   const ui = await mountTurn($, 'q1', { waitingFor: { agents, workflows: 1 } })
   expect(await ui.find({ type: 'Text', text: 'engine line' })).toBeUndefined()
-  expect((await ui.find({ type: 'Text', text: '├┄' }))?.props.color).toBe('promptBorder')
+  expect((await ui.find({ type: 'Text', text: '╰┄' }))?.props.color).toBe('promptBorder')
   expect((await ui.find({ type: 'Text', text: '◌' }))?.props.color).toBe('claude')
   for (const n of ['2', '1']) {
     const count = await ui.find({ type: 'Text', text: n })
     expect([count?.props.color, count?.props.bold]).toEqual(['claude', true])
   }
-  expect((await ui.findAll({ type: 'Box' })).some((b: any) => b.text.startsWith('├┄◌ Waiting on 2 agents + 1 workflow ┄'))).toBe(true)
+  expect((await ui.findAll({ type: 'Box' })).some((b: any) => b.text.startsWith('╰┄◌ Waiting on 2 agents + 1 workflow ┄'))).toBe(true)
   const one = await mountTurn($, 'q2', { waitingFor: { agents: [agents[0]], workflows: 0 } })
-  expect((await one.findAll({ type: 'Box' })).some((b: any) => b.text.startsWith('├┄◌ Waiting on 1 agent ┄'))).toBe(true)
+  expect((await one.findAll({ type: 'Box' })).some((b: any) => b.text.startsWith('╰┄◌ Waiting on 1 agent ┄'))).toBe(true)
   const flow = await mountTurn($, 'q3', { waitingFor: { agents: [], workflows: 1 } })
-  expect((await flow.findAll({ type: 'Box' })).some((b: any) => b.text.startsWith('├┄◌ Waiting on 1 workflow ┄'))).toBe(true)
+  expect((await flow.findAll({ type: 'Box' })).some((b: any) => b.text.startsWith('╰┄◌ Waiting on 1 workflow ┄'))).toBe(true)
 })
 
 test("ctrl+o, windowed and empty waiting turn lines stay the engine's", async ($, on) => {
@@ -6027,10 +6027,12 @@ test('a finish row right below the turn line forks its corner', async ($, on) =>
   expect(await turn.find({ type: 'Text', text: '├─ ' })).toBeDefined()
 })
 
-test('a waiting turn line that turns final over its finish row keeps the fork', async ($, on) => {
+test('a waiting turn line forks over its finish row and keeps the fork when it turns final', async ($, on) => {
   const waiting = await turnThenAgent($, on, { waitingFor: { agents: [{ id: 'x1', agentType: 'general-purpose', tool_use_id: 'a1' }], workflows: 0 } })
-  expect(await waiting.find({ type: 'Text', text: '├┄' })).toBeDefined()
+  expect(await waiting.find({ type: 'Text', text: '╰┄' })).toBeDefined()
   await finish($)
+  await waiting.redraw()
+  expect(await waiting.find({ type: 'Text', text: '├┄' })).toBeDefined()
   // The engine reads `waitingFor` when the row mounts, so the final form comes with a remount.
   await waiting.unmount()
   const final = await mountTurn($, 't1', {})
