@@ -45,7 +45,7 @@ const LEVELS = {
   pushVerify: GATE, prSkill: GATE, forcePush: HOLD, discard: HOLD, hookBypass: HOLD, mainCommit: GATE,
   commitSubject: GATE, sessionLink: GATE, envStaged: GATE, worktreePath: GATE, quoteGlob: GATE,
   debugTrigger: ["remind", "off"], reviewTrigger: ["remind", "off"], debugGate: ["remind", "off"], commitBody: ["remind", "off"], releaseSync: ["off", "remind"],
-  specExclude: ["on", "off"],
+  specExclude: ["on", "off"], nearLimit: ["ask", "continue"],
   doneClaim: ["now", "flag", "off"], tldr: ["flag", "off"], nextLabel: ["flag", "off"], emoji: ["flag", "off"], brInTable: ["flag", "off"], boxAlign: ["flag", "off"], tableWidth: ["flag", "off"],
 };
 const DEFAULTS = {
@@ -98,6 +98,7 @@ const DESCRIBE = {
   "rules.releaseSync": "Each gh pr merge in a repo with a release/* branch reminds Claude to rebase the newest release branch onto main.",
   "rules.doneClaim": 'A "done" with no check after the last edit: now sends the reply back for a check, flag adds a note on the next prompt.',
   "rules.specExclude": "Specs and plans under docs/chancery/ or docs/superpowers/ are added to .git/info/exclude when the repo tracks none.",
+  "rules.nearLimit": "Bursar: continue gives a notice, not a Decision, for a job that will not fit the limit, and Claude wraps up near the limit. ask keeps the Decision.",
   "rules.tldr": flagDesc("a table or heading over tldrMinLines lines and no TL;DR label"),
   "rules.nextLabel": flagDesc("a plain Next: or Picks: label, not bold"),
   "rules.emoji": flagDesc("decorative emoji"),
@@ -412,10 +413,12 @@ function windowValue(rec, w, nowSec) {
 function readFit() {
   try { const f = JSON.parse(readFileSync(join(CONFIG_DIR, "claudzilla-fit.json"), "utf8")); return f && typeof f === "object" ? f : {}; } catch { return {}; }
 }
+// A fit of 0 or less is no fit: it would give a $0 level.
+const windowRatio = (acct, rec, fit, w) => fit[acct]?.[w] > 0 ? fit[acct][w] : PLAN[rec.tier]?.[w];
 function ratiosOf(acct, rec, fit) {
   const rs = [];
   if (acct) for (const w of ["5h", "wk"]) {
-    const r = fit[acct]?.[w] ?? PLAN[rec.tier]?.[w];
+    const r = windowRatio(acct, rec, fit, w);
     if (typeof r === "number" && Number.isFinite(r)) rs.push(r);
   }
   return rs;
@@ -426,21 +429,21 @@ function untilText(sec) {
   const m = Math.max(1, Math.ceil(sec / 60)), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60);
   return d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : `${m}m`;
 }
-function usageLine(ctx, cache, acct, rec, fit) {
+function usageLine(ctx, cache, acct, rec, fit, nearLimit) {
   const parts = [`ctx ~${Math.round(ctx / 1000)}k`], num = (n) => String(Number(n.toFixed(2)));
   if (cache) parts.push(cache);
   const nowSec = Date.now() / 1000;
   const rs = ratiosOf(acct, rec, fit), lv = levelsOf(rs);
   if (acct) for (const [w, name] of [["5h", "5h"], ["wk", "week"]]) {
     const v = windowValue(rec, w, nowSec);
-    const fitted = fit[acct]?.[w], r = fitted ?? PLAN[rec.tier]?.[w], has = typeof r === "number" && Number.isFinite(r);
+    const r = windowRatio(acct, rec, fit, w), fitted = fit[acct]?.[w] > 0, has = typeof r === "number" && Number.isFinite(r);
     if (v === null) continue;
     const reset = v >= 80 && rec[w + "_reset"] !== undefined ? `resets in ${untilText(rec[w + "_reset"] - nowSec)}` : "";
-    const note = [has && `$${num(r)} per 1%${fitted == null ? " plan est" : ""}`, has && `~$${Math.round((100 - v) * r)} left`, reset].filter(Boolean).join(", ");
+    const note = [has && `$${num(r)} per 1%${fitted ? "" : " plan est"}`, has && `~$${Math.round((100 - v) * r)} left`, reset].filter(Boolean).join(", ");
     parts.push(note ? `${name} ${v}% (${note})` : `${name} ${v}%`);
   }
   const line = parts.join(" · ");
-  return `Usage: ${line}${lv ? ` · notice ~$${num(lv.notice)}, ask ~$${num(lv.ask)}` : ""}`;
+  return `Usage: ${line}${lv ? ` · notice ~$${num(lv.notice)}, ask ~$${num(lv.ask)}` : ""}${nearLimit === "continue" ? " · near limit: continue" : ""}`;
 }
 
 // Same rule as margin's readEstimate: usd and min finite and above 0.
@@ -583,7 +586,7 @@ function onPrompt(d) {
   if (!machine && isOn("bursar")) {
     const acct = sessionAcct(d.session_id);
     const rec = acct ? accountRecord(acct) : {}, fit = readFit();
-    lines.push(usageLine(ctx, cachePart(reply, tail, Date.now(), d.transcript_path), acct, rec, fit));
+    lines.push(usageLine(ctx, cachePart(reply, tail, Date.now(), d.transcript_path), acct, rec, fit, cfg.rules.nearLimit));
   }
   if (!machine && isOn("bursar")) {
     const closed = closeTurn(prev, d);

@@ -71,6 +71,7 @@ An example; some values are not the defaults. Defaults: `subjectMax` 50, `commit
 | `releaseSync` | `off` `remind` |
 | `doneClaim` | `now` `flag` `off` |
 | `specExclude` | `on` `off` |
+| Bursar: `nearLimit` | `ask` `continue` |
 | format: `tldr` `nextLabel` `emoji` `brInTable` `boxAlign` `tableWidth` | `flag` `off` |
 
 `ask` (the default for holds): the command waits for your Yes or No in a permission prompt that lists what it would lose: the changed files, the files `git clean` removes, the stash entry, or the remote commits a force push drops, as of the last fetch. When an earlier command in the same line could change that, such as `git stash && git stash drop`, it says `could not check` instead. A hook bypass, `--no-verify` or `commit -n`, has nothing to list, so the prompt says it skips the repo's git hooks. A `claude -p` run has nobody to answer, so the command is refused.
