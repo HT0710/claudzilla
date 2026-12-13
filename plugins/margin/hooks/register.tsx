@@ -275,6 +275,8 @@ const spawns = atom({ plugin: 'margin', key: 'spawns' } as const, [] as Spawn[])
 const turns = atom({ plugin: 'margin', key: 'turns' } as const, 0)
 // When the typed prompt that began this turn was sent, in ms; a background agent's result does not reset it.
 const turnStart = atom({ plugin: 'margin', key: 'turnStart' } as const, 0)
+// Last turn's start and spend: a stop before Claude reports brings its meters back with its report.
+const lastTurn = atom({ plugin: 'margin', key: 'lastTurn' } as const, { start: 0, spend: { turn: -1, usd: null } as { turn: number; usd: number | null } })
 // The step whose agents all show, past the 3 each shows folded; -1 for none.
 const expanded = atom({ plugin: 'margin', key: 'expanded' } as const, -1)
 // The Git tab's open modal, or none; a top of -1 opens the branch modal on the current branch.
@@ -1328,6 +1330,9 @@ export const register: Register = (on, options) => {
     // A skill's turn counts from its own submit too; TOPICS reads it only when it carries args.
     if (!e.turnId && e.origin.kind !== 'task-notification' && !e.isMeta) {
       const started = await $.clock.now()
+      const start = await read($, turnStart)
+      const spent = await read($, spend)
+      await update($, lastTurn, () => ({ start, spend: spent }))
       await update($, turnStart, () => started)
       // Read per turn, not only at session.start: after /clear the start-time value is gone.
       const bursarNow = await readBursar($)
@@ -1396,7 +1401,12 @@ export const register: Register = (on, options) => {
             : now
       })
       if (estimated) await refreshSpend($)
-      if (stopped) await update($, used, now => (Object.keys(now.kinds).length || !now.last ? now : { ...now, kinds: now.last }))
+      if (stopped) {
+        await update($, used, now => (Object.keys(now.kinds).length || !now.last ? now : { ...now, kinds: now.last }))
+        const last = await read($, lastTurn)
+        await update($, turnStart, () => last.start)
+        await update($, spend, () => last.spend)
+      }
     }
 
     return result
