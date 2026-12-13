@@ -1288,7 +1288,7 @@ for (const columns of [62, 80]) {
     for (const l of lines) expect(width(l.text) + 4).toBeLessThanOrEqual(Math.floor(0.8 * columns))
     const pad = await cardPad(ui)
     expect((await ui.find({ type: 'Text', text: /^╌+$/ }))?.text).toBe('╌'.repeat(pad))
-    expect(await ui.find({ type: 'Text', text: '┴' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^┴─+$/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: '─╯' })).toBeDefined()
   })
 }
@@ -1333,13 +1333,20 @@ test('a prompt card keeps Copy hidden in its bottom edge until hover, and copies
   expect((await ui.find({ key: 'copy:p1' }))?.text).toBe('✓ Copied')
 })
 
-test('a card too narrow for Copy keeps it on the ╌ run, left of the card', async ($, on) => {
+// The edge left of Copy, which clips from its right end while Copy shows.
+const clipOf = async (ui: any) => (await ui.findAll({ type: 'Box' })).find((b: any) =>
+  b.children.some((c: any) => c.type === 'Box' && c.children.some((t: any) => t.type === 'Text' && /^┴/.test(t.children.join('')))))
+
+test('a card too narrow for Copy still keeps it right before ─╯, over its own clipped ┴', async ($, on) => {
   native(on)
   nativePrompt(on)
   const ui = await prompt($, 'go')
-  expect((await edgeOf(ui)).children.map((c: any) => c.type)).toEqual(['Box', 'Text'])
-  expect(await ui.find({ type: 'Text', text: '╌' })).toBeDefined()
-  expect((await ui.find({ type: 'Text', text: /^┴─*╯$/ }))?.text).toBe('┴' + '─'.repeat(4) + '╯')
+  const edge = await edgeOf(ui)
+  expect(edge.children.map((c: any) => c.type)).toEqual(['Box', 'Text'])
+  expect(edge.children[1].children.join('')).toBe('─╯')
+  const clip = await clipOf(ui)
+  expect(clip.props).toMatchObject({ overflow: 'hidden' })
+  expect(clip.children.map((c: any) => [c.props.flexShrink, c.children[0].children.join('')])).toEqual([[0, '╌'.repeat(74)], [0, '┴───']])
 })
 
 // The test tree has no layout: a growing edge with no width asks for the whole row, so the ╌ run left of it shrinks and wraps.
@@ -1347,7 +1354,7 @@ test('a wide card grows its bottom edge from one cell, so the ╌ run keeps its 
   native(on)
   nativePrompt(on)
   const ui = await prompt($, 'a prompt wide enough for Copy')
-  expect((await edgeOf(ui)).props).toMatchObject({ width: 1, flexGrow: 1 })
+  expect((await clipOf(ui)).props).toMatchObject({ width: 1, flexGrow: 1 })
 })
 
 // Like the engine, each row with a uuid names the one before it as its parentUuid; log rows have neither.
