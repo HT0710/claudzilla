@@ -1354,7 +1354,7 @@ export const register: Register = (on, options) => {
       $.clock.after(0, () => readOverview($, 10))
     }
     // A skill's turn counts from its own submit too; TOPICS reads it only when it carries args.
-    // After the report turns waiting: a draw between the writes saw last turn's report end before this start and dropped the meters.
+    // After the report turns waiting, so no draw between the writes finds last turn's report ending before this start and drops the meters.
     if (!e.turnId && e.origin.kind !== 'task-notification' && !e.isMeta) {
       const started = await $.clock.now()
       const start = await read($, turnStart)
@@ -1391,7 +1391,7 @@ export const register: Register = (on, options) => {
       // No report this turn: done if answered; stopped brings last turn's report and USED back, or shows nothing.
       const before = await read($, intent)
       const stopped = !!before.waiting && !close && !!before.wants
-      // Before the report comes back: a draw between the writes saw it end before this turn's start and dropped the meters.
+      // Before the report comes back, so no draw between the writes finds it ending before this turn's start and drops the meters.
       if (stopped) {
         const last = await read($, lastTurn)
         await update($, turnStart, () => last.start)
