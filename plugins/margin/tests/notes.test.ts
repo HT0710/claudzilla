@@ -1508,3 +1508,83 @@ test('emptied: a rejected remove toasts, keeps the file and its card, and still 
   expect(disk.has(NOTE)).toBe(true)
   expect(await cardKeys(ui)).toEqual(['notes:card:20261212-140455'])
 })
+
+const moveElsewhere = () => {
+  const dir = '/repo/.claude/notes'
+  disk.set(`${dir}/b.md`, disk.get(`${dir}/a.md`)!)
+  disk.delete(`${dir}/a.md`)
+  tree.set(dir, tree.get(dir)!.map(x => (x.name === 'a.md' ? { ...x, name: 'b.md' } : x)))
+}
+
+test('follow: a rename made elsewhere moves the session, with no deleted bar', async ($, on) => {
+  const toasts = toastsOf(on)
+  const writes = recordWrites(on)
+  const ui = await notesFiles($, on, { a: { text: 'one', mtimeMs: 1 } })
+  moveElsewhere()
+  await clock.advance(5000)
+  await ui.redraw()
+  expect(await ui.find({ key: 'notes:bar' })).toBeUndefined()
+  expect(toasts).toEqual([])
+  expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('b')
+  await send(ui, 'two', 'change')
+  await clock.advance(1000)
+  await waitFor(() => writes.length > 0)
+  expect(notesOnly(writes).map(w => w.path)).toEqual(['/repo/.claude/notes/b.md'])
+  expect(disk.get('/repo/.claude/notes/b.md')?.text).toBe('two')
+})
+
+test('follow: two notes with the same text leave the deleted bar', async ($, on) => {
+  const ui = await notesFiles($, on, { a: { text: 'one', mtimeMs: 2 }, c: { text: 'one', mtimeMs: 1 } })
+  moveElsewhere()
+  await clock.advance(5000)
+  await ui.redraw()
+  expect(await ui.find({ key: 'notes:bar' })).toBeDefined()
+})
+
+test('follow: an empty text is never followed', async ($, on) => {
+  const ui = await notesFiles($, on, { a: { text: '', mtimeMs: 1 } })
+  moveElsewhere()
+  await clock.advance(5000)
+  await ui.redraw()
+  expect(await ui.find({ key: 'notes:bar' })).toBeDefined()
+})
+
+test('follow: typing pending when the file is renamed elsewhere still reaches the renamed file', async ($, on) => {
+  const writes = recordWrites(on)
+  const ui = await notesFiles($, on, { a: { text: 'one', mtimeMs: 1 } })
+  await send(ui, 'two', 'change')
+  moveElsewhere()
+  await clock.advance(1000)
+  await clock.advance(1000)
+  await waitFor(() => disk.get('/repo/.claude/notes/b.md')?.text === 'two')
+  await ui.redraw()
+  expect(await ui.find({ key: 'notes:bar' })).toBeUndefined()
+  expect(disk.has('/repo/.claude/notes/a.md')).toBe(false)
+  expect(notesOnly(writes).map(w => w.path)).toEqual(['/repo/.claude/notes/b.md'])
+})
+
+test('follow: opening another card while the follow waits leaves that card alone', async ($, on) => {
+  const writes = recordWrites(on)
+  const ui = await notesFiles($, on, { a: { text: 'one', mtimeMs: 2 }, c: { text: 'one', mtimeMs: 1 } })
+  const dir = '/repo/.claude/notes'
+  disk.set(`${dir}/a2.md`, disk.get(`${dir}/a.md`)!)
+  disk.delete(`${dir}/a.md`)
+  tree.set(dir, tree.get(dir)!.map(x => (x.name === 'a.md' ? { ...x, name: 'a2.md' } : x)))
+  hold.reads = []
+  const waiting = hold.reads
+  const tick = clock.advance(5000)
+  await waitFor(() => waiting.length > 0)
+  hold.reads = undefined
+  await toCards(ui)
+  await ui.press({ key: 'notes:card:c' })
+  await ui.redraw()
+  waiting.forEach(release => release())
+  await tick
+  await ui.redraw()
+  expect(await ui.find({ key: 'notes:bar' })).toBeUndefined()
+  expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('c')
+  await send(ui, 'typed', 'submit')
+  await waitFor(() => notesOnly(writes).length > 0)
+  expect(notesOnly(writes).map(w => w.path)).toEqual([`${dir}/c.md`])
+  expect(disk.get(`${dir}/a2.md`)!.text).toBe('one')
+})

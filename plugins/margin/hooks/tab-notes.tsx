@@ -28,6 +28,8 @@ type State = {
   searchN: number
   top: number
   text: string
+  // The text as last read or saved; a rename elsewhere is followed by matching it.
+  saved?: string
   stamp?: Stamp
   confirm?: { path: string; name: string; last: Stamp; from: 'note' | 'card' }
   typed?: string
@@ -127,6 +129,7 @@ async function saveOnce($: EngineInterface, st: State): Promise<void> {
     }
     if (done === 'miss') return st.path ? await reloadFromDisk($, true) : undefined
     st.stamp = done.stamp
+    st.saved = text
     if (st.text === text) {
       st.typed = undefined
       $.ui.invalidate('ui.render')
@@ -140,17 +143,38 @@ async function saveOnce($: EngineInterface, st: State): Promise<void> {
 
 async function reloadFromDisk($: EngineInterface, toast: boolean): Promise<void> {
   const st = state
-  if (!st.path) return
-  const read = await readNote($, st.path)
-  if (!read) return await markDeleted($)
+  const path = st.path
+  if (!path) return
+  const read = await readNote($, path)
+  if (st.path !== path) return
+  if (!read) return (await followRename($, path)) || st.path !== path ? undefined : await markDeleted($)
   if (!toast && st.typed !== undefined) return
   st.deleted = false
   st.text = read.text
+  st.saved = read.text
   st.stamp = read.stamp
   st.typed = undefined
   st.remount++
   if (toast) $.ui.toast('Note changed on disk: reloaded, your unsaved typing was dropped.')
   $.ui.invalidate('ui.render')
+}
+
+// A rename made in another session leaves one note with the text this session last read or saved.
+async function followRename($: EngineInterface, path: string): Promise<boolean> {
+  const st = state
+  if (st.renaming || !st.saved) return false
+  const saved = st.saved
+  st.root ??= await noteRoot($)
+  const rows = (await listNotes($, st.root, st.cards)).filter(r => r.text === saved)
+  if (st.path !== path || st.renaming || rows.length !== 1) return false
+  Object.assign(st, { path: rows[0]!.path, stamp: rows[0]!.stamp })
+  // Typing pending stays in st.typed; re-arm its save, which now targets the followed file.
+  if (st.typed !== undefined) {
+    const at = ++st.gen
+    $.clock.after(1000, () => (st.gen === at ? void save($, st) : undefined))
+  }
+  $.ui.invalidate('ui.render')
+  return true
 }
 
 async function markDeleted($: EngineInterface): Promise<void> {
@@ -209,7 +233,7 @@ export async function openNote($: EngineInterface, path: string): Promise<void> 
   const st = state
   const read = await readNote($, path)
   if (!read) return void (st.cards = undefined, $.ui.invalidate('ui.render'))
-  Object.assign(st, { view: 'note', path, text: read.text, stamp: read.stamp, typed: undefined, deleted: false, naming: undefined })
+  Object.assign(st, { view: 'note', path, text: read.text, saved: read.text, stamp: read.stamp, typed: undefined, deleted: false, naming: undefined })
   st.remount++
   $.ui.invalidate('ui.render')
 }
@@ -338,9 +362,10 @@ async function renameTo($: EngineInterface, raw: string): Promise<void> {
       if (to === 'taken') taken = true
       else Object.assign(st, { path: to, stamp: (await statNote($, to)) ?? st.stamp })
     } else {
-      const out = await createNamed($, root, name, st.text)
+      const text = st.text
+      const out = await createNamed($, root, name, text)
       if (out === 'taken') taken = true
-      else Object.assign(st, { path: out.path, stamp: out.stamp })
+      else Object.assign(st, { path: out.path, stamp: out.stamp, saved: text })
     }
     if (taken) {
       return $.ui.toast(`A note named "${name}" already exists.`)
@@ -423,6 +448,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     const read = st.path ? await readNote($, st.path) : undefined
     if (read) {
       st.text = read.text
+      st.saved = read.text
       st.stamp = read.stamp
     }
   })().catch(e => {
