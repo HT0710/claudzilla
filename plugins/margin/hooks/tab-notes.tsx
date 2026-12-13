@@ -4,7 +4,7 @@ import type { Modal } from '../types'
 import { CARD as MENU_BG, HUD, PAD, basicGlyphs } from './kit'
 import { contentFrame, modalFrame } from './modal'
 import type { TabCtx, TabDraw } from './kit'
-import { NOTE_DIR, cleanName, createDraft, createNamed, ensureExclude, isUnnamed, listNotes, noteRoot, readNote, removeNote, renameNote, resetFallback, saveNote, statNote } from './notes-file'
+import { NOTE_DIR, cleanName, createDraft, createNamed, ensureExclude, isUnnamed, listNotes, noteRoot, readNote, removeNote, renameNote, resetFallback, saveNote, statNote, sweepTrash, trashNote, trashText } from './notes-file'
 import type { NoteRow, Stamp } from './notes-file'
 import { cellsOf } from './explorer-layout'
 import { wrapLines } from './tab-overview'
@@ -219,6 +219,11 @@ export async function goCards($: EngineInterface): Promise<void> {
     if (gone === 'removed') Object.assign(st, { path: undefined, text: '', stamp: undefined })
   }
   st.root ??= await noteRoot($)
+  if (st.path && st.deleted && st.lost.trim() !== '') {
+    const kept = await trashText($, st.root, nameOf(st), st.lost, await $.clock.now()).catch(() => false)
+    if (!kept) return $.ui.toast('Could not save the note.')
+    Object.assign(st, { path: undefined, text: '', stamp: undefined, lost: '', deleted: false })
+  }
   st.cards = await listNotes($, st.root, st.cards)
   st.view = 'cards'
   st.menuPinned = false
@@ -277,10 +282,10 @@ export async function deleteNow($: EngineInterface, ctx: TabCtx): Promise<void> 
   // A save that reloaded or lost the note moved the stamp to what is on disk, not to what the user confirmed.
   const changed = open && st.remount !== mount
   const last = open && !changed && st.stamp !== before && st.stamp ? st.stamp : c.last
-  let out: Awaited<ReturnType<typeof removeNote>> = 'miss'
+  let out: Awaited<ReturnType<typeof trashNote>> = 'miss'
   if (!changed) {
     try {
-      out = await removeNote($, c.path, last)
+      out = await trashNote($, (st.root ??= await noteRoot($)), c.path, c.name, last, await $.clock.now())
     } catch {
       st.confirm = c
       return $.ui.toast('Could not delete the note.')
@@ -417,7 +422,7 @@ export function matchPreview(row: NoteRow, query: string, width: number): string
   return cutLine(at + q.length >= width ? `…${hit.slice(Math.max(0, at - 12))}` : hit, width)
 }
 
-const DELETE_BODY = 'Its file is removed. Notes are not in git, so it cannot come back.'
+const DELETE_BODY = 'It moves to .claude/notes/.trash and is removed after 30 days.'
 
 // `Delete <name>?` in rows of `width` cells, the name marked hot; past three rows the third is cut.
 function titleRows(name: string, width: number): { ch: string; hot: boolean }[][] {
@@ -444,6 +449,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const st = state
   st.loading ??= (async () => {
     st.root = await noteRoot($)
+    await sweepTrash($, st.root, await $.clock.now())
     st.path = (await listNotes($, st.root))[0]?.path
     const read = st.path ? await readNote($, st.path) : undefined
     if (read) {
