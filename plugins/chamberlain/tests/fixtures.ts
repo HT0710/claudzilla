@@ -234,6 +234,18 @@ export const DESCRIBE: Omit<Row, 'section'>[] = [
   "machineOnly": false
  },
  {
+  "path": "rulesGuard.rules.nearLimit",
+  "kind": "choice",
+  "choices": [
+   "ask",
+   "continue"
+  ],
+  "default": "ask",
+  "description": "Bursar: continue gives a notice, not a Decision, for a job that will not fit the limit, and Claude wraps up near the limit. ask keeps the Decision.",
+  "applies": "now",
+  "machineOnly": false
+ },
+ {
   "path": "rulesGuard.rules.tldr",
   "kind": "choice",
   "choices": [
