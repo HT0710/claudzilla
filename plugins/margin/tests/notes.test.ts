@@ -1,9 +1,9 @@
 import { expect, test } from 'claude-code/testing'
 
 import { HUD, ICON } from '../hooks/kit'
-import { cutLine, resetNotes } from '../hooks/tab-notes'
+import { cardWindow, cutLine, resetNotes } from '../hooks/tab-notes'
 import { resetSeeds } from '../hooks/tab-file'
-import { clock, disk, hold, keyMatching, props, realPaths, textOf, tree, waitFor } from './explorer-helpers'
+import { clock, disk, hold, keyMatching, props, realPaths, store, textOf, tree, waitFor } from './explorer-helpers'
 import { NOTE, notesFiles, notesPane, recordWrites } from './notes-helpers'
 import { noteId } from '../hooks/notes-file'
 
@@ -781,4 +781,85 @@ test('search: a query longer than the row keeps the field within the tab width',
   // Without a width cap the Input draws its value, a cursor cell and the "open" hint as wide as they are.
   expect(box.props.width ?? value.length + 5 + 'open'.length).toBeLessThanOrEqual(props.bodyColumns)
   expect(textOf(await ui.find({ key: await searchKey(ui) })).replace(/\s+$/, '').length).toBeLessThan(200)
+})
+
+test('cardWindow: 10 cards in 13 rows give full 3, below 7, and the cut card counted', () => {
+  expect(cardWindow(10, 0, 13)).toEqual({ top: 0, full: 3, above: 0, below: 7 })
+})
+
+test('cardWindow: a list that fits shows no ↓ and no ↑', () => {
+  expect(cardWindow(3, 0, 13)).toEqual({ top: 0, full: 3, above: 0, below: 0 })
+})
+
+test('cardWindow: top clamps to the last card', () => {
+  expect(cardWindow(10, 99, 13)).toEqual({ top: 9, full: 1, above: 9, below: 0 })
+  expect(cardWindow(10, -2, 13).top).toBe(0)
+})
+
+const many = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`c${String(i + 1).padStart(2, '0')}`, { text: `note ${i + 1}`, mtimeMs: i + 1 }]))
+const tall = { ...props, scroll: { offset: 0, bodyRows: 19 } }
+const railAt = async (ui: Ui, row: number) => textOf(await ui.find({ key: `rail:${row}` }))
+const wheelOn = ($: any, by: number) =>
+  $.ui.scroll({ component: 'Pane', requestId: 'margin', offset: 0, by, bodyRows: 19, contentRows: 19, origin: { kind: 'person' }, pointer: { column: 20, row: 6 } })
+
+test('scroll: with 10 cards in 13 viewport rows, ↓ 7 more shows on the last row, and the fourth card shows one row', async ($, on) => {
+  const ui = await notesFiles($, on, many, tall)
+  await toCards(ui)
+  expect(textOf(await ui.find({ key: 'notes:down-row' }))).toContain('↓ 7 more')
+  expect((await ui.find({ key: 'notes:clip:c07' }))!.props.height).toBe(1)
+  expect((await ui.find({ key: 'notes:clip:c10' }))!.props.height).toBe(4)
+  expect(await ui.find({ key: 'notes:card:c06' })).toBeUndefined()
+  expect(await railAt(ui, 17)).toContain('┼')
+})
+
+test('scroll: the more rules draw dashed', async ($, on) => {
+  const ui = await notesFiles($, on, many, tall)
+  await toCards(ui)
+  const row = textOf(await ui.find({ key: 'notes:down-row' }))
+  expect(row).toContain('╌')
+  expect(row).not.toContain('─')
+})
+
+test('scroll: ↓ turns the page by the cards fully shown, and ↑ 3 more shows above', async ($, on) => {
+  const ui = await notesFiles($, on, many, tall)
+  await toCards(ui)
+  await ui.press({ key: 'notes:down' })
+  await ui.redraw()
+  expect((await cardKeys(ui))[0]).toBe('notes:card:c07')
+  expect(textOf(await ui.find({ key: 'notes:up-row' }))).toContain('↑ 3 more')
+  expect(await railAt(ui, 3)).toContain('┤')
+  await ui.press({ key: 'notes:up' })
+  await ui.redraw()
+  expect((await cardKeys(ui))[0]).toBe('notes:card:c10')
+})
+
+test('scroll: at the top the up row is blank and not in TabDraw.rules', async ($, on) => {
+  const ui = await notesFiles($, on, many, tall)
+  await toCards(ui)
+  expect(textOf(await ui.find({ key: 'notes:up-row' })).trim()).toBe('')
+  expect(await railAt(ui, 3)).not.toContain('┤')
+  expect(await railAt(ui, 1)).toContain('┤')
+})
+
+test('scroll: the wheel moves one card, and no list zone is returned while the modal shows', async ($, on) => {
+  on('ui.scroll', () => ({}) as any)
+  const ui = await notesFiles($, on, many, tall)
+  await toCards(ui)
+  await wheelOn($, 1)
+  await ui.redraw()
+  expect((await cardKeys(ui))[0]).toBe('notes:card:c09')
+  store.set('modal', { key: 'notes', top: 0 })
+  await ui.redraw()
+  await wheelOn($, 1)
+  await ui.redraw()
+  expect((await cardKeys(ui))[0]).toBe('notes:card:c09')
+})
+
+test('scroll: a new search starts at the top', async ($, on) => {
+  const ui = await notesFiles($, on, many, tall)
+  await toCards(ui)
+  await ui.press({ key: 'notes:down' })
+  await ui.redraw()
+  await find(ui, 'note')
+  expect((await cardKeys(ui))[0]).toBe('notes:card:c10')
 })
