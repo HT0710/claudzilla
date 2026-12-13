@@ -1879,12 +1879,12 @@ export const register: Register = on => {
       const counts = ([[wait.agents.length, 'agent'], [wait.workflows, 'workflow']] as const).filter(([n]) => n > 0)
       if (!counts.length) return line
       const { Box, Text } = $.ui.resolve(e)
-      // A fork, not a corner: the done rows of what it waits on draw below it.
+      // A corner until a done row of what it waits on lands below it, then a fork.
       return (
         <Box flexDirection="column">
           <Text color="promptBorder">│</Text>
           <Box>
-            <Text color="promptBorder">├┄</Text>
+            <Text color="promptBorder">{turnForks.has(e.requestId) ? '├┄' : '╰┄'}</Text>
             <Text color="claude">◌</Text>
             <Text color="inactive"> Waiting on </Text>
             {counts.flatMap(([n, noun], i) => [
