@@ -1878,7 +1878,7 @@ export const register: Register = on => {
     joinTraced.add(key)
     t.event('folio.hookrows', data)
   }
-  // The turn's closing line becomes the reply rail's corner; its waiting, ctrl+o and windowed forms stay the engine's.
+  // The turn's closing line becomes the reply rail's corner; its ctrl+o and windowed forms stay the engine's.
   on('ui.render', { component: 'TurnDuration' }, async ($, e, next) => {
     // The same wait as folio's own rows, so after a reload the rows above it are placed in the same burst.
     await reopen(e, () => $.session.messages({ last: 1 }))
@@ -1892,7 +1892,33 @@ export const register: Register = on => {
       void $.clock.after(0, () => { if (prevRow === before) turnAbove = turn })
     }
     const line = await next(e)
-    if (e.surface !== 'terminal' || !e.viewport?.isFullscreen || e.props.isExpanded || e.props.waitingFor) return line
+    if (e.surface !== 'terminal' || !e.viewport?.isFullscreen || e.props.isExpanded) return line
+    const wait = e.props.waitingFor
+    if (wait) {
+      const counts = ([[wait.agents.length, 'agent'], [wait.workflows, 'workflow']] as const).filter(([n]) => n > 0)
+      if (!counts.length) return line
+      const { Box, Text } = $.ui.resolve(e)
+      // A fork, not a corner: the done rows of what it waits on draw below it.
+      return (
+        <Box flexDirection="column">
+          <Text color="promptBorder">│</Text>
+          <Box>
+            <Text color="promptBorder">├┄</Text>
+            <Text color="claude">◌</Text>
+            <Text color="inactive"> Waiting on </Text>
+            {counts.flatMap(([n, noun], i) => [
+              ...(i ? [<Text color="inactive"> + </Text>] : []),
+              <Text color="claude" bold>{String(n)}</Text>,
+              <Text color="inactive">{` ${noun}${n === 1 ? '' : 's'}`}</Text>,
+            ])}
+            <Text>{' '}</Text>
+            <Box width={1} flexGrow={1} height={1} overflow="hidden">
+              <Text color="promptBorder">{'┄'.repeat(400)}</Text>
+            </Box>
+          </Box>
+        </Box>
+      )
+    }
     const id = e.requestId
     if (!transcriptPath) {
       void $.session.info().then(i => {

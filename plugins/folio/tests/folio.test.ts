@@ -5948,7 +5948,23 @@ test("the turn line closes the reply rail, with the transcript's done time", asy
   expect(await ui.find({ type: 'Text', text: 'engine line' })).toBeUndefined()
 })
 
-test("waiting, ctrl+o and windowed turn lines stay the engine's", async ($, on) => {
+test('a waiting turn line forks the rail and counts what it waits on', async ($, on) => {
+  engineTurn(on)
+  const agents = [{ id: 'a1', agentType: 'general-purpose' }, { id: 'a2', agentType: 'taster' }]
+  const ui = await mountTurn($, 'q1', { waitingFor: { agents, workflows: 1 } })
+  expect(await ui.find({ type: 'Text', text: 'engine line' })).toBeUndefined()
+  expect((await ui.find({ type: 'Text', text: '├┄' }))?.props.color).toBe('promptBorder')
+  expect((await ui.find({ type: 'Text', text: '◌' }))?.props.color).toBe('claude')
+  for (const n of ['2', '1']) {
+    const count = await ui.find({ type: 'Text', text: n })
+    expect([count?.props.color, count?.props.bold]).toEqual(['claude', true])
+  }
+  expect((await ui.findAll({ type: 'Box' })).some((b: any) => b.text.startsWith('├┄◌ Waiting on 2 agents + 1 workflow ┄'))).toBe(true)
+  const one = await mountTurn($, 'q2', { waitingFor: { agents: [agents[0]], workflows: 0 } })
+  expect((await one.findAll({ type: 'Box' })).some((b: any) => b.text.startsWith('├┄◌ Waiting on 1 agent ┄'))).toBe(true)
+})
+
+test("ctrl+o, windowed and empty waiting turn lines stay the engine's", async ($, on) => {
   engineTurn(on)
   const cases = [[{ waitingFor: { agents: [], workflows: 0 } }, VIEW], [{ isExpanded: true }, VIEW], [{}, { columns: 80, rows: 20 }]] as const
   for (const [i, [props, viewport]] of cases.entries()) {
