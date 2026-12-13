@@ -1748,43 +1748,24 @@ export const register: Register = on => {
     const copyKey = `copy:${id}`
     const isCopied = copied.has(copyKey)
     // Copy sits in the edge row, as on code cards: a row drawn over the edge leaves Copy's cells on screen once it hides.
-    // A card too narrow for it keeps Copy on the ╌ run, left of the card.
-    const inside = w - 2 >= textCells('✓ Copied') + 4
     const edge = corner + '╌'.repeat(off - 1) + '┴' + '─'.repeat(w - 2) + '╯'
-    const fill = (c: string) => (
-      <Box width={1} flexGrow={1} height={1} overflow="hidden">
-        <Text color="promptBorder">{c.repeat(400)}</Text>
-      </Box>
-    )
-    // A narrow card's last ╌ before ┴ rides with Copy, so that cell reveals nothing while Copy hides.
-    const copyBox = (gap?: string) => (
-      <Box {...(isCopied ? { display: 'flex' } : { display: 'none', hover: { display: 'flex', scope: copyKey } })}>
-        <Text>{' '}</Text>
-        <Button key={copyKey} plain onPress={press => void copy($, copyKey, unpaste(p.text), press.surface).catch(() => undefined)}>
-          <Text color={isCopied ? 'success' : 'text'}>{isCopied ? '✓ Copied' : '⧉ Copy'}</Text>
-        </Button>
-        <Text>{' '}</Text>
-        {gap && <Text color="promptBorder">{gap}</Text>}
-      </Box>
-    )
     // The hover scope covers the card's own cells and Copy, never the ╌ run or blank cells left of the card.
-    const bottom = !e.viewport?.isFullscreen ? <Text color="promptBorder">{edge}</Text> : inside ? (
+    // Copy keeps one spot before ─╯: the edge left of it clips from its right end, so on a short card Copy covers ┴.
+    const bottom = !e.viewport?.isFullscreen ? <Text color="promptBorder">{edge}</Text> : (
       <Box>
-        <Text color="promptBorder">{edge.slice(0, off)}</Text>
-        <Box width={1} flexGrow={1} hover={{ scope: copyKey }}>
-          <Text color="promptBorder">┴</Text>
-          {fill('─')}
-          {copyBox()}
-          <Text color="promptBorder">─╯</Text>
+        <Box width={1} flexGrow={1} height={1} overflow="hidden">
+          <Box flexShrink={0}><Text color="promptBorder">{edge.slice(0, off)}</Text></Box>
+          <Box flexShrink={0} hover={{ scope: copyKey }}><Text color="promptBorder">{edge.slice(off, -2)}</Text></Box>
         </Box>
-      </Box>
-    ) : (
-      <Box>
-        <Text color="promptBorder">{corner}</Text>
-        {fill('╌')}
         <Box hover={{ scope: copyKey }}>
-          {copyBox('╌')}
-          <Text color="promptBorder">{edge.slice(off)}</Text>
+          <Box {...(isCopied ? { display: 'flex' } : { display: 'none', hover: { display: 'flex', scope: copyKey } })}>
+            <Text>{' '}</Text>
+            <Button key={copyKey} plain onPress={press => void copy($, copyKey, unpaste(p.text), press.surface).catch(() => undefined)}>
+              <Text color={isCopied ? 'success' : 'text'}>{isCopied ? '✓ Copied' : '⧉ Copy'}</Text>
+            </Button>
+            <Text>{' '}</Text>
+          </Box>
+          <Text color="promptBorder">─╯</Text>
         </Box>
       </Box>
     )
