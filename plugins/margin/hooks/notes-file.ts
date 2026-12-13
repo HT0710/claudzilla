@@ -105,8 +105,8 @@ export function cleanName(raw: string): string {
 
 export const isUnnamed = (name: string): boolean => /^(Untitled( \d+)?|\d{8}-\d{6})$/.test(name)
 
-export async function nameTaken($: EngineInterface, root: string, file: string, self?: string): Promise<boolean> {
-  const list = await $.fs.list(`${root}/${NOTE_DIR}`).catch(() => [])
+export async function nameTaken($: EngineInterface, root: string, file: string, self?: string, strict = false): Promise<boolean> {
+  const list = await $.fs.list(`${root}/${NOTE_DIR}`).catch(e => { if (strict) throw e; return [] })
   const key = file.toLowerCase()
   return list.some(x => x.name !== self && x.name.toLowerCase() === key)
 }
@@ -124,4 +124,12 @@ export async function createDraft($: EngineInterface, root: string, text: string
     if (out !== 'taken') return out
   }
   return undefined
+}
+
+// strict: the source file lives in the folder, so a failed list is an error, and `rename` would replace a file at `to`.
+export async function renameNote($: EngineInterface, root: string, from: string, name: string): Promise<string | 'taken'> {
+  if (await nameTaken($, root, `${name}.md`, from.slice(from.lastIndexOf('/') + 1), true)) return 'taken'
+  const to = `${root}/${NOTE_DIR}/${name}.md`
+  await $.fs.rename(from, to)
+  return to
 }
