@@ -1,14 +1,14 @@
 import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 
-import { ensureExclude, latestNote, noteId, noteRoot, readNote, resetFallback, saveNote, statNote } from '../hooks/notes-file'
+import { ensureExclude, listNotes, noteId, noteRoot, readNote, resetFallback, saveNote, statNote } from '../hooks/notes-file'
 
 type Ran = { exitCode: number; stdout: string }
-type Disk = Map<string, { text: string; mtimeMs: number }>
+type Disk = Map<string, { text: string; mtimeMs: number; version?: number }>
 type Entry = { name: string; kind: 'file' | 'dir'; size: number; mtimeMs: number }
 
 // The test client has no fs, process or session; this stands for the engine `$` the file layer takes.
-const engine = (over: { disk?: Disk; writes?: string[]; failRead?: string; write?: 'versioned' | 'ignored' | 'refused'; run?: (argv: string[], cwd?: string) => Ran; list?: Entry[]; root?: string } = {}) => {
+const engine = (over: { disk?: Disk; writes?: string[]; failRead?: string; reads?: string[]; write?: 'versioned' | 'ignored' | 'refused'; run?: (argv: string[], cwd?: string) => Ran; list?: Entry[]; root?: string } = {}) => {
   resetFallback()
   const $ = {
     process: { run: async (argv: string[], init?: { cwd?: string }) => over.run?.(argv, init?.cwd) ?? { exitCode: 0, stdout: '' } },
@@ -17,9 +17,10 @@ const engine = (over: { disk?: Disk; writes?: string[]; failRead?: string; write
       stat: async (path: string) => {
         const f = over.disk?.get(path)
         if (!f) throw new Error('ENOENT')
-        return { kind: 'file', size: f.text.length, mtimeMs: f.mtimeMs, isLink: false }
+        return { kind: 'file', size: f.text.length, mtimeMs: f.mtimeMs, isLink: false, ...(f.version === undefined ? {} : { version: f.version }) }
       },
       read: async (path: string) => {
+        over.reads?.push(path)
         if (path === over.failRead) throw new Error('EIO')
         const f = over.disk?.get(path)
         if (!f) throw new Error('ENOENT')
@@ -52,15 +53,46 @@ test('noteRoot: a submodule gets its own top level', async () => {
   expect(await noteRoot($)).toBe('/super/sub')
 })
 
-test('latestNote: the newest .md file', async () => {
-  const f = (name: string, mtimeMs: number): Entry => ({ name, kind: 'file', size: 1, mtimeMs })
-  const $ = engine({ list: [f('a.md', 1), f('b.md', 2), f('x.txt', 3)] })
-  expect(await latestNote($, '/repo')).toBe('/repo/.claude/notes/b.md')
+const file = (name: string, mtimeMs: number): Entry => ({ name, kind: 'file', size: 1, mtimeMs })
+const N = '/repo/.claude/notes'
+const notes = (...rows: [string, string, number][]): Disk => new Map(rows.map(([n, text, mtimeMs]) => [`${N}/${n}`, { text, mtimeMs }]))
+
+test('listNotes: newest change first, named without .md', async () => {
+  const disk = notes(['a.md', 'A', 1], ['b.md', 'B', 3], ['c.md', 'C', 2])
+  const $ = engine({ disk, list: [file('a.md', 1), file('b.md', 3), file('c.md', 2)] })
+  const rows = await listNotes($, '/repo')
+  expect(rows.map(r => r.name)).toEqual(['b', 'c', 'a'])
+  expect(rows[0]).toEqual({ path: `${N}/b.md`, name: 'b', text: 'B', stamp: { mtimeMs: 3, size: 1 } })
 })
 
-test('latestNote: no .md gives undefined', async () => {
-  expect(await latestNote(engine({ list: [{ name: 'x.txt', kind: 'file', size: 1, mtimeMs: 1 }] }), '/repo')).toBeUndefined()
-  expect(await latestNote(engine(), '/repo')).toBeUndefined()
+test('listNotes: skips folders and non-.md files', async () => {
+  const disk = notes(['a.md', 'A', 1], ['x.txt', 'X', 2])
+  const $ = engine({ disk, list: [file('a.md', 1), file('x.txt', 2), { name: 'd.md', kind: 'dir', size: 0, mtimeMs: 3 }] })
+  expect((await listNotes($, '/repo')).map(r => r.name)).toEqual(['a'])
+})
+
+test('listNotes: no folder gives []', async () => {
+  expect(await listNotes(engine(), '/repo')).toEqual([])
+})
+
+test('listNotes: reads text again only for a note whose size or mtime changed', async () => {
+  const disk = notes(['a.md', 'A', 1], ['b.md', 'B', 2])
+  const reads: string[] = []
+  const $ = engine({ disk, reads, list: [file('a.md', 1), file('b.md', 2)] })
+  const first = await listNotes($, '/repo')
+  expect(reads.length).toBe(2)
+  reads.length = 0
+  expect(await listNotes($, '/repo', first)).toEqual(first)
+  expect(reads).toEqual([])
+  disk.set(`${N}/a.md`, { text: 'AA', mtimeMs: 5 })
+  const next = await listNotes($, '/repo', first)
+  expect(reads).toEqual([`${N}/a.md`])
+  expect(next.find(r => r.name === 'a')!.text).toBe('AA')
+})
+
+test('statNote: keeps the version the engine answers', async () => {
+  const $ = engine({ disk: new Map([[P, { text: 'hi', mtimeMs: 4, version: 7 }]]) })
+  expect(await statNote($, P)).toEqual({ version: 7, mtimeMs: 4, size: 2 })
 })
 
 test('noteId: local time', () => {

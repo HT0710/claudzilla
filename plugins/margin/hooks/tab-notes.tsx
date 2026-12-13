@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 import { HUD, clock, line } from './kit'
 import type { TabCtx, TabDraw } from './kit'
-import { NOTE_DIR, ensureExclude, latestNote, noteId, noteRoot, readNote, resetFallback, saveNote, statNote } from './notes-file'
+import { NOTE_DIR, ensureExclude, listNotes, noteId, noteRoot, readNote, resetFallback, saveNote, statNote } from './notes-file'
 import type { Stamp } from './notes-file'
 import { seedOf } from './tab-file'
 
@@ -201,7 +201,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const st = state
   st.loading ??= (async () => {
     st.root = await noteRoot($)
-    st.path = await latestNote($, st.root)
+    st.path = (await listNotes($, st.root))[0]?.path
     const read = st.path ? await readNote($, st.path) : undefined
     if (read) {
       st.text = read.text

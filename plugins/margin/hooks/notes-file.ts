@@ -21,13 +21,6 @@ export function noteId(ms: number): string {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
 }
 
-export async function latestNote($: EngineInterface, root: string): Promise<string | undefined> {
-  const dir = `${root}/${NOTE_DIR}`
-  const list = await $.fs.list(dir).catch(() => undefined)
-  const newest = (list ?? []).filter(x => x.kind === 'file' && x.name.endsWith('.md')).sort((a, b) => b.mtimeMs - a.mtimeMs)[0]
-  return newest && `${dir}/${newest.name}`
-}
-
 export type Stamp = { version?: number; mtimeMs: number; size: number }
 
 // Set once an engine answers a conditional write without `isSet`: it ignored the condition.
@@ -36,7 +29,27 @@ export const resetFallback = (): void => void (fallback = false)
 
 export async function statNote($: EngineInterface, path: string): Promise<Stamp | undefined> {
   const st = await statOf($, path)
-  return st && { mtimeMs: st.mtimeMs, size: st.size }
+  if (!st) return undefined
+  const { version } = st as { version?: number }
+  return { ...(typeof version === 'number' ? { version } : {}), mtimeMs: st.mtimeMs, size: st.size }
+}
+
+export type NoteRow = { path: string; name: string; text: string; stamp: Stamp }
+
+export async function listNotes($: EngineInterface, root: string, known: readonly NoteRow[] = []): Promise<NoteRow[]> {
+  const dir = `${root}/${NOTE_DIR}`
+  const list = await $.fs.list(dir).catch(() => [])
+  const rows = await Promise.all(
+    list.filter(x => x.kind === 'file' && x.name.endsWith('.md')).map(async (x): Promise<NoteRow | undefined> => {
+      const path = `${dir}/${x.name}`
+      const stamp = await statNote($, path)
+      if (!stamp) return undefined
+      const old = known.find(k => k.path === path && k.stamp.mtimeMs === stamp.mtimeMs && k.stamp.size === stamp.size)
+      const text = old ? old.text : await $.fs.read(path).then(String, () => undefined)
+      return text === undefined ? undefined : { path, name: x.name.slice(0, -3), text, stamp }
+    }),
+  )
+  return rows.filter((r): r is NoteRow => !!r).sort((a, b) => b.stamp.mtimeMs - a.stamp.mtimeMs)
 }
 
 export async function readNote($: EngineInterface, path: string): Promise<{ text: string; stamp: Stamp } | undefined> {
