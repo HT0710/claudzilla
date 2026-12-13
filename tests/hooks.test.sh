@@ -1494,6 +1494,7 @@ new_session; hook Stop last_assistant_message=hi >/dev/null
 check "vigil flag on: Stop writes stopMs to vigil-<sid>.json" [ -n "$(node -p "require('$STATE/vigil-$SID.json').stopMs||''" 2>/dev/null)" ]
 vstop 180; out=$(hook UserPromptSubmit prompt=hello)
 check "vigil gap: 3 h away gives the Gap line" has "$out" "Gap: 3h since your last reply."
+check "vigil name: a prompt line starts with vigil:" has "$out" "vigil: Gap: 3h since your last reply."
 new_session; hook Stop last_assistant_message=hi >/dev/null; vstop 59; out=$(hook UserPromptSubmit prompt=hello)
 check_eq "vigil gap: 59 min gives no Gap text" 0 "$(grep -c 'Gap:' <<<"$out")"
 new_session; hook Stop last_assistant_message=hi >/dev/null; vstop 180; out=$(hook UserPromptSubmit prompt="<task-notification>x")
@@ -1615,6 +1616,7 @@ printf '{"type":"system","subtype":"compact_boundary"}\n' >> "$VKT"
 out=$(cd "$VK" && hook UserPromptSubmit prompt=next "transcript_path=$VKT")
 check_eq "cap: Gap + stamp + notes give 5 vigil lines" 5 "$(grep -o 'Gap:\|After /compact\|Changed since' <<<"$out" | wc -l | tr -d ' ')"
 check "cap: Gap + stamp + 6 notes give \"…and 3 more\"" has "$out" "…and 3 more"
+check "vigil name: the overflow line starts with vigil:" has "$out" "vigil: …and 3 more"
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
 # --- vigil: own changes, pending own writes, Stop rule ---
@@ -1863,6 +1865,7 @@ check "block: another session's branch switch denies git merge" denied "$out"
 check "block: the reason names both branches" has "$out" "from main to topic"
 check "block: the reason names git branch --show-current" has "$out" "Run git branch --show-current, then retry."
 check "block: the reason says when it was last seen" has "$out" "changed since you last saw it at"
+check "vigil name: the block reason starts with vigil:" has "$out" '"permissionDecisionReason":"vigil: Blocked: '
 check_eq "block: no deny text names the Read tool" 0 "$(grep -c 'Read' <<<"$out")"
 out=$(vkb "git merge --ff-only origin/main")
 check "block: retry with no read stays denied" denied "$out"
@@ -1948,6 +1951,7 @@ new_session; vkp >/dev/null; vkold pr:60
 out=$(vkb "gh pr merge 60")
 check_eq "remind: gh pr merge 60 with a 2 h old read is allowed" 0 "$(blocked "$out")"
 check "remind: gh pr merge 60 carries a Reminder line" has "$out" "Reminder: pr:60 was last read 2h ago."
+check "vigil name: a tool note starts with vigil:" has "$out" "vigil: Reminder: pr:60 was last read 2h ago."
 vkold cloud:i-0123456789abcdef0
 out=$(vkb "aws ec2 terminate-instances --instance-ids i-0123456789abcdef0")
 check "remind: aws terminate-instances carries a Reminder line" has "$out" "Reminder: cloud:i-0123456789abcdef0 was last read 2h ago."
@@ -2029,7 +2033,7 @@ rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 # --- bursar warn: warning line on watched PreToolUse calls ---
 printf '{"experimental":{"bursar":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 WARN_T="$TMP/warn.jsonl"
-WARN_LINE='Over estimate: spent $1.70, 7 min of ~$0.80, 3 min. Send a full side-panel report with a new estimate for the whole turn.'
+WARN_LINE='bursar: Over estimate: spent $1.70, 7 min of ~$0.80, 3 min. Send a full side-panel report with a new estimate for the whole turn.'
 # warn_rep <est usd> <est min>: a full report with a fresh tool_use id, left in WARN_ID
 warn_rep() { WARN_ID="t$RANDOM$RANDOM"; printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"%s","name":"mcp__margin__intent","input":{%s,"estimate":{"usd":%s,"min":%s}}}]}}\n' "$WARN_ID" "$R" "$1" "$2" >> "$WARN_T"; }
 # warn_spent <input tokens> [model]: one finished main-chat request, a minute ago

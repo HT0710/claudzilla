@@ -1,6 +1,6 @@
 # ledger
 
-Keeps two Claude sessions from editing the same file without knowing it. Each session records the files it edits in a ledger that every session on the machine shares. When Claude is about to edit a file that another live session edited in the last 30 minutes, ledger pauses that first edit and messages the other session. The paused session shows a dim line saying so; the other shows the message.
+Keeps two Claude sessions from editing the same file without knowing it. Each session records the files it edits in a ledger that every session on the machine shares. When Claude is about to edit a file that another live session edited in the last 30 minutes, ledger pauses that first edit and messages the other session. The paused session shows a dim line saying so, and Claude closes its reply with one italic `*ledger: …*` line about it, before any `Next:` line; the other session shows the message.
 
 The other session replies only if it is still changing the file. Claude then re-reads the file and goes ahead. If its change touches the same lines, it asks the other session by name first, or asks you when that session's name can't be found. The retry is never blocked, and each file pauses a session only once.
 
