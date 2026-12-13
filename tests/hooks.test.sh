@@ -2152,6 +2152,102 @@ hook PreToolUse tool_name=Agent "transcript_path=$WARN_T" > /dev/null
 check "bursar warn: Bursar off, Agent leaves no trace row" [ ! -e "$CLAUDE_CONFIG_DIR/claudzilla-trace/$SID.rules-guard.jsonl" ]
 printf '{"experimental":{"bursar":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
+# --- bursar near limit ---
+printf '{"experimental":{"bursar":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+NOW=$(date +%s)
+nfit() { printf '%s' "$1" > "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"; }
+nacct() { printf "$1" > "$STATE/hud-acct-1a2b3c4d"; }
+nls() { hook PreToolUse tool_name=Bash "tool_input.command=ls"; }
+ust 1a2b3c4d "5h\t94\n5h_reset\t$FUT\n"; nfit '{"1a2b3c4d":{"5h":0.3}}'
+out=$(nls)
+check "near: 5h with a ratio" has "$out" 'bursar: Near limit: 5h 94%, ~$1.8 left'
+out=$(nls)
+check "near: once per reset" lacks "$out" "Near limit:"
+nacct "5h\t94\n5h_reset\t$((NOW + 3600))\n"
+check "near: a new reset warns again" has "$(nls)" "Near limit:"
+nacct "5h\t94\n5h_reset\t$((NOW + 3600))\nwk\t99\nwk_reset\t$FUT\n"; nfit '{"1a2b3c4d":{"5h":0.3,"wk":2.4}}'
+out=$(nls)
+check "near: a new window names both" has "$out" "5h 9"
+check "near: a new window names both (week)" has "$out" "week 99%"
+ust 1a2b3c4d "5h\t40\n5h_reset\t$FUT\nwk\t99\nwk_reset\t$FUT\n"; nfit '{"1a2b3c4d":{"wk":2.4}}'
+check "near: week window" has "$(nls)" 'Near limit: week 99%, ~$2.4 left'
+ust 1a2b3c4d "5h\t95\n5h_reset\t$FUT\n"
+out=$(nls)
+check "near: no ratio" has "$out" "Near limit: 5h 95%"
+check "near: no ratio, no dollars" lacks "$out" '~$'
+ust 1a2b3c4d "5h\t93\n5h_reset\t$FUT\n"; nfit '{"1a2b3c4d":{"5h":0.3}}'
+check "near: not near at 93%" lacks "$(nls)" "Near limit:"
+ust 1a2b3c4d "5h\t95\n"
+check "near: no reset, first call" has "$(nls)" "Near limit: 5h 95%"
+check "near: no reset, once per session" lacks "$(nls)" "Near limit:"
+ust 1a2b3c4d "5h\t94\n5h_reset\t$((NOW + 38*60 - 20))\n"; nfit '{"1a2b3c4d":{"5h":0.3}}'
+check "near: reset text" has "$(nls)" "resets in 38m"
+ust 1a2b3c4d "5h\t97\n5h_reset\t1\n"; nfit '{"1a2b3c4d":{"5h":0.3}}'
+check "near: past reset is not near" lacks "$(nls)" "Near limit:"
+ust 1a2b3c4d "5h\t92\n5h_reset\t$FUT\n"; nfit '{"1a2b3c4d":{"5h":0.25}}'
+check "near: two dollars left is near" has "$(nls)" 'Near limit: 5h 92%, ~$2.0 left'
+ust 1a2b3c4d "5h\t40\n5h_reset\t$FUT\n$PRO"; nfit '{"1a2b3c4d":{"5h":0}}'
+check "near: fit 0 at 40% is quiet" lacks "$(nls)" "Near limit:"
+ust 1a2b3c4d "5h\t96\n5h_reset\t$FUT\n"; nfit '{"1a2b3c4d":{"5h":0}}'
+out=$(nls)
+check "near: fit 0, no tier" has "$out" "Near limit: 5h 96%"
+check "near: fit 0, no tier, no dollars" lacks "$out" '~$'
+ust 1a2b3c4d "5h\t96\n5h_reset\t$FUT\n$PRO"; nfit '{"1a2b3c4d":{"5h":0}}'
+check "near: fit 0 falls back to the plan" has "$(nls)" 'Near limit: 5h 96%, ~$1.4 left'
+ust 1a2b3c4d "5h\t96\n5h_reset\t$FUT\n$PRO"; nfit '{not json'
+check "near: bad fit file falls back to the plan" has "$(nls)" 'Near limit: 5h 96%, ~$1.4 left'
+ust -
+check_eq "near: no account, silent" "" "$(nls)"
+ust 1a2b3c4d "5h\t94\n5h_reset\t$FUT\n"; nfit '{"1a2b3c4d":{"5h":0.3}}'
+printf '{"experimental":{"bursar":true},"rulesGuard":{"rules":{"nearLimit":"continue"}}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+check "near: continue still warns" has "$(nls)" "Near limit: 5h 94%"
+printf '{"experimental":{"bursar":false}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+ust 1a2b3c4d "5h\t94\n5h_reset\t$FUT\n"; nfit '{"1a2b3c4d":{"5h":0.3}}'
+check "near: Bursar off, no line" lacks "$(nls)" "Near limit:"
+printf '{"experimental":{"bursar":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+check "near: subagent call gets no line" lacks "$(hook PreToolUse tool_name=Bash "tool_input.command=ls" agent_id=ag1)" "Near limit:"
+ust 1a2b3c4d "5h\t94\n5h_reset\t$FUT\n"; nfit '{"1a2b3c4d":{"5h":0.3}}'
+out=$(hook PreToolUse tool_name=Skill tool_input.skill=superpowers:brainstorming)
+check "near: denied call is a deny" denied "$out"
+check "near: denied call has no line" lacks "$out" "Near limit:"
+check "near: next allowed call gets the line" has "$(nls)" "Near limit:"
+ust 1a2b3c4d "5h\t94\n5h_reset\t$FUT\n"; nfit '{"1a2b3c4d":{"5h":0.3}}'
+check "near: Agent call gets the line" has "$(hook PreToolUse tool_name=Agent)" "Near limit:"
+warn_turn 0.8 3 425000 7
+printf 'acct\t1a2b3c4d\n' > "$STATE/hud-$SID"; nacct "5h\t94\n5h_reset\t$FUT\n"; nfit '{"1a2b3c4d":{"5h":0.3}}'
+out=$(hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T")
+check "near: both lines present" has "$out" "$WARN_LINE"
+check "near: Over estimate comes first" bash -c '[[ $1 == *"Over estimate:"*"Near limit:"* ]]' _ "$out"
+ust 1a2b3c4d "5h\t94\n5h_reset\t$FUT\n"; nfit '{"1a2b3c4d":{"5h":0.3}}'
+check "near: before a prompt" has "$(nls)" "Near limit:"
+hook UserPromptSubmit prompt=q >/dev/null
+check "near: a typed prompt keeps the state" lacks "$(nls)" "Near limit:"
+ust 1a2b3c4d "5h\t95\n"
+check "near: no reset, before a prompt" has "$(nls)" "Near limit:"
+hook UserPromptSubmit prompt=q >/dev/null
+check "near: no reset, a typed prompt keeps the state" lacks "$(nls)" "Near limit:"
+base=$(( (NOW/60 + 60) * 60 ))
+ust 1a2b3c4d "5h\t94\n5h_reset\t$((base - 1))\n"; nfit '{"1a2b3c4d":{"5h":0.3}}'
+check "near: minute edge, first call" has "$(nls)" "Near limit:"
+nacct "5h\t94\n5h_reset\t$((base + 1))\n"
+check "near: 2 s of drift is the same reset" lacks "$(nls)" "Near limit:"
+nacct "5h\t94\n5h_reset\t$((base + 3600))\n"
+check "near: an hour later is a new reset" has "$(nls)" "Near limit:"
+ust 1a2b3c4d "5h\t94\n5h_reset\t$FUT\n"; nfit '{"1a2b3c4d":{"5h":0.3}}'
+NR=$(repo); printf 1 > "$NR/a.txt"; git -C "$NR" add a.txt; git -C "$NR" -c user.name=t -c user.email=t@t commit -qm a; printf 2 > "$NR/a.txt"
+out=$(cd "$NR" && sh_ 'git reset --hard')
+check "near: asked call is an ask" asked "$out"
+check "near: asked call has no line" lacks "$out" "Near limit:"
+check "near: next call gets the line" has "$(nls)" "Near limit:"
+ust 1a2b3c4d "5h\t97\n5h_reset\t$FUT\n"; rm -f "$STATE/hud-acct-1a2b3c4d"
+check_eq "near: missing account file, silent" "" "$(nls)"
+ust 1a2b3c4d "5h\t94\n5h_reset\t$FUT\n"; nfit '{"1a2b3c4d":{"5h":0.3}}'
+node -e 'const f=process.argv[1],fs=require("fs");let j={};try{j=JSON.parse(fs.readFileSync(f))}catch{}j.nearWarned=5;fs.writeFileSync(f,JSON.stringify(j))' "$STATE/$SID.json"
+out=$(sh_ 'git push --force')
+check "near: bad nearWarned, deny gates still run" denied "$out"
+check "near: bad nearWarned, next call gets the line" has "$(nls)" "Near limit:"
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
+
 # --- bursar end: flags at Stop ---
 warn_turn 0.8 3 425000 7
 hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T" > /dev/null
