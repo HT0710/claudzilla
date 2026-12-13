@@ -104,3 +104,24 @@ export function cleanName(raw: string): string {
 }
 
 export const isUnnamed = (name: string): boolean => /^(Untitled( \d+)?|\d{8}-\d{6})$/.test(name)
+
+export async function nameTaken($: EngineInterface, root: string, file: string, self?: string): Promise<boolean> {
+  const list = await $.fs.list(`${root}/${NOTE_DIR}`).catch(() => [])
+  const key = file.toLowerCase()
+  return list.some(x => x.name !== self && x.name.toLowerCase() === key)
+}
+
+export async function createNamed($: EngineInterface, root: string, name: string, text: string): Promise<{ path: string; stamp: Stamp; ignored: boolean } | 'taken'> {
+  if (await nameTaken($, root, `${name}.md`)) return 'taken'
+  const path = `${root}/${NOTE_DIR}/${name}.md`
+  const out = await saveNote($, path, text, 0)
+  return out === 'miss' ? 'taken' : { path, ...out }
+}
+
+export async function createDraft($: EngineInterface, root: string, text: string): Promise<{ path: string; stamp: Stamp; ignored: boolean } | undefined> {
+  for (let n = 1; n <= 100; n++) {
+    const out = await createNamed($, root, n === 1 ? 'Untitled' : `Untitled ${n}`, text)
+    if (out !== 'taken') return out
+  }
+  return undefined
+}
