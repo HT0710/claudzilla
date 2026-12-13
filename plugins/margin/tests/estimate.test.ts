@@ -62,6 +62,9 @@ test('timeFigure: spent shows tenths under a minute and drops partial units abov
 test('timeFigure: the estimate rounds to the unit it shows', () => {
   expect([timeFigure(0, 7.3333 * 60_000), timeFigure(0, 59.9999 * 60_000)]).toEqual(['0.0s / 7m 20s', '0.0s / 1h'])
 })
+test('the estimate keeps a non-zero last unit or decimal', () => {
+  expect([timeFigure(0, 12.5 * 60_000), timeFigure(0, 65 * 60_000), costFigure(0.4, 1.25)]).toEqual(['0.0s / 12m 30s', '0.0s / 1h 05m', '$0.40 / $1.25'])
+})
 test('leftPad: the odd cell goes right', () => expect([leftPad(10, 7), leftPad(9, 8), leftPad(9, 9)]).toEqual([1, 0, 0]))
 test('leftColumn: as wide as the wider row, widest frame counted', () => {
   expect([leftColumn('working', 9), leftColumn('working', 11), leftColumn('waiting', 0), leftColumn('planning', 7)]).toEqual([9, 11, 11, 10])
