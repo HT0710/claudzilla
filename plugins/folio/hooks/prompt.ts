@@ -69,12 +69,13 @@ export const doneAt = (ms: number) => {
 export type ReadText = (path: string, offset: number, length: number) => Promise<string>
 // `rows`: per prompt id prefix, the text of each attachment row the engine draws under its card; `last` is the prompt still collecting them.
 // `calls`: the same per tool call id, for a tool hook's rows; `results`: calls whose result was read, so their rows are all in.
+// `drawn`: per tool call id, the rows the engine draws right under the call's own row, chained from its result; `callOf`: per result or attachment uuid, the call it chains from.
 // `stops`: per reply id prefix or tool call id right after stop hook rows, the text of each row the engine draws there ('' for the `∷ Ran N stop hooks` row); `stopChain`: the summary or reply block the next reply block chains from, with the texts it takes; `hidden` when that block is a call that draws no row.
 // `owner`: per prompt or attachment uuid, the prompt id prefix whose card the rows chained from it draw under.
 // `answers`: per turn line id prefix, the text of the turn's last reply block; `turnOf` maps that block's id prefix back to the turn.
 // `lastText` and `lastTextRow`: the newest reply block read.
-export type Scan = { answers: Map<string, string>; turnOf: Map<string, string>; lastText: string; lastTextRow: string; offset: number; times: Map<string, number>; rows: Map<string, string[]>; calls: Map<string, string[]>; results: Set<string>; owner: Map<string, string>; stops: Map<string, string[]>; stopChain: { last: string; texts: string[]; hidden?: boolean }; last: string; run: Promise<unknown>; skipping: boolean }
-export const newScan = (): Scan => ({ answers: new Map(), turnOf: new Map(), lastText: '', lastTextRow: '', offset: 0, times: new Map(), rows: new Map(), calls: new Map(), results: new Set(), owner: new Map(), stops: new Map(), stopChain: { last: '', texts: [] }, last: '', run: Promise.resolve(), skipping: false })
+export type Scan = { answers: Map<string, string>; turnOf: Map<string, string>; lastText: string; lastTextRow: string; offset: number; times: Map<string, number>; rows: Map<string, string[]>; calls: Map<string, string[]>; drawn: Map<string, string[]>; callOf: Map<string, string>; results: Set<string>; owner: Map<string, string>; stops: Map<string, string[]>; stopChain: { last: string; texts: string[]; hidden?: boolean }; last: string; run: Promise<unknown>; skipping: boolean }
+export const newScan = (): Scan => ({ answers: new Map(), turnOf: new Map(), lastText: '', lastTextRow: '', offset: 0, times: new Map(), rows: new Map(), calls: new Map(), drawn: new Map(), callOf: new Map(), results: new Set(), owner: new Map(), stops: new Map(), stopChain: { last: '', texts: [] }, last: '', run: Promise.resolve(), skipping: false })
 
 // Attachment types the engine's renderer draws as one `⎿` row; any other type renders null (Claude Code 2.1.335).
 const DRAWN = new Set(['file', 'directory', 'at_mention_reference', 'compact_file_reference', 'nested_memory', 'dynamic_skill', 'hook_system_message', 'skill_listing', 'agent_listing_delta', 'hook_blocking_error'])
@@ -138,10 +139,14 @@ const scanMore = async (read: ReadText, path: string, scan: Scan, found: () => b
           // Attachments chain from their prompt by parentUuid, so rows written between them don't break the run.
           const owner = scan.owner.get(row.parentUuid)
           if (owner && typeof row.uuid === 'string') scan.owner.set(row.uuid, owner)
+          // So do attachments from a call's result, such as a folder's CLAUDE.md that a Read loaded.
+          const call = scan.callOf.get(row.parentUuid)
+          if (call && typeof row.uuid === 'string') scan.callOf.set(row.uuid, call)
           const a = row.attachment
           if (!DRAWN.has(a?.type) || !draws(a)) continue
           if (typeof a.toolUseID === 'string' && TOOL_HOOKS.has(a.hookEvent)) add(scan.calls, a.toolUseID, rowText(a))
           else if (owner) add(scan.rows, owner, rowText(a))
+          else if (call) add(scan.drawn, call, rowText(a))
         } catch {}
         continue
       }
@@ -208,6 +213,8 @@ const scanMore = async (read: ReadText, path: string, scan: Scan, found: () => b
         if (sent && typeof row.uuid === 'string' && Number.isFinite(ms)) scan.times.set(row.uuid.slice(0, ID_PREFIX), ms)
         const results = Array.isArray(row.message?.content) ? row.message.content.filter((c: { type?: string }) => c?.type === 'tool_result') : []
         for (const c of results) if (typeof c.tool_use_id === 'string') scan.results.add(c.tool_use_id)
+        const id = results[results.length - 1]?.tool_use_id
+        if (typeof id === 'string' && typeof row.uuid === 'string') scan.callOf.set(row.uuid, id)
         const tool = results.length > 0
         if (sent && typeof row.uuid === 'string' && !tool) scan.owner.set(row.uuid, scan.last = row.uuid.slice(0, ID_PREFIX))
       } catch {}
