@@ -4711,6 +4711,32 @@ test('a call with no hook message leaves the next row alone', async ($, on) => {
   expect((await ui.find({ type: 'Box' }))?.props.marginTop).toBeUndefined()
 })
 
+// Live on 2.1.346: a Read that loads a folder's CLAUDE.md gets a `⎿ Loaded` row right under its own row, between tool rows.
+const loaded = [
+  { type: 'assistant', uuid: 'm1', message: { content: [{ type: 'tool_use', id: 'r1', name: 'Read', input: {} }] } },
+  { type: 'user', uuid: 'res-r1', message: { content: [{ type: 'tool_result', tool_use_id: 'r1' }] } },
+  // A hook row that draws nothing still passes the chain on.
+  att('hook_success', { hookEvent: 'PostToolUse', toolUseID: 'r1' }),
+  att('nested_memory', { path: '/p/sub/CLAUDE.md' }),
+]
+const afterLoad: Record<string, ($: any) => Promise<any>> = {
+  group: $ => mountGroup($, 'collapsed-m2', [call('t2', 'Bash', { command: 'ls' })]),
+  lone: $ => mountRow($, 'Edit', patch('+b'), {}, '/p/b.txt', 't2'),
+  reply: $ => reply($, 'm2'),
+}
+for (const [kind, mountNext] of Object.entries(afterLoad))
+  test(`a ${kind} row under a call's memory load row paints the rail over it`, async ($, on) => {
+    native(on)
+    nativePrompt(on)
+    on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
+    transcript(on, '/t/s.jsonl', [sentRow, ...loaded])
+    await prompt($, 'hi')
+    await mountGroup($, 'collapsed-m1', [call('r1', 'Read', { file_path: '/p/a.txt' })])
+    const ui = await mountNext($)
+    await ui.redraw()
+    expect(await gaps(ui)).toEqual({ marginTop: -1, gaps: 1 })
+  })
+
 test('a handoff quoting @a.md and [Image #1] paints over no engine rows: a plugin prompt expands neither', async ($, on) => {
   native(on)
   nativePrompt(on)
