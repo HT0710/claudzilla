@@ -36,6 +36,7 @@ test('a file another session edited 4 min ago: first edit paused, that session t
   const first = await edit($, '/repo/two.ts')
   expect(first.deny).toContain('/repo/two.ts')
   expect(first.deny).toContain('4 min ago')
+  expect(first.deny).toContain('*ledger: paused my first edit of /repo/two.ts')
   expect(sent).toHaveLength(1)
   expect(sent[0]?.text).toContain('/repo/two.ts')
   expect(sent[0]?.text).toContain('stage only your own hunks')
