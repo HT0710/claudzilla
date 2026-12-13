@@ -4301,6 +4301,69 @@ test('a ListAgents row, drawn empty, leaves the join to the SendMessage row afte
   expect(await ruleOf(card)).toBe('╭')
 })
 
+const failedResult = ($: any, tool: string, output: string, id: string) =>
+  $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'ToolResult', requestId: id,
+    props: { tool_use_id: id, tool, output, isErrored: true }, viewport: VIEW })
+
+test('an Agent call with invalid input draws no row, so its result row takes the rail right under the card and gives ╭', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  const card = await prompt($, 'hi')
+  const error = 'InputValidationError: name must start with a letter or digit'
+  const row = await mountRow($, 'Agent', error, { isErrored: true, input: { description: 'Slow task', name: 'bashō' } }, '', 'g1')
+  expect(await rail(row, /^│ ?$/)).toBe(0)
+  const result = await failedResult($, 'Agent', error, 'g1')
+  expect(await rail(result, /^│$/)).toBe(0)
+  expect(await rail(result, /^│ $/)).toBe(1)
+  expect(await ruleOf(card)).toBe('╭')
+})
+
+test('an invalid-input result row drawn before its call row gets the rail once the call row draws', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  const card = await prompt($, 'hi')
+  const error = 'InputValidationError: name must start with a letter or digit'
+  const result = await failedResult($, 'Agent', error, 'g1')
+  await mountRow($, 'Agent', error, { isErrored: true, input: { description: 'Slow task', name: 'bashō' } }, '', 'g1')
+  expect(await rail(result, /^│ $/)).toBe(1)
+  expect(await ruleOf(card)).toBe('╭')
+})
+
+test('a failed Skill result row drawn before its call row, mid-turn, gets the rail once the call row draws', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  await prompt($, 'hi')
+  await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  const error = 'Error: Unknown skill: nope'
+  const result = await failedResult($, 'Skill', error, 's1')
+  await mountRow($, 'Skill', error, { isErrored: true, input: { skill: 'nope' } }, '', 's1')
+  expect(await rail(result, /^│ $/)).toBe(1)
+})
+
+test('after an image prompt, an invalid-input result row still paints its rail over the image row', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  await prompt($, 'look [Image #2]')
+  const error = 'InputValidationError: name must start with a letter or digit'
+  await mountRow($, 'Agent', error, { isErrored: true, input: { description: 'Slow task', name: 'bashō' } }, '', 'g1')
+  const result = await failedResult($, 'Agent', error, 'g1')
+  expect(await gaps(result)).toEqual({ marginTop: -1, gaps: 1 })
+})
+
+test('a failed Skill call keeps its native row and result row on the rail and gives ╭', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  const card = await prompt($, 'hi')
+  const error = 'Error: Unknown skill: nope'
+  const row = await mountRow($, 'Skill', error, { isErrored: true, input: { skill: 'nope' } }, '', 's1')
+  // The engine draws a blank row above the call row's text.
+  expect(await rail(row, /^│ \n│ $/)).toBe(1)
+  const result = await failedResult($, 'Skill', error, 's1')
+  expect(await rail(result, /^│$/)).toBe(0)
+  expect(await rail(result, /^│ $/)).toBe(1)
+  expect(await ruleOf(card)).toBe('╭')
+})
+
 test('a prompt followed by exactly one framed row gives ╭ above its ╰─', async ($, on) => {
   native(on)
   nativePrompt(on)
