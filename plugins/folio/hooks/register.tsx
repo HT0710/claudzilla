@@ -1795,7 +1795,9 @@ export const register: Register = on => {
       const ids: string[] = e.component === 'ToolUse' ? [e.requestId] : e.props.calls.map((c: ToolGroupCall) => c.tool_use_id).filter(Boolean)
       let above = prev
       for (let i = 0; above && callIds.get(above)?.some(id => ids.includes(id)) && i < 100; i++) above = rowBefore.get(above)
-      return ids[0] && above && replies.has(above) ? stopRowsAbove(e, above, ids[0], read, redraw, after) : { lines: 0 }
+      if (ids[0] && above && replies.has(above)) return stopRowsAbove(e, above, ids[0], read, redraw, after)
+      // Inside a block only the rows drawn under a call's own row, not its hook rows, sit between two tool rows.
+      return above && callIds.has(above) ? callRowsAbove(e, above, [], read, redraw) : { lines: 0 }
     }
     if (prev && replies.has(prev) && e.component === 'AssistantMessage' && e.props.isFirstOfReply) return stopRowsAbove(e, prev, e.requestId.slice(0, ID_PREFIX), read, redraw, after)
     if (!prev || !callIds.has(prev)) return { lines: 0 }
@@ -1803,13 +1805,20 @@ export const register: Register = on => {
     const block = new Set<string>()
     for (let row: string | undefined = prev, i = 0; row && callIds.has(row) && i < 100; row = rowBefore.get(row), i++)
       for (const id of callIds.get(row)!) block.add(id)
-    const ids = [...block]
+    return callRowsAbove(e, prev, [...block], read, redraw)
+  }
+  // Lines of the hook rows after `block` and of the rows drawn under `prev`'s own calls, such as a CLAUDE.md a Read loaded.
+  const callRowsAbove = (e: any, prev: string, block: string[], read: ReadText, redraw: () => void) => {
+    const own = callIds.get(prev) ?? []
+    // A finish row's id never gets a result, so reading for it would go on at every draw.
+    const ids = [...new Set([...block, ...own])].filter(id => !id.startsWith('finish:'))
     const skip = !ids.length ? 'empty' : !frameOf(prev)?.open ? 'closed' : !transcriptPath ? 'path' : ''
     if (skip) { hookNote({ row: e.requestId, prev, skip }); return { lines: 0 } }
     let scan = scans.get(transcriptPath)
     if (!scan) scans.set(transcriptPath, scan = newScan())
     const s = scan
-    const lines = () => ids.reduce((n, id) => n + rowLines(s.calls.get(id), e.viewport?.columns ?? 80), 0)
+    const columns = e.viewport?.columns ?? 80
+    const lines = () => block.reduce((n, id) => n + rowLines(s.calls.get(id), columns), 0) + own.reduce((n, id) => n + rowLines(s.drawn.get(id), columns), 0)
     if (!ids.every(id => s.results.has(id)) && !seeking.has(prev)) {
       if (seeking.size > 500) seeking.clear()
       seeking.add(prev)
