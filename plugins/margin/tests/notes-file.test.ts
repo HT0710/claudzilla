@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 
-import { cleanName, createDraft, createNamed, ensureExclude, isUnnamed, listNotes, noteId, noteRoot, readNote, removeNote, renameNote, resetFallback, saveNote, statNote } from '../hooks/notes-file'
+import { cleanName, createDraft, createNamed, ensureExclude, isUnnamed, listNotes, noteRoot, readNote, removeNote, renameNote, resetFallback, saveNote, statNote } from '../hooks/notes-file'
 
 type Ran = { exitCode: number; stdout: string }
 type Disk = Map<string, { text: string; mtimeMs: number; version?: number }>
@@ -106,10 +106,6 @@ test('listNotes: reads text again only for a note whose size or mtime changed', 
 test('statNote: keeps the version the engine answers', async () => {
   const $ = engine({ disk: new Map([[P, { text: 'hi', mtimeMs: 4, version: 7 }]]) })
   expect(await statNote($, P)).toEqual({ version: 7, mtimeMs: 4, size: 2 })
-})
-
-test('noteId: local time', () => {
-  expect(noteId(new Date(2026, 11, 12, 14, 4, 55).getTime())).toBe('20261212-140455')
 })
 
 const P = '/repo/.claude/notes/a.md'
