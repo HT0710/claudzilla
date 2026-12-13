@@ -5962,6 +5962,8 @@ test('a waiting turn line forks the rail and counts what it waits on', async ($,
   expect((await ui.findAll({ type: 'Box' })).some((b: any) => b.text.startsWith('├┄◌ Waiting on 2 agents + 1 workflow ┄'))).toBe(true)
   const one = await mountTurn($, 'q2', { waitingFor: { agents: [agents[0]], workflows: 0 } })
   expect((await one.findAll({ type: 'Box' })).some((b: any) => b.text.startsWith('├┄◌ Waiting on 1 agent ┄'))).toBe(true)
+  const flow = await mountTurn($, 'q3', { waitingFor: { agents: [], workflows: 1 } })
+  expect((await flow.findAll({ type: 'Box' })).some((b: any) => b.text.startsWith('├┄◌ Waiting on 1 workflow ┄'))).toBe(true)
 })
 
 test("ctrl+o, windowed and empty waiting turn lines stay the engine's", async ($, on) => {
@@ -5995,14 +5997,14 @@ test("the turn line's Copy shows on hover and copies the turn's last reply", asy
 })
 
 // A turn whose agent was launched in the background, so its finish row may draw after the turn line.
-const turnThenAgent = async ($: any, on: any) => {
+const turnThenAgent = async ($: any, on: any, props: object = {}) => {
   engineTurn(on)
   const clock = mock.clock(on, { now: 0 })
   finished(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
   await said($, 'm1')
   await mountRow($, 'Agent', launched, { input: { description: 'Slow task', prompt: 'p' } }, '/p/a.txt', 'a1')
-  const turn = await mountTurn($, 't1', {})
+  const turn = await mountTurn($, 't1', props)
   // The line counts as the last one a timer tick after its draw.
   await clock.advance(1)
   return turn
@@ -6016,6 +6018,16 @@ test('a finish row right below the turn line forks its corner', async ($, on) =>
   await finish($)
   await turn.redraw()
   expect(await turn.find({ type: 'Text', text: '├─ ' })).toBeDefined()
+})
+
+test('a waiting turn line that turns final over its finish row keeps the fork', async ($, on) => {
+  const waiting = await turnThenAgent($, on, { waitingFor: { agents: [{ id: 'x1', agentType: 'general-purpose', tool_use_id: 'a1' }], workflows: 0 } })
+  expect(await waiting.find({ type: 'Text', text: '├┄' })).toBeDefined()
+  await finish($)
+  // The engine reads `waitingFor` when the row mounts, so the final form comes with a remount.
+  await waiting.unmount()
+  const final = await mountTurn($, 't1', {})
+  expect(await final.find({ type: 'Text', text: '├─ ' })).toBeDefined()
 })
 
 test('after a reload, rows drawn in the same pass as the turn line leave its corner alone', async ($, on) => {
