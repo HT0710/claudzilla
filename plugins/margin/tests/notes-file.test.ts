@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 
-import { cleanName, createDraft, createNamed, ensureExclude, isUnnamed, listNotes, noteId, noteRoot, readNote, renameNote, resetFallback, saveNote, statNote } from '../hooks/notes-file'
+import { cleanName, createDraft, createNamed, ensureExclude, isUnnamed, listNotes, noteId, noteRoot, readNote, removeNote, renameNote, resetFallback, saveNote, statNote } from '../hooks/notes-file'
 
 type Ran = { exitCode: number; stdout: string }
 type Disk = Map<string, { text: string; mtimeMs: number; version?: number }>
@@ -37,6 +37,13 @@ const engine = (over: { disk?: Disk; writes?: string[]; failRead?: string; reads
         if (!f) throw new Error('ENOENT')
         over.disk!.delete(from)
         over.disk!.set(to, f)
+      },
+      remove: async (path: string, opts?: { ifVersion?: number }) => {
+        const f = over.disk?.get(path)
+        if (!f) throw new Error('ENOENT')
+        if (opts?.ifVersion !== undefined && f.version !== opts.ifVersion) return { isDeleted: false }
+        over.disk!.delete(path)
+        return { isDeleted: true }
       },
       list: async () => { if (!over.list) throw new Error('ENOENT'); return over.list },
     },
@@ -302,4 +309,27 @@ test('renameNote: a failed listing rejects and leaves both files', async () => {
   await expect(renameNote(engine({ disk }), '/repo', `${N}/a.md`, 'b')).rejects.toThrow('ENOENT')
   expect(disk.get(`${N}/a.md`)?.text).toBe('one')
   expect(disk.get(`${N}/b.md`)?.text).toBe('two')
+})
+
+test('removeNote: a matching stamp deletes the file', async () => {
+  const disk: Disk = new Map([[P, { text: 'hi', mtimeMs: 4, version: 3 }]])
+  const $ = engine({ disk })
+  expect(await removeNote($, P, (await statNote($, P))!)).toBe('removed')
+  expect(disk.has(P)).toBe(false)
+})
+
+test('removeNote: a version that changed since the read is kept', async () => {
+  const disk: Disk = new Map([[P, { text: 'hi', mtimeMs: 4, version: 4 }]])
+  expect(await removeNote(engine({ disk }), P, { version: 3, mtimeMs: 4, size: 2 })).toBe('miss')
+  expect(disk.get(P)?.text).toBe('hi')
+})
+
+test('removeNote: without a version, a changed mtime is kept', async () => {
+  const disk = at('hi', 5)
+  expect(await removeNote(engine({ disk }), P, { mtimeMs: 4, size: 2 })).toBe('miss')
+  expect(disk.get(P)?.text).toBe('hi')
+})
+
+test('removeNote: a missing file gives miss', async () => {
+  expect(await removeNote(engine({ disk: new Map() }), P, { mtimeMs: 4, size: 2 })).toBe('miss')
 })
