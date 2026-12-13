@@ -1,8 +1,9 @@
 import type { EngineInterface } from 'claude-code'
-import { HUD, clock, line } from './kit'
+import { HUD, PAD } from './kit'
 import type { TabCtx, TabDraw } from './kit'
 import { NOTE_DIR, ensureExclude, listNotes, noteId, noteRoot, readNote, resetFallback, saveNote, statNote } from './notes-file'
 import type { Stamp } from './notes-file'
+import { cellsOf } from './explorer-layout'
 import { seedOf } from './tab-file'
 
 type State = {
@@ -12,8 +13,6 @@ type State = {
   stamp?: Stamp
   typed?: string
   remount: number
-  status: string
-  savedAt?: number
   gen: number
   excluded: boolean
   deleted: boolean
@@ -26,7 +25,7 @@ type State = {
   loading?: Promise<void>
 }
 
-const fresh = (): State => ({ text: '', remount: 0, status: '', gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
+const fresh = (): State => ({ text: '', remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
 // Module state outlives a mount; tests reset it through resetNotes.
 let state = fresh()
 
@@ -36,18 +35,21 @@ export function resetNotes(): void {
 }
 
 // Typing over a deleted note drops its path, so the next save creates a new one.
-function startOver(st: State): void {
-  if (st.deleted) (st.deleted = false, st.path = undefined, st.stamp = undefined)
+function startOver(st: State): boolean {
+  if (!st.deleted) return false
+  st.deleted = false
+  st.path = undefined
+  st.stamp = undefined
+  return true
 }
 
 function typeIn($: EngineInterface, v: string, from: number): void {
   const st = state
   // shortcut: keys typed in the few ms before a new field mounts (after Enter, reload, delete or restore) are dropped; upgrade if the engine keeps a field's text.
   if (from !== st.remount) return
-  startOver(st)
+  if (startOver(st)) $.ui.invalidate('ui.render')
   st.text = v
   st.typed = v
-  if (st.status !== 'typing') (st.status = 'typing', $.ui.invalidate('ui.render'))
   const at = ++st.gen
   $.clock.after(1000, () => (st.gen === at ? void save($, st) : undefined))
 }
@@ -109,15 +111,14 @@ async function saveOnce($: EngineInterface, st: State): Promise<void> {
     }
     if (done === 'miss') return st.path ? await reloadFromDisk($, true) : undefined
     st.stamp = done.stamp
-    st.savedAt = await $.clock.now()
     if (st.text === text) {
       st.typed = undefined
-      st.status = `saved ${clock(st.savedAt)}`
       $.ui.invalidate('ui.render')
     }
     if (done.ignored) st.trace.push('notes: the engine ignored the write condition, using mtime and size')
   } catch {
-    st.status = 'typing'
+    // The text stays in st.typed, so the next change saves it.
+    $.ui.toast('Could not save the note.')
   }
 }
 
@@ -132,7 +133,6 @@ async function reloadFromDisk($: EngineInterface, toast: boolean): Promise<void>
   st.stamp = read.stamp
   st.typed = undefined
   st.remount++
-  st.status = `reloaded ${clock(await $.clock.now())}`
   if (toast) $.ui.toast('Note changed on disk: reloaded, your unsaved typing was dropped.')
   $.ui.invalidate('ui.render')
 }
@@ -146,7 +146,6 @@ async function markDeleted($: EngineInterface): Promise<void> {
   st.stamp = undefined
   st.deleted = true
   st.remount++
-  st.status = `deleted ${clock(await $.clock.now())}`
   $.ui.invalidate('ui.render')
 }
 
@@ -162,7 +161,6 @@ export async function restoreNote($: EngineInterface): Promise<void> {
   st.deleted = false
   st.typed = undefined
   st.remount++
-  st.status = `saved ${clock(await $.clock.now())}`
   $.ui.invalidate('ui.render')
 }
 
@@ -193,6 +191,20 @@ export async function fillPath($: EngineInterface): Promise<void> {
   if (!isFilled) $.ui.toast('Could not fill the prompt box.')
 }
 
+const EDGE = 4
+
+const nameOf = (st: State): string => st.path?.slice(st.path.lastIndexOf('/') + 1).replace(/\.md$/, '') ?? 'Untitled'
+
+export function cutLine(text: string, width: number): string {
+  if (cellsOf(text) <= width) return text
+  let head = ''
+  for (const ch of text) {
+    if (cellsOf(head + ch) > width - 1) break
+    head += ch
+  }
+  return `${head}…`
+}
+
 const PLACEHOLDER = 'Write a note. It saves as you type and stays across sessions.'
 
 export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
@@ -206,7 +218,6 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     if (read) {
       st.text = read.text
       st.stamp = read.stamp
-      st.status = `saved ${clock(read.stamp.mtimeMs)}`
     }
   })().catch(e => {
     st.loading = undefined
@@ -216,16 +227,23 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const rows = Math.max(0, ctx.props.scroll.bodyRows)
   const mount = st.remount
   const key = `notes:field:${mount}`
-  const file = st.path?.slice(st.path.lastIndexOf('/') + 1) ?? ''
+  const W = ctx.props.bodyColumns - 2 * PAD
+  // Room beside the edge buttons on both sides, so the title stays centred.
+  const title = cutLine(nameOf(st), Math.max(1, W - 2 * EDGE))
   const body = (
     <Box flexDirection="column" height={rows} flexShrink={0}>
-      <Box>
-        <Box key="notes:title" flexGrow={1} justifyContent="center">
-          <Text bold color={HUD.label}>Notes</Text>
+      <Box height={1} flexShrink={0}>
+        <Box key="notes:title" width={W} justifyContent="center">
+          <Text bold color={HUD.label}>{title}</Text>
         </Box>
-        <Button plain key="notes:at" onPress={() => (st.stamp ? void fillPath($) : undefined)}>
-          <Text color={st.stamp ? HUD.action : HUD.faint}>@</Text>
-        </Button>
+        <Box position="absolute" top={0} right={0}>
+          <Button plain key="notes:at" onPress={() => (st.stamp ? void fillPath($) : undefined)}>
+            <Text color={st.stamp ? HUD.action : HUD.faint}>@</Text>
+          </Button>
+        </Box>
+      </Box>
+      <Box marginX={-PAD}>
+        <Text color="promptBorder">{'─'.repeat(W + 2 * PAD)}</Text>
       </Box>
       <Input key={key} value={seedOf(key, st.text)} placeholder={PLACEHOLDER} submitLabel="save" autoFocus onInput={v => typeIn($, v, mount)} onSubmit={v => void submit($, v, mount)} rows={Math.max(2, rows - 2 - (st.deleted ? 1 : 0))} />
       {st.deleted && (
@@ -236,8 +254,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
           </Button>
         </Box>
       )}
-      <Box key="notes:status">{line(ctx.el, <Text color={HUD.faint}>{st.status}</Text>, <Text color={HUD.faint}>{file}</Text>)}</Box>
     </Box>
   )
-  return { body, zones: [], trace: { tab: 'Notes' } }
+  return { body, zones: [], trace: { tab: 'Notes' }, rules: [1] }
 }
