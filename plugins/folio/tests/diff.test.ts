@@ -39,6 +39,11 @@ test('a label is the text after the closing @@, and a range-only @@ has none', (
 test('each @@ line starts its own hunk', () => {
   expect(parseDiff('diff', '@@ -1 +1 @@\n-a\n+b\n@@ -9 +9 @@\n-c\n+d')).toHaveLength(2)
 })
+test('a bare ... or … line starts its own hunk, and an indented one is context', () => {
+  expect(parseDiff('diff', '-a\n+b\n...\n-c\n+d')).toHaveLength(2)
+  expect(parseDiff('diff', '-a\n+b\n…\n-c\n+d')).toHaveLength(2)
+  expect(parseDiff('diff', '-a\n+b\n ...\n-c\n+d')![0]!.rows.map(r => text(r.left))).toEqual(['a', '...', 'c'])
+})
 test('a tab stays in the parsed text, so Copy keeps it', () => {
   expect(text(parseDiff('diff', '-\tfoo\n+x')![0]!.rows[0]!.left)).toBe('\tfoo')
 })
