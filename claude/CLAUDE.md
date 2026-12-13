@@ -30,6 +30,7 @@ Non-coding question: Ponytail off; Caveman + `response-format.md` stay on.
 - Match existing style, even if you'd do it differently.
 - Remove imports/vars/functions that YOUR change orphaned. Leave pre-existing dead code — mention it instead.
 - Scope = task given. Side finding highly related or benefits the task → recommend it; else → `Not covered:`. Never extra work unasked.
+- Edit files with Edit or Write. Shell edit only for one mechanical change across many files, as one readable line. Multi-line heredoc or script edits (`python3 - <<EOF`) skip `/rewind`, Edit deny rules and Write hooks, and can stop for Claude Code's rm-check prompt even in bypass mode.
 
 The test: every changed line traces directly to the request.
 

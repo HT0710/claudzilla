@@ -291,7 +291,7 @@ You can stop Claude at any point and take back what it changed.
 
 If you installed the margin, the `⟲ rewind` button on its History tab opens the same menu. See *The margin* (`/claudzilla margin`).
 
-> **Rewind cannot undo:** files changed by shell commands, such as `rm`, `mv` or `cp`; most edits made by subagents; and changes made outside Claude Code.
+> **Rewind cannot undo:** files changed by shell commands, such as `rm`, `mv` or `cp`; most edits made by subagents; and changes made outside Claude Code. claudzilla's rules tell Claude to edit files with its edit tools, not shell scripts, so rewind can undo its edits in the main chat.
 
 **Use git as the safety net.** Checkpoints are for quick recovery in one session; git keeps history for good. When you work with Claude step by step, it leaves its changes uncommitted until you say `commit`, so say it when a step works.
 
