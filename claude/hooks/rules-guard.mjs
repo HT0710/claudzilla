@@ -251,7 +251,7 @@ function ranCheck() {
 }
 // What the handler emitted, for the trace. traceWrite is set in the hook main only: trace.mjs --session-start imports this file.
 let emitted = null, traceWrite = () => {};
-let overWarn = null;
+let overWarn = null, nearWarn = null;
 // Vigil notes wait here until the next output: after the deny text on a deny, else before the rule's own lines.
 const pendingNotes = [];
 const out = (event, fields) => {
@@ -261,9 +261,11 @@ const out = (event, fields) => {
       ? { ...fields, permissionDecisionReason: `${fields.permissionDecisionReason}\n${text}` }
       : { ...fields, additionalContext: fields.additionalContext ? `${text}\n${fields.additionalContext}` : text };
   }
-  if (overWarn?.line && !overWarn.sent && event === "PreToolUse" && fields.permissionDecision !== "deny" && fields.permissionDecision !== "ask") {
-    fields = { ...fields, additionalContext: fields.additionalContext ? `${fields.additionalContext}\n${overWarn.line}` : overWarn.line };
-    overWarn.sent = true;
+  for (const warn of [overWarn, nearWarn]) {
+    if (warn?.line && !warn.sent && event === "PreToolUse" && fields.permissionDecision !== "deny" && fields.permissionDecision !== "ask") {
+      fields = { ...fields, additionalContext: fields.additionalContext ? `${fields.additionalContext}\n${warn.line}` : warn.line };
+      warn.sent = true;
+    }
   }
   emitted = fields;
   process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: event, ...fields } })}\n`);
@@ -446,6 +448,30 @@ function usageLine(ctx, cache, acct, rec, fit, nearLimit) {
   return `Usage: ${line}${lv ? ` · notice ~$${num(lv.notice)}, ask ~$${num(lv.ask)}` : ""}${nearLimit === "continue" ? " · near limit: continue" : ""}`;
 }
 
+// Windows close to spent: under $2 left by the ratio (or 99% used), else 95% used with no ratio.
+function nearWindows(acct, rec, fit, nowSec) {
+  const near = [];
+  for (const [w, name] of [["5h", "5h"], ["wk", "week"]]) {
+    const v = windowValue(rec, w, nowSec);
+    if (v === null) continue;
+    const r = windowRatio(acct, rec, fit, w), has = typeof r === "number" && Number.isFinite(r);
+    const left = has ? (100 - v) * r : null;
+    if (has ? Math.round(left * 100) / 100 <= 2 || v >= 99 : v >= 95) near.push({ w, name, v, left, reset: rec[w + "_reset"] });
+  }
+  return near;
+}
+function nearLimitWarning(d, warned) {
+  if (!warned || typeof warned !== "object") warned = {};
+  const acct = sessionAcct(d.session_id);
+  if (!acct) return null;
+  const nowSec = Date.now() / 1000, near = nearWindows(acct, accountRecord(acct), readFit(), nowSec);
+  // hud.pl rewrites the reset from the engine's value, which drifts a few seconds between renders: within 60 s is the same reset.
+  const same = ({ w, reset }) => w in warned && (reset === undefined ? warned[w] === null : warned[w] !== null && Math.abs(warned[w] - reset) <= 60);
+  if (!near.length || near.every(same)) return null;
+  const text = ({ name, v, left, reset }) => `${name} ${v}%${left === null ? "" : `, ~$${left.toFixed(1)} left`}${reset === undefined ? "" : `, resets in ${untilText(reset - nowSec)}`}`;
+  return { line: `bursar: Near limit: ${near.map(text).join("; ")}. Finish the current step, leave the work resumable (edits saved, what is left stated in the reply), then end the turn.`, near: near.map(({ w, reset }) => ({ w, reset: reset ?? null })), sent: false };
+}
+
 // Same rule as margin's readEstimate: usd and min finite and above 0.
 function validEstimate(raw) {
   const ok = (n) => typeof n === "number" && Number.isFinite(n) && n > 0;
@@ -573,8 +599,8 @@ function onPrompt(d) {
   const machine = MACHINE_PROMPT.test(p);
   const carry = machine && prev.ended && isOn("bursar") && prev.turn;
   const s = machine && !prev.ended ? { ...prev, flags: [] }
-    : carry ? { ...fresh(), reportFrom: prev.reportFrom, turn: prev.turn, levels: prev.levels, prevLast: prev.prevLast }
-    : fresh();
+    : carry ? { ...fresh(), reportFrom: prev.reportFrom, turn: prev.turn, levels: prev.levels, prevLast: prev.prevLast, nearWarned: prev.nearWarned }
+    : { ...fresh(), nearWarned: prev.nearWarned };
   const { cfg, warnings } = loadConfig(d.cwd ?? process.cwd());
   const lines = warnings.map((w) => `claudzilla config: ${w}`);
   if (prev.flags.length) lines.push(`Previous reply broke: ${prev.flags.join("; ")}. Apply from this reply on.`);
@@ -1162,6 +1188,7 @@ function onPreTool(d) {
   if (v?.notes.length) pendingNotes.push(...v.notes.map((l) => `vigil: ${l}`));
   if (v?.deny) return deny(`vigil: ${v.deny}`);
   overWarn = isOn("bursar") && !d.agent_id ? estimateWarning(d, load(stateId(d))) : null;
+  nearWarn = isOn("bursar") && !d.agent_id ? nearLimitWarning(d, load(stateId(d)).nearWarned) : null;
   const s = load(stateId(d));
   if (d.tool_name === "Bash") {
     const cmd = String(d.tool_input?.command ?? "");
@@ -1414,7 +1441,11 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     if (h) {
       const before = load(d.session_id), t0 = new Date().toISOString();
       h(d);
-      if (d.hook_event_name === "PreToolUse" && emitted === null && (pendingNotes.length || (overWarn?.line && !overWarn.sent))) out("PreToolUse", {});
+      if (d.hook_event_name === "PreToolUse" && emitted === null && (pendingNotes.length || (overWarn?.line && !overWarn.sent) || (nearWarn?.line && !nearWarn.sent))) out("PreToolUse", {});
+      if (nearWarn?.sent) {
+        const st = load(stateId(d));
+        save(stateId(d), { ...st, nearWarned: { ...st.nearWarned, ...Object.fromEntries(nearWarn.near.map(({ w, reset }) => [w, reset])) } });
+      }
       if (overWarn) {
         const st = load(stateId(d));
         if (st.turn) { st.turn.seen = overWarn.newest; if (overWarn.sent) st.turn.warnedId = overWarn.newest.id; save(stateId(d), st); }
