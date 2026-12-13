@@ -133,3 +133,12 @@ export async function renameNote($: EngineInterface, root: string, from: string,
   await $.fs.rename(from, to)
   return to
 }
+
+export async function removeNote($: EngineInterface, path: string, last: Stamp): Promise<'removed' | 'miss'> {
+  const now = await statNote($, path)
+  if (!now) return 'miss'
+  const same = now.version !== undefined && last.version !== undefined ? now.version === last.version : now.mtimeMs === last.mtimeMs && now.size === last.size
+  if (!same) return 'miss'
+  const answer = (await (last.version === undefined ? $.fs.remove(path) : $.fs.remove(path, { ifVersion: last.version }))) as { isDeleted?: boolean } | undefined
+  return answer?.isDeleted === false ? 'miss' : 'removed'
+}
