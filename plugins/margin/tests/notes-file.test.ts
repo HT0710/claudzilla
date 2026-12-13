@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 
-import { cleanName, ensureExclude, isUnnamed, listNotes, noteId, noteRoot, readNote, resetFallback, saveNote, statNote } from '../hooks/notes-file'
+import { cleanName, createDraft, createNamed, ensureExclude, isUnnamed, listNotes, noteId, noteRoot, readNote, resetFallback, saveNote, statNote } from '../hooks/notes-file'
 
 type Ran = { exitCode: number; stdout: string }
 type Disk = Map<string, { text: string; mtimeMs: number; version?: number }>
@@ -241,4 +241,26 @@ test('isUnnamed: Untitled, Untitled 2 and a time id are unnamed', () => {
 
 test('cleanName: never splits an emoji at the 100 character cut', () => {
   expect(cleanName('x'.repeat(99) + '😀😀')).toBe('x'.repeat(99) + '😀')
+})
+
+test('createDraft: an empty folder gives Untitled.md', async () => {
+  const disk: Disk = new Map()
+  const out = await createDraft(engine({ disk, list: [] }), '/repo', 'hi')
+  expect(out?.path).toBe(`${N}/Untitled.md`)
+  expect(disk.get(`${N}/Untitled.md`)?.text).toBe('hi')
+})
+
+test('createDraft: with Untitled.md taken, the draft is Untitled 2.md', async () => {
+  const disk = notes(['Untitled.md', 'old', 5])
+  const out = await createDraft(engine({ disk, list: [file('Untitled.md', 5)] }), '/repo', 'new')
+  expect(out?.path).toBe(`${N}/Untitled 2.md`)
+  expect(disk.get(`${N}/Untitled 2.md`)?.text).toBe('new')
+  expect(disk.get(`${N}/Untitled.md`)?.text).toBe('old')
+})
+
+test('createNamed: a name taken in another case is refused', async () => {
+  const disk = notes(['Ideas.md', 'old', 5])
+  const writes: string[] = []
+  expect(await createNamed(engine({ disk, writes, list: [file('Ideas.md', 5)] }), '/repo', 'ideas', 'x')).toBe('taken')
+  expect(writes).toEqual([])
 })
