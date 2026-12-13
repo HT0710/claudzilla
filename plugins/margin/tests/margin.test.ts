@@ -3571,7 +3571,7 @@ test("with Bursar on, waiting holds the meter row with sizing the job…, the re
   await turnEnd($, undefined, 'aborted')
   await ui.drawn()
   // Last turn ran from 60 s to 120 s and cost $0.40, not the stopped turn's $0.90 or a negative time.
-  expect([!!(await inFooter(ui, '1.0')), !!(await inFooter(ui, '$0.40'))]).toEqual([true, true])
+  expect([!!(await inFooter(ui, '1m 00s')), !!(await inFooter(ui, '$0.40'))]).toEqual([true, true])
 })
 test('with Bursar on, no draw between the writes of a submit or a stop before the report drops the stacked footer', async ($, on) => {
   let t = 60_000
@@ -3657,8 +3657,8 @@ test('with Bursar on, the footer stacks: state and steps left, cost and time bar
   await ui.drawn()
   const [a, b] = await footerRows(ui)
   expect([a.length, b.length]).toEqual([53, 53])
-  expect(a).toMatch(/^. working │ cost  ▰{13}▱{5}  \$10\.08 \/ \$14\.00$/)
-  expect(b).toMatch(/^3\/5 steps │ time  ▰{13}▱{5}  2h 58m \/ 4h 00m$/)
+  expect(a).toMatch(/^. working │ cost  ▰{15}▱{6}  \$10\.08 \/ \$14$/)
+  expect(b).toMatch(/^3\/5 steps │ time  ▰{16}▱{5}  2h 58m \/ 4h $/)
   expect(`${a}${b}`).not.toMatch(/~|due|over/)
 })
 test('the stacked time figure ticks while the turn runs, then freezes at the turn end with no clock', async ($, on) => {
@@ -3668,15 +3668,15 @@ test('the stacked time figure ticks while the turn runs, then freezes at the tur
   at += 42_000
   await $.tool.call({ tool: INTENT, ...quickReport } as any)
   await ui.drawn()
-  expect((await footerRows(ui))[1]).toContain('42.0s / 4m 00s')
+  expect((await footerRows(ui))[1]).toContain('42.0s / 4m')
   await ui.advance(2400)
-  expect((await footerRows(ui))[1]).toMatch(/44\.\ds \/ 4m 00s/)
+  expect((await footerRows(ui))[1]).toMatch(/44\.\ds \/ 4m/)
   at += 8_000
   await turnEnd($)
   await ui.drawn()
   await ui.advance(5000)
   const ended = await footerRows(ui)
-  expect(ended[1]).toContain('50.0s / 4m 00s')
+  expect(ended[1]).toContain('50.0s / 4m')
   expect(ended.join('')).not.toMatch(/ at /)
 })
 test("the rule's ┬ sits over the divider, also with a two-digit step count", async ($, on) => {
@@ -3736,9 +3736,9 @@ test('waiting on a background agent: row two left is blank and the time bar keep
   await turnEnd($)
   await ui.drawn()
   const [, b] = await footerRows(ui)
-  expect([b.slice(0, 11).trim(), b.includes('1m 00s / 4m 00s')]).toEqual(['', true])
+  expect([b.slice(0, 11).trim(), b.includes('1m 00s / 4m')]).toEqual(['', true])
   await ui.advance(2400)
-  expect((await footerRows(ui))[1]).toContain('1m 02s / 4m 00s')
+  expect((await footerRows(ui))[1]).toContain('1m 02s / 4m')
 })
 test('a stacked pane narrower than the left column keeps its rule as wide as the pane', async ($, on) => {
   const ui = await bursarPane($, on, () => 1_000_000, 'total list $10.08', { ...props, bodyColumns: 14 })
@@ -3747,7 +3747,7 @@ test('a stacked pane narrower than the left column keeps its rule as wide as the
   await ui.drawn()
   expect((await footerRule(ui)).length).toBe(10)
 })
-test('no spend read: the cost row reads — / $14.00 with no bar, and the time bar keeps its length', async ($, on) => {
+test('no spend read: the cost row reads — / $14 with no bar, and the time bar keeps its length', async ($, on) => {
   let at = 1_000_000
   const ui = await bursarPane($, on, () => at, 'total list n/a')
   await sendPrompt($)
@@ -3755,7 +3755,7 @@ test('no spend read: the cost row reads — / $14.00 with no bar, and the time b
   await $.tool.call({ tool: INTENT, ...stackedReport } as any)
   await ui.drawn()
   const [a, b] = await footerRows(ui)
-  expect([a.endsWith('— / $14.00'), a.includes('▰') || a.includes('▱'), /time  ▰{13}▱{5}  2h 58m \/ 4h 00m$/.test(b)]).toEqual([true, false, true])
+  expect([a.endsWith('— / $14'), a.includes('▰') || a.includes('▱'), /time  ▰{16}▱{5}  2h 58m \/ 4h $/.test(b)]).toEqual([true, false, true])
 })
 
 test('USED holds no placeholder on a first prompt or after a turn that used nothing', async ($, on) => {
