@@ -8,8 +8,8 @@ type Body = Parameters<TestBody>
 export const NOTE = '/repo/.claude/notes/20261212-140455.md'
 const ID = '20261212-140455.md'
 
-// A Notes tab on repo `/repo`, with `text` as its newest note; null leaves the folder empty (undefined would take the default).
-export const notesPane = async ($: Body[0], on: Body[1], text: string | null = 'one', pane: typeof props = props, root = '/repo') => {
+// A Notes tab on repo `/repo` whose folder holds `files` (name without .md to text and mtime).
+export const notesFiles = async ($: Body[0], on: Body[1], files: Record<string, { text: string; mtimeMs: number }>, pane: typeof props = props, root = '/repo') => {
   resetNotes()
   await setup($, on)
   runOver.fn = a => (a.includes('--git-common-dir') ? ran(0, `${root}/.git\n`) : a.includes('info/exclude') ? ran(0, '.git/info/exclude\n') : a.includes('check-ignore') ? ran(1) : undefined)
@@ -19,12 +19,16 @@ export const notesPane = async ($: Body[0], on: Body[1], text: string | null = '
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('tool.register', (_, e) => ({ value: { tool: `mcp__margin__${e.name}` } }) as any)
   store.set('tab', 'Notes')
-  tree.set(`${root}/.claude/notes`, text === null ? [] : [{ name: ID, kind: 'file' }])
-  if (text !== null) disk.set(`${root}/.claude/notes/${ID}`, { text, mtimeMs: Date.UTC(2026, 11, 12, 14, 4, 55) })
+  tree.set(`${root}/.claude/notes`, Object.keys(files).map(name => ({ name: `${name}.md`, kind: 'file' })))
+  for (const [name, file] of Object.entries(files)) disk.set(`${root}/.claude/notes/${name}.md`, file)
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: pane, requestId: 'margin' })
   await $.session.start({ source: 'startup', cwd: '/repo', surface: null, isInteractive: false } as any)
   return ui
 }
+
+// A Notes tab on repo `/repo`, with `text` as its newest note; null leaves the folder empty (undefined would take the default).
+export const notesPane = ($: Body[0], on: Body[1], text: string | null = 'one', pane: typeof props = props, root = '/repo') =>
+  notesFiles($, on, text === null ? {} : { [ID.slice(0, -3)]: { text, mtimeMs: Date.UTC(2026, 11, 12, 14, 4, 55) } }, pane, root)
 
 // Records every fs.write and keeps its text on the disk. It answers undefined, as 2.1.326 does.
 export const recordWrites = (on: Body[1]) => {
