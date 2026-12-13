@@ -11,7 +11,7 @@ import { wrapLines } from './tab-overview'
 import { ageText } from './explorer-recent'
 import { OPEN_EDITOR_SH, SHOW_IN_FOLDER_SH } from './explorer-load'
 import { fnv1a } from './git-data'
-import { capWidth, copyText, fieldPad, fitField, seedOf } from './tab-file'
+import { capWidth, copyText, escapeSent, fitField, paneBase, seedOf } from './tab-file'
 
 const modal = atom({ plugin: 'margin', key: 'modal' } as const, null as Modal | null)
 
@@ -26,6 +26,7 @@ type State = {
   renaming?: boolean
   search: string
   searchN: number
+  searching: boolean
   top: number
   text: string
   // The text as last read or saved; a rename elsewhere is followed by matching it.
@@ -46,13 +47,37 @@ type State = {
   loading?: Promise<void>
 }
 
-const fresh = (): State => ({ view: 'note', menuPinned: false, nameN: 0, search: '', searchN: 0, top: 0, text: '', remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
+const fresh = (): State => ({ view: 'note', menuPinned: false, nameN: 0, search: '', searchN: 0, searching: false, top: 0, text: '', remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
 // Module state outlives a mount; tests reset it through resetNotes.
 let state = fresh()
 
 export function resetNotes(): void {
   state = fresh()
+  taking = false
   resetFallback()
+}
+
+// At rest the search is a button: an autoFocus field would take every click on blank space, and a field takes no click itself.
+// The press opens the field and asks for the keys, as Explorer's takeKeys does.
+async function takeSearch($: EngineInterface): Promise<void> {
+  state.searching = true
+  taking = true
+  $.ui.invalidate('ui.render')
+  try {
+    await $.ui.open({ ...paneBase, ...(escapeSent.value && { closeOnEscape: true as const }), focus: true }).catch(() => undefined)
+    await $.ui.focus({ requestId: 'margin', key: `notes:search:${state.searchN}` }).catch(() => undefined)
+  } finally {
+    taking = false
+  }
+}
+let taking = false
+
+// The ring moving off the search closes the field into its button; it would not take a click back.
+// Not while the field takes the keys: the pressed ‹ leaves the list, and the ring falling off it is no move.
+export function leaveSearch(element: string | undefined): boolean {
+  if (taking || state.view !== 'cards' || !state.searching || !element || element.startsWith('notes:search')) return false
+  state.searching = false
+  return true
 }
 
 // Typing over a deleted note drops its path, so the next save creates a new one.
@@ -230,6 +255,7 @@ export async function goCards($: EngineInterface): Promise<void> {
   st.naming = undefined
   st.search = ''
   st.searchN++
+  st.searching = false
   st.top = 0
   $.ui.invalidate('ui.render')
 }
@@ -553,7 +579,18 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       </Box>
     )
     const searchKey = `notes:search:${st.searchN}`
-    const label = !st.search ? 'type text to find ' : cellsOf(st.search) > W - cellsOf('notes with ') - 9 ? '' : 'notes with '
+    // Off the keys the field closes into its button, which takes a click; not mid-take, while the keys are on their way to it.
+    if (st.searching && !ctx.props.isFocused && !taking) st.searching = false
+    const typing = st.searching && ctx.props.isFocused
+    const lead = `${basic ? '/' : String.fromCharCode(0xea6d)} `
+    const across = W - cellsOf(lead)
+    const label = !st.search ? 'type to find ' : cellsOf(st.search) > across - cellsOf('notes with ') - 9 ? '' : 'notes with '
+    const head = lead + label
+    // Typing, the caret marks mid-row while the field is empty, then the middle of the typed text does; the row stops at the right edge.
+    // At rest no caret or Enter hint draws, so the text centres alone.
+    const rest = Math.floor((W - cellsOf((head + st.search).trimEnd())) / 2)
+    const typed = cellsOf(st.search)
+    const anchored = Math.min(Math.floor(W / 2) - cellsOf(head) - Math.floor(Math.max(0, typed - 1) / 2), W - (cellsOf(head) + typed + 5 + 'open'.length))
     const edge = (l: string, r: string) => <Text color="promptBorder">{`${l}${'─'.repeat(inner + 2)}${r}`}</Text>
     return {
       body: (
@@ -569,12 +606,35 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
             </Box>
           </Box>
           {rule}
-          <Box key="notes:search" justifyContent="flex-start">
-            <Text>{' '.repeat(fieldPad(label, st.search, 'open', W, W))}</Text>
-            <Text color={HUD.faint}>{label}</Text>
-            <Box width={capWidth(st.search, 'open', W - (st.search ? cellsOf(label) : 0))} flexShrink={0}>
-              <Input key={searchKey} value={seedOf(searchKey, st.search)} submitLabel="open" autoFocus onInput={v => ((st.search = fitField($, v, W - 9, st.search, () => st.searchN++)), (st.top = 0), $.ui.invalidate('ui.render'))} onSubmit={() => (shown[0] ? void openNote($, shown[0].path) : undefined)} />
-            </Box>
+          <Box key="notes:search" justifyContent="flex-start" flexShrink={0}>
+            {st.searching && <Text>{' '.repeat(Math.max(0, typing ? anchored : rest))}</Text>}
+            {st.searching && <Text>{lead}</Text>}
+            {st.searching && <Text color={HUD.faint}>{label}</Text>}
+            {st.searching && (
+              <Box width={capWidth(st.search, 'open', across - (st.search ? cellsOf(label) : 0))} flexShrink={0}>
+                <Input key={searchKey} value={seedOf(searchKey, st.search)} submitLabel="open" autoFocus onInput={v => ((st.search = fitField($, v, across - 9, st.search, () => st.searchN++)), (st.top = 0), $.ui.invalidate('ui.render'))} onSubmit={() => (shown[0] ? void openNote($, shown[0].path) : undefined)} />
+              </Box>
+            )}
+            {!st.searching && (
+              // The whole row presses. Out into the left pad, as a card: the Box makes it a card Button, which keeps the pad's
+              // column for its pointer bar; the cover hides the bar.
+              <Box marginLeft={-PAD} flexShrink={0}>
+                <Button plain key="notes:search-open" onPress={() => void takeSearch($)}>
+                  <Box key="notes:search-open:row" width={W}>
+                    <Text>{' '.repeat(Math.max(0, rest))}</Text>
+                    {/* Each piece lights in one accent while the row is hovered, as kit's press rows do. */}
+                    <Text hover={{ color: 'claude', bold: true }}>{lead}</Text>
+                    <Text color={HUD.faint} hover={{ color: 'claude', bold: true }}>{label}</Text>
+                    <Text hover={{ color: 'claude', bold: true }}>{st.search}</Text>
+                    {/* A press lands only on drawn cells, so blanks fill the rest of the row. */}
+                    <Text>{' '.repeat(Math.max(0, W - Math.max(0, rest) - cellsOf(head + st.search)))}</Text>
+                  </Box>
+                </Button>
+                <Box key="notes:search-open:cover" position="absolute" top={0} left={0} width={1}>
+                  <Text> </Text>
+                </Box>
+              </Box>
+            )}
           </Box>
           {win.above > 0 ? cue('notes:up', '↑', win.above, () => setTop(0)) : blank('notes:up')}
           {/* Out into the left pad: a card Button keeps its bar column there. */}

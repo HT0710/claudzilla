@@ -10,8 +10,11 @@ const ID = '20261212-140455.md'
 
 type NotesOpts = { now?: number; trash?: Record<string, { text: string; mtimeMs: number }> }
 
+// The person works in the pane, so it holds the keys: the search field draws only then.
+const focusedPane = { ...props, isFocused: true }
+
 // A Notes tab on repo `/repo` whose folder holds `files` (name without .md to text and mtime).
-export const notesFiles = async ($: Body[0], on: Body[1], files: Record<string, { text: string; mtimeMs: number }>, pane: typeof props = props, root = '/repo', opts: NotesOpts = {}) => {
+export const notesFiles = async ($: Body[0], on: Body[1], files: Record<string, { text: string; mtimeMs: number }>, pane: typeof props = focusedPane, root = '/repo', opts: NotesOpts = {}) => {
   resetNotes()
   await setup($, on)
   if (opts.now !== undefined) await clock.set(opts.now)
@@ -33,7 +36,7 @@ export const notesFiles = async ($: Body[0], on: Body[1], files: Record<string, 
 }
 
 // A Notes tab on repo `/repo`, with `text` as its newest note; null leaves the folder empty (undefined would take the default).
-export const notesPane = ($: Body[0], on: Body[1], text: string | null = 'one', pane: typeof props = props, root = '/repo', opts: NotesOpts = {}) =>
+export const notesPane = ($: Body[0], on: Body[1], text: string | null = 'one', pane: typeof props = focusedPane, root = '/repo', opts: NotesOpts = {}) =>
   notesFiles($, on, text === null ? {} : { [ID.slice(0, -3)]: { text, mtimeMs: Date.UTC(2026, 11, 12, 14, 4, 55) } }, pane, root, opts)
 
 // Records every fs.write and keeps its text on the disk. It answers the create condition as 2.1.346 does.

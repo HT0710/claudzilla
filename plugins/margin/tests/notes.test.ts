@@ -34,6 +34,82 @@ test('one press on the title opens the name field and moves the ring onto it', a
   await waitFor(() => focused.includes(name))
 })
 
+// Records the pane opens that ask for the keys, and the plugin's own ring moves.
+const recordTakes = (on: any) => {
+  const takes: string[] = []
+  on('ui.open', (_: any, e: any) => (e.focus && takes.push('open'), { value: {} }) as any)
+  on('ui.focus', (_: any, e: any) => (e.origin?.kind === 'plugin' && takes.push(e.element), { value: {} }) as any)
+  return takes
+}
+
+test('search: ‹ back and a Notes tab pick leave the search a button', async ($, on) => {
+  const takes = recordTakes(on)
+  const ui = await notesFiles($, on, found)
+  await toCards(ui)
+  expect(await keyMatching(ui, /^notes:search:\d+$/)).toBeUndefined()
+  expect(await ui.find({ key: 'notes:search-open' })).toBeDefined()
+  await ui.press({ key: 'Overview' })
+  await ui.redraw()
+  await ui.press({ key: 'Notes' })
+  await ui.redraw()
+  expect(await ui.find({ key: 'notes:search-open' })).toBeDefined()
+  expect(takes).toEqual([])
+})
+
+test('search: the ring falling off the pressed button while the field takes the keys leaves the field open', async ($, on) => {
+  let release = () => {}
+  const gate = new Promise<void>(r => (release = r))
+  on('ui.open', async (_: any, e: any) => (e.focus && (await gate), { value: {} }) as any)
+  on('ui.focus', () => ({ value: {} }) as any)
+  const ui = await notesFiles($, on, found)
+  await toCards(ui)
+  await openSearch(ui)
+  // The pressed button is gone once the field draws, so the engine moves the ring elsewhere.
+  await $.ui.focus({ component: 'Pane', requestId: 'margin', element: 'notes:new', origin: { kind: 'person' } } as any)
+  release()
+  await ui.redraw()
+  expect(await keyMatching(ui, /^notes:search:\d+$/)).toBeDefined()
+})
+
+test('search: the field draws as soon as the take starts, since the ring move waits for it only briefly', async ($, on) => {
+  let release = () => {}
+  const gate = new Promise<void>(r => (release = r))
+  on('ui.open', async (_: any, e: any) => (e.focus && (await gate), { value: {} }) as any)
+  on('ui.focus', () => ({ value: {} }) as any)
+  const ui = await notesFiles($, on, found, props)
+  await toCards(ui)
+  await openSearch(ui)
+  // The keys are still on their way: the pane does not hold them yet.
+  expect(await keyMatching(ui, /^notes:search:\d+$/)).toBeDefined()
+  release()
+  for (let i = 0; i < 20 && !(await ui.find({ key: 'notes:search-open' })); i++) await ui.redraw()
+  expect(await keyMatching(ui, /^notes:search:\d+$/)).toBeUndefined()
+})
+
+test('search: in a pane without the keys the row is a button, and its press takes them for the field', async ($, on) => {
+  const takes = recordTakes(on)
+  const ui = await notesFiles($, on, found, props)
+  await toCards(ui)
+  // A field there would not take a click, so the button stands in for it.
+  expect(await keyMatching(ui, /^notes:search:\d+$/)).toBeUndefined()
+  expect(textOf(await ui.find({ key: 'notes:search-open' })).trim()).toMatch(/^\S type to find$/)
+  takes.length = 0
+  await ui.press({ key: 'notes:search-open' })
+  await waitFor(() => takes.includes('open'))
+})
+
+test('search: the ring moving onto a card closes the empty field into the button', async ($, on) => {
+  on('ui.focus', () => ({ value: {} }) as any)
+  const ui = await notesFiles($, on, found)
+  await toCards(ui)
+  await openSearch(ui)
+  expect(await keyMatching(ui, /^notes:search:\d+$/)).toBeDefined()
+  await $.ui.focus({ component: 'Pane', requestId: 'margin', element: 'notes:card:beta', origin: { kind: 'person' } } as any)
+  await ui.redraw()
+  expect(await keyMatching(ui, /^notes:search:\d+$/)).toBeUndefined()
+  expect(await ui.find({ key: 'notes:search-open' })).toBeDefined()
+})
+
 test('the tab opens the newest note in its field', async ($, on) => {
   const ui = await notesPane($, on)
   expect((await ui.find({ key: (await keyMatching(ui, /^notes:field:\d+$/))! }))!.props.value).toBe('one')
@@ -840,7 +916,13 @@ test('cards: the card and its edge fill hold a Box, so the pointer does not inve
 
 const found = { alpha: { text: 'first note', mtimeMs: 1 }, beta: { text: 'a line\nsecond needle here', mtimeMs: 3 } }
 const searchKey = async (ui: Ui) => (await keyMatching(ui, /^notes:search:\d+$/))!
-const find = async (ui: Ui, text: string, kind: 'change' | 'submit' = 'change') => (await ui.input({ key: await searchKey(ui), text, kind }), await ui.redraw())
+// The search is a button at rest: its press opens the field.
+const openSearch = async (ui: Ui) => (await ui.press({ key: 'notes:search-open' }), await ui.redraw())
+const find = async (ui: Ui, text: string, kind: 'change' | 'submit' = 'change') => {
+  if (!(await keyMatching(ui, /^notes:search:\d+$/))) await openSearch(ui)
+  await ui.input({ key: await searchKey(ui), text, kind })
+  await ui.redraw()
+}
 
 test('search: filters by name and by text, ignoring case', async ($, on) => {
   const ui = await notesFiles($, on, found)
@@ -859,18 +941,52 @@ test('search: a text match shows the matching line as the preview', async ($, on
 })
 
 test("preview: a match past the card's right edge shows in the second row", async ($, on) => {
-  const ui = await notesFiles($, on, { a: { text: `${'x'.repeat(120)}needle`, mtimeMs: 1 } }, { ...props, bodyColumns: 46 })
+  const ui = await notesFiles($, on, { a: { text: `${'x'.repeat(120)}needle`, mtimeMs: 1 } }, { ...props, isFocused: true, bodyColumns: 46 })
   await toCards(ui)
   await find(ui, 'needle')
   expect(cardRow(textOf(await ui.find({ key: 'notes:card:a' })), 2)).toContain('needle')
 })
 
-test('search: the empty field shows the faint label type text to find', async ($, on) => {
+test('search: the empty field shows the white search icon and the faint label type to find', async ($, on) => {
   const ui = await notesFiles($, on, found)
   await toCards(ui)
-  const label = (await ui.findAll({ type: 'Text' })).find(t => textOf(t).startsWith('type text to find'))!
+  await openSearch(ui)
+  const label = (await ui.findAll({ type: 'Text' })).find(t => textOf(t).startsWith('type to find'))!
   expect(colourOf(label)).toBe(HUD.faint)
+  // Pad, icon, label, field: the icon draws in the text colour.
+  const icon = (await ui.find({ key: 'notes:search' }))!.children[1]
+  expect(textOf(icon)).toMatch(/^\S $/)
+  expect(colourOf(icon)).toBeUndefined()
   expect((await ui.find({ key: await searchKey(ui) }))!.props.placeholder).toBeUndefined()
+})
+
+// The search icon and its space.
+const LEAD = 2
+// The search row's blank cells before the icon (the pad's own; a margin is no text), and the row's width (the title's).
+const searchPad = async (ui: any) => [textOf(await ui.find({ key: 'notes:search' })).match(/^ */)![0].length, (await ui.find({ key: 'notes:title' }))!.props.width]
+
+test('search: at rest the field centres on its label, with no Enter hint drawn', async ($, on) => {
+  const ui = await notesFiles($, on, found, props)
+  await toCards(ui)
+  const [pad, W] = await searchPad(ui)
+  expect(pad).toBe(Math.floor((W - LEAD - 'type to find'.length) / 2))
+  // Blanks fill the button to the row's end: a press lands only on drawn cells.
+  expect(textOf(await ui.find({ key: 'notes:search-open' })).length).toBe(W)
+})
+
+test('search: focused, the caret sits mid-row; typed, the middle of the typed text does', async ($, on) => {
+  const ui = await notesFiles($, on, found, { ...props, isFocused: true })
+  await toCards(ui)
+  await openSearch(ui)
+  const [pad, W] = await searchPad(ui)
+  const mid = Math.floor(W / 2)
+  expect(pad).toBe(mid - LEAD - 'type to find '.length)
+  await find(ui, 'a')
+  expect((await searchPad(ui))[0]).toBe(mid - LEAD - 'notes with '.length)
+  await find(ui, 'ab')
+  expect((await searchPad(ui))[0]).toBe(mid - LEAD - 'notes with '.length)
+  await find(ui, 'abcde')
+  expect((await searchPad(ui))[0]).toBe(mid - LEAD - 'notes with '.length - 2)
 })
 
 test('search: Enter opens the top card', async ($, on) => {
@@ -925,7 +1041,7 @@ test('cardWindow: top clamps to the last card', () => {
 })
 
 const many = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`c${String(i + 1).padStart(2, '0')}`, { text: `note ${i + 1}`, mtimeMs: i + 1 }]))
-const tall = { ...props, scroll: { offset: 0, bodyRows: 19 } }
+const tall = { ...props, isFocused: true, scroll: { offset: 0, bodyRows: 19 } }
 const railAt = async (ui: Ui, row: number) => textOf(await ui.find({ key: `rail:${row}` }))
 const wheelOn = ($: any, by: number) =>
   $.ui.scroll({ component: 'Pane', requestId: 'margin', offset: 0, by, bodyRows: 19, contentRows: 19, origin: { kind: 'person' }, pointer: { column: 20, row: 6 } })
