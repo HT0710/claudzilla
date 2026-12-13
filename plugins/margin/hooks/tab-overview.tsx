@@ -2,8 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { AgentRow, Modal, Spawn, Step, Take } from '../types'
-import { footerRow } from './footer'
-import { meterEstimate, meterPieces } from './meters'
+import { footerRow, leftColumn, stackedFooter } from './footer'
+import { meterEstimate } from './meters'
 import type { FooterProps, FooterState } from './footer'
 import { printable } from './git-data'
 import { DIMMED, EMPTY_INTENT, EMPTY_OVERVIEW, EMPTY_USED, HUD, LIT, PAD, PILL_CAPS, SCOPE, TYPES, USE_KINDS, card as kitCard, clock, contentFrame, capped, counted, cues, drawLayer, emptyNote, fade, fadeBg, fit, heading, kv as kitKv, modalFrame, modalZone, readersOf, stackFrame, row as kitRow, rowHovers, toPieces, colWidth, zoneWindow } from './kit'
@@ -469,9 +469,10 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
   // TOPICS' header, zone and divider, ASK, TAKE and their rules, the footer.
   // Last turn's report, back after a stop before Claude reported, ended before this turn began: its meters would run backwards.
   const est = shown.ended && shown.at < since ? undefined : meterEstimate(shown, bursarNow)
-  // Bursar asks every report for an estimate: until this turn's report comes, the meter row holds a placeholder.
+  // Bursar asks every report for an estimate: until this turn's report comes, the footer's right side holds a placeholder.
   const sizing = !est && pending && bursarNow
-  const meterRows = est || sizing ? 2 : 0
+  const stacked = !!(est && since > 0) || sizing
+  const meterRows = stacked ? 1 : 0
   const roomLeft =
     props.scroll.bodyRows - meterRows - (hasReport ? 2 : 0) - (zoned ? 2 + latestRows : 0) - sessionRows - reportRows - 1
   // USED under STEPS: its rule and a row per kind, only while STEPS keep 3 rows.
@@ -537,39 +538,29 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
       ? [{ text: `${done}`, color: 'claude' }, { text: '/', color: HUD.faint }, { text: `${shown.steps.length}`, color: 'claude' }, { text: ' steps', color: HUD.faint }]
       : []
   const now = await $.clock.now()
-  const footerProps: FooterProps = { state, color: stateColor, since, now, over: TYPES.fix, ...(est && since > 0 && !shown.ended && { due: { at: since + est.min * 60000, label: clock(since + est.min * 60000) } }), ...(shown.ended && { at: shown.at, end: clock(shown.at) }), right, faint: HUD.faint, clockColor: HUD.clock }
+  const colours = { label: HUD.label, note: HUD.note, track: HUD.track, rampLow: HUD.rampLow, rampHigh: HUD.rampHigh, rampHot: HUD.rampHot, fix: TYPES.fix }
+  const footerProps: FooterProps = {
+    state, color: stateColor, since, now,
+    ...(shown.ended && { at: shown.at, end: clock(shown.at) }),
+    // Stacked, row two's left is blank while agents run, as the right side is when waiting on them.
+    right: stacked && state === 'waiting' ? [] : right, faint: HUD.faint, clockColor: HUD.clock,
+    ...(stacked && { stacked: est && since > 0 ? { cost: { spent: spendNow.turn === shown.turn ? spendNow.usd : null, est: est.usd }, time: { est: est.min * 60_000 }, colours } : { sizing: true as const } }),
+  }
   // Without a Client the row is drawn once, at the first frame.
   const footer =
     Client ? (
-      <Client key="footer-row" module="./footer.tsx" height={1} props={footerProps} />
+      <Client key="footer-row" module="./footer.tsx" height={stacked ? 2 : 1} props={footerProps} />
+    ) : stacked ? (
+      stackedFooter(ctx.el, footerProps, 0, now, width)
     ) : (
       footerRow(ctx.el, footerProps, 0, now, width)
     )
   // The footer, pinned at the pane bottom: one place whether a report, TOPIC or both show.
-  const meters = est && since > 0 && meterPieces(
-    width,
-    { spent: spendNow.turn === shown.turn ? spendNow.usd : null, est: est.usd },
-    { spent: ((shown.ended ? shown.at : now) - since) / 60000, est: est.min },
-    { label: HUD.label, note: HUD.note, track: HUD.track, border: 'promptBorder', rampLow: HUD.rampLow, rampHigh: HUD.rampHigh, rampHot: HUD.rampHot, fix: TYPES.fix },
-  )
+  const divider = leftColumn(state, footerProps.right.reduce((n, x) => n + x.text.length, 0)) + 1
   const statusRow = (
     <Box key="footer" flexDirection="column" flexShrink={0}>
-      {(meters || sizing) && (
-        <>
-          <Box marginX={-PAD}>
-            <Text color="promptBorder">{'╌'.repeat(width + 2 * PAD)}</Text>
-          </Box>
-          {meters ? (
-            <Box>{meters.map((m, i) => <Text key={i} color={m.color}>{m.text}</Text>)}</Box>
-          ) : (
-            <Box justifyContent="center">
-              <Text color={HUD.faint}>sizing the job…</Text>
-            </Box>
-          )}
-        </>
-      )}
       <Box marginX={-PAD}>
-        <Text color="promptBorder">{'─'.repeat(width + 2 * PAD)}</Text>
+        <Text color="promptBorder">{stacked ? ('─'.repeat(divider + PAD) + '┬' + '─'.repeat(Math.max(0, width + 2 * PAD - divider - PAD - 1))).slice(0, width + 2 * PAD) : '─'.repeat(width + 2 * PAD)}</Text>
       </Box>
       {footer}
     </Box>
@@ -822,7 +813,7 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
     ...((shown.wants && shown.steps.length) || pending ? [ruleAt] : []),
     ...(usedPending ? [ruleAt + 2] : []),
     ...(shown.wants && usedRows > 0 ? [labelAt.USED! - 1] : []),
-    ...(hasReport ? [props.scroll.bodyRows - 2] : []),
+    ...(hasReport ? [props.scroll.bodyRows - (stacked ? 3 : 2)] : []),
   ]
   return { body, zones: drawn, trace, rules, ...(topicsOpen && { fade: { keep: new Set(['modal']), open: 'o:topics:all' } }), ...(modalBox && usedKind && { fade: { keep: new Set([layers.s ? 'stack' : 'modal']), open: `${'Client' in ctx.el ? 'row' : 'hov'}:o:used:${usedKind}` } }) }
 }

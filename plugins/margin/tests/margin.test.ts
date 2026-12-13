@@ -3532,7 +3532,7 @@ test("waiting holds USED with taking stock…, shows ◐ planning… and … ste
   expect(await usedPiece(ui, 'files', /old\.ts/)).toBeUndefined()
   expect(await colorOf(ui, /^USED/)).toBe('#a396d2')
   expect(await colorOf(ui, 'taking stock…')).toBe('#4f5c68')
-  expect(await ui.find({ type: 'Text', text: 'sizing the job…' })).toBeUndefined()
+  expect(await inFooter(ui, 'sizing the job…')).toBeUndefined()
   expect(await usedPiece(ui, 'files', /new\.ts/)).toBeUndefined()
   await $.tool.call({ tool: INTENT, ...REPORT, wants: 'a fourth tab' } as any)
   await ui.drawn()
@@ -3540,6 +3540,11 @@ test("waiting holds USED with taking stock…, shows ◐ planning… and … ste
   expect(await usedPiece(ui, 'files', /^new\.ts$/)).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'taking stock…' })).toBeUndefined()
 })
+// A Text inside the footer Client, which a plain find in the body does not reach.
+const inFooter = async (ui: any, text: string) => {
+  await ui.resize({ columns: 53, rows: 2, in: 'footer-row' })
+  return ui.find({ type: 'Text', text, in: 'footer-row' })
+}
 test('with Bursar on, waiting holds the meter row with sizing the job…, the report swaps in the meters, and a stop before the next report shows none', async ($, on) => {
   let t = 60_000
   paletteHost(on, JSON.stringify({ experimental: { bursar: true } }), '', () => t)
@@ -3552,17 +3557,17 @@ test('with Bursar on, waiting holds the meter row with sizing the job…, the re
   await turnEnd($)
   await $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } })
   await ui.drawn()
-  expect(await colorOf(ui, 'sizing the job…')).toBe('#4f5c68')
+  expect((await inFooter(ui, 'sizing the job…'))?.props.color).toBe('#4f5c68')
   t = 120_000
   await $.tool.call({ tool: INTENT, ...REPORT, wants: 'a fourth tab', estimate: { usd: 1, min: 5 } } as any)
   await ui.drawn()
-  expect([await ui.find({ type: 'Text', text: 'sizing the job…' }), !!(await ui.find({ type: 'Text', text: 'time ' }))]).toEqual([undefined, true])
+  expect([await inFooter(ui, 'sizing the job…'), !!(await inFooter(ui, 'time '))]).toEqual([undefined, true])
   await turnEnd($)
   t = 180_000
   await $.prompt.submit({ text: 'again', wait: false, origin: { kind: 'composer' } })
   await turnEnd($, undefined, 'aborted')
   await ui.drawn()
-  expect(await ui.find({ type: 'Text', text: 'time ' })).toBeUndefined()
+  expect(await inFooter(ui, 'time ')).toBeUndefined()
 })
 test('Bursar off at session start but on by the next prompt holds the meter row with sizing the job…', async ($, on) => {
   let config = '{}'
@@ -3579,7 +3584,146 @@ test('Bursar off at session start but on by the next prompt holds the meter row 
   config = JSON.stringify({ experimental: { bursar: true } })
   await $.prompt.submit({ text: 'hi', wait: false, origin: { kind: 'composer' } })
   await ui.drawn()
-  expect(await colorOf(ui, 'sizing the job…')).toBe('#4f5c68')
+  expect((await inFooter(ui, 'sizing the job…'))?.props.color).toBe('#4f5c68')
+})
+const stackedSteps = (done: number, total: number) => Array.from({ length: total }, (_, i) => ({ text: `step ${i}`, status: i < done ? 'completed' : 'pending' }))
+const stackedReport = { ...REPORT, steps: stackedSteps(3, 5), estimate: { usd: 14, min: 240 } }
+// A 4 minute estimate, for the tests that read the time figure in seconds.
+const quickReport = { ...stackedReport, estimate: { usd: 14, min: 4 } }
+const sendPrompt = ($: Parameters<TestBody>[0]) => $.prompt.submit({ text: 'hi', wait: false, origin: { kind: 'composer' } } as any)
+// Bursar on, the clock `now()`, and the cost-trace run answering `spend` (readSpend, register.tsx:331).
+const bursarPane = async ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], now: () => number, spend = 'total list $10.08', paneProps: any = props) => {
+  paletteHost(on, JSON.stringify({ experimental: { bursar: true } }), '', now)
+  on('prompt.submit', (_, e) => ({ text: e.text }) as any)
+  on('tool.call', () => ({ result: {} }) as any)
+  on('turn.complete', (_, e) => ({ text: e.answer }) as any)
+  on('process.run', (_, e) => ran(e.argv.some(a => a.endsWith('cost-trace.mjs')) ? spend : ''))
+  await paletteStart($)
+  return $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: paneProps, requestId: 'margin' })
+}
+const leaves = (n: any): string[] => (n.children ?? []).flatMap((c: any) => (typeof c === 'string' ? [c] : leaves(c)))
+// The rule drawn over the footer; the pane's own top rule and the hidden wide rail hold a ┬ too.
+const footerRule = async (ui: any) => {
+  return leaves(await ui.find({ key: 'footer' }))[0] as string
+}
+// One string per footer row; row i is the Box keyed `footer-row-i` (Step 3).
+const footerRows = async (ui: any, columns = 53, rows = 2) => {
+  await ui.resize({ columns, rows, in: 'footer-row' })
+  const out: string[] = []
+  const boxes = await ui.findAll({ type: 'Box', in: 'footer-row' })
+  // `in` takes a Client key only, so a row is the keyed Box inside the one Client.
+  for (let i = 0; i < rows; i++) out.push(leaves(boxes.find((b: any) => b.props.key === `footer-row-${i}`)).join(''))
+  return out
+}
+
+test('with Bursar on, the footer stacks: state and steps left, cost and time bars right', async ($, on) => {
+  let at = 1_000_000
+  const ui = await bursarPane($, on, () => at)
+  await sendPrompt($)
+  at += 178 * 60_000
+  await $.tool.call({ tool: INTENT, ...stackedReport } as any)
+  await ui.drawn()
+  const [a, b] = await footerRows(ui)
+  expect([a.length, b.length]).toEqual([53, 53])
+  expect(a).toMatch(/^. working │ cost  ▰{13}▱{5}  \$10\.08 \/ \$14\.00$/)
+  expect(b).toMatch(/^3\/5 steps │ time  ▰{13}▱{5}  2h 58m \/ 4h 00m$/)
+  expect(`${a}${b}`).not.toMatch(/~|due|over/)
+})
+test('the stacked time figure ticks while the turn runs, then freezes at the turn end with no clock', async ($, on) => {
+  let at = 1_000_000
+  const ui = await bursarPane($, on, () => at)
+  await sendPrompt($)
+  at += 42_000
+  await $.tool.call({ tool: INTENT, ...quickReport } as any)
+  await ui.drawn()
+  expect((await footerRows(ui))[1]).toContain('42.0s / 4m 00s')
+  await ui.advance(2400)
+  expect((await footerRows(ui))[1]).toMatch(/44\.\ds \/ 4m 00s/)
+  at += 8_000
+  await turnEnd($)
+  await ui.drawn()
+  await ui.advance(5000)
+  const ended = await footerRows(ui)
+  expect(ended[1]).toContain('50.0s / 4m 00s')
+  expect(ended.join('')).not.toMatch(/ at /)
+})
+test("the rule's ┬ sits over the divider, also with a two-digit step count", async ($, on) => {
+  const ui = await bursarPane($, on, () => 1_000_000)
+  await sendPrompt($)
+  await $.tool.call({ tool: INTENT, ...stackedReport } as any)
+  await ui.drawn()
+  const rule = () => footerRule(ui)
+  const [, b] = await footerRows(ui)
+  expect([(await rule()).indexOf('┬'), b.indexOf('│')]).toEqual([11, 10]) // 3/5 steps: left column 9 wide
+  await $.tool.call({ tool: INTENT, ...stackedReport, steps: stackedSteps(10, 12) } as any)
+  await ui.drawn()
+  const [, c] = await footerRows(ui)
+  expect([(await rule()).indexOf('┬'), c.indexOf('│')]).toEqual([13, 12]) // 10/12 steps: left column 11 wide
+})
+test('an estimate with no turn start keeps one footer row and no ┬; the turn start brings two rows back', async ($, on) => {
+  const ui = await bursarPane($, on, () => 1_000_000)
+  await $.tool.call({ tool: INTENT, ...stackedReport } as any)
+  await ui.drawn()
+  expect(await footerRule(ui)).not.toContain('┬')
+  expect((await joinedRows(ui)).at(-1)).toBe(props.scroll.bodyRows - 3)
+  await sendPrompt($)
+  await $.tool.call({ tool: INTENT, ...stackedReport } as any)
+  await ui.drawn()
+  expect(await footerRule(ui)).toContain('┬')
+  expect((await joinedRows(ui)).at(-1)).toBe(props.scroll.bodyRows - 4)
+})
+test('waiting with no estimate yet: sizing the job… right, … steps left, faint', async ($, on) => {
+  const ui = await bursarPane($, on, () => 1_000_000)
+  await sendPrompt($)
+  await ui.drawn()
+  const [a, b] = await footerRows(ui)
+  expect([a.trimEnd(), b.trimEnd()]).toEqual([`◐ planning │ ${' '.repeat(12)}sizing the job…`, ' … steps   │'])
+  expect((await ui.find({ type: 'Text', text: 'sizing the job…', in: 'footer-row' }))?.props.color).toBe('#4f5c68')
+})
+test('the rail joins the stacked rule one row above the single-row rule', async ($, on) => {
+  const ui = await bursarPane($, on, () => 1_000_000)
+  await sendPrompt($)
+  await $.tool.call({ tool: INTENT, ...stackedReport } as any)
+  await ui.drawn()
+  expect((await joinedRows(ui)).at(-1)).toBe(props.scroll.bodyRows - 4) // the tab's rows are the pane's minus RULE (register.tsx:1768)
+})
+test('a short pane keeps both footer rows and puts the rule at tab row 8', async ($, on) => {
+  const ui = await bursarPane($, on, () => 1_000_000, 'total list $10.08', { ...props, scroll: { offset: 0, bodyRows: 12 } })
+  await sendPrompt($)
+  await $.tool.call({ tool: INTENT, ...stackedReport } as any)
+  await ui.drawn()
+  expect([(await joinedRows(ui)).at(-1), (await footerRows(ui)).length]).toEqual([8, 2])
+})
+test('waiting on a background agent: row two left is blank and the time bar keeps ticking', async ($, on) => {
+  let at = 1_000_000
+  on('agent.list', () => ({ value: [{ id: 'a1', description: 'sleep', type: 'general-purpose', status: 'running' }] }) as any)
+  const ui = await bursarPane($, on, () => at)
+  await sendPrompt($)
+  at += 60_000
+  await $.tool.call({ tool: INTENT, ...quickReport } as any)
+  await turnEnd($)
+  await ui.drawn()
+  const [, b] = await footerRows(ui)
+  expect([b.slice(0, 11).trim(), b.includes('1m 00s / 4m 00s')]).toEqual(['', true])
+  await ui.advance(2400)
+  expect((await footerRows(ui))[1]).toContain('1m 02s / 4m 00s')
+})
+test('a stacked pane narrower than the left column keeps its rule as wide as the pane', async ($, on) => {
+  const ui = await bursarPane($, on, () => 1_000_000, 'total list $10.08', { ...props, bodyColumns: 14 })
+  await sendPrompt($)
+  await $.tool.call({ tool: INTENT, ...stackedReport } as any)
+  await ui.drawn()
+  expect((await footerRule(ui)).length).toBe(10)
+})
+test('no spend read: the cost row reads — / $14.00 with no bar, and the time bar keeps its length', async ($, on) => {
+  let at = 1_000_000
+  const ui = await bursarPane($, on, () => at, 'total list n/a')
+  await sendPrompt($)
+  at += 178 * 60_000
+  await $.tool.call({ tool: INTENT, ...stackedReport } as any)
+  await ui.drawn()
+  const [a, b] = await footerRows(ui)
+  expect([a.endsWith('— / $14.00'), a.includes('▰') || a.includes('▱'), /time  ▰{13}▱{5}  2h 58m \/ 4h 00m$/.test(b)]).toEqual([true, false, true])
 })
 
 test('USED holds no placeholder on a first prompt or after a turn that used nothing', async ($, on) => {

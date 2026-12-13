@@ -1,5 +1,5 @@
 export type Estimate = { usd: number; min: number }
-export type MeterColours = { label: string; note: string; track: string; border: string; rampLow: string; rampHigh: string; rampHot: string; fix: string }
+export type MeterColours = { label: string; note: string; track: string; rampLow: string; rampHigh: string; rampHot: string; fix: string }
 type Piece = { text: string; color: string }
 
 export const ESTIMATE_SCHEMA = { type: 'object', properties: { usd: { type: 'number' }, min: { type: 'number' } }, required: ['usd', 'min'] }
@@ -52,45 +52,7 @@ export function barColours(ratio: number, n: number, c: MeterColours): string[] 
 export const figureColour = (ratio: number, c: MeterColours): string =>
   ratio <= 1 ? ramp(Math.max(0.57, ratio ** 0.85), c) : colourAt(ratio, c)
 
-const MIN_BAR = 4
-
-function half(title: string, spent: string, est: string, ratio: number | null, width: number, c: MeterColours, n: number): Piece[] {
-  const head: Piece = { text: `${title} `, color: c.label }
-  if (ratio === null) return [head, { text: spent, color: c.note }]
-  const figure: Piece[] = [{ text: spent, color: figureColour(ratio, c) }, { text: `/${est}`, color: c.note }]
-  if (n < 1) return [head, ...figure]
-  const lit = Math.round(Math.min(ratio, 1) * n)
-  const cols = barColours(ratio, n, c)
-  const cells = cols.map((color, i) => ({ text: ratio > 1 || i < lit ? '▰' : '▱', color }))
-  const gap = { text: ' '.repeat(Math.max(1, barRoom(title, spent, est, width) - n + 1)), color: c.note }
-  return [head, ...cells, gap, ...figure]
-}
-
-const barRoom = (title: string, spent: string, est: string, width: number): number => width - `${title} `.length - 1 - spent.length - `/${est}`.length
-
-export function meterPieces(width: number, cost: { spent: number | null; est: number }, time: { spent: number; est: number }, c: MeterColours): Piece[] {
-  const costSpent = cost.spent === null ? '—' : `$${cost.spent.toFixed(2)}`
-  const costEst = cost.est.toFixed(2)
-  const costRatio = cost.spent === null ? null : cost.spent / cost.est
-  // A fixed decimal under 10 min keeps the figure's width, so the bars don't jump at each whole minute.
-  const timeSpent = time.spent < 9.95 ? time.spent.toFixed(1) : String(Math.round(time.spent))
-  const timeEst = `${time.est >= 10 ? Math.round(time.est) : Math.round(time.est * 10) / 10}m`
-  let left = Math.floor((width - 3) / 2)
-  const costRoom = barRoom('cost', costSpent, costEst, left)
-  const timeRoom = barRoom('time', timeSpent, timeEst, width - 3 - left)
-  const n = costRatio === null ? timeRoom : Math.floor((costRoom + timeRoom) / 2)
-  if (n >= MIN_BAR) {
-    // Equal bars fill the row, so the mark moves off centre by half the figure-length difference; an odd column goes to the time bar.
-    if (costRatio !== null) left += n - costRoom
-    const l = half('cost', costSpent, costEst, costRatio, left, c, n)
-    const pad = left - l.reduce((s, p) => s + p.text.length, 0)
-    if (pad > 0) l.push({ text: ' '.repeat(pad), color: c.note })
-    const right = width - 3 - left
-    return [...l, { text: ' ╎ ', color: c.border }, ...half('time', timeSpent, timeEst, time.spent / time.est, right, c, barRoom('time', timeSpent, timeEst, right))]
-  }
-  const room = barRoom('cost', costSpent, costEst, width)
-  return half('cost', costSpent, costEst, costRatio, width, c, room >= MIN_BAR ? room : 0)
-}
+const MIN_BAR = 1
 
 const costSide = (v: number | null): string => (v === null ? '—' : `$${v.toFixed(2)}`)
 
@@ -98,10 +60,11 @@ export const costFigure = (spent: number | null, est: number): string => `${cost
 
 const clock = (s: number): string => {
   const two = (n: number) => String(n).padStart(2, '0')
-  return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m${two(s % 60)}s` : `${Math.floor(s / 3600)}h${two(Math.floor(s / 60) % 60)}m`
+  return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${two(s % 60)}s` : `${Math.floor(s / 3600)}h ${two(Math.floor(s / 60) % 60)}m`
 }
 
-const timeSpentText = (ms: number): string => clock(Math.max(0, Math.floor(ms / 1000)))
+// Tenths of a second under a minute, so the counter visibly runs.
+const timeSpentText = (ms: number): string => (ms < 60_000 ? `${(Math.floor(Math.max(0, ms) / 100) / 10).toFixed(1)}s` : clock(Math.floor(ms / 1000)))
 
 // The estimate rounds to the unit it shows: whole seconds under an hour, whole minutes from it.
 const timeEstText = (ms: number): string => {
@@ -114,22 +77,23 @@ export const timeFigure = (spentMs: number, estMs: number): string => `${timeSpe
 export const leftPad = (width: number, len: number): number => Math.floor((width - len) / 2)
 
 export function stackedRows(room: number, cost: { spent: number | null; est: number }, time: { spent: number; est: number }, c: MeterColours): [Piece[], Piece[]] {
-  const costEst = costSide(cost.est)
-  const timeEst = timeEstText(time.est)
-  const costFig = costFigure(cost.spent, cost.est)
-  const timeFig = timeFigure(time.spent, time.est)
-  // Reserve room for a spent figure that grows: cost one digit wider than the estimate, time a fixed 6 cells. A growing figure then never shrinks the bar.
-  const costReserve = costEst.length + 1 + 3 + costEst.length
-  const timeReserve = 6 + 3 + timeEst.length
-  const w = Math.max(costReserve, timeReserve, costFig.length, timeFig.length)
-  const n = room - 6 - w
+  // Spent figures right-align before the slash and estimates left-align after it, so both slashes share a column.
+  const [costFig, timeFig] = [costFigure(cost.spent, cost.est), timeFigure(time.spent, time.est)].map(f => f.split(' / '))
+  const fit = Math.max(costFig[0].length, timeFig[0].length)
+  const right = 3 + Math.max(costFig[1].length, timeFig[1].length)
+  // Two spaces each side of the bar, so a spent figure that widens shortens both bars by a cell.
+  const left = fit
+  const n = room - 8 - left - right
   const bars = n >= MIN_BAR
-  const row = (title: string, fig: string, ratio: number | null): Piece[] => {
-    const head: Piece = { text: `${title} `, color: c.label }
-    const slash = fig.indexOf(' / ')
-    const figure: Piece[] = [{ text: fig.slice(0, slash), color: ratio === null ? c.note : figureColour(ratio, c) }, { text: fig.slice(slash), color: c.note }]
+  // No bars: the figure follows the label. Narrower, the estimate goes, then the label, then the whole side, so a row never overflows.
+  const whole = bars || room >= 5 + left + right
+  const label = room >= 5 + left
+  const row = (title: string, [spent, est]: string[], ratio: number | null): Piece[] => {
+    if (room < left) return []
+    const head: Piece = { text: label ? `${title}${bars ? '  ' : ' '}` : '', color: c.label }
+    const figure: Piece[] = [{ text: spent.padStart(left), color: ratio === null ? c.note : figureColour(ratio, c) }, ...(whole ? [{ text: ` / ${est}`.padEnd(right), color: c.note }] : [])]
     const showBar = bars && ratio !== null
-    const pad = { text: ' '.repeat(Math.max(0, room - head.text.length - (showBar ? n : 0) - fig.length)), color: c.note }
+    const pad = { text: ' '.repeat(bars ? room - head.text.length - (showBar ? n : 0) - left - right : 0), color: c.note }
     if (!showBar) return [head, pad, ...figure]
     const lit = Math.round(Math.min(ratio, 1) * n)
     const cells = barColours(ratio, n, c).map((color, i) => ({ text: ratio > 1 || i < lit ? '▰' : '▱', color }))
