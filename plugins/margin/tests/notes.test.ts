@@ -6,6 +6,7 @@ import { resetSeeds } from '../hooks/tab-file'
 import { clock, disk, hold, keyMatching, props, realPaths, runs, store, textOf, tree, waitFor } from './explorer-helpers'
 import { NOTE, notesFiles, notesPane, recordFs, recordWrites } from './notes-helpers'
 import { noteId } from '../hooks/notes-file'
+import { fnv1a } from '../hooks/git-data'
 
 // The colour of the first Text inside a node.
 const colourOf = (n: any): string | undefined => (!n || typeof n !== 'object' ? undefined : n.type === 'Text' ? n.props?.color : [n?.children, n?.props?.children].flat().map(colourOf).find(Boolean))
@@ -754,11 +755,7 @@ test('cards: a note saved elsewhere appears on the next tick', async ($, on) => 
 })
 
 const longName = 'n'.repeat(60)
-// textOf joins the four card rows with no break; the top edge gives the row width.
-const cardRow = (text: string, i: number) => {
-  const w = text.indexOf('╮') + 1
-  return [...text].slice(i * w, (i + 1) * w).join('')
-}
+const cardRow = (text: string, i: number) => text.split('\n')[i]!
 
 test('cards: a long name keeps its age and is cut with …', async ($, on) => {
   const ui = await notesFiles($, on, { [longName]: { text: 'body', mtimeMs: Date.now() } })
@@ -776,6 +773,15 @@ test("cards: a long first line is cut with … at the card's inner width", async
   await toCards(ui)
   const row = cardRow(textOf(await ui.find({ key: 'notes:card:a' })), 2)
   expect(row).toBe(`│ ${'x'.repeat(props.bodyColumns - 4 - 7)}… │`)
+})
+
+test('cards: the card and its edge fill hold a Box, so the pointer does not invert them, and a cover hides their bar', async ($, on) => {
+  const ui = await notesFiles($, on, { a: { text: 'body', mtimeMs: 1 } })
+  await toCards(ui)
+  const first = (n: any) => [n?.children ?? n?.props?.children].flat()[0]
+  for (const key of ['notes:card:a', 'notes:card:a:fill']) expect(first(await ui.find({ key }))?.type).toBe('Box')
+  expect(await ui.find({ key: 'notes:card:a:end' })).toBeUndefined()
+  expect((await ui.find({ key: 'notes:card:a:cover' }))?.props).toMatchObject({ position: 'absolute', top: 0, left: 0, width: 1 })
 })
 
 const found = { alpha: { text: 'first note', mtimeMs: 1 }, beta: { text: 'a line\nsecond needle here', mtimeMs: 3 } }
@@ -1138,4 +1144,98 @@ test('delete: two presses delete once and show no miss toast', async ($, on) => 
   expect(removes).toHaveLength(1)
   expect(toasts).toEqual([])
   expect(disk.has(NOTE)).toBe(false)
+})
+
+const cardPress = async (ui: Ui, name: string, part: 'at' | 'trash') => (await ui.press({ key: `notes:card:${name}:${part}` }), await ui.redraw())
+
+test("hover: each card's bottom edge holds @ and trash, hidden until hovered", async ($, on) => {
+  const ui = await notesFiles($, on, two)
+  await toCards(ui)
+  for (const name of ['a', 'b']) {
+    expect((await ui.find({ key: `notes:card:${name}:edge` }))!.props.display).toBe('none')
+    expect(await hoverOf(ui, `notes:card:${name}:edge`)).toEqual({ scope: `notes:hover:${fnv1a(name)}`, display: 'flex' })
+    expect(textOf(await ui.find({ key: `notes:card:${name}:at` }))).toBe('@')
+    expect(colourOf(await ui.find({ key: `notes:card:${name}:at` }))).toBe(HUD.action)
+    expect(colourOf(await ui.find({ key: `notes:card:${name}:trash` }))).toBe('error')
+  }
+})
+
+test("hover: @ fills the card's note path, with no trailing space", async ($, on) => {
+  const filled: Array<{ text: string; mode: string }> = []
+  on('prompt.fill', (_, e) => (filled.push(e as any), { isFilled: true }) as any)
+  const ui = await notesFiles($, on, two)
+  await toCards(ui)
+  await cardPress(ui, 'a', 'at')
+  await waitFor(() => filled.length > 0)
+  expect(filled[0]).toMatchObject({ text: '@.claude/notes/a.md', mode: 'append' })
+})
+
+test('hover: trash opens the confirm modal for that card', async ($, on) => {
+  recordFs(on)
+  const ui = await notesFiles($, on, two)
+  await toCards(ui)
+  await cardPress(ui, 'a', 'trash')
+  expect(textOf(await ui.find({ key: 'notes:delete-title' }))).toBe('Delete a?')
+})
+
+test('delete: a successful delete from a card removes that card and keeps the list', async ($, on) => {
+  const { removes } = recordFs(on)
+  const ui = await notesFiles($, on, two)
+  await toCards(ui)
+  await cardPress(ui, 'a', 'trash')
+  await ui.press({ key: 'm:notes:delete' })
+  await ui.redraw()
+  expect(removes.map(r => r.path)).toEqual(['/repo/.claude/notes/a.md'])
+  expect(await cardKeys(ui)).toEqual(['notes:card:b'])
+  expect(await shown(ui)).toBe(false)
+})
+
+test('delete: a miss from a card keeps the card list and toasts', async ($, on) => {
+  const toasts = toastsOf(on)
+  const { stale } = recordFs(on)
+  const ui = await notesFiles($, on, two)
+  await toCards(ui)
+  stale.add('/repo/.claude/notes/a.md')
+  await cardPress(ui, 'a', 'trash')
+  await ui.press({ key: 'm:notes:delete' })
+  await ui.redraw()
+  expect(toasts).toEqual([FLAG])
+  expect(await cardKeys(ui)).toEqual(['notes:card:b', 'notes:card:a'])
+  expect(await ui.find({ key: 'notes:new' })).toBeDefined()
+})
+
+test('delete: from a card, while the modal shows the tab fades and no list zone is returned', async ($, on) => {
+  on('ui.scroll', () => ({}) as any)
+  recordFs(on)
+  const ui = await notesFiles($, on, many, tall)
+  await toCards(ui)
+  await cardPress(ui, 'c10', 'trash')
+  expect(await ui.find({ key: 'modal' })).toBeDefined()
+  expect(await ui.find({ key: 'notes:new' })).toBeUndefined()
+  // Faded cards keep the bar column, so the cover still lands in the pad, not on the card's left border.
+  const clip = await ui.find({ key: 'notes:clip:c10' })
+  expect([clip?.children ?? clip?.props?.children].flat().map((n: any) => n?.props?.paddingLeft).slice(0, 2)).toEqual([1, undefined])
+  await wheelOn($, 1)
+  await ui.press({ key: 'm:notes:cancel' })
+  await ui.redraw()
+  expect((await cardKeys(ui))[0]).toBe('notes:card:c10')
+})
+
+test('hover: names sharing their first 60 characters get different scopes', async ($, on) => {
+  const a = `${'n'.repeat(60)}a`
+  const b = `${'n'.repeat(60)}b`
+  const ui = await notesFiles($, on, { [a]: { text: 'x', mtimeMs: 1 }, [b]: { text: 'y', mtimeMs: 2 } })
+  await toCards(ui)
+  const sa = (await hoverOf(ui, `notes:card:${a}:edge`)).scope
+  const sb = (await hoverOf(ui, `notes:card:${b}:edge`)).scope
+  expect(sa).not.toBe(sb)
+  expect(sa.length).toBeLessThanOrEqual(64)
+})
+
+test("hover: pressing the bottom edge's fill opens the note", async ($, on) => {
+  const ui = await notesFiles($, on, two)
+  await toCards(ui)
+  await ui.press({ key: 'notes:card:a:fill' })
+  await ui.redraw()
+  expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('a')
 })
