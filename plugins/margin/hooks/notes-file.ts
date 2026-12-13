@@ -15,12 +15,6 @@ export async function noteRoot($: EngineInterface): Promise<string> {
   return (common && (await git('rev-parse', '--show-toplevel'))) || projectRoot($)
 }
 
-export function noteId(ms: number): string {
-  const d = new Date(ms)
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
-}
-
 export type Stamp = { version?: number; mtimeMs: number; size: number }
 
 // Set once an engine answers a conditional write without `isSet`: it ignored the condition.

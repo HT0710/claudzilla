@@ -5,7 +5,6 @@ import { cardWindow, cutLine, resetNotes } from '../hooks/tab-notes'
 import { resetSeeds } from '../hooks/tab-file'
 import { clock, disk, hold, keyMatching, props, realPaths, runs, store, textOf, tree, waitFor } from './explorer-helpers'
 import { NOTE, notesFiles, notesPane, recordFs, recordWrites } from './notes-helpers'
-import { noteId } from '../hooks/notes-file'
 import { fnv1a } from '../hooks/git-data'
 
 // The colour of the first Text inside a node.
@@ -174,26 +173,69 @@ test('save: clearing the field saves an empty file', async ($, on) => {
   expect(notesOnly(writes)).toEqual([{ path: NOTE, text: '' }])
 })
 
-test('save: a new note gets an id at the first save', async ($, on) => {
+test('draft: the first save is Untitled.md, and the next draft is Untitled 2.md', async ($, on) => {
   const writes = recordWrites(on)
   const ui = await notesPane($, on, null)
   await send(ui, 'first', 'change')
   await clock.advance(1000)
   await waitFor(() => notesOnly(writes).length > 0)
-  expect(notesOnly(writes)[0]!.path).toMatch(/\/\d{8}-\d{6}\.md$/)
-  expect(notesOnly(writes)[0]!.path).toBe(`/repo/.claude/notes/${noteId(1000)}.md`)
+  expect(notesOnly(writes)).toEqual([{ path: '/repo/.claude/notes/Untitled.md', text: 'first' }])
+  await ui.press({ key: 'notes:back' })
+  await ui.redraw()
+  await ui.press({ key: 'notes:new' })
+  await ui.redraw()
+  await send(ui, 'second', 'change')
+  await clock.advance(1000)
+  await waitFor(() => notesOnly(writes).length > 1)
+  expect(notesOnly(writes)[1]).toEqual({ path: '/repo/.claude/notes/Untitled 2.md', text: 'second' })
+  expect(disk.get('/repo/.claude/notes/Untitled.md')!.text).toBe('first')
 })
 
-test('save: a create whose second is taken takes the next second', async ($, on) => {
+test('draft: + new then back with nothing typed writes no file', async ($, on) => {
   const writes = recordWrites(on)
-  const ui = await notesPane($, on, null)
-  const taken = `/repo/.claude/notes/${noteId(1000)}.md`
-  disk.set(taken, { text: 'theirs', mtimeMs: 1 })
+  const ui = await notesFiles($, on, two)
+  await toCards(ui)
+  await ui.press({ key: 'notes:new' })
+  await ui.redraw()
+  await toCards(ui)
+  expect(notesOnly(writes)).toEqual([])
+})
+
+test('draft: only spaces and line breaks writes no file', async ($, on) => {
+  const writes = recordWrites(on)
+  const ui = await notesFiles($, on, two)
+  await toCards(ui)
+  await ui.press({ key: 'notes:new' })
+  await ui.redraw()
+  await send(ui, '  \n ', 'change')
+  await ui.press({ key: 'notes:back' })
+  await ui.redraw()
+  expect(notesOnly(writes)).toEqual([])
+})
+
+test('draft: no free Untitled name toasts and keeps the typed text', async ($, on) => {
+  const toasts = toastsOf(on)
+  const writes = recordWrites(on)
+  const files: Record<string, { text: string; mtimeMs: number }> = { Untitled: { text: 'x', mtimeMs: 1 } }
+  for (let n = 2; n <= 100; n++) files[`Untitled ${n}`] = { text: 'x', mtimeMs: 1 }
+  const ui = await notesFiles($, on, files)
+  await ui.press({ key: 'notes:back' })
+  await ui.redraw()
+  await ui.press({ key: 'notes:new' })
+  await ui.redraw()
   await send(ui, 'mine', 'change')
+  await ui.redraw()
   await clock.advance(1000)
+  await waitFor(() => toasts.length > 0)
+  await ui.redraw()
+  expect(toasts).toEqual(['Could not save the note.'])
+  expect(notesOnly(writes)).toEqual([])
+  disk.delete('/repo/.claude/notes/Untitled 7.md')
+  tree.set('/repo/.claude/notes', (tree.get('/repo/.claude/notes') ?? []).filter(x => x.name !== 'Untitled 7.md'))
+  await ui.redraw()
+  await toCards(ui)
   await waitFor(() => notesOnly(writes).length > 0)
-  expect(notesOnly(writes)).toEqual([{ path: `/repo/.claude/notes/${noteId(2000)}.md`, text: 'mine' }])
-  expect(disk.get(taken)!.text).toBe('theirs')
+  expect(notesOnly(writes)).toEqual([{ path: '/repo/.claude/notes/Untitled 7.md', text: 'mine' }])
 })
 
 test('save: a rejected write keeps the text, and the next change saves', async ($, on) => {
@@ -412,7 +454,7 @@ test('save: a write that throws toasts, and the text stays unsaved', async ($, o
   expect(disk.get(NOTE)!.text).toBe('one')
 })
 
-test('deleted: typing starts a new note with a new id', async ($, on) => {
+test('deleted: typing after a deleted note starts a draft saved as Untitled.md', async ($, on) => {
   const writes = recordWrites(on)
   const ui = await notesPane($, on)
   disk.delete(NOTE)
@@ -420,9 +462,7 @@ test('deleted: typing starts a new note with a new id', async ($, on) => {
   await until(async () => (await ui.find({ key: 'notes:bar' })) !== undefined, ui)
   await send(ui, 'fresh', 'submit')
   await waitFor(() => notesOnly(writes).length === 1)
-  const path = notesOnly(writes)[0].path
-  expect(path).toMatch(/\/\.claude\/notes\/\d{8}-\d{6}\.md$/)
-  expect(path).not.toBe(NOTE)
+  expect(notesOnly(writes)[0]).toEqual({ path: '/repo/.claude/notes/Untitled.md', text: 'fresh' })
 })
 
 const gone = async (ui: Awaited<ReturnType<typeof notesPane>>) => {
@@ -1378,4 +1418,93 @@ test('rename: while the field is open the pane asks for Escape, and gives it bac
   expect(opens.at(-1)).toBeUndefined()
   expect(await nameKey(ui)).toBeUndefined()
   expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('meeting')
+})
+
+test('emptied: an unnamed note emptied and left is deleted', async ($, on) => {
+  const toasts = toastsOf(on)
+  const { removes } = recordFs(on)
+  recordWrites(on)
+  const ui = await notesPane($, on)
+  await send(ui, '', 'change')
+  await toCards(ui)
+  expect(disk.has(NOTE)).toBe(false)
+  expect(removes.map(r => r.path)).toEqual([NOTE])
+  expect(await cardKeys(ui)).toEqual([])
+  expect(toasts).toEqual([])
+})
+
+test('emptied: a named note emptied and left is kept', async ($, on) => {
+  const { removes } = recordFs(on)
+  recordWrites(on)
+  const ui = await notesFiles($, on, two)
+  await toCards(ui)
+  await ui.press({ key: 'notes:card:b' })
+  await ui.redraw()
+  await send(ui, '', 'change')
+  await toCards(ui)
+  expect(removes).toEqual([])
+  expect(disk.get('/repo/.claude/notes/b.md')!.text).toBe('')
+  expect(await cardKeys(ui)).toContain('notes:card:b')
+})
+
+test('emptied: a renamed draft emptied and left is kept', async ($, on) => {
+  const { removes } = recordFs(on)
+  const writes = recordWrites(on)
+  const ui = await notesFiles($, on, two)
+  await toCards(ui)
+  await ui.press({ key: 'notes:new' })
+  await ui.redraw()
+  await renameTo(ui, 'plan')
+  await send(ui, 'abc', 'submit')
+  await ui.redraw()
+  await send(ui, '', 'submit')
+  await ui.redraw()
+  await toCards(ui)
+  expect(removes).toEqual([])
+  expect(disk.get('/repo/.claude/notes/plan.md')!.text).toBe('')
+  expect(notesOnly(writes).every(w => w.path.endsWith('/plan.md'))).toBe(true)
+})
+
+test('emptied: a file changed elsewhere is kept and its card shows', async ($, on) => {
+  const toasts = toastsOf(on)
+  const { removes } = recordFs(on)
+  const writes = recordWrites(on)
+  const ui = await notesPane($, on)
+  await send(ui, '', 'change')
+  await clock.advance(1000)
+  await waitFor(() => notesOnly(writes).length > 0)
+  disk.set(NOTE, { text: 'theirs', mtimeMs: Date.now() + 5000 })
+  await toCards(ui)
+  expect(removes).toEqual([])
+  expect(disk.get(NOTE)!.text).toBe('theirs')
+  expect(await cardKeys(ui)).toEqual(['notes:card:20261212-140455'])
+  expect(toasts).toEqual([])
+})
+
+test('emptied: a remove the engine answers with isDeleted false keeps the file and its card', async ($, on) => {
+  const toasts = toastsOf(on)
+  const { removes, stale } = recordFs(on)
+  recordWrites(on)
+  const ui = await notesPane($, on)
+  stale.add(NOTE)
+  await send(ui, '', 'change')
+  await ui.redraw()
+  await toCards(ui)
+  expect(removes.map(r => r.path)).toEqual([NOTE])
+  expect(disk.has(NOTE)).toBe(true)
+  expect(await cardKeys(ui)).toEqual(['notes:card:20261212-140455'])
+  expect(toasts).toEqual([])
+})
+
+test('emptied: a rejected remove toasts, keeps the file and its card, and still shows the cards', async ($, on) => {
+  const toasts = toastsOf(on)
+  on('fs.remove', (() => ({ deny: 'EIO' })) as any)
+  recordWrites(on)
+  const ui = await notesPane($, on)
+  await send(ui, '', 'change')
+  await ui.redraw()
+  await toCards(ui)
+  expect(toasts).toEqual(['Could not delete the note.'])
+  expect(disk.has(NOTE)).toBe(true)
+  expect(await cardKeys(ui)).toEqual(['notes:card:20261212-140455'])
 })
