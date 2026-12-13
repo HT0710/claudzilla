@@ -101,6 +101,10 @@ evalwins() { on; [ "$(denied "$(EVAL_ROUTING=off third)")" = no ]; }
 check "gate: EVAL_ROUTING=off wins" evalwins
 msg_explore() { on; [[ "$(third)" == *Explore* ]]; }
 check "message: names the Explore fallback" msg_explore
+msg_name() { on; [[ "$(third)" == *'"permissionDecisionReason":"steward: Third search'* ]]; }
+check "message: starts with steward:" msg_name
+msg_mention() { on; [[ "$(third)" == *'*steward: blocked my third search;'* ]]; }
+check "message: asks for the steward line in the reply" msg_mention
 nolog() { on; third >/dev/null; [ -z "$(find "$TMP/cfg" -name 'delegate-nudge-denies.log')" ]; }
 check "no deny log" nolog
 

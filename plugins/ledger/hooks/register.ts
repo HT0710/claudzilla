@@ -52,7 +52,7 @@ const guard = async <E extends ToolCallInput>($: EngineInterface, e: E, next: (e
       const ask = name ? `ask it first with SendMessage to "${name}" and edit after it answers` : 'ask the user first'
       $.ui.log(`paused an edit of ${path}; told ${name ? `session "${name}"` : 'the session'} that edited it ${ago}`)
       return {
-        deny: `ledger: ${path} was edited by another session ${ago}, maybe still in progress. That session has been told and replies only if it is still changing the file. Re-read the file and run git diff on it: uncommitted lines you did not write are likely that session's; if the file is untracked or outside git, treat every line you did not write as that session's. If your change touches them, ${ask}. The retry goes through. When committing, stage only your own hunks.`,
+        deny: `ledger: ${path} was edited by another session ${ago}, maybe still in progress. That session has been told and replies only if it is still changing the file. Re-read the file and run git diff on it: uncommitted lines you did not write are likely that session's; if the file is untracked or outside git, treat every line you did not write as that session's. If your change touches them, ${ask}. The retry goes through. When committing, stage only your own hunks. Add one italic line at the end of the reply, right above **Next:** if it has one, such as \`*ledger: paused my first edit of ${path}, another session edited it ${ago}; my change touched other lines.*\``,
       }
     }
   }

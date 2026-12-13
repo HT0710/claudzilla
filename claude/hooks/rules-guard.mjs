@@ -489,7 +489,7 @@ function estimateWarning(d, s) {
   try { usd = turnUsd(d.transcript_path, s.turn.ms, Date.now(), s.turn.bytes); } catch { /* spend unknown */ }
   const over = (usd !== null && usd > newest.est.usd) || mins > newest.est.min;
   const line = over
-    ? `Over estimate: spent ${usd === null ? "cost —" : `$${usd.toFixed(2)}`}, ${Math.floor(mins * 10) / 10} min of ~$${newest.est.usd.toFixed(2)}, ${Math.round(newest.est.min * 10) / 10} min. Send a full side-panel report with a new estimate for the whole turn.`
+    ? `bursar: Over estimate: spent ${usd === null ? "cost —" : `$${usd.toFixed(2)}`}, ${Math.floor(mins * 10) / 10} min of ~$${newest.est.usd.toFixed(2)}, ${Math.round(newest.est.min * 10) / 10} min. Send a full side-panel report with a new estimate for the whole turn.`
     : null;
   return { newest, line, sent: false };
 }
@@ -579,7 +579,7 @@ function onPrompt(d) {
   const ctx = reply?.message ? promptTokens(reply.message.usage) : 0;
   const compact = !machine && compactMsg(ctx, cfg.compactNudge, d.transcript_path, isOn("baton"));
   if (compact) lines.push(compact);
-  if (vig) lines.push(...vig.vigilPrompt(d, { reply, machine, dir: stateDir() }));
+  if (vig) lines.push(...vig.vigilPrompt(d, { reply, machine, dir: stateDir() }).map((l) => `vigil: ${l}`));
   if (!machine && isOn("bursar")) {
     const acct = sessionAcct(d.session_id);
     const rec = acct ? accountRecord(acct) : {}, fit = readFit();
@@ -1156,8 +1156,8 @@ function excludeSpecs(file, specDir) {
 function onPreTool(d) {
   transcript = d.transcript_path;
   const v = d.tool_name === "Agent" ? null : vig?.vigilPreTool(d, stateDir());
-  if (v?.notes.length) pendingNotes.push(...v.notes);
-  if (v?.deny) return deny(v.deny);
+  if (v?.notes.length) pendingNotes.push(...v.notes.map((l) => `vigil: ${l}`));
+  if (v?.deny) return deny(`vigil: ${v.deny}`);
   overWarn = isOn("bursar") && !d.agent_id ? estimateWarning(d, load(stateId(d))) : null;
   const s = load(stateId(d));
   if (d.tool_name === "Bash") {
