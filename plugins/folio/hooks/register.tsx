@@ -797,7 +797,7 @@ export const register: Register = on => {
     // A /clear or resume goes on under a new session id, which needs its own cols file.
     wroteColumns = ''
     transcriptPath = ''
-    for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queued, delivered, unsure, rescans, hooking, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks]) rows.clear()
+    for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queued, delivered, unsure, rescans, hooking, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks]) rows.clear()
     running = false
     idle = undefined
     redrawAll = () => {}
@@ -806,6 +806,7 @@ export const register: Register = on => {
     resumed = undefined
     lastRow = undefined
     prevRow = undefined
+    turnAbove = undefined
     current = undefined
     await t.flush(traceIo($))
     return next(e)
@@ -895,6 +896,10 @@ export const register: Register = on => {
   // Rows whose calls' transcript read is under way.
   const seeking = new Set<string>()
   let prevRow: string | undefined
+  // The turn line drawn since the last placed row, and the turn lines a framed row hangs right below: their corner forks.
+  let turnAbove: string | undefined
+  const turnLines = new Set<string>()
+  const turnForks = new Set<string>()
   let redrawAll = () => {}
   const frameOf = (id: string) => frames.get(id) ?? runs.get(id)?.frame
   // Each member's latest props, by tool_use_id, and the row that draws it: the fold's calls come from here.
@@ -1467,6 +1472,8 @@ export const register: Register = on => {
       return
     }
     placed.add(e.requestId)
+    const turn = turnAbove
+    turnAbove = undefined
     if (e.component === 'AssistantMessage') {
       if (replies.size > 500) replies.clear()
       replies.add(e.requestId)
@@ -1587,6 +1594,12 @@ export const register: Register = on => {
       while (card && waiting(card)) card = displaced.get(card)
       if (card && prompts.has(card)) { promptBefore.set(e.requestId, card); joinNote('take', card, { row: e.requestId, frame: !!frame?.open, ...(card !== lastRow && { past: lastRow }) }) }
       forkLast(redraw, card)
+      // Only a finish row lands below a turn line: any other row placed now is an old one, first drawn on a scroll up.
+      if (turn && frame?.open && finishOf(e) && !turnForks.has(turn)) {
+        if (turnForks.size > 500) turnForks.clear()
+        turnForks.add(turn)
+        redraw()
+      }
       if (frame) frames.set(e.requestId, frame)
       lastRow = e.requestId
       tails.set(section.n, e.requestId)
@@ -1867,6 +1880,17 @@ export const register: Register = on => {
   }
   // The turn's closing line becomes the reply rail's corner; its waiting, ctrl+o and windowed forms stay the engine's.
   on('ui.render', { component: 'TurnDuration' }, async ($, e, next) => {
+    // The same wait as folio's own rows, so after a reload the rows above it are placed in the same burst.
+    await reopen(e, () => $.session.messages({ last: 1 }))
+    // Taken on the first draw in any form: a waiting line turns final after the row below it is placed.
+    if (e.surface === 'terminal' && e.viewport?.isFullscreen && !e.props.isExpanded && !turnLines.has(e.requestId)) {
+      if (turnLines.size > 500) turnLines.clear()
+      turnLines.add(e.requestId)
+      // Armed a beat later, and only if no row was placed meanwhile: in a reload pass the rows above it may place after its draw.
+      const before = prevRow
+      const turn = e.requestId
+      void $.clock.after(0, () => { if (prevRow === before) turnAbove = turn })
+    }
     const line = await next(e)
     if (e.surface !== 'terminal' || !e.viewport?.isFullscreen || e.props.isExpanded || e.props.waitingFor) return line
     const id = e.requestId
@@ -1909,7 +1933,7 @@ export const register: Register = on => {
       <Box flexDirection="column" hover={{ scope: group }}>
         <Text color="promptBorder">│</Text>
         <Box>
-          <Text color="promptBorder">{'╰─ '}</Text>
+          <Text color="promptBorder">{turnForks.has(id) ? '├─ ' : '╰─ '}</Text>
           {/* shortcut: the props carry no budget or hidden-messages count, so a line showing them loses them; keep the engine's line once one shows. */}
           <Text color="inactive">{`✻ ${e.props.word} for ${durationText(e.props.durationMs)}${done ? ` · done ${done}` : ''} `}</Text>
           <Box width={1} flexGrow={1} height={1} overflow="hidden">
@@ -1935,6 +1959,7 @@ export const register: Register = on => {
     if (e.surface === 'terminal' && !breaks.has(e.requestId)) {
       breaks.add(e.requestId)
       prevRow = e.requestId
+      turnAbove = undefined
     }
     return next(e)
   })

@@ -5977,3 +5977,58 @@ test("the turn line's Copy shows on hover and copies the turn's last reply", asy
   await ui.redraw()
   expect((await ui.find({ key: 'copy:turn:c1' }))?.text).toBe('⧉ Copy')
 })
+
+// A turn whose agent was launched in the background, so its finish row may draw after the turn line.
+const turnThenAgent = async ($: any, on: any) => {
+  engineTurn(on)
+  const clock = mock.clock(on, { now: 0 })
+  finished(on)
+  on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
+  await said($, 'm1')
+  await mountRow($, 'Agent', launched, { input: { description: 'Slow task', prompt: 'p' } }, '/p/a.txt', 'a1')
+  const turn = await mountTurn($, 't1', {})
+  // The line counts as the last one a timer tick after its draw.
+  await clock.advance(1)
+  return turn
+}
+const finish = ($: any) => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'n1',
+  props: { text: 'n', origin: { kind: 'task-notification' }, isExpanded: false, task: { toolUseId: 'a1', status: 'completed' } }, viewport: VIEW })
+
+test('a finish row right below the turn line forks its corner', async ($, on) => {
+  const turn = await turnThenAgent($, on)
+  expect(await turn.find({ type: 'Text', text: '╰─ ' })).toBeDefined()
+  await finish($)
+  await turn.redraw()
+  expect(await turn.find({ type: 'Text', text: '├─ ' })).toBeDefined()
+})
+
+test('after a reload, rows drawn in the same pass as the turn line leave its corner alone', async ($, on) => {
+  engineTurn(on)
+  finished(on)
+  const clock = mock.clock(on, { now: 0 })
+  // The transcript read takes a round trip, as in the engine: the turn line's own draw comes back first.
+  on('session.messages', (async () => { await new Promise(r => setTimeout(r, 20)); return { value: [{ role: 'user', text: 'hi' }] } }) as any)
+  const [, turn] = await Promise.all([mountRow($, 'Agent', launched, { input: { description: 'Slow task', prompt: 'p' } }, '/p/a.txt', 'a1'), mountTurn($, 't1', {})])
+  await clock.advance(1)
+  await turn.redraw()
+  expect(await turn.find({ type: 'Text', text: '╰─ ' })).toBeDefined()
+  // The pass may have drawn rows below the line too, so a later row does not fork it either.
+  await finish($)
+  await turn.redraw()
+  expect(await turn.find({ type: 'Text', text: '╰─ ' })).toBeDefined()
+})
+
+test('an old tool row first drawn after the turn line, as on a scroll up, keeps its corner', async ($, on) => {
+  const turn = await turnThenAgent($, on)
+  await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r9')
+  await turn.redraw()
+  expect(await turn.find({ type: 'Text', text: '╰─ ' })).toBeDefined()
+})
+
+test('a reply between the turn line and a finish row keeps its corner', async ($, on) => {
+  const turn = await turnThenAgent($, on)
+  await said($, 'm2')
+  await finish($)
+  await turn.redraw()
+  expect(await turn.find({ type: 'Text', text: '╰─ ' })).toBeDefined()
+})
