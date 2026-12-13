@@ -10,6 +10,7 @@ import { cellsOf } from './explorer-layout'
 import { wrapLines } from './tab-overview'
 import { ageText } from './explorer-recent'
 import { OPEN_EDITOR_SH, SHOW_IN_FOLDER_SH } from './explorer-load'
+import { fnv1a } from './git-data'
 import { capWidth, copyText, fieldPad, fitField, seedOf } from './tab-file'
 
 const modal = atom({ plugin: 'margin', key: 'modal' } as const, null as Modal | null)
@@ -376,6 +377,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   if (st.confirm && !confirm) st.confirm = undefined
   const basic = await basicGlyphs($)
   const W = ctx.props.bodyColumns - 2 * PAD
+  const trash = basic ? 'x' : String.fromCharCode(0xea81)
   const rule = (
     <Box marginX={-PAD}>
       <Text color="promptBorder">{'─'.repeat(W + 2 * PAD)}</Text>
@@ -389,7 +391,6 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     const head = titleRows(confirm.name, inner)
     const lines = wrapLines(DELETE_BODY, inner)
     const frame = contentFrame(modalFrame(ctx.props.bodyColumns, Math.max(0, rows - 2), 4 + head.length + lines.length), inner)
-    const trash = basic ? 'x' : String.fromCharCode(0xea81)
     const box = (
       <Box key="modal" position="absolute" top={frame.top + 2} left={frame.left - PAD} width={frame.width} height={frame.height} flexDirection="column" borderStyle="round" borderColor="promptBorder" backgroundColor={MENU_BG} paddingX={1}>
         <Box key="notes:delete-title" flexDirection="column" flexShrink={0}>
@@ -485,9 +486,10 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
             </Box>
           </Box>
           {win.above > 0 ? cue('notes:up', '↑', win.above, () => setTop(0)) : blank('notes:up')}
-          <Box height={room} flexShrink={0} flexDirection="column" overflow="hidden">
+          {/* Out into the left pad: a card Button keeps its bar column there. */}
+          <Box marginLeft={-PAD} height={room} flexShrink={0} flexDirection="column" overflow="hidden">
             {shown.length === 0 && (
-              <Box key="notes:empty">
+              <Box key="notes:empty" paddingLeft={PAD}>
                 <Text color={HUD.faint}>{st.cards.length === 0 ? 'No notes yet.' : `No note matches "${st.search}".`}</Text>
               </Box>
             )}
@@ -495,26 +497,58 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
               const age = ageText(card.stamp.mtimeMs, now)
               const name = cutLine(card.name, Math.max(1, inner - cellsOf(age) - 1))
               const first = matchPreview(card, st.search, inner)
+              const scope = `notes:hover:${fnv1a(card.name)}`
               return (
-                <Button plain key={`notes:card:${card.name}`} onPress={() => void openNote($, card.path)}>
-                  <Box key={`notes:clip:${card.name}`} flexDirection="column" height={Math.min(CARD, room - i * CARD)} flexShrink={0} overflow="hidden">
-                    {edge('╭', '╮')}
-                    {side(
+                <Box key={`notes:clip:${card.name}`} flexDirection="column" height={Math.min(CARD, room - i * CARD)} flexShrink={0} overflow="hidden" hover={{ scope }}>
+                  {/* A Box inside makes it a card Button: the pointer bars its left column, which the cover hides, instead of inverting it. */}
+                  <Button plain key={`notes:card:${card.name}`} onPress={() => void openNote($, card.path)}>
+                    <Box>
                       <Text>
-                        <Text bold>{name}</Text>
-                        <Text>{' '.repeat(Math.max(1, inner - cellsOf(name) - cellsOf(age)))}</Text>
-                        <Text color={HUD.faint}>{age}</Text>
-                      </Text>,
-                    )}
-                    {side(
-                      <Text>
-                        <Text color={HUD.faint}>{first}</Text>
-                        <Text>{' '.repeat(Math.max(0, inner - cellsOf(first)))}</Text>
-                      </Text>,
-                    )}
-                    {edge('╰', '╯')}
+                        {edge('╭', '╮')}
+                        {'\n'}
+                        {side(
+                          <Text>
+                            <Text bold>{name}</Text>
+                            <Text>{' '.repeat(Math.max(1, inner - cellsOf(name) - cellsOf(age)))}</Text>
+                            <Text color={HUD.faint}>{age}</Text>
+                          </Text>,
+                        )}
+                        {'\n'}
+                        {side(
+                          <Text>
+                            <Text color={HUD.faint}>{first}</Text>
+                            <Text>{' '.repeat(Math.max(0, inner - cellsOf(first)))}</Text>
+                          </Text>,
+                        )}
+                      </Text>
+                    </Box>
+                  </Button>
+                  <Box flexShrink={0}>
+                    <Box width={1} flexGrow={1} height={1} overflow="hidden">
+                      <Button plain key={`notes:card:${card.name}:fill`} onPress={() => void openNote($, card.path)}>
+                        <Box>
+                          <Text color="promptBorder">{`╰${'─'.repeat(inner + 1)}`}</Text>
+                        </Box>
+                      </Button>
+                    </Box>
+                    <Box key={`notes:card:${card.name}:edge`} display="none" hover={{ scope, display: 'flex' }}>
+                      <Text> </Text>
+                      <Button plain key={`notes:card:${card.name}:at`} onPress={() => void fillPath($, card.path)}>
+                        <Text color={HUD.action}>@</Text>
+                      </Button>
+                      <Text color="promptBorder">{' │'}</Text>
+                      <Text> </Text>
+                      <Button plain key={`notes:card:${card.name}:trash`} onPress={() => void askDelete($, ctx, card, 'card')}>
+                        <Text color="error">{trash}</Text>
+                      </Button>
+                      <Text> </Text>
+                    </Box>
+                    <Text color="promptBorder">─╯</Text>
                   </Box>
-                </Button>
+                  <Box key={`notes:card:${card.name}:cover`} position="absolute" top={0} left={0} width={1} height={CARD}>
+                    <Text>{Array(CARD).fill(' ').join('\n')}</Text>
+                  </Box>
+                </Box>
               )
             })}
           </Box>

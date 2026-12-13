@@ -153,8 +153,10 @@ export const fadeTree = (node: unknown, keep: Set<string>, close: () => unknown,
   }
   if (el.type === 'Button') {
     const text = kids(el.children ?? el.props?.children ?? el.props?.label)
-    // A Text in its place, not its Texts loose: in a space-between row they would spread apart.
-    return h(invert ? 'Button' : 'Text', invert ? { key: `open:${key}`, plain: true, onPress: close } : {}, ...[text].flat())
+    // A Text in its place, not its Texts loose: in a space-between row they would spread apart. A card Button's Box needs a Box,
+    // with the left column the engine keeps for a card's bar.
+    const card = [text].flat().some(c => (c as { type?: string })?.type === 'Box')
+    return h(invert ? 'Button' : card ? 'Box' : 'Text', invert ? { key: `open:${key}`, plain: true, onPress: close } : card ? { paddingLeft: 1 } : {}, ...[text].flat())
   }
   // The engine colours a Code's tokens, so faded it is plain text.
   if (el.type === 'Code' && !invert) return h('Text', { color: DIMMED, wrap: 'truncate-end' }, String(el.props?.source ?? ''))
