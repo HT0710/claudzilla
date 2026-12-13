@@ -2,10 +2,12 @@ import { atom, read } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type { Modal } from '../types'
 import { CARD as MENU_BG, HUD, PAD, basicGlyphs } from './kit'
+import { contentFrame, modalFrame } from './modal'
 import type { TabCtx, TabDraw } from './kit'
-import { NOTE_DIR, ensureExclude, listNotes, noteId, noteRoot, readNote, resetFallback, saveNote, statNote } from './notes-file'
+import { NOTE_DIR, ensureExclude, listNotes, noteId, noteRoot, readNote, removeNote, resetFallback, saveNote, statNote } from './notes-file'
 import type { NoteRow, Stamp } from './notes-file'
 import { cellsOf } from './explorer-layout'
+import { wrapLines } from './tab-overview'
 import { ageText } from './explorer-recent'
 import { OPEN_EDITOR_SH, SHOW_IN_FOLDER_SH } from './explorer-load'
 import { capWidth, copyText, fieldPad, fitField, seedOf } from './tab-file'
@@ -23,6 +25,7 @@ type State = {
   top: number
   text: string
   stamp?: Stamp
+  confirm?: { path: string; name: string; last: Stamp; from: 'note' | 'card' }
   typed?: string
   remount: number
   gen: number
@@ -212,6 +215,61 @@ export async function newDraft($: EngineInterface): Promise<void> {
   $.ui.invalidate('ui.render')
 }
 
+export async function askDelete($: EngineInterface, ctx: TabCtx, row: NoteRow, from: 'note' | 'card'): Promise<void> {
+  // The modal first: a draw that finds a confirm with no modal open drops it.
+  await ctx.setModal(() => ({ key: 'notes-delete', top: 0 }))
+  state.confirm = { path: row.path, name: row.name, last: row.stamp, from }
+  $.ui.invalidate('ui.render')
+}
+
+async function cancelDelete(ctx: TabCtx): Promise<void> {
+  state.confirm = undefined
+  await ctx.setModal(() => null)
+}
+
+async function refreshCards($: EngineInterface): Promise<void> {
+  const st = state
+  st.root ??= await noteRoot($)
+  st.cards = await listNotes($, st.root, st.cards)
+  $.ui.invalidate('ui.render')
+}
+
+export async function deleteNow($: EngineInterface, ctx: TabCtx): Promise<void> {
+  const st = state
+  const c = st.confirm
+  if (!c) return
+  // Taken before the first await, so a second press finds none.
+  st.confirm = undefined
+  const open = st.path === c.path
+  const mount = st.remount
+  const before = st.stamp
+  if (open) await saveNow($)
+  // A save that reloaded or lost the note moved the stamp to what is on disk, not to what the user confirmed.
+  const changed = open && st.remount !== mount
+  const last = open && !changed && st.stamp !== before && st.stamp ? st.stamp : c.last
+  let out: Awaited<ReturnType<typeof removeNote>> = 'miss'
+  if (!changed) {
+    try {
+      out = await removeNote($, c.path, last)
+    } catch {
+      st.confirm = c
+      return $.ui.toast('Could not delete the note.')
+    }
+  }
+  await cancelDelete(ctx)
+  if (out === 'miss') {
+    $.ui.toast('Note changed on disk: not deleted.')
+    if (c.from === 'note') await reloadFromDisk($, false)
+    return await refreshCards($)
+  }
+  if (st.path === c.path) {
+    Object.assign(st, { path: undefined, text: '', stamp: undefined, typed: undefined, deleted: false })
+    st.remount++
+  }
+  if (c.from === 'note') return await goCards($)
+  await refreshCards($)
+}
+
 export async function notesTick($: EngineInterface): Promise<string[]> {
   const st = state
   if (st.view === 'cards' && st.root && !st.saving) {
@@ -274,6 +332,25 @@ export function matchPreview(row: NoteRow, query: string, width: number): string
   return cutLine(at + q.length >= width ? `…${hit.slice(Math.max(0, at - 12))}` : hit, width)
 }
 
+const DELETE_BODY = 'Its file is removed. Notes are not in git, so it cannot come back.'
+
+// `Delete <name>?` in rows of `width` cells, the name marked hot; past three rows the third is cut.
+function titleRows(name: string, width: number): { ch: string; hot: boolean }[][] {
+  const n = Array.from(name).length
+  const chars = Array.from(`Delete ${name}?`).map((ch, i) => ({ ch, hot: i >= 7 && i < 7 + n }))
+  const rows: typeof chars[] = [[]]
+  let used = 0
+  for (const c of chars) {
+    if (used + cellsOf(c.ch) > width) (rows.push([]), (used = 0))
+    rows.at(-1)!.push(c)
+    used += cellsOf(c.ch)
+  }
+  if (rows.length <= 3) return rows
+  const tail = rows.slice(2).flat()
+  const cut = Array.from(cutLine(tail.map(c => c.ch).join(''), width))
+  return [...rows.slice(0, 2), cut.map((ch, i) => ({ ch, hot: tail[Math.min(i, tail.length - 1)]!.hot }))]
+}
+
 const PLACEHOLDER = 'Write a note. It saves as you type and stays across sessions.'
 
 export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
@@ -294,12 +371,54 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   })
   await st.loading
   const rows = Math.max(0, ctx.props.scroll.bodyRows)
+  const open = await read($, modal)
+  const confirm = st.confirm && open?.key === 'notes-delete' ? st.confirm : undefined
+  if (st.confirm && !confirm) st.confirm = undefined
+  const basic = await basicGlyphs($)
   const W = ctx.props.bodyColumns - 2 * PAD
   const rule = (
     <Box marginX={-PAD}>
       <Text color="promptBorder">{'─'.repeat(W + 2 * PAD)}</Text>
     </Box>
   )
+  // Under the header and its rule, so the frame centres on the body rows below them.
+  const sheet = (() => {
+    if (!confirm) return undefined
+    const avail = modalFrame(ctx.props.bodyColumns, Math.max(0, rows - 2), 0).width - 4
+    const inner = Math.max(1, Math.min(avail, cellsOf(DELETE_BODY)))
+    const head = titleRows(confirm.name, inner)
+    const lines = wrapLines(DELETE_BODY, inner)
+    const frame = contentFrame(modalFrame(ctx.props.bodyColumns, Math.max(0, rows - 2), 4 + head.length + lines.length), inner)
+    const trash = basic ? 'x' : String.fromCharCode(0xea81)
+    const box = (
+      <Box key="modal" position="absolute" top={frame.top + 2} left={frame.left - PAD} width={frame.width} height={frame.height} flexDirection="column" borderStyle="round" borderColor="promptBorder" backgroundColor={MENU_BG} paddingX={1}>
+        <Box key="notes:delete-title" flexDirection="column" flexShrink={0}>
+          {head.map((row, i) => (
+            <Text key={`t${i}`}>
+              {row.map((c, j) => (
+                <Text key={`c${j}`} bold color={c.hot ? 'error' : 'text'}>{c.ch}</Text>
+              ))}
+            </Text>
+          ))}
+        </Box>
+        {lines.map((line, i) => (
+          <Text key={`b${i}`} color={HUD.faint}>{line}</Text>
+        ))}
+        <Text> </Text>
+        <Box justifyContent="space-between">
+          <Button plain key="m:notes:delete" onPress={() => void deleteNow($, ctx)}>
+            <Text color="error">{`${trash} delete`}</Text>
+          </Button>
+          <Button plain key="m:notes:cancel" onPress={() => void cancelDelete(ctx)}>
+            <Text>cancel</Text>
+          </Button>
+        </Box>
+      </Box>
+    )
+    const zone = { tab: 'Notes' as const, kind: 'modal' as const, from: frame.top + 2, to: frame.top + 2 + frame.height, offset: 0, columns: [frame.left, frame.left + frame.width] as [number, number], wheel: async () => undefined }
+    return { box, zone }
+  })()
+  const fade = sheet ? { fade: { keep: new Set(['modal']) } } : {}
   if (st.view === 'cards') {
     st.cards ??= await listNotes($, st.root!)
     const now = await $.clock.now()
@@ -321,7 +440,6 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       st.top = Math.max(0, Math.min(to, shown.length - 1))
       $.ui.invalidate('ui.render')
     }
-    const open = await read($, modal)
     // The rule runs over both margins to the rail, which joins it.
     const cue = (key: string, arrow: string, n: number, press: () => void) => {
       const mid = ` ${n} more `
@@ -401,14 +519,15 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
             })}
           </Box>
           {win.below > 0 ? cue('notes:down', '↓', win.below, () => setTop(win.top + Math.max(1, win.full))) : blank('notes:down')}
+          {sheet?.box}
         </Box>
       ),
-      zones: open ? [] : [{ tab: 'Notes', kind: 'list', from: 4, to: 4 + room, offset: ctx.props.scroll.offset, wheel: async by => setTop(win.top + by) }],
+      zones: sheet ? [sheet.zone] : open ? [] : [{ tab: 'Notes', kind: 'list', from: 4, to: 4 + room, offset: ctx.props.scroll.offset, wheel: async by => setTop(win.top + by) }],
       trace: { tab: 'Notes' },
       rules: [1, ...(win.above > 0 ? [3] : []), ...(win.below > 0 ? [rows - 1] : [])],
+      ...fade,
     }
   }
-  const basic = await basicGlyphs($)
   const mount = st.remount
   const key = `notes:field:${mount}`
   const backGlyph = basic ? '‹' : String.fromCharCode(0xea9b)
@@ -474,7 +593,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
           $.ui.toast(launched?.exitCode === 0 ? `opened ${name}` : `failed to open ${name}`)
         })}
         {!short && divider('2')}
-        {item('delete', 'Delete', () => undefined, 'error')}
+        {item('delete', 'Delete', () => (st.stamp ? askDelete($, ctx, { path: st.path!, name, text: st.text, stamp: st.stamp }, 'note') : undefined), live ? 'error' : undefined)}
       </Box>
       {!short && (
         <Box position="absolute" top={0} left={0}>
@@ -527,11 +646,13 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
         </Box>
       )}
       {menu}
+      {sheet?.box}
     </Box>
   )
   return {
     body,
-    zones: [],
+    zones: sheet ? [sheet.zone] : [],
+    ...fade,
     trace: { tab: 'Notes' },
     rules: [1, ...(!short && st.menuPinned ? [MENU_ROWS + 2] : [])],
     tees: short || st.menuPinned ? [] : [{ row: MENU_ROWS + 2, scope: 'notes:menu' }],

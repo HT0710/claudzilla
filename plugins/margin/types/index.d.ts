@@ -47,7 +47,7 @@ export type Op =
 export type Branch = { name: string; base?: string; ahead: number; behind: number; upstream: 'ok' | 'local' | 'gone'; pr?: Pr; worktree: boolean; at: number }
 export type GitModalKey = 'branch' | 'pr' | 'prs' | 'rebase' | 'commit'
 // Each tab's modal keys; a tab adds its own to the union.
-export type ModalKey = GitModalKey | 'used' | 'topics'
+export type ModalKey = GitModalKey | 'used' | 'topics' | 'notes-delete'
 // `top`: the first list row shown; `sub`: the stacked modal over it, keyed by its section; `sha`: the commit modal's.
 export type Modal = { key: ModalKey; top: number; kind?: UseKind; sub?: { key: string; top: number }; sha?: string; n?: number; armed?: string }
 

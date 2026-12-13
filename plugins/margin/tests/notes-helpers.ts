@@ -40,3 +40,19 @@ export const recordWrites = (on: Body[1]) => {
   }) as any)
   return writes
 }
+
+// Records every fs.remove. A path in `stale` answers isDeleted false and stays; any other leaves the disk and the folder.
+export const recordFs = (on: Body[1]) => {
+  const removes: { path: string; ifVersion?: number }[] = []
+  const stale = new Set<string>()
+  on('fs.remove', ((_, e: any) => {
+    removes.push({ path: e.path, ifVersion: e.ifVersion })
+    if (stale.has(e.path)) return { value: { isDeleted: false } }
+    disk.delete(e.path)
+    const at = e.path.lastIndexOf('/')
+    const dir = e.path.slice(0, at)
+    tree.set(dir, (tree.get(dir) ?? []).filter(x => x.name !== e.path.slice(at + 1)))
+    return { value: { isDeleted: true } }
+  }) as any)
+  return { removes, stale }
+}

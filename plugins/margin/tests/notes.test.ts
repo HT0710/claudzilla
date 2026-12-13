@@ -4,7 +4,7 @@ import { HUD, ICON } from '../hooks/kit'
 import { cardWindow, cutLine, resetNotes } from '../hooks/tab-notes'
 import { resetSeeds } from '../hooks/tab-file'
 import { clock, disk, hold, keyMatching, props, realPaths, runs, store, textOf, tree, waitFor } from './explorer-helpers'
-import { NOTE, notesFiles, notesPane, recordWrites } from './notes-helpers'
+import { NOTE, notesFiles, notesPane, recordFs, recordWrites } from './notes-helpers'
 import { noteId } from '../hooks/notes-file'
 
 // The colour of the first Text inside a node.
@@ -916,7 +916,7 @@ test('scroll: the wheel moves one card, and no list zone is returned while the m
   await wheelOn($, 1)
   await ui.redraw()
   expect((await cardKeys(ui))[0]).toBe('notes:card:c09')
-  store.set('modal', { key: 'notes', top: 0 })
+  store.set('modal', { key: 'notes-delete', top: 0 })
   await ui.redraw()
   await wheelOn($, 1)
   await ui.redraw()
@@ -950,7 +950,7 @@ test('menu: on a draft the file items are faint and do nothing; after the first 
   on('fs.write', ((_, e: any) => (disk.set(e.path, { text: e.text, mtimeMs: 2 }), { value: { isSet: true, version: 3 } })) as any)
   const ui = await notesPane($, on, null)
   for (const id of ['copy-path', 'copy-abs', 'open-editor', 'show-folder']) expect(colourOf(await ui.find({ key: `notes:menu:${id}` }))).toBe(HUD.faint)
-  expect(colourOf(await ui.find({ key: 'notes:menu:delete' }))).toBe('error')
+  expect(colourOf(await ui.find({ key: 'notes:menu:delete' }))).toBe(HUD.faint)
   expect(colourOf(await ui.find({ key: 'notes:mention' }))).toBe(HUD.faint)
   await mention(ui)
   expect(filled).toEqual([])
@@ -963,4 +963,179 @@ test('menu: on a draft the file items are faint and do nothing; after the first 
   await mention(ui)
   await waitFor(() => filled.length > 0)
   expect(filled[0]!.text).toMatch(/^@.*\.claude\/notes\//)
+})
+
+const FLAG = 'Note changed on disk: not deleted.'
+const openDelete = async (ui: Ui) => (await ui.press({ key: 'notes:menu' }), await ui.redraw(), await ui.press({ key: 'notes:menu:delete' }), await ui.redraw())
+const shown = async (ui: Ui) => !!(await ui.find({ key: 'm:notes:delete' }))
+
+test('delete: the Delete menu item opens the confirm modal titled Delete <name>?', async ($, on) => {
+  recordFs(on)
+  const ui = await notesPane($, on)
+  await openDelete(ui)
+  expect(await shown(ui)).toBe(true)
+  expect(textOf(await ui.find({ key: 'notes:delete-title' }))).toBe('Delete 20261212-140455?')
+  expect(await ui.find({ key: 'm:notes:delete' })).toBeDefined()
+  expect(await ui.find({ key: 'm:notes:cancel' })).toBeDefined()
+})
+
+test('delete: delete removes the file and goes to the cards', async ($, on) => {
+  const { removes } = recordFs(on)
+  const ui = await notesPane($, on)
+  await openDelete(ui)
+  await ui.press({ key: 'm:notes:delete' })
+  await ui.redraw()
+  expect(disk.has(NOTE)).toBe(false)
+  expect(removes.map(r => r.path)).toEqual([NOTE])
+  expect(await shown(ui)).toBe(false)
+  expect(await ui.find({ key: 'notes:new' })).toBeDefined()
+  expect(await ui.find({ key: 'notes:empty' })).toBeDefined()
+})
+
+test('delete: cancel keeps the file and closes the modal', async ($, on) => {
+  const { removes } = recordFs(on)
+  const ui = await notesPane($, on)
+  await openDelete(ui)
+  await ui.press({ key: 'm:notes:cancel' })
+  await ui.redraw()
+  expect(removes).toEqual([])
+  expect(disk.get(NOTE)?.text).toBe('one')
+  expect(await shown(ui)).toBe(false)
+  expect(await ui.find({ key: 'm:notes:delete' })).toBeUndefined()
+})
+
+test('delete: an outside press closes the modal', async ($, on) => {
+  const { removes } = recordFs(on)
+  const ui = await notesPane($, on)
+  await openDelete(ui)
+  await ui.press({ key: 'Overview' })
+  await ui.redraw()
+  expect(await shown(ui)).toBe(false)
+  expect(removes).toEqual([])
+  expect(await ui.find({ key: 'm:notes:delete' })).toBeUndefined()
+})
+
+// A person's Escape reaches the ui.close hook, which the test engine cannot send as a person; the pane asking for Escape is what is checked.
+test('delete: Escape closes the modal, and the pane asks for it while the modal shows', async ($, on) => {
+  const opens: unknown[] = []
+  on('ui.open', (_, e) => (opens.push((e as any).closeOnEscape), { value: { isPlaced: true } }) as any)
+  recordFs(on)
+  const ui = await notesPane($, on)
+  await openDelete(ui)
+  await clock.advance(0)
+  expect(opens.at(-1)).toBe(true)
+  await ui.press({ key: 'm:notes:cancel' })
+  await ui.redraw()
+  await clock.advance(0)
+  expect(opens.at(-1)).toBeUndefined()
+})
+
+test('delete: while the modal shows, the tab fades and its buttons stop pressing', async ($, on) => {
+  recordFs(on)
+  const ui = await notesPane($, on)
+  expect(await ui.find({ key: 'notes:back' })).toBeDefined()
+  await openDelete(ui)
+  expect(await ui.find({ key: 'notes:back' })).toBeUndefined()
+  expect(await ui.find({ key: 'modal' })).toBeDefined()
+})
+
+test('delete: a pending typed text saves before the removal, and the removal uses the stamp after it', async ($, on) => {
+  const writes = recordWrites(on)
+  const { removes } = recordFs(on)
+  const ui = await notesPane($, on)
+  await send(ui, 'one more', 'change')
+  await openDelete(ui)
+  await ui.press({ key: 'm:notes:delete' })
+  await ui.redraw()
+  expect(notesOnly(writes).map(w => w.text)).toEqual(['one more'])
+  expect(removes.map(r => r.path)).toEqual([NOTE])
+  expect(disk.has(NOTE)).toBe(false)
+})
+
+test('delete: a changed file is not deleted, and the toast shows', async ($, on) => {
+  const toasts = toastsOf(on)
+  const { stale } = recordFs(on)
+  const ui = await notesPane($, on)
+  stale.add(NOTE)
+  await openDelete(ui)
+  await ui.press({ key: 'm:notes:delete' })
+  await ui.redraw()
+  expect(toasts).toEqual([FLAG])
+  expect(disk.get(NOTE)?.text).toBe('one')
+  expect(await shown(ui)).toBe(false)
+})
+
+test('delete: a miss from the note view keeps the note open, reloads it, and toasts once', async ($, on) => {
+  const toasts = toastsOf(on)
+  const { stale } = recordFs(on)
+  const ui = await notesPane($, on)
+  const before = await keyMatching(ui, /^notes:field:\d+$/)
+  stale.add(NOTE)
+  await openDelete(ui)
+  await ui.press({ key: 'm:notes:delete' })
+  await until(async () => (await keyMatching(ui, /^notes:field:\d+$/)) !== before, ui)
+  expect(toasts).toEqual([FLAG])
+  expect(await ui.find({ key: 'notes:back' })).toBeDefined()
+  expect((await ui.find({ key: (await keyMatching(ui, /^notes:field:\d+$/))! }))!.props.value).toBe('one')
+})
+
+test('delete: a rejected remove toasts and keeps the file', async ($, on) => {
+  const toasts = toastsOf(on)
+  on('fs.remove', () => ({ deny: 'EACCES' }) as any)
+  const ui = await notesPane($, on)
+  await openDelete(ui)
+  await ui.press({ key: 'm:notes:delete' })
+  await ui.redraw()
+  expect(toasts).toEqual(['Could not delete the note.'])
+  expect(disk.get(NOTE)?.text).toBe('one')
+})
+
+test('menu: Delete on a draft is faint and opens nothing', async ($, on) => {
+  const ui = await notesPane($, on, null)
+  await openDelete(ui)
+  expect(colourOf(await ui.find({ key: 'notes:menu:delete' }))).toBe(HUD.faint)
+  expect(await shown(ui)).toBe(false)
+})
+
+test('delete: typing pending while the file changed elsewhere reloads and deletes nothing', async ($, on) => {
+  const toasts = toastsOf(on)
+  recordWrites(on)
+  const { removes } = recordFs(on)
+  const ui = await notesPane($, on)
+  await send(ui, 'mine', 'change')
+  disk.set(NOTE, { text: 'theirs and more', mtimeMs: 777 })
+  await openDelete(ui)
+  await ui.press({ key: 'm:notes:delete' })
+  await ui.redraw()
+  expect(removes).toEqual([])
+  expect(disk.get(NOTE)?.text).toBe('theirs and more')
+  expect(toasts).toContain(FLAG)
+  expect(await shown(ui)).toBe(false)
+})
+
+test('delete: a poll reload of a changed file while the modal shows makes delete a miss', async ($, on) => {
+  const toasts = toastsOf(on)
+  const { removes } = recordFs(on)
+  const ui = await notesPane($, on)
+  await openDelete(ui)
+  disk.set(NOTE, { text: 'changed meanwhile', mtimeMs: 888 })
+  await clock.advance(5000)
+  await ui.redraw()
+  await ui.press({ key: 'm:notes:delete' })
+  await ui.redraw()
+  expect(removes).toEqual([])
+  expect(disk.get(NOTE)?.text).toBe('changed meanwhile')
+  expect(toasts).toEqual([FLAG])
+})
+
+test('delete: two presses delete once and show no miss toast', async ($, on) => {
+  const toasts = toastsOf(on)
+  const { removes } = recordFs(on)
+  const ui = await notesPane($, on)
+  await openDelete(ui)
+  await Promise.all([ui.press({ key: 'm:notes:delete' }), ui.press({ key: 'm:notes:delete' }).catch(() => undefined)])
+  await ui.redraw()
+  expect(removes).toHaveLength(1)
+  expect(toasts).toEqual([])
+  expect(disk.has(NOTE)).toBe(false)
 })
