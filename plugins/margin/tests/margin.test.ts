@@ -3601,6 +3601,40 @@ test('with Bursar on, no draw between the writes of a submit or a stop before th
   watch = false
   expect(plain).toEqual([])
 })
+test("a spend refresh still running when a stop restores last turn's spend leaves it standing", async ($, on) => {
+  const clock = mock.clock(on, { now: 60_000 })
+  let release: (() => void) | null | undefined
+  // paletteHost without its clock.now, which the mock clock answers.
+  on('env.get', () => ({ value: '/home/me' }))
+  on('session.id', () => ({ value: 'chat-1' }))
+  on('fs.read', (_, e) => ({ value: e.path === '/home/me/claudzilla.json' ? JSON.stringify({ experimental: { bursar: true } }) : '' }))
+  on('store.keys', () => ({ value: [] }))
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('process.run', (_, e) => {
+    if (!e.argv.some(a => a.endsWith('cost-trace.mjs'))) return ran('')
+    // Held: the 30 s refresh during the stopped turn answers only after the stop.
+    return release === null ? new Promise(done => (release = () => done(ran('total list $0.90')))) : ran('total list $0.40')
+  })
+  on('prompt.submit', (_, e) => ({ text: e.text }) as any)
+  on('tool.call', () => ({ result: {} }) as any)
+  on('turn.complete', (_, e) => ({ text: e.answer }) as any)
+  await paletteStart($)
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
+  await $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } })
+  await $.tool.call({ tool: INTENT, ...REPORT, estimate: { usd: 1, min: 5 } } as any)
+  await turnEnd($)
+  await clock.advance(5_000)
+  await $.prompt.submit({ text: 'again', wait: false, origin: { kind: 'composer' } })
+  release = null
+  await clock.advance(30_000)
+  await turnEnd($, undefined, 'aborted')
+  release!()
+  await clock.settle()
+  await ui.drawn()
+  expect(!!(await inFooter(ui, '$0.40'))).toBe(true)
+})
 test('Bursar off at session start but on by the next prompt holds the meter row with sizing the job…', async ($, on) => {
   let config = '{}'
   on('clock.now', () => ({ value: 0 }))

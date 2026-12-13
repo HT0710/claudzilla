@@ -328,7 +328,10 @@ const refreshSpawns = async ($: EngineInterface) => {
 const refreshSpend = async ($: EngineInterface) => {
   if (!(await read($, bursar))) return
   const turn = await read($, turns)
+  const from = await read($, turnStart)
   const run = await $.process.run(['node', `${await configDir($)}/hooks/cost-trace.mjs`, 'tokens', await $.session.id()]).catch(() => undefined)
+  // A stop restored last turn's start and spend while this ran: its write would clobber them.
+  if ((await read($, turnStart)) !== from) return
   const prev = await read($, spend)
   await update($, spend, () => ({ turn, usd: keepSpend(run ? readSpend(run.stdout) : undefined, prev, turn) }))
 }
