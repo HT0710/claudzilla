@@ -1,17 +1,20 @@
 import type { TestBody } from 'claude-code/testing'
 
 import { resetNotes } from '../hooks/tab-notes'
-import { disk, props, ran, runOver, setup, store, tree } from './explorer-helpers'
+import { clock, disk, props, ran, runOver, setup, store, tree } from './explorer-helpers'
 
 type Body = Parameters<TestBody>
 
 export const NOTE = '/repo/.claude/notes/20261212-140455.md'
 const ID = '20261212-140455.md'
 
+type NotesOpts = { now?: number; trash?: Record<string, { text: string; mtimeMs: number }> }
+
 // A Notes tab on repo `/repo` whose folder holds `files` (name without .md to text and mtime).
-export const notesFiles = async ($: Body[0], on: Body[1], files: Record<string, { text: string; mtimeMs: number }>, pane: typeof props = props, root = '/repo') => {
+export const notesFiles = async ($: Body[0], on: Body[1], files: Record<string, { text: string; mtimeMs: number }>, pane: typeof props = props, root = '/repo', opts: NotesOpts = {}) => {
   resetNotes()
   await setup($, on)
+  if (opts.now !== undefined) await clock.set(opts.now)
   runOver.fn = a => (a.includes('--git-common-dir') ? ran(0, `${root}/.git\n`) : a.includes('info/exclude') ? ran(0, '.git/info/exclude\n') : a.includes('check-ignore') ? ran(1) : undefined)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('ui.panes', () => ({ value: [{ id: 'margin', isPlaced: true }] }) as any)
@@ -21,14 +24,17 @@ export const notesFiles = async ($: Body[0], on: Body[1], files: Record<string, 
   store.set('tab', 'Notes')
   tree.set(`${root}/.claude/notes`, Object.keys(files).map(name => ({ name: `${name}.md`, kind: 'file' })))
   for (const [name, file] of Object.entries(files)) disk.set(`${root}/.claude/notes/${name}.md`, file)
+  const trash = Object.entries(opts.trash ?? {})
+  if (trash.length) tree.set(`${root}/.claude/notes/.trash`, trash.map(([name]) => ({ name, kind: 'file' }) as never))
+  for (const [name, file] of trash) disk.set(`${root}/.claude/notes/.trash/${name}`, file)
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: pane, requestId: 'margin' })
   await $.session.start({ source: 'startup', cwd: '/repo', surface: null, isInteractive: false } as any)
   return ui
 }
 
 // A Notes tab on repo `/repo`, with `text` as its newest note; null leaves the folder empty (undefined would take the default).
-export const notesPane = ($: Body[0], on: Body[1], text: string | null = 'one', pane: typeof props = props, root = '/repo') =>
-  notesFiles($, on, text === null ? {} : { [ID.slice(0, -3)]: { text, mtimeMs: Date.UTC(2026, 11, 12, 14, 4, 55) } }, pane, root)
+export const notesPane = ($: Body[0], on: Body[1], text: string | null = 'one', pane: typeof props = props, root = '/repo', opts: NotesOpts = {}) =>
+  notesFiles($, on, text === null ? {} : { [ID.slice(0, -3)]: { text, mtimeMs: Date.UTC(2026, 11, 12, 14, 4, 55) } }, pane, root, opts)
 
 // Records every fs.write and keeps its text on the disk. It answers the create condition as 2.1.346 does.
 export const recordWrites = (on: Body[1]) => {
