@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 
-import { ensureExclude, listNotes, noteId, noteRoot, readNote, resetFallback, saveNote, statNote } from '../hooks/notes-file'
+import { cleanName, ensureExclude, isUnnamed, listNotes, noteId, noteRoot, readNote, resetFallback, saveNote, statNote } from '../hooks/notes-file'
 
 type Ran = { exitCode: number; stdout: string }
 type Disk = Map<string, { text: string; mtimeMs: number; version?: number }>
@@ -213,4 +213,32 @@ test('ensureExclude: a missing exclude file gets just the line', async () => {
   await ensureExclude(engine({ disk, writes, run: gitRun() }), '/repo')
   expect(writes).toEqual([EX])
   expect(disk.get(EX)!.text).toBe('.claude/notes/\n')
+})
+
+test('cleanName: trims, drops a .md ending and leading dots', () => {
+  expect(cleanName('  .Ideas.md ')).toBe('Ideas')
+})
+
+test('cleanName: removes slashes and control characters', () => {
+  expect(cleanName('a/b\u0007c')).toBe('abc')
+})
+
+test('cleanName: keeps at most 100 characters', () => {
+  expect(cleanName('x'.repeat(150))).toHaveLength(100)
+})
+
+test('cleanName: nothing left gives an empty name', () => {
+  expect(cleanName('../.md')).toBe('')
+})
+
+test('isUnnamed: Untitled, Untitled 2 and a time id are unnamed', () => {
+  expect(isUnnamed('Untitled')).toBe(true)
+  expect(isUnnamed('Untitled 2')).toBe(true)
+  expect(isUnnamed('20261213-101500')).toBe(true)
+  expect(isUnnamed('Ideas')).toBe(false)
+  expect(isUnnamed('Untitled notes')).toBe(false)
+})
+
+test('cleanName: never splits an emoji at the 100 character cut', () => {
+  expect(cleanName('x'.repeat(99) + '😀😀')).toBe('x'.repeat(99) + '😀')
 })
