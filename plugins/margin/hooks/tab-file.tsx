@@ -814,7 +814,7 @@ function notify($: EngineInterface, verb: string, text: string): void {
   })
 }
 
-async function copyText($: EngineInterface, text: string, surface?: RenderSurface): Promise<boolean> {
+export async function copyText($: EngineInterface, text: string, surface?: RenderSurface): Promise<boolean> {
   const copied = await $.ui.copy({ text, surface }).catch(() => undefined)
   return !!copied?.isCopied
 }
