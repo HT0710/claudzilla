@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 
-import { cleanName, createDraft, createNamed, ensureExclude, isUnnamed, listNotes, noteId, noteRoot, readNote, resetFallback, saveNote, statNote } from '../hooks/notes-file'
+import { cleanName, createDraft, createNamed, ensureExclude, isUnnamed, listNotes, noteId, noteRoot, readNote, renameNote, resetFallback, saveNote, statNote } from '../hooks/notes-file'
 
 type Ran = { exitCode: number; stdout: string }
 type Disk = Map<string, { text: string; mtimeMs: number; version?: number }>
@@ -31,6 +31,12 @@ const engine = (over: { disk?: Disk; writes?: string[]; failRead?: string; reads
         if (opts && over.write === 'refused') return { isSet: false, version: 9 }
         over.disk!.set(path, { text, mtimeMs: (over.disk!.get(path)?.mtimeMs ?? 0) + 1 })
         return opts && over.write !== 'ignored' ? { isSet: true, version: 5 } : undefined
+      },
+      rename: async (from: string, to: string) => {
+        const f = over.disk?.get(from)
+        if (!f) throw new Error('ENOENT')
+        over.disk!.delete(from)
+        over.disk!.set(to, f)
       },
       list: async () => { if (!over.list) throw new Error('ENOENT'); return over.list },
     },
@@ -263,4 +269,37 @@ test('createNamed: a name taken in another case is refused', async () => {
   const writes: string[] = []
   expect(await createNamed(engine({ disk, writes, list: [file('Ideas.md', 5)] }), '/repo', 'ideas', 'x')).toBe('taken')
   expect(writes).toEqual([])
+})
+
+test('renameNote: moves the file and returns its new path', async () => {
+  const disk = notes(['a.md', 'text', 5])
+  expect(await renameNote(engine({ disk, list: [file('a.md', 5)] }), '/repo', `${N}/a.md`, 'b')).toBe(`${N}/b.md`)
+  expect(disk.get(`${N}/b.md`)?.text).toBe('text')
+  expect(disk.has(`${N}/a.md`)).toBe(false)
+})
+
+test('renameNote: a taken name is refused and the other note keeps its text', async () => {
+  const disk = notes(['a.md', 'one', 5], ['b.md', 'two', 6])
+  expect(await renameNote(engine({ disk, list: [file('a.md', 5), file('b.md', 6)] }), '/repo', `${N}/a.md`, 'b')).toBe('taken')
+  expect(disk.get(`${N}/a.md`)?.text).toBe('one')
+  expect(disk.get(`${N}/b.md`)?.text).toBe('two')
+})
+
+test('renameNote: a case-only change of the same note is allowed', async () => {
+  const disk = notes(['Meeting.md', 'text', 5])
+  expect(await renameNote(engine({ disk, list: [file('Meeting.md', 5)] }), '/repo', `${N}/Meeting.md`, 'meeting')).toBe(`${N}/meeting.md`)
+  expect(disk.get(`${N}/meeting.md`)?.text).toBe('text')
+})
+
+test('renameNote: a name that differs only in case from another note is taken', async () => {
+  const disk = notes(['Meeting.md', 'one', 5], ['MEETING.md', 'two', 6])
+  expect(await renameNote(engine({ disk, list: [file('Meeting.md', 5), file('MEETING.md', 6)] }), '/repo', `${N}/Meeting.md`, 'meeting')).toBe('taken')
+  expect(disk.get(`${N}/MEETING.md`)?.text).toBe('two')
+})
+
+test('renameNote: a failed listing rejects and leaves both files', async () => {
+  const disk = notes(['a.md', 'one', 5], ['b.md', 'two', 6])
+  await expect(renameNote(engine({ disk }), '/repo', `${N}/a.md`, 'b')).rejects.toThrow('ENOENT')
+  expect(disk.get(`${N}/a.md`)?.text).toBe('one')
+  expect(disk.get(`${N}/b.md`)?.text).toBe('two')
 })
