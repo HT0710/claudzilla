@@ -13,7 +13,7 @@ import { blankOnce, changedOnDisk, checkOpenFile, draw as drawFile, closeEmptyFi
 import { autoFetch, draw as drawGit, resetGitReads } from './tab-git'
 import { draw as drawHistory } from './tab-history'
 import { draw as drawUsage, readUsage } from './tab-usage'
-import { beforeEdit, draw as drawNotes, notesEscape, notesTick, notesWantsEscape, saveNow, unpinNoteMenu } from './tab-notes'
+import { beforeEdit, draw as drawNotes, leaveSearch, notesEscape, notesTick, notesWantsEscape, saveNow, unpinNoteMenu } from './tab-notes'
 import { draw as drawOverview, resetStepsHeld, same } from './tab-overview'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
@@ -1514,6 +1514,7 @@ export const register: Register = (on, options) => {
     if ((await stepName($, e.element).catch(() => false)) || (await stepRecent($, e.element).catch(() => false))) return {}
     await closeEmptyField($, e).catch(() => undefined)
     if (e.element?.startsWith('notes:field:') && unpinNoteMenu()) $.ui.invalidate('ui.render')
+    if (leaveSearch(e.element)) $.ui.invalidate('ui.render')
     return next(e)
   })
 
