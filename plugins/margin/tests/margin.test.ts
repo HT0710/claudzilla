@@ -3573,6 +3573,34 @@ test("with Bursar on, waiting holds the meter row with sizing the job…, the re
   // Last turn ran from 60 s to 120 s and cost $0.40, not the stopped turn's $0.90 or a negative time.
   expect([!!(await inFooter(ui, '1.0')), !!(await inFooter(ui, '$0.40'))]).toEqual([true, true])
 })
+test('with Bursar on, no draw between the writes of a submit or a stop before the report drops the stacked footer', async ($, on) => {
+  let t = 60_000
+  let watch = false
+  const plain: string[] = []
+  const now: { intent?: any; turnStart?: number } = {}
+  paletteHost(on, JSON.stringify({ experimental: { bursar: true } }), '', () => t)
+  on('process.run', (_, e) => ran(e.argv.some(a => a.endsWith('cost-trace.mjs')) ? 'total list $0.40' : ''))
+  on('prompt.submit', (_, e) => ({ text: e.text }) as any)
+  on('tool.call', () => ({ result: {} }) as any)
+  on('turn.complete', (_, e) => ({ text: e.answer }) as any)
+  // The engine redraws after each write a draw read; the draw drops the meters for a report that ended before the turn began (tab-overview.tsx:471).
+  on('state.set', (_, e, next) => {
+    if (e.key === 'intent' || e.key === 'turnStart') now[e.key] = e.value as any
+    if (watch && now.intent?.ended && now.intent.estimate && now.intent.at < now.turnStart!) plain.push(e.key)
+    return next(e)
+  })
+  await paletteStart($)
+  await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
+  await $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } })
+  await $.tool.call({ tool: INTENT, ...REPORT, estimate: { usd: 1, min: 5 } } as any)
+  await turnEnd($)
+  t = 120_000
+  watch = true
+  await $.prompt.submit({ text: 'again', wait: false, origin: { kind: 'composer' } })
+  await turnEnd($, undefined, 'aborted')
+  watch = false
+  expect(plain).toEqual([])
+})
 test('Bursar off at session start but on by the next prompt holds the meter row with sizing the job…', async ($, on) => {
   let config = '{}'
   on('clock.now', () => ({ value: 0 }))

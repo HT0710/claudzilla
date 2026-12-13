@@ -1327,17 +1327,6 @@ export const register: Register = (on, options) => {
     await update($, stepsFollow, () => true)
     resetStepsHeld()
     await update($, submitted, n => n + 1)
-    // A skill's turn counts from its own submit too; TOPICS reads it only when it carries args.
-    if (!e.turnId && e.origin.kind !== 'task-notification' && !e.isMeta) {
-      const started = await $.clock.now()
-      const start = await read($, turnStart)
-      const spent = await read($, spend)
-      await update($, lastTurn, () => ({ start, spend: spent }))
-      await update($, turnStart, () => started)
-      // Read per turn, not only at session.start: after /clear the start-time value is gone.
-      const bursarNow = await readBursar($)
-      await update($, bursar, () => bursarNow)
-    }
     // A background task's result carries the last request on: Claude pings its report, not a new one, so it reopens.
     if (e.origin.kind === 'task-notification') {
       await refreshSpawns($)
@@ -1360,6 +1349,18 @@ export const register: Register = (on, options) => {
       $.clock.after(0, () => readOverview($, 10, true))
     } else if (e.command?.args?.trim() && !e.isMeta && !LEAVES.test(e.text)) {
       $.clock.after(0, () => readOverview($, 10))
+    }
+    // A skill's turn counts from its own submit too; TOPICS reads it only when it carries args.
+    // After the report turns waiting: a draw between the writes saw last turn's report end before this start and dropped the meters.
+    if (!e.turnId && e.origin.kind !== 'task-notification' && !e.isMeta) {
+      const started = await $.clock.now()
+      const start = await read($, turnStart)
+      const spent = await read($, spend)
+      await update($, lastTurn, () => ({ start, spend: spent }))
+      await update($, turnStart, () => started)
+      // Read per turn, not only at session.start: after /clear the start-time value is gone.
+      const bursarNow = await readBursar($)
+      await update($, bursar, () => bursarNow)
     }
 
     return result
@@ -1385,11 +1386,17 @@ export const register: Register = (on, options) => {
       }
       const at = await $.clock.now()
       // No report this turn: done if answered; stopped brings last turn's report and USED back, or shows nothing.
-      let stopped = false
+      const before = await read($, intent)
+      const stopped = !!before.waiting && !close && !!before.wants
+      // Before the report comes back: a draw between the writes saw it end before this turn's start and dropped the meters.
+      if (stopped) {
+        const last = await read($, lastTurn)
+        await update($, turnStart, () => last.start)
+        await update($, spend, () => last.spend)
+      }
       let estimated = false
       await update($, intent, now => {
         estimated = !!readEstimate(now.estimate)
-        stopped = !!now.waiting && !close && !!now.wants
         return now.waiting
           ? close
             ? { ...EMPTY_INTENT, ended: true, at }
@@ -1400,13 +1407,9 @@ export const register: Register = (on, options) => {
             ? { ...now, ended: true, at, steps: close ? now.steps.map(step => ({ ...step, status: 'completed' as const })) : now.steps }
             : now
       })
-      if (estimated) await refreshSpend($)
-      if (stopped) {
-        await update($, used, now => (Object.keys(now.kinds).length || !now.last ? now : { ...now, kinds: now.last }))
-        const last = await read($, lastTurn)
-        await update($, turnStart, () => last.start)
-        await update($, spend, () => last.spend)
-      }
+      // A stop keeps last turn's spend, so its cost-trace run would be thrown away.
+      if (estimated && !stopped) await refreshSpend($)
+      if (stopped) await update($, used, now => (Object.keys(now.kinds).length || !now.last ? now : { ...now, kinds: now.last }))
     }
 
     return result
