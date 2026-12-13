@@ -709,3 +709,76 @@ test("cards: a long first line is cut with … at the card's inner width", async
   const row = cardRow(textOf(await ui.find({ key: 'notes:card:a' })), 2)
   expect(row).toBe(`│ ${'x'.repeat(props.bodyColumns - 4 - 7)}… │`)
 })
+
+const found = { alpha: { text: 'first note', mtimeMs: 1 }, beta: { text: 'a line\nsecond needle here', mtimeMs: 3 } }
+const searchKey = async (ui: Ui) => (await keyMatching(ui, /^notes:search:\d+$/))!
+const find = async (ui: Ui, text: string, kind: 'change' | 'submit' = 'change') => (await ui.input({ key: await searchKey(ui), text, kind }), await ui.redraw())
+
+test('search: filters by name and by text, ignoring case', async ($, on) => {
+  const ui = await notesFiles($, on, found)
+  await toCards(ui)
+  await find(ui, 'ALPHA')
+  expect(await cardKeys(ui)).toEqual(['notes:card:alpha'])
+  await find(ui, 'needle')
+  expect(await cardKeys(ui)).toEqual(['notes:card:beta'])
+})
+
+test('search: a text match shows the matching line as the preview', async ($, on) => {
+  const ui = await notesFiles($, on, found)
+  await toCards(ui)
+  await find(ui, 'needle')
+  expect(cardRow(textOf(await ui.find({ key: 'notes:card:beta' })), 2)).toContain('second needle here')
+})
+
+test("preview: a match past the card's right edge shows in the second row", async ($, on) => {
+  const ui = await notesFiles($, on, { a: { text: `${'x'.repeat(120)}needle`, mtimeMs: 1 } }, { ...props, bodyColumns: 46 })
+  await toCards(ui)
+  await find(ui, 'needle')
+  expect(cardRow(textOf(await ui.find({ key: 'notes:card:a' })), 2)).toContain('needle')
+})
+
+test('search: the empty field shows the faint label type text to find', async ($, on) => {
+  const ui = await notesFiles($, on, found)
+  await toCards(ui)
+  const label = (await ui.findAll({ type: 'Text' })).find(t => textOf(t).startsWith('type text to find'))!
+  expect(colourOf(label)).toBe(HUD.faint)
+  expect((await ui.find({ key: await searchKey(ui) }))!.props.placeholder).toBeUndefined()
+})
+
+test('search: Enter opens the top card', async ($, on) => {
+  const ui = await notesFiles($, on, found)
+  await toCards(ui)
+  await find(ui, 'zzz')
+  await find(ui, 'zzz', 'submit')
+  expect(await keyMatching(ui, /^notes:field:\d+$/)).toBeUndefined()
+  expect(await cardKeys(ui)).toEqual([])
+  expect(textOf(await ui.find({ key: 'notes:empty' }))).toBe('No note matches "zzz".')
+  await find(ui, 'beta')
+  await find(ui, 'beta', 'submit')
+  expect((await ui.find({ key: (await keyMatching(ui, /^notes:field:\d+$/))! }))!.props.value).toBe('a line\nsecond needle here')
+})
+
+test('search: an empty field shows every card', async ($, on) => {
+  const ui = await notesFiles($, on, found)
+  await toCards(ui)
+  await find(ui, 'alpha')
+  await find(ui, '')
+  expect(await cardKeys(ui)).toHaveLength(2)
+})
+
+test('preview: a note starting with a blank line shows its first non-empty line', async ($, on) => {
+  const ui = await notesFiles($, on, { a: { text: '\n\nreal first', mtimeMs: 1 } })
+  await toCards(ui)
+  expect(cardRow(textOf(await ui.find({ key: 'notes:card:a' })), 2)).toContain('real first')
+})
+
+test('search: a query longer than the row keeps the field within the tab width', async ($, on) => {
+  const ui = await notesFiles($, on, found)
+  await toCards(ui)
+  await find(ui, 'q'.repeat(200))
+  const box: any = (await ui.find({ key: 'notes:search' }))!.children.at(-1)
+  const value: string = box.children[0].props.value
+  // Without a width cap the Input draws its value, a cursor cell and the "open" hint as wide as they are.
+  expect(box.props.width ?? value.length + 5 + 'open'.length).toBeLessThanOrEqual(props.bodyColumns)
+  expect(textOf(await ui.find({ key: await searchKey(ui) })).replace(/\s+$/, '').length).toBeLessThan(200)
+})
