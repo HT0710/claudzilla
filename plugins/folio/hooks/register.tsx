@@ -684,6 +684,10 @@ const isFolded = (tool: string) => FOLDED.has(tool) || (tool.startsWith('mcp__')
 // A lone call that folds as a 1-call group does; a failed or interrupted one keeps its own row.
 const isLoneFold = (tool: string, isErrored?: boolean, isInterrupted?: boolean) =>
   isFolded(tool) && tool !== INTENT_TOOL && !isErrored && !isInterrupted
+// A failed call outside a fold keeps the engine's call row and result row; folio only puts them on the rail.
+const isBareFail = (tool: string, isErrored?: boolean) => !!isErrored && !isFolded(tool) && !HIDDEN_TOOLS.has(tool)
+// The engine draws no call row for input that failed its schema, only the result row.
+const isInvalidInput = (output: unknown) => typeof output === 'string' && output.startsWith('InputValidationError')
 
 // The chunk's spans that name an existing file, by span; none when the engine cannot say.
 async function links($: EngineInterface, text: string): Promise<Map<string, Link>> {
@@ -955,6 +959,8 @@ export const register: Register = on => {
   }
   // Bash writes drawn as a Ran row because folio holds no record of them, as after a reload.
   const lostWrites = new Set<string>()
+  // Failed calls whose result row drew before the call row was placed, so with no frame for its rail.
+  const unframed = new Set<string>()
   const openGroups = new Set<string>()
   // A file's name from the session root, cut to a share of the chat, so a wide terminal shows more of a path.
   const namer = (cwd: string, columns = 80) => {
@@ -982,8 +988,8 @@ export const register: Register = on => {
     </Text>
   )
   // A folio tool row sits 2 columns in: blank with no section open, else a rail of `lines` lines beside it and on the
-  // gap line above. `margin` 0 joins the row to the one above.
-  const framed = ({ Box, Text }: Elements['terminal'], frame: Frame | undefined, columns: number, content: RenderNode, lines = 1, margin = 1, prefix: RenderNode = '│ ', id?: string) => {
+  // gap line above. `margin` 0 joins the row to the one above; with `join` it still takes the prompt card's join.
+  const framed = ({ Box, Text }: Elements['terminal'], frame: Frame | undefined, columns: number, content: RenderNode, lines = 1, margin = 1, prefix: RenderNode = '│ ', id?: string, join = !!margin) => {
     // Under a break row: two blank lines, as above a prompt, and no rail up into them.
     const parted = !!margin && !!id && breaks.has(rowBefore.get(id) ?? '')
     if (!frame) return <Box flexDirection="column" marginTop={parted ? 2 : margin}>{content}</Box>
@@ -992,12 +998,12 @@ export const register: Register = on => {
     if (prompt && !framedAfter.has(prompt)) { framedAfter.add(prompt); redrawAll() }
     // The first row after an image or mention prompt reaches up over the engine's rows, each drawn at column 0-1.
     if (prompt && !joinRow.has(prompt)) joinRow.set(prompt, id)
-    const joins = prompt && margin && joinRow.get(prompt) === id
+    const joins = prompt && join && joinRow.get(prompt) === id
     const imgs = joins ? promptHeight(prompt, columns) : 0
     if (prompt) joinNote(joins ? 'join' : 'miss', prompt, joins ? { row: id, imgs } : { row: id, joinRow: joinRow.get(prompt), margin })
     return (
       <Box flexDirection="column" marginTop={imgs ? -imgs : parted ? 2 : undefined}>
-        {!!margin && !parted && Array.from({ length: imgs + 1 }, () => <Text color="promptBorder">│</Text>)}
+        {!parted && Array.from({ length: imgs + margin }, () => <Text color="promptBorder">│</Text>)}
         <Box>
           <Box width={2}>{typeof prefix === 'string' ? <Text color="promptBorder">{[prefix, ...Array(lines - 1).fill('│ ')].join('\n')}</Text> : prefix}</Box>
           <Box flexDirection="column" flexGrow={1}>{content}</Box>
@@ -2094,6 +2100,14 @@ export const register: Register = on => {
     const isEdit = isFoldRow || (runs.has(e.requestId) && editSummary(e.props.tool, e.props.output, e.props.isErrored)) || (!!bashEdits.get(e.requestId)?.length && !e.props.isErrored && !scripts.has(e.requestId)) || lostWrites.has(e.requestId)
     const isScriptRow = scripts.has(e.requestId) && !e.props.isErrored && !!e.viewport?.isFullscreen
     const isFailed = !!failedOf(e.requestId, e.props.tool, e.props.output, e.props.isErrored, members.get(e.requestId)?.call.isInterrupted ?? (e.props as { isInterrupted?: boolean }).isInterrupted)
+    // No gap row, as the engine draws it; with no call row above it, it joins the card.
+    if (isFolded && e.viewport?.isFullscreen && isBareFail(e.props.tool, e.props.isErrored)) {
+      if (!frameOf(e.requestId)) {
+        if (unframed.size > 500) unframed.clear()
+        unframed.add(e.requestId)
+      }
+      return framed($.ui.resolve(e), frameOf(e.requestId), e.viewport?.columns ?? 80, native, 1, 0, undefined, e.requestId, isInvalidInput(e.props.output))
+    }
     if (!hideEditDiff || e.surface !== 'terminal' || e.props.isExpanded || !(isEdit || isScriptRow || isFailed || toolRow(e.props.tool, {}, e.props.output, e.props.isErrored))) return native
     const { Box } = $.ui.resolve(e)
 
@@ -2208,7 +2222,13 @@ export const register: Register = on => {
       }
       return textRow(elements, e.requestId, columns, isLive ? <Text color="inactive">{isLit ? '●' : ' '}</Text> : <Text color="success">●</Text>, other)
     }
-    if (!seg) return native
+    if (!seg) {
+      if (!isBareFail(tool, isErrored) || !e.viewport?.isFullscreen) return native
+      // This row is placed now: a result row drawn before it can draw its rail.
+      if (unframed.delete(e.requestId)) $.ui.invalidate('ui.render')
+      // The engine draws a blank row above the call row's text, so the rail runs 2 rows.
+      return isInvalidInput(output) ? native : framed($.ui.resolve(e), frameOf(e.requestId), columns, native, 2, 1, undefined, e.requestId)
+    }
     // A running lone Read, Grep or Glob call: one plain row; once done it folds above.
     if (e.viewport?.isFullscreen && isRunning && !isErrored && !isInterrupted && tool !== 'Bash' && !tool.startsWith('mcp__') && !(tool in EDIT) && !(tool in RUNNING)) {
       const liveLabel = kindOf(tool)[1]
