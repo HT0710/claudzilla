@@ -796,6 +796,18 @@ ust 1a2b3c4d "5h\t92\n5h_reset\t$((NOW + 38*60 - 20))\nwk\t85\nwk_reset\t$((NOW 
 check_eq "usage: reset time at 80% or more" 'Usage: ctx ~0k · cache cold, new session · 5h 92% ($0.35 per 1% plan est, ~$3 left, resets in 38m) · week 85% ($2.2 per 1% plan est, ~$33 left, resets in 2d 3h) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
 ust 1a2b3c4d "5h\t80\n5h_reset\t$((NOW + 4*3600 + 40*60 - 20))\nwk\t79\nwk_reset\t$((NOW + 600))\ntier\tteam\n"
 check_eq "usage: reset time with no ratio, none under 80%" 'Usage: ctx ~0k · cache cold, new session · 5h 80% (resets in 4h 40m) · week 79%' "$(ul prompt=q)"
+printf '{"experimental":{"bursar":true},"rulesGuard":{"rules":{"nearLimit":"continue"}}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+ust 1a2b3c4d "5h\t62\n5h_reset\t$FUT\nwk\t31\nwk_reset\t$FUT\n$PRO"; echo '{"1a2b3c4d":{"5h":0.35,"wk":2.2,"at":1}}' > "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
+check_eq "usage: near limit continue suffix" 'Usage: ctx ~0k · cache cold, new session · 5h 62% ($0.35 per 1%, ~$13 left) · week 31% ($2.2 per 1%, ~$152 left) · notice ~$1.75, ask ~$5.25 · near limit: continue' "$(ul prompt=q)"
+printf '{"experimental":{"bursar":true},"rulesGuard":{"rules":{"nearLimit":"ask"}}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+check_eq "usage: near limit ask, no suffix" 'Usage: ctx ~0k · cache cold, new session · 5h 62% ($0.35 per 1%, ~$13 left) · week 31% ($2.2 per 1%, ~$152 left) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
+printf '{"experimental":{"bursar":true},"rulesGuard":{"rules":{"nearLimit":"stop"}}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+check "near limit: bad value warns" has "$(hook UserPromptSubmit prompt=q)" 'rulesGuard.rules.nearLimit ignored: expected ask or continue'
+check_eq "near limit: bad value falls back to ask" 'Usage: ctx ~0k · cache cold, new session · 5h 62% ($0.35 per 1%, ~$13 left) · week 31% ($2.2 per 1%, ~$152 left) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
+printf '{"experimental":{"bursar":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+ust 1a2b3c4d "5h\t62\n5h_reset\t$FUT\n$PRO"; echo '{"1a2b3c4d":{"5h":0}}' > "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
+check_eq "usage: fit 0 uses the plan ratio" 'Usage: ctx ~0k · cache cold, new session · 5h 62% ($0.35 per 1% plan est, ~$13 left) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
 ust 1a2b3c4d '{not json'; printf '{not json' > "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
 check_eq "usage: corrupt account and fit" 'Usage: ctx ~0k · cache cold, new session' "$(ul prompt=q)"
 printf '{not json' > "$STATE/hud-$SID"
@@ -1447,7 +1459,8 @@ rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json" "$ELOG"
 
 D=$(node "$RG" --describe </dev/null)
 q() { node -e 'const a=JSON.parse(process.argv[1]).find(r=>r.path===process.argv[2]);process.stdout.write(String(a?.[process.argv[3]]))' "$D" "$1" "$2"; }
-check "describe: 35 rows" eq "$(node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).length))' "$D")" 35
+check "describe: 36 rows" eq "$(node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).length))' "$D")" 36
+check_eq "describe: nearLimit choices" 'ask,continue' "$(q rulesGuard.rules.nearLimit choices)"
 check "describe: discard default" eq "$(q rulesGuard.rules.discard default)" ask
 check "describe: autoUpdate machine only" eq "$(q rulesGuard.autoUpdate machineOnly)" true
 check "describe: autoUpdate applies" eq "$(q rulesGuard.autoUpdate applies)" "next session"
