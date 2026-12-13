@@ -1,14 +1,14 @@
 import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 
-import { cleanName, createDraft, createNamed, ensureExclude, isUnnamed, listNotes, noteRoot, readNote, removeNote, renameNote, resetFallback, saveNote, statNote } from '../hooks/notes-file'
+import { cleanName, createDraft, createNamed, ensureExclude, isUnnamed, listNotes, noteRoot, readNote, removeNote, renameNote, resetFallback, saveNote, statNote, sweepTrash, timeId, trashNote, trashText } from '../hooks/notes-file'
 
 type Ran = { exitCode: number; stdout: string }
 type Disk = Map<string, { text: string; mtimeMs: number; version?: number }>
 type Entry = { name: string; kind: 'file' | 'dir'; size: number; mtimeMs: number }
 
 // The test client has no fs, process or session; this stands for the engine `$` the file layer takes.
-const engine = (over: { disk?: Disk; writes?: string[]; failRead?: string; reads?: string[]; write?: 'versioned' | 'ignored' | 'refused'; run?: (argv: string[], cwd?: string) => Ran; list?: Entry[]; root?: string } = {}) => {
+const engine = (over: { disk?: Disk; writes?: string[]; renames?: string[]; failRead?: string; reads?: string[]; write?: 'versioned' | 'ignored' | 'refused'; run?: (argv: string[], cwd?: string) => Ran; list?: Entry[]; root?: string } = {}) => {
   resetFallback()
   const $ = {
     process: { run: async (argv: string[], init?: { cwd?: string }) => over.run?.(argv, init?.cwd) ?? { exitCode: 0, stdout: '' } },
@@ -33,6 +33,7 @@ const engine = (over: { disk?: Disk; writes?: string[]; failRead?: string; reads
         return opts && over.write !== 'ignored' ? { isSet: true, version: 5 } : undefined
       },
       rename: async (from: string, to: string) => {
+        over.renames?.push(to)
         const f = over.disk?.get(from)
         if (!f) throw new Error('ENOENT')
         over.disk!.delete(from)
@@ -328,4 +329,76 @@ test('removeNote: without a version, a changed mtime is kept', async () => {
 
 test('removeNote: a missing file gives miss', async () => {
   expect(await removeNote(engine({ disk: new Map() }), P, { mtimeMs: 4, size: 2 })).toBe('miss')
+})
+
+const NOW = new Date(2026, 11, 13, 23, 15, 0).getTime()
+const T = `${N}/.trash`
+const tp = (n: string) => `${T}/${n}`
+
+test('timeId: local time as YYYYMMDD-HHMMSS', () => {
+  expect(timeId(NOW)).toBe('20261213-231500')
+})
+
+test('trashNote: moves the note to .trash/<time> <name>.md', async () => {
+  const disk = notes(['plan.md', 'hi', 5])
+  const $ = engine({ disk, list: [] })
+  expect(await trashNote($, '/repo', `${N}/plan.md`, 'plan', (await statNote($, `${N}/plan.md`))!, NOW)).toBe('moved')
+  expect(disk.has(`${N}/plan.md`)).toBe(false)
+  expect(disk.get(tp('20261213-231500 plan.md'))?.text).toBe('hi')
+})
+
+test('trashNote: a taken trash name gets 2, then 3', async () => {
+  for (const [list, want] of [[['20261213-231500 plan.md'], '20261213-231500 plan 2.md'], [['20261213-231500 plan.md', '20261213-231500 PLAN 2.md'], '20261213-231500 plan 3.md']] as const) {
+    const disk = notes(['plan.md', 'hi', 5])
+    const renames: string[] = []
+    const $ = engine({ disk, renames, list: list.map(n => file(n, 1)) })
+    await trashNote($, '/repo', `${N}/plan.md`, 'plan', (await statNote($, `${N}/plan.md`))!, NOW)
+    expect(renames).toEqual([tp(want)])
+  }
+})
+
+test('trashNote: a name too long for its trash file is cut to fit 255 bytes', async () => {
+  const name = '界'.repeat(80)
+  const disk = notes([`${name}.md`, 'hi', 5])
+  const renames: string[] = []
+  const $ = engine({ disk, renames, list: [] })
+  expect(await trashNote($, '/repo', `${N}/${name}.md`, name, (await statNote($, `${N}/${name}.md`))!, NOW)).toBe('moved')
+  const file = renames[0]!.slice(renames[0]!.lastIndexOf('/') + 1)
+  expect(new TextEncoder().encode(file).length).toBeLessThanOrEqual(255)
+  expect(file.startsWith('20261213-231500 界')).toBe(true)
+  expect(file.endsWith('.md')).toBe(true)
+})
+
+test('trashNote: a version that changed since the read is not moved', async () => {
+  const disk = notes(['plan.md', 'hi', 5])
+  const renames: string[] = []
+  expect(await trashNote(engine({ disk, renames, list: [] }), '/repo', `${N}/plan.md`, 'plan', { mtimeMs: 4, size: 2 }, NOW)).toBe('miss')
+  expect(renames).toEqual([])
+  expect(disk.get(`${N}/plan.md`)?.text).toBe('hi')
+})
+
+test('trashNote: a missing file gives miss', async () => {
+  const renames: string[] = []
+  expect(await trashNote(engine({ disk: new Map(), renames, list: [] }), '/repo', `${N}/plan.md`, 'plan', { mtimeMs: 4, size: 2 }, NOW)).toBe('miss')
+  expect(renames).toEqual([])
+})
+
+test('trashText: writes the text create-only under a free trash name', async () => {
+  const disk: Disk = new Map([[tp('20261213-231500 plan.md'), { text: 'old', mtimeMs: 1 }]])
+  const $ = engine({ disk, list: [file('20261213-231500 plan.md', 1)] })
+  expect(await trashText($, '/repo', 'plan', 'new', NOW)).toBe(true)
+  expect(disk.get(tp('20261213-231500 plan 2.md'))?.text).toBe('new')
+  expect(disk.get(tp('20261213-231500 plan.md'))?.text).toBe('old')
+  expect(await trashText(engine({ disk: new Map(), list: [], write: 'refused' }), '/repo', 'plan', 'x', NOW)).toBe(false)
+})
+
+test('sweepTrash: removes files more than 30 days old, keeps newer ones and ones with no time', async () => {
+  const names = ['20261101-000000 old.md', '20261113-231459 edge.md', '20261113-231500 edge.md', '20261201-000000 new.md', 'kept.md', '20261212-000000 20261001-000000.md']
+  const disk: Disk = new Map(names.map(n => [tp(n), { text: 'x', mtimeMs: 1 }]))
+  await sweepTrash(engine({ disk, list: names.map(n => file(n, 1)) }), '/repo', NOW)
+  expect([...disk.keys()].map(k => k.slice(T.length + 1)).sort()).toEqual(['20261113-231500 edge.md', '20261201-000000 new.md', 'kept.md'].concat('20261212-000000 20261001-000000.md').sort())
+})
+
+test('sweepTrash: no trash folder does nothing and does not throw', async () => {
+  await sweepTrash(engine({ disk: new Map() }), '/repo', NOW)
 })

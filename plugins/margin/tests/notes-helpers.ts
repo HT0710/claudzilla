@@ -51,7 +51,13 @@ export const recordFs = (on: Body[1]) => {
     const file = disk.get(e.from)
     if (file) (disk.delete(e.from), disk.set(e.to, file))
     const dir = e.from.slice(0, e.from.lastIndexOf('/'))
-    tree.set(dir, (tree.get(dir) ?? []).map(x => (x.name === e.from.slice(dir.length + 1) ? { ...x, name: e.to.slice(dir.length + 1) } : x)))
+    const to = e.to.slice(0, e.to.lastIndexOf('/'))
+    const [oldName, newName] = [e.from.slice(dir.length + 1), e.to.slice(to.length + 1)]
+    if (dir === to) tree.set(dir, (tree.get(dir) ?? []).map(x => (x.name === oldName ? { ...x, name: newName } : x)))
+    else {
+      tree.set(dir, (tree.get(dir) ?? []).filter(x => x.name !== oldName))
+      tree.set(to, [...(tree.get(to) ?? []), { name: newName, kind: 'file' } as never])
+    }
     return { value: undefined }
   }) as any)
   on('fs.remove', ((_, e: any) => {
