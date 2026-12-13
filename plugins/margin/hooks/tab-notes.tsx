@@ -4,7 +4,7 @@ import type { Modal } from '../types'
 import { CARD as MENU_BG, HUD, PAD, basicGlyphs } from './kit'
 import { contentFrame, modalFrame } from './modal'
 import type { TabCtx, TabDraw } from './kit'
-import { NOTE_DIR, ensureExclude, listNotes, noteId, noteRoot, readNote, removeNote, resetFallback, saveNote, statNote } from './notes-file'
+import { NOTE_DIR, cleanName, createNamed, ensureExclude, listNotes, noteId, noteRoot, readNote, removeNote, renameNote, resetFallback, saveNote, statNote } from './notes-file'
 import type { NoteRow, Stamp } from './notes-file'
 import { cellsOf } from './explorer-layout'
 import { wrapLines } from './tab-overview'
@@ -21,6 +21,9 @@ type State = {
   view: 'cards' | 'note'
   cards?: NoteRow[]
   menuPinned: boolean
+  naming?: string
+  nameN: number
+  renaming?: boolean
   search: string
   searchN: number
   top: number
@@ -41,7 +44,7 @@ type State = {
   loading?: Promise<void>
 }
 
-const fresh = (): State => ({ view: 'note', menuPinned: false, search: '', searchN: 0, top: 0, text: '', remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
+const fresh = (): State => ({ view: 'note', menuPinned: false, nameN: 0, search: '', searchN: 0, top: 0, text: '', remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
 // Module state outlives a mount; tests reset it through resetNotes.
 let state = fresh()
 
@@ -194,6 +197,7 @@ export async function goCards($: EngineInterface): Promise<void> {
   st.cards = await listNotes($, st.root, st.cards)
   st.view = 'cards'
   st.menuPinned = false
+  st.naming = undefined
   st.search = ''
   st.searchN++
   st.top = 0
@@ -204,14 +208,14 @@ export async function openNote($: EngineInterface, path: string): Promise<void> 
   const st = state
   const read = await readNote($, path)
   if (!read) return void (st.cards = undefined, $.ui.invalidate('ui.render'))
-  Object.assign(st, { view: 'note', path, text: read.text, stamp: read.stamp, typed: undefined, deleted: false })
+  Object.assign(st, { view: 'note', path, text: read.text, stamp: read.stamp, typed: undefined, deleted: false, naming: undefined })
   st.remount++
   $.ui.invalidate('ui.render')
 }
 
 export async function newDraft($: EngineInterface): Promise<void> {
   const st = state
-  Object.assign(st, { view: 'note', path: undefined, stamp: undefined, text: '', typed: undefined, deleted: false })
+  Object.assign(st, { view: 'note', path: undefined, stamp: undefined, text: '', typed: undefined, deleted: false, naming: undefined })
   st.remount++
   $.ui.invalidate('ui.render')
 }
@@ -277,7 +281,7 @@ export async function notesTick($: EngineInterface): Promise<string[]> {
     st.cards = await listNotes($, st.root, st.cards)
     $.ui.invalidate('ui.render')
   }
-  if (st.view === 'note' && st.path && !st.deleted && !st.saving) {
+  if (st.view === 'note' && st.path && !st.deleted && !st.saving && !st.renaming) {
     const now = await statNote($, st.path)
     const was = st.stamp
     const same = was && now && was.mtimeMs === now.mtimeMs && was.size === now.size
@@ -293,12 +297,66 @@ export async function fillPath($: EngineInterface, path: string): Promise<void> 
   if (!isFilled) $.ui.toast('Could not fill the prompt box.')
 }
 
-export const notesWantsEscape = (): boolean => state.view === 'note' && state.menuPinned
+export const notesWantsEscape = (): boolean => state.view === 'note' && (state.menuPinned || state.naming !== undefined)
+
+// The name field stays: opening it takes the title away, which drops the ring into the note field.
+export function unpinNoteMenu(): boolean {
+  if (state.view !== 'note' || !state.menuPinned) return false
+  state.menuPinned = false
+  return true
+}
 
 export function notesEscape(): boolean {
   if (!notesWantsEscape()) return false
   state.menuPinned = false
+  state.naming = undefined
   return true
+}
+
+async function renameTo($: EngineInterface, raw: string): Promise<void> {
+  const st = state
+  const name = cleanName(raw)
+  if (!name || name === nameOf(st)) return void ((st.naming = undefined), $.ui.invalidate('ui.render'))
+  let was: string | undefined
+  let cut = false
+  st.renaming = true
+  try {
+    const root = st.root ?? (st.root = await noteRoot($))
+    // A draft save already running may give the note a path; only a draft still unsaved drops its pending save.
+    await st.running
+    if (!st.path) {
+      was = st.typed
+      cut = true
+      st.gen++
+      st.typed = undefined
+    }
+    let taken = false
+    if (st.path) {
+      await saveNow($)
+      const to = await renameNote($, root, st.path, name)
+      if (to === 'taken') taken = true
+      else Object.assign(st, { path: to, stamp: (await statNote($, to)) ?? st.stamp })
+    } else {
+      const out = await createNamed($, root, name, st.text)
+      if (out === 'taken') taken = true
+      else Object.assign(st, { path: out.path, stamp: out.stamp })
+    }
+    if (taken) {
+      return $.ui.toast(`A note named "${name}" already exists.`)
+    }
+    st.naming = undefined
+    $.ui.invalidate('ui.render')
+  } catch {
+    $.ui.toast('Could not rename the note.')
+  } finally {
+    st.renaming = false
+    // A draft that stays unnamed gets its cut save back.
+    if (cut && !st.path && was !== undefined && st.typed === undefined) {
+      st.typed = was
+      const at = ++st.gen
+      $.clock.after(1000, () => (st.gen === at ? void save($, st) : undefined))
+    }
+  }
 }
 
 const LABEL = 18
@@ -570,6 +628,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const edge = Math.max(cellsOf(backGlyph), cellsOf(`@ mention  ${menuGlyph}`)) + 2
   const title = cutLine(nameOf(st), Math.max(1, W - 2 * edge))
   const name = nameOf(st)
+  const nameKey = `notes:name:${st.nameN}`
   const live = !!st.path
   // The card is 8 rows at top 1; a shorter body lifts it beside the menu button and drops the divider.
   const short = rows < 10
@@ -643,8 +702,26 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const body = (
     <Box flexDirection="column" height={rows} flexShrink={0}>
       <Box height={1} flexShrink={0}>
-        <Box key="notes:title" width={W} justifyContent="center">
-          <Text bold color={HUD.label}>{title}</Text>
+        <Box width={W} justifyContent="center">
+          {st.naming === undefined ? (
+            <Button
+              plain
+              key="notes:title"
+              onPress={() => {
+                st.naming = name
+                st.nameN++
+                $.ui.invalidate('ui.render')
+                // autoFocus acts only when the pane takes the keys; here the ring already sits in the note field.
+                void $.ui.focus({ requestId: 'margin', key: `notes:name:${st.nameN}` }).catch(() => undefined)
+              }}
+            >
+              <Text bold color={HUD.label}>{title}</Text>
+            </Button>
+          ) : (
+            <Box width={capWidth(st.naming, 'rename', W - 2 * edge)} flexShrink={0}>
+              <Input key={nameKey} value={seedOf(nameKey, st.naming)} submitLabel="rename" autoFocus onInput={v => ((st.naming = fitField($, v, W - 2 * edge - 5 - 'rename'.length, st.naming ?? '', () => st.nameN++)), $.ui.invalidate('ui.render'))} onSubmit={v => void renameTo($, v)} />
+            </Box>
+          )}
         </Box>
         <Box position="absolute" top={0} left={0}>
           <Button plain key="notes:back" onPress={() => void goCards($)}>

@@ -13,7 +13,7 @@ import { blankOnce, changedOnDisk, checkOpenFile, draw as drawFile, closeEmptyFi
 import { autoFetch, draw as drawGit, resetGitReads } from './tab-git'
 import { draw as drawHistory } from './tab-history'
 import { draw as drawUsage, readUsage } from './tab-usage'
-import { beforeEdit, draw as drawNotes, notesEscape, notesTick, notesWantsEscape, saveNow } from './tab-notes'
+import { beforeEdit, draw as drawNotes, notesEscape, notesTick, notesWantsEscape, saveNow, unpinNoteMenu } from './tab-notes'
 import { draw as drawOverview, resetStepsHeld, same } from './tab-overview'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
@@ -1006,7 +1006,7 @@ const rerunFailed = async ($: EngineInterface, runs: string[]) => {
 }
 // Unpins the Notes menu card for any press but its own; the field is not the card.
 const unpinNotes = ($: EngineInterface, element?: string) => {
-  if (!element?.startsWith('notes:menu') && notesEscape()) $.ui.invalidate('ui.render')
+  if (!element?.startsWith('notes:menu') && !element?.startsWith('notes:name:') && notesEscape()) $.ui.invalidate('ui.render')
 }
 const pick = async ($: EngineInterface, next: Tab) => {
   unpinNotes($)
@@ -1513,7 +1513,7 @@ export const register: Register = (on, options) => {
     // Down or Up from the name field: steps the lit result, and the ring stays in the field.
     if ((await stepName($, e.element).catch(() => false)) || (await stepRecent($, e.element).catch(() => false))) return {}
     await closeEmptyField($, e).catch(() => undefined)
-    if (e.element?.startsWith('notes:field:')) unpinNotes($)
+    if (e.element?.startsWith('notes:field:') && unpinNoteMenu()) $.ui.invalidate('ui.render')
     return next(e)
   })
 
