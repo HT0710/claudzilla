@@ -5,13 +5,15 @@ import { NOTE_DIR, ensureExclude, listNotes, noteId, noteRoot, readNote, resetFa
 import type { NoteRow, Stamp } from './notes-file'
 import { cellsOf } from './explorer-layout'
 import { ageText } from './explorer-recent'
-import { seedOf } from './tab-file'
+import { capWidth, fieldPad, fitField, seedOf } from './tab-file'
 
 type State = {
   root?: string
   path?: string
   view: 'cards' | 'note'
   cards?: NoteRow[]
+  search: string
+  searchN: number
   text: string
   stamp?: Stamp
   typed?: string
@@ -28,7 +30,7 @@ type State = {
   loading?: Promise<void>
 }
 
-const fresh = (): State => ({ view: 'note', text: '', remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
+const fresh = (): State => ({ view: 'note', search: '', searchN: 0, text: '', remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
 // Module state outlives a mount; tests reset it through resetNotes.
 let state = fresh()
 
@@ -180,6 +182,8 @@ export async function goCards($: EngineInterface): Promise<void> {
   st.root ??= await noteRoot($)
   st.cards = await listNotes($, st.root, st.cards)
   st.view = 'cards'
+  st.search = ''
+  st.searchN++
   $.ui.invalidate('ui.render')
 }
 
@@ -237,6 +241,15 @@ export function cutLine(text: string, width: number): string {
   return `${head}…`
 }
 
+export function matchPreview(row: NoteRow, query: string, width: number): string {
+  const lines = row.text.split('\n')
+  const q = query.toLowerCase()
+  const hit = q ? lines.find(l => l.toLowerCase().includes(q)) : undefined
+  if (hit === undefined) return cutLine(lines.find(l => l.trim()) ?? '', width)
+  const at = hit.toLowerCase().indexOf(q)
+  return cutLine(at + q.length >= width ? `…${hit.slice(Math.max(0, at - 12))}` : hit, width)
+}
+
 const PLACEHOLDER = 'Write a note. It saves as you type and stays across sessions.'
 
 export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
@@ -275,6 +288,10 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
         <Text color="promptBorder"> │</Text>
       </Text>
     )
+    const q = st.search.toLowerCase()
+    const shown = st.cards.filter(c => c.name.toLowerCase().includes(q) || c.text.toLowerCase().includes(q))
+    const searchKey = `notes:search:${st.searchN}`
+    const label = !st.search ? 'type text to find ' : cellsOf(st.search) > W - cellsOf('notes with ') - 9 ? '' : 'notes with '
     const edge = (l: string, r: string) => <Text color="promptBorder">{`${l}${'─'.repeat(inner + 2)}${r}`}</Text>
     return {
       body: (
@@ -290,15 +307,22 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
             </Box>
           </Box>
           {rule}
-          {st.cards.length === 0 && (
+          <Box key="notes:search" justifyContent="flex-start">
+            <Text>{' '.repeat(fieldPad(label, st.search, 'open', W, W))}</Text>
+            <Text color={HUD.faint}>{label}</Text>
+            <Box width={capWidth(st.search, 'open', W - (st.search ? cellsOf(label) : 0))} flexShrink={0}>
+              <Input key={searchKey} value={seedOf(searchKey, st.search)} submitLabel="open" autoFocus onInput={v => ((st.search = fitField($, v, W - 9, st.search, () => st.searchN++)), $.ui.invalidate('ui.render'))} onSubmit={() => (shown[0] ? void openNote($, shown[0].path) : undefined)} />
+            </Box>
+          </Box>
+          {shown.length === 0 && (
             <Box key="notes:empty">
-              <Text color={HUD.faint}>No notes yet.</Text>
+              <Text color={HUD.faint}>{st.cards.length === 0 ? 'No notes yet.' : `No note matches "${st.search}".`}</Text>
             </Box>
           )}
-          {st.cards.map(card => {
+          {shown.map(card => {
             const age = ageText(card.stamp.mtimeMs, now)
             const name = cutLine(card.name, Math.max(1, inner - cellsOf(age) - 1))
-            const first = cutLine(card.text.split('\n')[0]!, inner)
+            const first = matchPreview(card, st.search, inner)
             return (
               <Button plain key={`notes:card:${card.name}`} onPress={() => void openNote($, card.path)}>
                 <Box flexDirection="column">

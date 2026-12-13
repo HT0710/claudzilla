@@ -452,7 +452,7 @@ let nameGen = 0
 let recentGen = 0
 // A focused Input needs the text cells plus cursor, gap, enter mark, space and its submit word (measured live). Under the
 // cap it sizes itself, so a key the engine draws before the redraw stays centred; past it a fixed width keeps it inside the header.
-const capWidth = (text: string, submit: string, cap: number) => (cellsOf(text) + 5 + submit.length > cap ? cap : undefined)
+export const capWidth = (text: string, submit: string, cap: number) => (cellsOf(text) + 5 + submit.length > cap ? cap : undefined)
 // Blank cells before the field. Label, text and Enter hint sit centred in the path's room (`mid`); once they outgrow it they
 // are held at the left gap and grow into the hidden buttons' cells (`room`); once the label has dropped they pin right.
 export const fieldPad = (label: string, text: string, submit: string, mid: number, room: number): number => {
@@ -778,7 +778,7 @@ export function seedOf(key: string, text: string): string {
 // A capped Input puts the terminal cursor past its cut text, off the header (engine 2.1.330, measured live), so typing
 // stops before the cap: room is the header minus label, cursor, gap, enter mark, space and submit word. A new key
 // remounts the field, because the engine drops a redrawn value equal to the last one it had.
-function fitField($: EngineInterface, text: string, room: number, prev: string, remount: () => void): string {
+export function fitField($: EngineInterface, text: string, room: number, prev: string, remount: () => void): string {
   // A pane narrowed under the typed text keeps that text and refuses only growth.
   let head = fitStart(text, Math.max(room, cellsOf(prev)))
   // A key typed mid-text would push the end off, so it is refused instead. A paste over the whole text still cuts.
