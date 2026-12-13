@@ -3545,9 +3545,11 @@ const inFooter = async (ui: any, text: string) => {
   await ui.resize({ columns: 53, rows: 2, in: 'footer-row' })
   return ui.find({ type: 'Text', text, in: 'footer-row' })
 }
-test('with Bursar on, waiting holds the meter row with sizing the job…, the report swaps in the meters, and a stop before the next report shows none', async ($, on) => {
+test("with Bursar on, waiting holds the meter row with sizing the job…, the report swaps in the meters, and a stop before the next report brings last turn's meters back", async ($, on) => {
   let t = 60_000
+  let total = '0.40'
   paletteHost(on, JSON.stringify({ experimental: { bursar: true } }), '', () => t)
+  on('process.run', (_, e) => ran(e.argv.some(a => a.endsWith('cost-trace.mjs')) ? `total list $${total}` : ''))
   on('prompt.submit', (_, e) => ({ text: e.text }) as any)
   on('tool.call', () => ({ result: {} }) as any)
   on('turn.complete', (_, e) => ({ text: e.answer }) as any)
@@ -3564,10 +3566,12 @@ test('with Bursar on, waiting holds the meter row with sizing the job…, the re
   expect([await inFooter(ui, 'sizing the job…'), !!(await inFooter(ui, 'time '))]).toEqual([undefined, true])
   await turnEnd($)
   t = 180_000
+  total = '0.90'
   await $.prompt.submit({ text: 'again', wait: false, origin: { kind: 'composer' } })
   await turnEnd($, undefined, 'aborted')
   await ui.drawn()
-  expect(await inFooter(ui, 'time ')).toBeUndefined()
+  // Last turn ran from 60 s to 120 s and cost $0.40, not the stopped turn's $0.90 or a negative time.
+  expect([!!(await inFooter(ui, '1.0')), !!(await inFooter(ui, '$0.40'))]).toEqual([true, true])
 })
 test('Bursar off at session start but on by the next prompt holds the meter row with sizing the job…', async ($, on) => {
   let config = '{}'
