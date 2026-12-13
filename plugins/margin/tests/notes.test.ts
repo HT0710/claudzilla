@@ -21,6 +21,20 @@ test("the note view's header reads the note name, and the field has its placehol
   expect(field.submitLabel).toBe('save')
 })
 
+test('one press on the title opens the name field and moves the ring onto it', async ($, on) => {
+  const focused: string[] = []
+  on('ui.focus', (_: any, e: any) => (e.origin?.kind === 'plugin' && focused.push(e.element), { value: {} }) as any)
+  const ui = await notesPane($, on)
+  await ui.press({ key: 'notes:title' })
+  await ui.redraw()
+  // The pressed title goes away, so the ring drops back into the note field.
+  await $.ui.focus({ component: 'Pane', requestId: 'margin', element: (await keyMatching(ui, /^notes:field:\d+$/))!, origin: { kind: 'person' } } as any)
+  await ui.redraw()
+  const name = (await keyMatching(ui, /^notes:name:\d+$/))!
+  expect(name).toBeDefined()
+  await waitFor(() => focused.includes(name))
+})
+
 test('the tab opens the newest note in its field', async ($, on) => {
   const ui = await notesPane($, on)
   expect((await ui.find({ key: (await keyMatching(ui, /^notes:field:\d+$/))! }))!.props.value).toBe('one')
@@ -1238,4 +1252,130 @@ test("hover: pressing the bottom edge's fill opens the note", async ($, on) => {
   await ui.press({ key: 'notes:card:a:fill' })
   await ui.redraw()
   expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('a')
+})
+
+const nameKey = async (ui: Ui) => keyMatching(ui, /^notes:name:\d+$/)
+const openName = async (ui: Ui) => (await ui.press({ key: 'notes:title' }), await ui.redraw())
+const renameTo = async (ui: Ui, text: string) => {
+  await openName(ui)
+  await ui.input({ key: (await nameKey(ui))!, text, kind: 'submit' })
+  await ui.redraw()
+}
+
+test('rename: typed text saves before the rename and lands in the new file', async ($, on) => {
+  const { renames } = recordFs(on)
+  const writes = recordWrites(on)
+  const ui = await notesFiles($, on, { a: { text: 'one', mtimeMs: 1 } })
+  await send(ui, 'abc', 'change')
+  await renameTo(ui, 'ideas')
+  expect(notesOnly(writes)).toEqual([{ path: '/repo/.claude/notes/a.md', text: 'abc' }])
+  expect(renames).toEqual([{ from: '/repo/.claude/notes/a.md', to: '/repo/.claude/notes/ideas.md' }])
+  expect(disk.get('/repo/.claude/notes/ideas.md')?.text).toBe('abc')
+  expect(disk.has('/repo/.claude/notes/a.md')).toBe(false)
+  expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('ideas')
+  expect(await nameKey(ui)).toBeUndefined()
+})
+
+test('rename: a draft with unsaved typing is written under its new name with that text', async ($, on) => {
+  const toasts = toastsOf(on)
+  recordFs(on)
+  const writes = recordWrites(on)
+  const ui = await notesFiles($, on, two)
+  await toCards(ui)
+  await ui.press({ key: 'notes:new' })
+  await ui.redraw()
+  await send(ui, 'hello', 'change')
+  await renameTo(ui, 'plan')
+  expect(toasts).toEqual([])
+  expect(notesOnly(writes)).toEqual([{ path: '/repo/.claude/notes/plan.md', text: 'hello' }])
+  await clock.advance(2000)
+  expect(notesOnly(writes)).toHaveLength(1)
+  expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('plan')
+})
+
+test('rename: an empty draft is renamed to an empty file', async ($, on) => {
+  recordFs(on)
+  const writes = recordWrites(on)
+  const ui = await notesFiles($, on, two)
+  await toCards(ui)
+  await ui.press({ key: 'notes:new' })
+  await ui.redraw()
+  await renameTo(ui, 'blank')
+  expect(notesOnly(writes)).toEqual([{ path: '/repo/.claude/notes/blank.md', text: '' }])
+  expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('blank')
+})
+
+test('rename: a name taken by another note shows the toast and keeps the field open', async ($, on) => {
+  const toasts = toastsOf(on)
+  const { renames } = recordFs(on)
+  const ui = await notesFiles($, on, two)
+  await renameTo(ui, 'a')
+  expect(toasts).toEqual(['A note named "a" already exists.'])
+  expect(renames).toEqual([])
+  expect(await nameKey(ui)).toBeDefined()
+  expect(disk.get('/repo/.claude/notes/a.md')?.text).toBe('first note')
+  expect(disk.get('/repo/.claude/notes/b.md')?.text).toBe('second note\nmore')
+})
+
+test('rename: a draft renamed to a taken name keeps its typed text, and saves it once the pause ends', async ($, on) => {
+  const toasts = toastsOf(on)
+  recordFs(on)
+  const writes = recordWrites(on)
+  const ui = await notesFiles($, on, two)
+  await toCards(ui)
+  await ui.press({ key: 'notes:new' })
+  await ui.redraw()
+  await send(ui, 'hello', 'change')
+  await renameTo(ui, 'a')
+  expect(toasts).toEqual(['A note named "a" already exists.'])
+  expect(notesOnly(writes)).toEqual([])
+  await clock.advance(1000)
+  await waitFor(() => notesOnly(writes).length > 0)
+  expect(notesOnly(writes)[0]!.text).toBe('hello')
+  expect(disk.get('/repo/.claude/notes/a.md')?.text).toBe('first note')
+})
+
+test('rename: a rejected rename toasts and keeps the field open', async ($, on) => {
+  const toasts = toastsOf(on)
+  on('fs.rename', (() => ({ deny: 'EACCES' })) as any)
+  const ui = await notesFiles($, on, { meeting: { text: 'x', mtimeMs: 1 } })
+  await renameTo(ui, 'other')
+  expect(toasts).toEqual(['Could not rename the note.'])
+  expect(await nameKey(ui)).toBeDefined()
+})
+
+test('rename: a case-only change of the same note is allowed', async ($, on) => {
+  const { renames } = recordFs(on)
+  const ui = await notesFiles($, on, { meeting: { text: 'x', mtimeMs: 1 } })
+  await renameTo(ui, 'Meeting')
+  expect(renames).toEqual([{ from: '/repo/.claude/notes/meeting.md', to: '/repo/.claude/notes/Meeting.md' }])
+  expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('Meeting')
+})
+
+test('rename: an empty name, or the same name in the same case, does nothing', async ($, on) => {
+  const toasts = toastsOf(on)
+  const { renames } = recordFs(on)
+  const ui = await notesFiles($, on, { meeting: { text: 'x', mtimeMs: 1 } })
+  await renameTo(ui, '  /. ')
+  expect(await nameKey(ui)).toBeUndefined()
+  await renameTo(ui, 'meeting.md')
+  expect(await nameKey(ui)).toBeUndefined()
+  expect(renames).toEqual([])
+  expect(toasts).toEqual([])
+})
+
+// A person's Escape reaches the ui.close hook, which the test engine cannot send as a person; the pane asking for Escape is what is checked, and closing the field gives it back.
+test('rename: while the field is open the pane asks for Escape, and gives it back once it closes', async ($, on) => {
+  const opens: unknown[] = []
+  on('ui.open', (_, e) => (opens.push((e as any).closeOnEscape), { value: { isPlaced: true } }) as any)
+  const ui = await notesFiles($, on, { meeting: { text: 'x', mtimeMs: 1 } })
+  await openName(ui)
+  await clock.advance(0)
+  expect(opens.at(-1)).toBe(true)
+  await ui.input({ key: (await nameKey(ui))!, text: '', kind: 'submit' })
+  await ui.redraw()
+  await clock.advance(0)
+  expect(opens.at(-1)).toBeUndefined()
+  expect(await nameKey(ui)).toBeUndefined()
+  expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('meeting')
 })
