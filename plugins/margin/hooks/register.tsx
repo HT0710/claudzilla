@@ -1335,6 +1335,7 @@ export const register: Register = (on, options) => {
       await refreshSpawns($)
       await update($, intent, now => (now.wants ? { ...now, ended: false, agents: undefined } : { ...now, agents: undefined }))
     } else if (!e.command && !e.isMeta) {
+      // Commands stay out: most bring no report (/compact, /resume), so a waiting report would hold sizing the job… for good.
       // One typed over a running turn joins it.
       if (!e.turnId) {
         await update($, turns, n => n + 1)
