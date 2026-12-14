@@ -6811,3 +6811,98 @@ test('every Overview rule spans the body, and no narrower cut clips it', async (
   // A cut around a rule reaches out over the margins, or it trims the rule's ends.
   expect(rules.flatMap(r => r.cuts).filter(c => c.height === undefined && c.marginX !== -1)).toEqual([])
 })
+
+const MAP_JSON = JSON.stringify({ map: { '6': { min: 3.1, notice: true }, '4': { min: 1.8, notice: false } } })
+const mapHost = async ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], map = MAP_JSON, bursarOn = true) => {
+  let stored: any
+  paletteHost(on, JSON.stringify({ experimental: { bursar: bursarOn } }), map, () => 60_000)
+  on('process.run', () => ran(''))
+  on('turn.complete', (_, e) => ({ text: e.answer }) as any)
+  on('prompt.submit', (_, e) => ({ text: e.text }) as any)
+  on('state.set', (_, e, next) => {
+    if (e.key === 'intent') stored = e.value
+    return next(e)
+  })
+  await paletteStart($)
+  await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
+  await $.prompt.submit({ text: 'go', wait: false, origin: { kind: 'composer' } })
+  const send = async (estimate: unknown) => {
+    const out = await $.tool.call({ tool: INTENT, ...REPORT, estimate } as any)
+    await turnEnd($)
+    return out
+  }
+  const next = () => $.prompt.submit({ text: 'again', wait: false, origin: { kind: 'composer' } })
+  return { send, next, stored: () => stored?.estimate }
+}
+
+test('intent: a mapped first report returns the mapped line and stores mapped minutes', async ($, on) => {
+  const h = await mapHost($, on)
+  expect(await h.send({ usd: 2.5, min: 6 })).toMatchObject({ result: 'bursar: Mapped: ~3.1 min, notice.' })
+  expect(h.stored()).toEqual({ usd: 2.5, min: 3.1 })
+})
+
+test('intent: a 4-minute guess with a no-notice entry returns the no-notice line', async ($, on) => {
+  const h = await mapHost($, on)
+  expect(await h.send({ usd: 2.5, min: 4 })).toMatchObject({ result: 'bursar: Mapped: ~1.8 min, no time notice.' })
+  expect(h.stored()).toEqual({ usd: 2.5, min: 1.8 })
+})
+
+test('intent: a second turn maps its first report again', async ($, on) => {
+  const h = await mapHost($, on)
+  expect(await h.send({ usd: 2.5, min: 6 })).toMatchObject({ result: 'bursar: Mapped: ~3.1 min, notice.' })
+  expect(h.stored()).toEqual({ usd: 2.5, min: 3.1 })
+  await h.next()
+  expect(await h.send({ usd: 2.5, min: 6 })).toMatchObject({ result: 'bursar: Mapped: ~3.1 min, notice.' })
+  expect(h.stored()).toEqual({ usd: 2.5, min: 3.1 })
+})
+
+test('intent: a second report in the turn is raw', async ($, on) => {
+  const h = await mapHost($, on)
+  await h.send({ usd: 2.5, min: 6 })
+  expect(await h.send({ usd: 2.5, min: 6 })).toMatchObject({ result: 'ok' })
+  expect(h.stored()).toEqual({ usd: 2.5, min: 6 })
+})
+
+test("intent: an unmapped first report makes the turn's later reports raw", async ($, on) => {
+  const h = await mapHost($, on)
+  expect(await h.send({ usd: 2.5, min: 13 })).toMatchObject({ result: 'ok' })
+  expect(await h.send({ usd: 2.5, min: 6 })).toMatchObject({ result: 'ok' })
+  expect(h.stored()).toEqual({ usd: 2.5, min: 6 })
+})
+
+test('intent: no entry gives ok and raw minutes', async ($, on) => {
+  const h = await mapHost($, on)
+  expect(await h.send({ usd: 2.5, min: 13 })).toMatchObject({ result: 'ok' })
+  expect(h.stored()).toEqual({ usd: 2.5, min: 13 })
+})
+
+test('intent: Bursar off gives ok and raw minutes', async ($, on) => {
+  const h = await mapHost($, on, MAP_JSON, false)
+  expect(await h.send({ usd: 2.5, min: 6 })).toMatchObject({ result: 'ok' })
+  expect(h.stored()).toEqual({ usd: 2.5, min: 6 })
+})
+
+for (const [name, map] of [['missing', ''], ['malformed', 'not json']]) {
+  test(`intent: a ${name} map gives ok and raw minutes`, async ($, on) => {
+    const h = await mapHost($, on, map)
+    expect(await h.send({ usd: 2.5, min: 6 })).toMatchObject({ result: 'ok' })
+    expect(h.stored()).toEqual({ usd: 2.5, min: 6 })
+  })
+}
+
+for (const estimate of [{ usd: 0, min: 6 }, { usd: 2.5, min: -1 }, { usd: 2.5, min: NaN }, { usd: 2.5, min: '6' }]) {
+  test(`intent: invalid first estimate ${JSON.stringify(estimate)} gives ok, then a valid one maps`, async ($, on) => {
+    const h = await mapHost($, on)
+    expect(await h.send(estimate)).toMatchObject({ result: 'ok' })
+    expect(h.stored()).toBeUndefined()
+    expect(await h.send({ usd: 2.5, min: 6 })).toMatchObject({ result: 'bursar: Mapped: ~3.1 min, notice.' })
+    expect(h.stored()).toEqual({ usd: 2.5, min: 3.1 })
+  })
+}
+
+test('intent: a ping and a subagent report return ok', async ($, on) => {
+  const h = await mapHost($, on)
+  expect(await $.tool.call({ tool: INTENT, now: 2 } as any)).toMatchObject({ result: 'ok' })
+  expect(await $.tool.call({ tool: INTENT, ...REPORT, agentId: 'a1', estimate: { usd: 2.5, min: 6 } } as any)).toMatchObject({ result: 'ok' })
+  expect(h.stored()).toBeUndefined()
+})
