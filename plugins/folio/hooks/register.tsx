@@ -803,18 +803,23 @@ export const register: Register = on => {
     // A /clear or resume goes on under a new session id, which needs its own cols file.
     wroteColumns = ''
     transcriptPath = ''
-    for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queued, delivered, unsure, rescans, hooking, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks]) rows.clear()
+    for (const rows of [queued, delivered, unsure, rescans, hooking]) rows.clear()
     running = false
     idle = undefined
-    redrawAll = () => {}
-    corners.clear()
-    section = { open: false, n: 0 }
     resumed = undefined
-    lastRow = undefined
-    prevRow = undefined
     turnAbove = undefined
     switching.length = 0
     current = undefined
+    // A resume can keep the chat on screen with its row ids: those rows redraw only after the next prompt's card, so
+    // placed again they would take its join. The rows of another chat place themselves as they draw.
+    if (e.reason !== 'resume') {
+      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks]) rows.clear()
+      redrawAll = () => {}
+      corners.clear()
+      section = { open: false, n: 0 }
+      lastRow = undefined
+      prevRow = undefined
+    }
     await t.flush(traceIo($))
     return next(e)
   })
