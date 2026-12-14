@@ -472,6 +472,14 @@ The ballot card hides while Claude works and goes once you send any prompt. Pres
 
 An answer you send speaks in your voice, so the history reads as you wrote it: Claude's `show you the diff` comes back as `show me the diff`, and `your branch` as `my branch`. The ballot card's rows read the same way. Code and double-quoted text stay as written.
 
+**Which suggestion waits:** the Settings pane has a BALLOT section with a `suggestion` row. It is saved for this machine only, in the config folder's `claudzilla.json`, and a change applies from the next reply.
+
+Choosing `both` or `claude` also sets `promptSuggestionEnabled` to `true` in `settings.overrides.json`. Choosing `ballot` removes that key, even one you set by hand.
+
+- **`ballot`** (the default): only ballot's suggestion waits in the prompt box, and Claude Code's own stays off.
+- **`both`:** ballot's pick waits when the reply gave one, and Claude Code's own suggestion waits when it did not. This turns Claude Code's suggestion on, which sends a hidden request after each reply.
+- **`claude`:** only Claude Code's own suggestion waits, and the ballot card still appears. This turns Claude Code's suggestion on. While Claude Code's suggestion is off, ballot's pick fills the prompt box instead.
+
 The [ballot README](https://github.com/HT0710/claudzilla/blob/main/plugins/ballot/README.md) has the full detail.
 
 ### Other plugins
@@ -678,7 +686,9 @@ claudzilla does some things without being asked. This list names each one, so no
 - **Messages between sessions:** if you installed the ledger plugin, a session about to edit a file that another session edited recently sends that session a message. An idle session wakes to read it, which starts one short turn there.
 - **Your email:** if you installed the status line, it shows the email of the account you are logged in with, masked to the first and last letter before `@` and the domain. Anyone who sees your screen sees that much.
 - **Agent teams:** claudzilla turns this experimental Claude Code feature off. It lets Claude start *teammates*: separate Claude sessions that work in parallel and message each other. A team uses far more tokens than one session, and while it is on, a subagent that Claude names can start as a teammate instead. To try it, put `{"env":{"CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS":"1"}}` in `~/.claude/settings.overrides.json`, then run `~/claudzilla/install.sh`. See Claude Code's [agent teams](https://code.claude.com/docs/en/agent-teams) page.
-- **Prompt suggestions and away recap:** claudzilla turns off these two Claude Code features. Each sends a hidden request that re-reads the whole conversation: the dim suggested next prompt after each reply, and the one-line recap when you come back. Suggestions from claudzilla's own parts, such as ballot's pick, still show, and `/recap` still writes a recap on demand. To get one back, put `{"promptSuggestionEnabled":true}` or `{"awaySummaryEnabled":true}` in `~/.claude/settings.overrides.json`, then run `~/claudzilla/install.sh`; a `/config` toggle is reset on the next update.
+- **Prompt suggestions and away recap:** claudzilla turns off these two Claude Code features. Each sends a hidden request that re-reads the whole conversation: the dim suggested next prompt after each reply, and the one-line recap when you come back. Suggestions from claudzilla's own parts, such as ballot's pick, still show, and `/recap` still writes a recap on demand.
+- **Getting them back:** to get the suggestion back, set the `suggestion` row in the Settings pane's BALLOT section to `both` or `claude`.
+- **The recap:** put `{"awaySummaryEnabled":true}` in `~/.claude/settings.overrides.json`, then run `~/claudzilla/install.sh`. A `/config` toggle you make by hand is reset on the next update.
 
 ## Get help
 
