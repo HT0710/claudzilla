@@ -2,12 +2,13 @@
 // Enforces claudzilla rules (claude/rules/*.md) at the moment they apply.
 // Fails open: a guardrail, not security.
 import { execFileSync } from "node:child_process";
-import { appendFileSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const CONFIG_DIR = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
+const BURSAR_RULE = 1;
 const VERIFY = "verification-before-completion";
 const MSG = {
   debugTrigger: "Auto: invoke superpowers:systematic-debugging; stop after Phase 3, fix on go.",
@@ -584,7 +585,15 @@ function closeTurn(prev, d) {
   try {
     const to = Date.now(), usd = turnUsd(d.transcript_path, t.ms, to, t.bytes);
     const actual = { usd, min: ((t.stopMs ?? to) - t.ms) / 60000 }, first = t.first;
-    try { appendFileSync(estimateLogPath(CONFIG_DIR), JSON.stringify({ session: d.session_id, at: new Date(t.ms).toISOString(), first, last: t.last ?? first, actual }) + "\n"); } catch { /* log unwritable */ }
+    try { appendFileSync(estimateLogPath(CONFIG_DIR), JSON.stringify({ session: d.session_id, at: new Date(t.ms).toISOString(), first, last: t.last ?? first, actual, rule: BURSAR_RULE }) + "\n"); } catch { /* log unwritable */ }
+    // shortcut: rebuilds from the whole log on every closed turn; upgrade by building from the last N rows or rotating the log once it slows prompts.
+    try {
+      const rows = [];
+      for (const l of readFileSync(estimateLogPath(CONFIG_DIR), "utf8").split("\n")) try { rows.push(JSON.parse(l)); } catch { /* skip bad line */ }
+      const file = estimateMapPath(CONFIG_DIR), tmp = `${file}.${process.pid}.tmp`;
+      writeFileSync(tmp, JSON.stringify(buildEstimateMap(rows, BURSAR_RULE)));
+      renameSync(tmp, file);
+    } catch { /* map unwritable */ }
     const ur = usd === null ? null : usd / first.usd, mr = actual.min / first.min, notice = prev.levels?.notice ?? 1.65;
     const off = (r) => r !== null && (r < 0.5 || r > 2);
     if (!(off(ur) || off(mr)) || !(first.usd >= notice || (usd !== null && usd >= notice))) return null;
@@ -1420,6 +1429,7 @@ let isOn = () => false;
 let vig = null;
 let turnUsd = () => { throw new Error("cost-trace unavailable"); };
 let estimateLogPath = () => "";
+let estimateMapPath, buildEstimateMap;
 let priceOf = () => undefined;
 const HANDLERS = { UserPromptSubmit: onPrompt, PreToolUse: onPreTool, PostToolUse: onPostTool, PostToolUseFailure: (d) => vig?.vigilPostTool(d, stateDir(), true), Stop: onStop };
 
@@ -1446,7 +1456,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     if (vigilOn)
       try { vig = await import("./vigil.mjs"); vig.init({ expand, gitParse, writes, home, MACHINE_PROMPT, CONFIG_DIR }); } catch { vig = null; /* vigil stays off */ }
     if (!d.agent_id && (d.hook_event_name === "UserPromptSubmit" || d.hook_event_name === "PreToolUse") && isOn("bursar"))
-      try { ({ turnUsd, estimateLogPath, priceOf } = await import("./cost-trace.mjs")); } catch { /* spend untracked */ }
+      try { ({ turnUsd, estimateLogPath, estimateMapPath, buildEstimateMap, priceOf } = await import("./cost-trace.mjs")); } catch { /* spend untracked */ }
     session = d.session_id;
     const h = d.session_id && HANDLERS[d.hook_event_name];
     if (h) {

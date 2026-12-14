@@ -1437,7 +1437,7 @@ printf '{"experimental":{"bursar":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 # closeout <first usd> <first min> <spent input tokens> <minutes taken> [model]: seed a finished turn, send the next human prompt
 closeout() {
   local X="$TMP/cl.jsonl"
-  rm -f "$ELOG"; new_session; rep "{$R}" > "$X"
+  [ -n "${KEEP:-}" ] || rm -f "$ELOG"; new_session; rep "{$R}" > "$X"
   hook UserPromptSubmit prompt=q "transcript_path=$X" > /dev/null
   printf '{"type":"assistant","timestamp":"%s","message":{"id":"m1","model":"%s","stop_reason":"end_turn","usage":{"input_tokens":%s}}}\n' "$(node -e 'console.log(new Date(Date.now() - 1200000).toISOString())')" "${5:-claude-opus-5-5}" "$3" >> "$X"
   node -e "
@@ -1469,8 +1469,36 @@ hook UserPromptSubmit 'prompt=<task-notification>done</task-notification>' "tran
 hook Stop last_assistant_message=done "transcript_path=$BT" > /dev/null
 hook UserPromptSubmit prompt=q "transcript_path=$BT" > /dev/null
 check "close: machine prompt between, row logged" has "$(head -1 "$ELOG")" '"first":{"usd":2.5,'
+map_entry() { node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).map;console.log(JSON.stringify(m[process.argv[2]]))' "$CLAUDE_CONFIG_DIR/claudzilla-estimate-map.json" "$1"; }
+seed() { printf '{"session":"s","at":"2026-12-10T00:00:00.000Z","first":{"usd":1,"min":%s},"last":{"usd":1,"min":%s},"actual":{"usd":1,"min":%s},"rule":1}\n' "$1" "$1" "$2" >> "$ELOG"; }
+rm -f "$ELOG"; for i in $(seq 10); do seed 6 2; done; for i in $(seq 5); do seed 6 4; done; KEEP=1 closeout 0.3 3 100000 7.2
+check_eq "map: 15 turns give an entry with notice" '{"min":2,"notice":true}' "$(map_entry 6)"
+check "map: row carries rule" has "$(tail -1 "$ELOG")" '"rule":1'
+rm -f "$ELOG"; for i in $(seq 10); do seed 6 2; done; for i in $(seq 5); do seed 6 3.5; done; KEEP=1 closeout 0.3 3 100000 7.2
+check_eq "map: 3.5 min counts toward the share" '{"min":2,"notice":true}' "$(map_entry 6)"
+rm -f "$ELOG"; for i in $(seq 11); do seed 6 2; done; for i in $(seq 4); do seed 6 4; done; KEEP=1 closeout 0.3 3 100000 7.2
+check_eq "map: share under 0.30 gives no notice" '{"min":2,"notice":false}' "$(map_entry 6)"
+rm -f "$ELOG"; for i in $(seq 8); do seed 6 2; done; for i in $(seq 8); do seed 6 4; done; KEEP=1 closeout 0.3 3 100000 7.2
+check_eq "map: even count takes the mean of the middle two" '{"min":3,"notice":true}' "$(map_entry 6)"
+rm -f "$ELOG"; for i in $(seq 14); do seed 6 2; done; KEEP=1 closeout 0.3 3 100000 7.2
+check_eq "map: 14 turns give no entry" undefined "$(map_entry 6)"
+rm -f "$ELOG"; for i in $(seq 15); do printf '{"session":"s","at":"2026-12-10T00:00:00.000Z","first":{"usd":1,"min":6},"last":{"usd":1,"min":6},"actual":{"usd":1,"min":2},"rule":0}\n' >> "$ELOG"; done; KEEP=1 closeout 0.3 3 100000 7.2
+check_eq "map: rule 0 rows are not counted" undefined "$(map_entry 6)"
+rm -f "$ELOG"; for i in $(seq 15); do printf '{"session":"s","at":"2026-12-08T00:00:00.000Z","first":{"usd":1,"min":6},"last":{"usd":1,"min":6},"actual":{"usd":1,"min":2}}\n' >> "$ELOG"; done; KEEP=1 closeout 0.3 3 100000 7.2
+check_eq "map: unversioned row before the cutoff is not counted" undefined "$(map_entry 6)"
+rm -f "$ELOG"; for i in $(seq 15); do printf '{"session":"s","at":"2026-12-10T00:00:00.000Z","first":{"usd":1,"min":6},"last":{"usd":1,"min":6},"actual":{"usd":1,"min":2}}\n' >> "$ELOG"; done; KEEP=1 closeout 0.3 3 100000 7.2
+check_eq "map: unversioned row after the cutoff is counted" '{"min":2,"notice":false}' "$(map_entry 6)"
+rm -f "$ELOG"; for i in $(seq 15); do seed 6 2; done; echo 'not json' >> "$ELOG"; KEEP=1 closeout 0.3 3 100000 7.2
+check "map: malformed log line is skipped" has "$(map_entry 6)" '{"min":2'
+rm -f "$ELOG"; for i in $(seq 15); do seed 3.5 2; done; KEEP=1 closeout 0.3 3 100000 7.2
+check_eq "map: fractional guess keeps its own key" '{"min":2,"notice":false}' "$(map_entry 3.5)"
+check_eq "map: fractional guess does not merge into the rounded key" undefined "$(map_entry 4)"
+rm -f "$ELOG"; for i in $(seq 8); do seed 6 2; done; for i in $(seq 8); do seed 6 2.25; done; KEEP=1 closeout 0.3 3 100000 7.2
+check_eq "map: median rounds to one decimal" '{"min":2.1,"notice":false}' "$(map_entry 6)"
+rm -f "$ELOG"; for i in $(seq 15); do printf '{"session":"s","at":"2026-12-08T18:12:43.000Z","first":{"usd":1,"min":6},"last":{"usd":1,"min":6},"actual":{"usd":1,"min":2}}\n' >> "$ELOG"; done; KEEP=1 closeout 0.3 3 100000 7.2
+check_eq "map: row at the cutoff is not counted" undefined "$(map_entry 6)"
 printf '{"experimental":{"bursar":false}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
-rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json" "$ELOG"
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json" "$ELOG" "$CLAUDE_CONFIG_DIR/claudzilla-estimate-map.json"
 
 D=$(node "$RG" --describe </dev/null)
 q() { node -e 'const a=JSON.parse(process.argv[1]).find(r=>r.path===process.argv[2]);process.stdout.write(String(a?.[process.argv[3]]))' "$D" "$1" "$2"; }
