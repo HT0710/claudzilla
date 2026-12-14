@@ -680,9 +680,8 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
               <Box>
                 {/* Each goes bold on its own hover. */}
                 <Button plain key="notes:sort-dir" hover={{ scope: 'notes:sort-dir' }} onPress={() => sortBy(st.sortBy, !st.sortDesc)}>
-                  <Text color="claude" hover={{ scope: 'notes:sort-dir', bold: true }}>{st.sortDesc ? '↓' : '↑'}</Text>
+                  <Text color="claude" hover={{ scope: 'notes:sort-dir', bold: true }}>{st.sortDesc ? ' ↓ ' : ' ↑ '}</Text>
                 </Button>
-                <Text> </Text>
                 <Button plain key="notes:sort-key" hover={{ scope: 'notes:sort-key' }} onPress={() => (st.sortBy === 'time' ? sortBy('name', false) : sortBy('time', true))}>
                   <Text color="claude" hover={{ scope: 'notes:sort-key', bold: true }}>{st.sortBy}</Text>
                 </Button>
@@ -759,16 +758,13 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
                       </Button>
                     </Box>
                     <Box key={`notes:card:${card.name}:edge`} display="none" hover={{ scope, display: 'flex' }}>
-                      <Text> </Text>
                       <Button plain key={`notes:card:${card.name}:at`} onPress={() => void fillPath($, card.path)}>
-                        <Text color={HUD.action}>@</Text>
+                        <Text color={HUD.action}>{' @ '}</Text>
                       </Button>
-                      <Text color="promptBorder">{' │'}</Text>
-                      <Text> </Text>
+                      <Text color="promptBorder">│</Text>
                       <Button plain key={`notes:card:${card.name}:trash`} onPress={() => void askDelete($, ctx, card, 'card')}>
-                        <Text color="error">{trash}</Text>
+                        <Text color="error">{` ${trash} `}</Text>
                       </Button>
-                      <Text> </Text>
                     </Box>
                     <Text color="promptBorder">─╯</Text>
                   </Box>
@@ -795,7 +791,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const backGlyph = basic ? '‹' : String.fromCharCode(0xea9b)
   const menuGlyph = basic ? '≡' : String.fromCharCode(0xeb94)
   // Room beside the wider edge button and a 2-cell gap, on both sides, so the title stays centred.
-  const edge = Math.max(cellsOf(backGlyph), cellsOf(`@ mention  ${menuGlyph}`)) + 2
+  const edge = Math.max(cellsOf(` ${backGlyph} `), cellsOf(`@ mention  ${menuGlyph} `)) + 2
   const title = cutLine(nameOf(st), Math.max(1, W - 2 * edge))
   const name = nameOf(st)
   const nameKey = `notes:name:${st.nameN}`
@@ -834,7 +830,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       key="notes:menu-card"
       position="absolute"
       top={short ? 0 : 1}
-      right={short ? 2 : -PAD}
+      right={short ? 3 : -PAD}
       display={st.menuPinned ? 'flex' : 'none'}
       hover={st.menuPinned ? undefined : { scope: 'notes:menu', display: 'flex' }}
     >
@@ -897,14 +893,13 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
         </Box>
         <Box position="absolute" top={0} left={0}>
           <Button plain key="notes:back" onPress={() => void goCards($)}>
-            <Text color="claude">{backGlyph}</Text>
+            <Text color="claude">{` ${backGlyph} `}</Text>
           </Button>
         </Box>
-        <Box position="absolute" top={0} right={0}>
+        <Box position="absolute" top={0} right={0} gap={1}>
           <Button plain key="notes:mention" onPress={() => void (st.path && fillPath($, st.path))}>
             <Text color={live ? HUD.action : HUD.faint}>@ mention</Text>
           </Button>
-          <Text>  </Text>
           <Button
             plain
             key="notes:menu"
@@ -914,7 +909,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
               $.ui.invalidate('ui.render')
             }}
           >
-            <Text color="claude" inverse={st.menuPinned}>{menuGlyph}</Text>
+            <Text color="claude" inverse={st.menuPinned}>{` ${menuGlyph} `}</Text>
           </Button>
         </Box>
       </Box>

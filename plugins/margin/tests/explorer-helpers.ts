@@ -96,14 +96,14 @@ export const setup = async ($: Body[0], on: Body[1]) => {
   })
   on('fs.list', (_, e) => (lists.push(e.path), failList.on ? { deny: 'EIO' } : { value: (tree.get(e.path) ?? []).map(x => ({ ...x, size: 0, mtimeMs: 0, isLink: false })) }) as any)
 }
-export const mountPane = ($: Body[0]) => $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
+export const mountPane = ($: Body[0], bodyColumns = props.bodyColumns) => $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, bodyColumns }, requestId: 'margin' })
 // An Explorer tab showing `open`, with `text` on disk at its path. `trees` fills folder listings before the mount.
-export const explorer = async ($: Body[0], on: Body[1], at: { path: string; line?: number }, text: string, trees: Record<string, Entry[]> = {}) => {
+export const explorer = async ($: Body[0], on: Body[1], at: { path: string; line?: number }, text: string, trees: Record<string, Entry[]> = {}, bodyColumns?: number) => {
   await setup($, on)
   for (const [path, list] of Object.entries(trees)) tree.set(path, list)
   disk.set(at.path, { text, mtimeMs: 1 })
   open(at)
-  return mountPane($)
+  return mountPane($, bodyColumns)
 }
 // The root folder page, with no file open. `trees` is filled before the mount.
 export const explorerRoot = async ($: Body[0], on: Body[1], trees: Record<string, Entry[]> = {}) => {

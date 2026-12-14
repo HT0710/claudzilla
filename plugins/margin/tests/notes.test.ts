@@ -1022,7 +1022,7 @@ test('sort: newest first; the key button switches to names A to Z, and the arrow
   const ui = await notesFiles($, on, found)
   await toCards(ui)
   const press = async (key: string) => (await ui.press({ key }), await ui.redraw())
-  expect(textOf(await ui.find({ key: 'notes:sort-dir' }))).toBe('↓')
+  expect(textOf(await ui.find({ key: 'notes:sort-dir' }))).toBe(' ↓ ')
   expect(textOf(await ui.find({ key: 'notes:sort-key' }))).toBe('time')
   // Both in claude.
   for (const key of ['notes:sort-dir', 'notes:sort-key']) {
@@ -1032,13 +1032,13 @@ test('sort: newest first; the key button switches to names A to Z, and the arrow
   expect(await cardKeys(ui)).toEqual(['notes:card:beta', 'notes:card:alpha'])
   await press('notes:sort-key')
   expect(textOf(await ui.find({ key: 'notes:sort-key' }))).toBe('name')
-  expect(textOf(await ui.find({ key: 'notes:sort-dir' }))).toBe('↑')
+  expect(textOf(await ui.find({ key: 'notes:sort-dir' }))).toBe(' ↑ ')
   expect(await cardKeys(ui)).toEqual(['notes:card:alpha', 'notes:card:beta'])
   await press('notes:sort-dir')
   expect(await cardKeys(ui)).toEqual(['notes:card:beta', 'notes:card:alpha'])
   await press('notes:sort-key')
   await press('notes:sort-dir')
-  expect(textOf(await ui.find({ key: 'notes:sort-dir' }))).toBe('↑')
+  expect(textOf(await ui.find({ key: 'notes:sort-dir' }))).toBe(' ↑ ')
   expect(await cardKeys(ui)).toEqual(['notes:card:alpha', 'notes:card:beta'])
 })
 
@@ -1148,11 +1148,11 @@ test('scroll: at the top the up row shows the sort buttons and, faint at its rig
   const ui = await notesFiles($, on, many, tall)
   await toCards(ui)
   const row = await ui.find({ key: 'notes:up-row' })
-  expect(textOf(row)).toBe('↓ time10 total')
+  expect(textOf(row)).toBe(' ↓ time10 total')
   expect(row!.props.justifyContent).toBe('space-between')
   expect(colourOf(row!.children.at(-1))).toBe(HUD.faint)
   await find(ui, 'note 1')
-  expect(textOf(await ui.find({ key: 'notes:up-row' }))).toBe('↓ time2 total')
+  expect(textOf(await ui.find({ key: 'notes:up-row' }))).toBe(' ↓ time2 total')
   // A query lights the count: the number in claude, the word in the text colour.
   const texts = await ui.findAll({ type: 'Text' })
   expect(colourOf(texts.find(t => textOf(t) === '2'))).toBe('claude')
@@ -1477,7 +1477,7 @@ test("hover: each card's bottom edge holds @ and trash, hidden until hovered", a
   for (const name of ['a', 'b']) {
     expect((await ui.find({ key: `notes:card:${name}:edge` }))!.props.display).toBe('none')
     expect(await hoverOf(ui, `notes:card:${name}:edge`)).toEqual({ scope: `notes:hover:${fnv1a(name)}`, display: 'flex' })
-    expect(textOf(await ui.find({ key: `notes:card:${name}:at` }))).toBe('@')
+    expect(textOf(await ui.find({ key: `notes:card:${name}:at` }))).toBe(' @ ')
     expect(colourOf(await ui.find({ key: `notes:card:${name}:at` }))).toBe(HUD.action)
     expect(colourOf(await ui.find({ key: `notes:card:${name}:trash` }))).toBe('error')
   }
