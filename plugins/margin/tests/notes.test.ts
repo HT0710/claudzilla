@@ -835,6 +835,14 @@ const cardKeys = async (ui: Ui) => (await ui.findAll({})).map(n => n.key).filter
 const toCards = async (ui: Ui) => (await ui.press({ key: 'notes:back' }), await ui.redraw())
 const newNote = async (ui: Ui) => (await ui.press({ key: 'notes:new' }), await ui.redraw())
 
+test('back: the list draws an empty notes:back button', async ($, on) => {
+  const ui = await notesPane($, on)
+  await toCards(ui)
+  const back = await ui.find({ key: 'notes:back' })
+  expect(back).toBeDefined()
+  expect(textOf(back)).toBe('')
+})
+
 test('cards: newest change first', async ($, on) => {
   const ui = await notesFiles($, on, two)
   await toCards(ui)
@@ -1330,7 +1338,7 @@ test('delete: a miss from the note view keeps the note open, reloads it, and toa
   await until(async () => (await keyMatching(ui, /^notes:field:\d+$/)) !== before, ui)
   expect(toasts).toEqual([FLAG])
   expect(renames).toEqual([])
-  expect(await ui.find({ key: 'notes:back' })).toBeDefined()
+  expect(await ui.find({ key: 'notes:mention' })).toBeDefined()
   expect((await ui.find({ key: (await keyMatching(ui, /^notes:field:\d+$/))! }))!.props.value).toBe('one')
 })
 
