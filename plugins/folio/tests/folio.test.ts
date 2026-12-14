@@ -1206,6 +1206,66 @@ test('an empty assistant message between two Reads keeps them in one fold', asyn
   expect(await textOf(second, 'r2')).toBeUndefined()
 })
 
+// A message first drawn empty, as while it streams; its text comes with a later redraw.
+const lateText = ($: any) => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: 'a1', props: { text: '' }, viewport: VIEW })
+
+test('a message whose text comes after the row below it keeps that row and the next in one fold', async ($, on) => {
+  native(on)
+  const msg = await lateText($)
+  const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  await msg.redraw({ text: 'late' })
+  const second = await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r2')
+  expect(await textOf(first, 'r1')).toBe('◼ Read (2 files)')
+  expect(await textOf(second, 'r2')).toBeUndefined()
+})
+
+test('a row drawn under a message whose text comes late leaves the fold above that message', async ($, on) => {
+  native(on)
+  const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  const msg = await lateText($)
+  const second = await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r2')
+  await msg.redraw({ text: 'late' })
+  const third = await mountRow($, 'Read', 'x', {}, '/p/c.txt', 'r3')
+  expect(await textOf(first, 'r1')).toBe('◼ Read (1 file)')
+  expect(await textOf(second, 'r2')).toBe('◼ Read (2 files)')
+  expect(await textOf(third, 'r3')).toBeUndefined()
+})
+
+test('a group drawn under a message whose text comes late draws its own fold on the rail', async ($, on) => {
+  native(on)
+  await head($, 'h1')
+  const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  const msg = await lateText($)
+  const group = await mountGroup($, 'g1', [call('c2', 'Read', { file_path: '/p/b.txt' }), call('c3', 'Read', { file_path: '/p/c.txt' })])
+  await msg.redraw({ text: 'late' })
+  expect(await textOf(first, 'r1')).toBe('◼ Read (1 file)')
+  expect(await textOf(group, 'g1')).toBe('◼ Read (2 files)')
+  expect(await rail(group, OWN)).toBe(1)
+})
+
+test('a call a re-keyed group gains under a message whose text comes late leaves the fold above it', async ($, on) => {
+  native(on)
+  const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  const msg = await lateText($)
+  await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r2')
+  const group = await mountGroup($, 'g1', [call('r2', 'Read', { file_path: '/p/b.txt' }), call('r3', 'Read', { file_path: '/p/c.txt' })])
+  await msg.redraw({ text: 'late' })
+  expect(await textOf(first, 'r1')).toBe('◼ Read (1 file)')
+  expect(await textOf(group, 'g1')).toBe('◼ Read (2 files)')
+})
+
+test('rows under a message whose text comes late leave the fold above it past an unfolded row', async ($, on) => {
+  native(on)
+  const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  const msg = await lateText($)
+  const second = await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r2')
+  await mountRow($, 'TodoWrite', 'x', {}, '/p/t.txt', 't1')
+  await mountRow($, 'Read', 'x', {}, '/p/c.txt', 'r3')
+  await msg.redraw({ text: 'late' })
+  expect(await textOf(first, 'r1')).toBe('◼ Read (1 file)')
+  expect(await textOf(second, 'r2')).toBe('◼ Read (1 file)')
+})
+
 test('a lone row is a fold already, and a second member joins it', async ($, on) => {
   native(on)
   const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
