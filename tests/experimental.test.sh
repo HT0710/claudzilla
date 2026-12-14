@@ -206,6 +206,7 @@ names_fallback() { grep -qF '`atlas`' "$AR" && grep -qF 'Explore' "$AR"; }
 names_taster() { grep -qF '`taster`' "$AR"; }
 has_authority() { grep -qF 'counts as the user asking' "$AR" && grep -qF 'authorize setting `effort`' "$AR"; }
 check "size: each SessionStart string under 10,000" each_under_limit
+check "bursar: names the mapped line" grep -qF 'bursar: Mapped:' "$RF/bursar.md"
 own_vigil() {
   local d="$TMP/owncfg" a b c
   rm -rf "$d"; mkdir -p "$d"; printf '{"experimental":{"vigil":true}}' >"$d/claudzilla.json"
