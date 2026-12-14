@@ -1,7 +1,7 @@
 import { atom, read } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type { Modal } from '../types'
-import { CARD as MENU_BG, HUD, PAD, TABLE_LINE, basicGlyphs } from './kit'
+import { CARD as MENU_BG, HUD, PAD, TABLE_LINE, basicGlyphs, emptyNote } from './kit'
 import { contentFrame, modalFrame } from './modal'
 import type { TabCtx, TabDraw } from './kit'
 import { NOTE_DIR, cleanName, createDraft, createNamed, ensureExclude, isUnnamed, listNotes, noteRoot, readNote, removeNote, renameNote, resetFallback, saveNote, statNote, sweepTrash, trashNote, trashText } from './notes-file'
@@ -686,8 +686,21 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
           {/* Out into the left pad: a card Button keeps its bar column there. */}
           <Box marginLeft={-PAD} height={room} flexShrink={0} flexDirection="column" overflow="hidden">
             {shown.length === 0 && (
-              <Box key="notes:empty" paddingLeft={PAD}>
-                <Text color={HUD.faint}>{st.cards.length === 0 ? 'No notes yet.' : `No note matches "${st.search}".`}</Text>
+              <Box key="notes:empty" paddingLeft={PAD} flexDirection="column">
+                {st.cards.length === 0 ? (
+                  emptyNote(
+                    ctx.el,
+                    room,
+                    'No notes yet',
+                    <Text color={HUD.faint}>Your own notes for this project.</Text>,
+                    <Box>
+                      <Text color={HUD.action}>+ new</Text>
+                      <Text color={HUD.faint}> to start one.</Text>
+                    </Box>,
+                  )
+                ) : (
+                  <Text color={HUD.faint}>{`No note matches "${st.search}".`}</Text>
+                )}
               </Box>
             )}
             {/* Scrolled by rows: the list starts at the top card and moves up by the rows cut off it. */}

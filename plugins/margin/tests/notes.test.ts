@@ -888,7 +888,7 @@ test('leave: pending typing saves when another tab is pressed', async ($, on) =>
 test('cards: with no notes says so', async ($, on) => {
   const ui = await notesPane($, on, null)
   await toCards(ui)
-  expect(textOf(await ui.find({ key: 'notes:empty' }))).toBe('No notes yet.')
+  expect(await ui.find({ type: 'Text', text: 'No notes yet' })).toBeDefined()
 })
 
 test('cards: a note saved elsewhere appears on the next tick', async ($, on) => {
