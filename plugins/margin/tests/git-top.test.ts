@@ -2115,6 +2115,24 @@ for (const exit of [0, 1])
     expect(reads).toBe(settled)
   })
 
+test('commit card: the bold branch follows a branch switch', async ($, on) => {
+  quiet(on)
+  let branch = 'b'
+  on('process.run', (_, e) => ran(git(repoOn(branch, { log: `${logLine(A, 'feat: one', 'refs/heads/b, refs/heads/x')}\n` }))(e.argv) ?? ''))
+  const ui = await mount($)
+  const bold = async (name: string) => {
+    await hover(ui, `c:${A}`)
+    const { card, find } = await cardTexts(ui, `c:${A}`)
+    return find(card, n => n.type === 'Text' && [n.children ?? n.props?.children].flat().join('') === name)[0]?.props.bold
+  }
+  expect(await bold('b')).toBe(true)
+  expect(await bold('x')).toBeFalsy()
+  branch = 'x'
+  await $.tool.call({ tool: 'Bash', command: 'git switch x' })
+  expect(await bold('x')).toBe(true)
+  expect(await bold('b')).toBeFalsy()
+})
+
 test('commit card: the current branch in refs is bold, its name drawn as any other, as in the branch modal', async ($, on) => {
   quiet(on)
   on('process.run', (_, e) => ran(commitsRepo([logLine(A, 'feat: one', 'HEAD -> refs/heads/b')], [A])(e.argv) ?? ''))

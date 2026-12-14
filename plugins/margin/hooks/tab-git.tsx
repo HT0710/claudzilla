@@ -135,6 +135,9 @@ const stats = new Map<string, Stat>()
 // Commits a read answered, counts or none: asked again, a commit git gives no counts for would redraw forever.
 const statsAsked = new Set<string>()
 let statsRun: Promise<void> | undefined
+// Each commit card's rows, kept while what they show holds, so kit's card keeps its layout: a wheel notch builds only
+// the card of the row it brings in.
+const commitCards = new Map<string, { memo: string; rows: JSX.Element[] }>()
 // Reads the counts `shas` lack outside the draw, one read at a time, and redraws once they land: awaited, a read
 // per wheel notch would hold each draw back ~30 ms. A failed read redraws nothing, so the next draw tries again.
 function readStats($: EngineInterface, shas: string[]) {
@@ -209,6 +212,7 @@ async function readOp($: EngineInterface, dir: string, names: string[], branch: 
 export function resetGitReads() {
   gitRead = lastGit = logRead = opRead = prRead = wcRead = branchRead = treeRead = undefined
   statsAsked.clear()
+  commitCards.clear()
 }
 
 export type GitCtx = TabCtx & {
@@ -1422,19 +1426,18 @@ export async function draw($: EngineInterface, ctx: GitCtx): Promise<TabDraw> {
         const stat = stats.get(full)
         // The author gives way first: the age and counts stay whole. `commit` or `changes`, and 2 more, sets the label.
         const authorRoom = cardWidth - 4 - (stat ? 9 : 8) - 2 - when.length - short.length - 4
-        return topRow(
-          commitKey(full),
-          left,
-          [<Text color={HUD.faint}>{when}</Text>],
-          card(
-            `card:${commitKey(full)}`,
-            commitsAt0 + j,
-            'center',
-            kv('commit', <Text><Text color="claude">{short}</Text><Text color={HUD.faint}>{' by '}</Text><Text>{fit(author, Math.max(1, authorRoom))}</Text></Text>, <Text color={HUD.faint}>{when}</Text>),
-            ...(refs.length || tags.length ? [kv('refs', <Text>{refTexts(refs, tags)}</Text>)] : []),
-            ...(stat ? [kv('changes', <Text>{counted(plural(stat.files, 'file'))}</Text>, churnOf(stat.add, stat.del))] : []),
-          ),
-        )
+        const memo = JSON.stringify([when, authorRoom, hd.name, refs, tags, stat])
+        const kept = commitCards.get(full)
+        const rows =
+          kept?.memo === memo
+            ? kept.rows
+            : [
+                kv('commit', <Text><Text color="claude">{short}</Text><Text color={HUD.faint}>{' by '}</Text><Text>{fit(author, Math.max(1, authorRoom))}</Text></Text>, <Text color={HUD.faint}>{when}</Text>),
+                ...(refs.length || tags.length ? [kv('refs', <Text>{refTexts(refs, tags)}</Text>)] : []),
+                ...(stat ? [kv('changes', <Text>{counted(plural(stat.files, 'file'))}</Text>, churnOf(stat.add, stat.del))] : []),
+              ]
+        if (kept?.memo !== memo) commitCards.set(full, { memo, rows })
+        return topRow(commitKey(full), left, [<Text color={HUD.faint}>{when}</Text>], card(`card:${commitKey(full)}`, commitsAt0 + j, 'center', ...rows))
       })}
       {commitsW.below > 0 && commitsCues.down}
       {cards}

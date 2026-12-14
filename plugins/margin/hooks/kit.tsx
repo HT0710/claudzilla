@@ -518,9 +518,13 @@ export const card = (rc: RowCtx, scope: string, at: number, anchor: 'left' | 'ri
   const { Box } = rc.el
   const Client = 'Client' in rc.el ? rc.el.Client : undefined
   const key = scope.slice(5)
+  const hit = rows[0] && laidOut.get(rows[0])
+  const kept = hit && hit.cardWidth === rc.cardWidth && hit.columns === rc.columns && hit.rows.length === rows.length && hit.rows.every((r, i) => r === rows[i]) ? hit : undefined
   // As wide as its widest row, border and padding included, up to the 75% cap.
   // A file card may pass the cap to show its pills whole.
-  const width = Math.min(key.startsWith('f:') ? rc.columns - 4 : rc.cardWidth, cardContent(rc, rows) + 4)
+  const one: LaidOut = kept ?? { rows, cardWidth: rc.cardWidth, columns: rc.columns, width: Math.min(key.startsWith('f:') ? rc.columns - 4 : rc.cardWidth, cardContent(rc, rows) + 4) }
+  if (!kept && rows[0]) laidOut.set(rows[0], one)
+  const width = one.width
   const place = anchor === 'left' ? { left: 0 } : anchor === 'right' ? { right: 0 } : { left: Math.floor((rc.columns - width) / 2) - PAD }
   // Its border and rows, from at + 2.
   const top = rc.up(at, rows.length) ? at - rows.length - 3 : at + 2
@@ -529,11 +533,14 @@ export const card = (rc: RowCtx, scope: string, at: number, anchor: 'left' | 'ri
   if (!rc.dimmed && (!Client || key === rc.pointer.at || (key !== rc.pointer.left && !over)))
     rc.cards.push(
       <Box position="absolute" top={top} {...place} width={width} display="none" hover={{ scope, display: 'flex' }} flexDirection="column" borderStyle="round" borderColor="promptBorder" backgroundColor={CARD} paddingX={1}>
-        {kvAligned(rc, rows)}
+        {(one.aligned ??= kvAligned(rc, rows))}
       </Box>,
     )
   return null
 }
+// A card's width and aligned rows, kept by its first row while the caller passes the same rows again.
+type LaidOut = { rows: JSX.Element[]; cardWidth: number; columns: number; width: number; aligned?: JSX.Element[] }
+const laidOut = new WeakMap<JSX.Element, LaidOut>()
 // A card row: a faint label, its info, and a count or mark at the far right. Labels take the card's longest
 // and 2 more; under a title row they sit one column in. One row: the info is kept and the far-right text is cut.
 export const kv = (rc: RowCtx, label: string, info: JSX.Element | string, right?: JSX.Element): JSX.Element => {
