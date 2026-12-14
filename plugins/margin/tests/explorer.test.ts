@@ -636,7 +636,7 @@ test('opening a folder expands the folders down to the open file', async ($, on)
     '/repo': [{ name: 'src', kind: 'dir' }],
     '/repo/src': [{ name: 'lib', kind: 'dir' }],
     '/repo/src/lib': [{ name: 'a.ts', kind: 'file' }],
-  })
+  }, 52)
   await ui.press({ key: '/repo' })
   await ui.redraw()
   expect(await treeRow(ui, 'a.ts')).toBeDefined()
@@ -690,7 +690,8 @@ test('a file outside the working directory copies as an absolute path', async ($
 
 test('the notice reads copied and the reference, in the header', async ($, on) => {
   on('ui.copy', () => ({ value: { isCopied: true } }) as any)
-  const ui = await explorer($, on, { path: '/repo/hooks/kit.tsx', line: 183 }, lines(300))
+  // 52 columns: the header centre is 26 cells, enough for the whole notice.
+  const ui = await explorer($, on, { path: '/repo/hooks/kit.tsx', line: 183 }, lines(300), {}, 52)
   await ui.pointer({ type: 'down', x: 0, y: 8, button: 'left', in: 'explorer:gutter' })
   await ui.pointer({ type: 'up', x: 0, y: 8, button: 'left', in: 'explorer:gutter' })
   await ui.redraw()
@@ -793,7 +794,7 @@ test('a tab body too short for the card opens it at the top, left of the menu bu
   await short.press({ key: 'menu' })
   await short.redraw()
   const box = await short.find({ key: 'explorer:menu-card' })
-  expect([box?.props.top, box?.props.right]).toEqual([0, 5])
+  expect([box?.props.top, box?.props.right]).toEqual([0, 9])
   expect(textOf(box)).not.toContain('─')
   expect(textOf(box)).toContain('Wrap lines')
 })
@@ -1013,7 +1014,7 @@ test('wrapped rows each carry their own gutter key, and a drag on a continuation
 })
 
 test('Open in editor says it failed when the launch fails', async ($, on) => {
-  const ui = await explorer($, on, { path: '/repo/src/a.ts' }, lines(3))
+  const ui = await explorer($, on, { path: '/repo/src/a.ts' }, lines(3), {}, 52)
   launch.exit = 1
   await ui.press({ key: 'menu' })
   await ui.press({ key: 'open-editor' })
@@ -1022,7 +1023,7 @@ test('Open in editor says it failed when the launch fails', async ($, on) => {
 })
 
 test('Show in folder runs the reveal script with the path and its encoded file URI, and says opened', async ($, on) => {
-  const ui = await explorer($, on, { path: '/repo/src/a b,c.ts' }, lines(3))
+  const ui = await explorer($, on, { path: '/repo/src/a b,c.ts' }, lines(3), {}, 52)
   runs.length = 0
   await ui.press({ key: 'menu' })
   await ui.press({ key: 'show-folder' })
@@ -1052,7 +1053,7 @@ test('at the working folder, the opened notices name it while Copy path still co
 })
 
 test('Show in folder says it failed when the launch fails', async ($, on) => {
-  const ui = await explorer($, on, { path: '/repo/src/a.ts' }, lines(3))
+  const ui = await explorer($, on, { path: '/repo/src/a.ts' }, lines(3), {}, 52)
   launch.exit = 1
   await ui.press({ key: 'menu' })
   await ui.press({ key: 'show-folder' })
@@ -1255,21 +1256,21 @@ test('refresh lists a folder again after its listing failed', async ($, on) => {
 test('a notice longer than the header keeps the verb, a space and the end of the path', async ($, on) => {
   on('ui.copy', () => ({ value: { isCopied: true } }) as any)
   const deep = `/elsewhere/${'dir/'.repeat(14)}file.ts`
-  const ui = await explorer($, on, { path: deep, line: 1 }, lines(5))
+  const ui = await explorer($, on, { path: deep, line: 1 }, lines(5), {}, 52)
   await ui.pointer({ type: 'down', x: 0, y: 1, button: 'left', in: 'explorer:gutter' })
   await ui.pointer({ type: 'up', x: 0, y: 1, button: 'left', in: 'explorer:gutter' })
   await ui.redraw()
   const text = await pathText(ui)
   expect(text).toMatch(/^copied …\S*dir\/file\.ts:\d+$/)
-  expect([...text].length).toBeLessThanOrEqual(44 - 2 - 6)
+  expect([...text].length).toBeLessThanOrEqual(52 - 4 - 9 - 9 - 4)
 })
 
-test('the menu divider is plain rule cells over the padding, between the card borders', async ($, on) => {
+test('the menu divider is plain rule cells over the left padding, between the card borders', async ($, on) => {
   const ui = await explorer($, on, { path: '/repo/src/a.ts' }, lines(3))
-  // the longest label + 1-cell mark, plus the padding cell on each side
-  const dashes = 'Copy absolute path'.length + 1 + 2
+  // the longest label + 1-cell mark, plus the one padding cell on the left
+  const dashes = 'Copy absolute path'.length + 1 + 1
   expect(await ui.find({ type: 'Text', text: new RegExp(`^─{${dashes}}$`) })).toBeDefined()
-  expect(await ui.find({ type: 'Box', marginX: -1 })).toBeDefined()
+  expect(await ui.find({ type: 'Box', marginLeft: -1 })).toBeDefined()
   // one more rule cell over the covered border column, at the divider's row
   const card = JSON.stringify(await nodeOf(ui, 'explorer:menu-card'))
   expect(card).toMatch(/"top":6,"right":0[^]*?"─"/)
@@ -1346,7 +1347,7 @@ test('search opens the field with its hint drawn before it, no label and autofoc
 })
 
 test('the label appears once text is typed', async ($, on) => {
-  const ui = await explorer($, on, { path: '/repo/a.ts' }, lines(300))
+  const ui = await explorer($, on, { path: '/repo/a.ts' }, lines(300), {}, 52)
   await ui.press({ key: 'explorer:search' })
   await ui.redraw()
   expect(await ui.find({ type: 'Text', text: 'lines with ' })).toBeUndefined()
@@ -1405,6 +1406,11 @@ const texts = (n: any, out: { text: string; color?: string; bg?: string }[] = []
 }
 const barTexts = async (ui: any) => texts(await ui.find({ key: 'explorer:find-bar' }))
 const barText = async (ui: any) => textOf(await ui.find({ key: 'explorer:find-bar' }))
+// The cells the bar takes: the side boxes' fixed widths, the middle's text and the count's margins.
+const barCells = async (ui: any) => {
+  const [left, mid, count, right] = await Promise.all(['left', 'mid', 'count', 'right'].map(k => ui.find({ key: `explorer:find:${k}` })))
+  return left.props.width + right.props.width + cellsOf(textOf(mid)) + 2 * (count?.props.marginX ?? 0)
+}
 const submit = async (ui: any, text: string) => {
   await ui.input({ key: await fieldKey(ui), text, kind: 'submit' })
   await ui.redraw()
@@ -1581,23 +1587,31 @@ test('the count is one Text, so the bar stays one row tall', async ($, on) => {
   expect((await barTexts(ui)).some(x => x.text === '1 of 111')).toBe(true)
 })
 
+test('the bar fits the pane: step words show only when both side boxes still fit', async ($, on) => {
+  // 44 columns leave 38 for the bar; with the words, 1 of 2 needs 42.
+  const ui = await explorer($, on, { path: '/repo/a.ts' }, 'ab\nab')
+  await search(ui, 'ab')
+  expect(await barCells(ui)).toBeLessThanOrEqual(38)
+})
+
 test('no matches shows no matches in warning and greys the steps', async ($, on) => {
-  const ui = await explorer($, on, { path: '/repo/a.ts' }, lines(300))
+  // 52 columns: the bar has room for the step words beside the count.
+  const ui = await explorer($, on, { path: '/repo/a.ts' }, lines(300), {}, 52)
   await search(ui, 'zzz')
   const t = await barTexts(ui)
   expect(t.find(x => x.text === 'no matches')?.color).toBe('warning')
-  expect(t.find(x => x.text === 'prev')?.color).toBe('#4f5c68')
-  expect(t.find(x => x.text === 'next')?.color).toBe('#4f5c68')
+  expect(t.find(x => x.text === ' ‹ prev ')?.color).toBe('#4f5c68')
+  expect(t.find(x => x.text === ' next › ')?.color).toBe('#4f5c68')
 })
 
 test('an empty field shows no count and greys the steps', async ($, on) => {
-  const ui = await explorer($, on, { path: '/repo/a.ts' }, lines(300))
+  const ui = await explorer($, on, { path: '/repo/a.ts' }, lines(300), {}, 52)
   await ui.press({ key: 'explorer:search' })
   await ui.redraw()
   const t = await barTexts(ui)
   expect(await barText(ui)).not.toMatch(/of|no matches|bad pattern/)
-  expect(t.find(x => x.text === 'prev')?.color).toBe('#4f5c68')
-  expect(t.find(x => x.text === 'next')?.color).toBe('#4f5c68')
+  expect(t.find(x => x.text === ' ‹ prev ')?.color).toBe('#4f5c68')
+  expect(t.find(x => x.text === ' next › ')?.color).toBe('#4f5c68')
 })
 
 test('Enter steps to the next match and wraps', async ($, on) => {
@@ -1676,7 +1690,7 @@ test('the toggles survive closing the find', async ($, on) => {
 })
 
 test('a bad pattern shows bad pattern in error and greys the steps', async ($, on) => {
-  const ui = await explorer($, on, { path: '/repo/a.ts' }, AB)
+  const ui = await explorer($, on, { path: '/repo/a.ts' }, AB, {}, 52)
   await ui.press({ key: 'explorer:search' })
   await ui.redraw()
   await ui.press({ key: 'explorer:find:regex' })
@@ -1686,7 +1700,7 @@ test('a bad pattern shows bad pattern in error and greys the steps', async ($, o
   const t = await barTexts(ui)
   expect(t.find(x => x.text === 'bad pattern')?.color).toBe('error')
   expect(await barText(ui)).not.toContain(' of ')
-  expect(t.find(x => x.text === 'prev')?.color).toBe('#4f5c68')
+  expect(t.find(x => x.text.trim().startsWith('‹'))?.color).toBe('#4f5c68')
 })
 
 test('the current match and the other matches take their colours', async ($, on) => {
@@ -1735,7 +1749,8 @@ test('at 36 columns the bar drops its step words before it overflows', async ($,
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, bodyColumns: 36 }, requestId: 'margin' })
   await search(ui, 'x')
   const text = await barText(ui)
-  expect(text).toContain('‹  1 of 10000+  ›')
+  expect(text).toContain(' ‹ 1 of 10000+ › ')
+  expect(await barCells(ui)).toBeLessThanOrEqual(30)
   expect(cellsOf(text)).toBeLessThanOrEqual(34)
 })
 
@@ -1878,14 +1893,14 @@ test('outside a repo the listing falls back to the walk', async () => {
   expect(await listNames($, '/r')).toEqual([{ path: 'a.ts', kind: 'file' }])
 })
 
-const nameRoot = async ($: any, on: any) => {
+const nameRoot = async ($: any, on: any, cols?: number) => {
   await setup($, on)
   tree.set('/repo', [{ name: 'hooks', kind: 'dir' }, { name: 'ab.ts', kind: 'file' }])
   tree.set('/repo/hooks', [{ name: 'abc.ts', kind: 'file' }])
   disk.set('/repo/ab.ts', { text: 'x', mtimeMs: 1 })
   disk.set('/repo/hooks/abc.ts', { text: 'y', mtimeMs: 1 })
   listed.out = 'hooks/abc.ts\0ab.ts\0hooks/zz.ts\0'
-  return mountPane($)
+  return mountPane($, cols)
 }
 const nameType = async (ui: any, text: string) => {
   await ui.input({ key: 'explorer:name', text, kind: 'change' })
@@ -1910,7 +1925,7 @@ const pieces = async (ui: any) => {
 const nameRows = async (ui: any) => (await pieces(ui)).map(l => l.map((x: any) => x.text).join('').trim())
 
 test('a capped name listing says so beside the field', async ($, on) => {
-  const ui = await nameRoot($, on)
+  const ui = await nameRoot($, on, 52)
   listed.out = 'hooks/abc.ts\0ab.ts\0hooks/zz'
   listed.cut = true
   await nameOpen(ui, 'zz')
@@ -2039,7 +2054,7 @@ test('Down stops at the last result', async ($, on) => {
 
 test('Enter opens the lit result', async ($, on) => {
   ring(on)
-  const ui = await nameRoot($, on)
+  const ui = await nameRoot($, on, 52)
   await nameOpen(ui, 'ab')
   const second = (await rowsOf(ui))[1]
   await step($, ui, 'down', 2)
@@ -2145,25 +2160,25 @@ test('a find longer than fits beside the label drops the label and keeps up to t
   expect(await ui.find({ type: 'Text', text: 'lines with ' })).toBeUndefined()
   await findText(ui, 'x'.repeat(200))
   await ui.redraw()
-  expect((await ui.find({ key: await fieldKey(ui) }))?.props.value).toBe('x'.repeat(20))
+  expect((await ui.find({ key: await fieldKey(ui) }))?.props.value).toBe('x'.repeat(16))
 })
 
 test('at the length limit a key typed mid-text is refused, so the text stays whole', async ($, on) => {
   const ui = await explorer($, on, { path: '/repo/a.ts' }, lines(300))
-  await search(ui, 'abcdefghijklmnopqrst')
-  await findText(ui, 'aZbcdefghijklmnopqrst')
+  await search(ui, 'abcdefghijklmnop')
+  await findText(ui, 'aZbcdefghijklmnop')
   await ui.redraw()
-  expect((await ui.find({ key: await fieldKey(ui) }))?.props.value).toBe('abcdefghijklmnopqrst')
+  expect((await ui.find({ key: await fieldKey(ui) }))?.props.value).toBe('abcdefghijklmnop')
 })
 
 test('the header centre keeps 2 cells clear of the buttons on each side, for the path and the field', async ($, on) => {
   const ui = await explorer($, on, { path: `/repo/${'deep/'.repeat(20)}a.ts` }, lines(300))
   expect((await ui.find({ key: 'path' }))?.props.marginX).toBe(2)
-  // 44 columns less the 8 the buttons take and 2 gaps of 2.
-  expect((await pathText(ui)).length).toBeLessThanOrEqual(32)
+  // 44 columns less the rail and padding (4), the buttons (9 each side) and 2 gaps of 2.
+  expect((await pathText(ui)).length).toBeLessThanOrEqual(18)
   expect(await ui.find({ key: 'explorer:header-right' })).toBeDefined()
   await search(ui, 'x'.repeat(200))
-  expect((await ui.find({ key: await fieldKey(ui) }))?.props.value).toBe('x'.repeat(20))
+  expect((await ui.find({ key: await fieldKey(ui) }))?.props.value).toBe('x'.repeat(16))
   // While typing, the field takes the hidden buttons' cells and places itself.
   expect((await ui.find({ key: 'path' }))?.props.justifyContent).toBe('flex-start')
   expect(await ui.find({ key: 'explorer:header-right' })).toBeUndefined()
@@ -2175,8 +2190,8 @@ test('in a wide pane the find field fills the header centre, with only the heade
   open({ path: '/repo/a.ts' })
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, bodyColumns: 70 }, requestId: 'margin' })
   await search(ui, 'x'.repeat(200))
-  // 70 less the rail (4) and padding (2), the left buttons (5), the gaps (4) and the cursor and Enter mark (9).
-  expect((await ui.find({ key: await fieldKey(ui) }))?.props.value).toBe('x'.repeat(46))
+  // 70 less the rail (4) and padding (2), the left buttons (9), the gaps (4) and the cursor and Enter mark (9).
+  expect((await ui.find({ key: await fieldKey(ui) }))?.props.value).toBe('x'.repeat(42))
 })
 
 test('a pane narrowed under the typed find keeps the text and refuses only growth', async ($, on) => {

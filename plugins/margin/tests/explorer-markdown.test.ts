@@ -31,7 +31,7 @@ test('a .ts file has no switch', async ($, on) => {
 test('basic glyphs show M', async ($, on) => {
   on('fs.exists', (_, e) => ({ value: String((e as any).path ?? '').endsWith('.claudzilla-basic-glyphs') }))
   const ui = await explorer($, on, { path: '/repo/a.md' }, doc)
-  expect(textOf(await ui.find({ key: 'explorer:markdown' }))).toBe('M')
+  expect(textOf(await ui.find({ key: 'explorer:markdown' }))).toBe(' M ')
 })
 
 test('a .md file opens drawn, and the switch flips to source and back', async ($, on) => {
@@ -67,14 +67,14 @@ test('CRLF text draws as Markdown', async ($, on) => {
   expect(await md(ui)).toBe(true)
 })
 
-test('the header path is 2 cells shorter for .md than .ts when cut', async ($, on) => {
+test('the header path is 3 cells shorter for .md than .ts when cut', async ($, on) => {
   const dir = '/home/me/' + 'd'.repeat(90)
   const ui = await explorer($, on, { path: `${dir}/ab.ts` }, doc)
   const ts = await pathText(ui)
   disk.set(`${dir}/ab.md`, { text: doc, mtimeMs: 1 })
   open({ path: `${dir}/ab.md` })
   await ui.redraw()
-  expect((await pathText(ui)).length).toBe(ts.length - 2)
+  expect((await pathText(ui)).length).toBe(ts.length - 3)
 })
 
 test('a reload keeps the Markdown view and its top', async ($, on) => {
