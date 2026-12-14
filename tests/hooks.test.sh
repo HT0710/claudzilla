@@ -536,6 +536,8 @@ out=$(sh_ $'gh pr create --title t --body "- [x] npm test: 12 pass"')
 check "writing: template colon line not denied" not has "$out" "Writing rule"
 check "writing: template arrow twin denied" has "$(sh_ $'gh pr create --title t --body "- [x] npm test → 12 pass"')" "Writing rule (writing.md)"
 check "writing: gh heredoc body denied" has "$(sh_ $'gh issue create --title t --body "$(cat <<\'EOF\'\nFast — and safe.\nEOF\n)"')" "Writing rule (writing.md)"
+check "writing: later heredoc not read as gh --body" not has "$(sh_ $'gh pr comment 1 --body "$(cat clean.md)"\ncat > /dev/null <<\'EOF\'\nrobust — x\nEOF')" "Writing rule"
+check "writing: later heredoc not read as gh --body-file -" not has "$(sh_ $'gh pr comment 1 --body-file - < clean.md\ncat > /dev/null <<\'EOF\'\nrobust — x\nEOF')" "Writing rule"
 printf 'Old body — stale.\n' > pr.md
 check "writing: body file written first not read" not has "$(sh_ $'cat > pr.md <<\'EOF\'\nClean body text.\nEOF\ngh pr create --title t --body-file pr.md')" "Writing rule"
 rm -f pr.md
