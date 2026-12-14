@@ -37,7 +37,7 @@ const FLAG = {
 };
 const INTENT_TOOL = "mcp__margin__intent";
 // Task notifications, subagent hand-backs and peer-session messages arrive as prompts; their words are not the user's.
-const MACHINE_PROMPT = /^(?:<task-notification>|<agent-message[ >]|Another Claude session sent a message:|\[Cross-session)/;
+const MACHINE_PROMPT = /^(?:<task-notification>|<agent-message[ >]|<cross-session-message[ >]|Another Claude session sent a message:|\[Cross-session)/;
 
 // Config: built-in defaults ← ~/.claude/claudzilla.json ← <repo>/.claude/claudzilla.json ← <repo>/.claude/claudzilla.local.json
 const GATE = ["deny", "remind", "off"];
