@@ -97,6 +97,19 @@ export const DESCRIBE: Omit<Row, 'section'>[] = [
   "machineOnly": false
  },
  {
+  "path": "rulesGuard.rules.writing",
+  "kind": "choice",
+  "choices": [
+   "remind",
+   "deny",
+   "off"
+  ],
+  "default": "remind",
+  "description": "A commit message, gh pr or gh issue body, or .md edit that breaks writing.md gets a reminder. Set deny to hold the commit or body.",
+  "applies": "now",
+  "machineOnly": false
+ },
+ {
   "path": "rulesGuard.rules.sessionLink",
   "kind": "choice",
   "choices": [
