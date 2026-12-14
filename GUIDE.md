@@ -438,7 +438,7 @@ The mouse wheel scrolls each list. The `⇕` rule between CHANGES and COMMITS se
 
 A note saves as you type, 1 second after you stop, and when you press Enter. Enter saves; ctrl+j or alt+enter types a new line. Click the note's name in the header to rename it and its file. `@ mention` puts the note's path in the prompt box, and the menu glyph holds Copy path, Copy absolute path, Open in editor, Show in folder and Delete. When another session changes or renames the open note, the tab follows it.
 
-`‹` shows every note as a card with its name, age and first line, newest first. Press the search row and type to filter the cards by name or text; Enter opens the top match. Above the cards, `time` switches the order to names A to Z and back, and the arrow flips it. `+ new` starts a note that saves as `Untitled.md` once you type, and an `Untitled` note you empty is removed when you leave it. Hover a card for its `@` and trash icons. Delete asks first, then moves the note to `.claude/notes/.trash/`, which drops files older than 30 days.
+`‹` shows every note as a card with its name, age and first line, newest first. Press the search row and type to filter the cards by name or text; Enter opens the top match. Over the cards, `time` switches the order to names A to Z and back, and the arrow beside it flips it. `+ new` starts a note that saves as `Untitled.md` once you type, and an `Untitled` note you empty is removed when you leave it. Hover a card for its `@` and trash icons. Delete asks first, then moves the note to `.claude/notes/.trash/`, which drops files older than 30 days.
 
 ### The ballot card
 <!-- topic: ballot -->
