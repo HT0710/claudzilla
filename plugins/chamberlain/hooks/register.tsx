@@ -6,7 +6,7 @@ import { href } from './href'
 import { resolve, rowsFrom, valid } from './model'
 import type { Experimental, Layer, Row } from './model'
 import { readPalette } from './palette'
-import { configDir, display, lineOf, save, targetFor } from './write'
+import { configDir, display, lineOf, save, saveSuggestion, targetFor } from './write'
 
 const PANE = 'chamberlain'
 // The list takes what the rest leaves: header 2, rule 1, footer 1, and the detail at most 11
@@ -30,6 +30,8 @@ let ack = 0
 let bodyRowsSeen = 0
 let saved: string | null = null
 let refused: string | null = null
+// A refused live flip leaves Claude Code's own part for the next update.
+let suggestionLater = false
 let notices = 0
 // One save at a time: two saves share a temp file name in write.ts.
 let queue: Promise<unknown> = Promise.resolve()
@@ -60,7 +62,7 @@ async function refresh($: EngineInterface) {
   for (const row of rows) {
     const { value, from } = resolve(row, files.layers)
     const target = targetFor(row, from)
-    views[row.path] = { value, from, start: start[row.path] ?? value, writes: await display($, target), link: files.paths[target] ? href(files.paths[target], lineOf(files.texts[target], row.path)) : '' }
+    views[row.path] = { value, from, start: start[row.path] ?? value, writes: await display($, target), link: files.paths[target] ? href(files.paths[target], lineOf(files.texts[target], row.path)) : '', ...(row.path === 'ballot.suggestion' && suggestionLater && { later: true }) }
   }
 }
 
@@ -131,8 +133,12 @@ async function handleEdits($: EngineInterface, edits: { seq: number; path: strin
     const row = rows.find(r => r.path === edit.path)
     if (!row) continue
     if (!valid(row, edit.value)) { refused = `${edit.path} cannot be set to ${JSON.stringify(edit.value)}.`; continue }
-    const result = await save($, row, edit.value, (await readFiles($)).layers, cwd)
-    if ('saved' in result) saved = result.saved
+    const layers = (await readFiles($)).layers
+    const result = row.path === 'ballot.suggestion' ? await saveSuggestion($, row, edit.value as 'ballot' | 'both' | 'claude', layers, cwd) : await save($, row, edit.value, layers, cwd)
+    if ('saved' in result) {
+      saved = result.saved
+      if ('live' in result) suggestionLater = !result.live
+    }
     else refused = result.refused
   }
   await refresh($)

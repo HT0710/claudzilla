@@ -6,20 +6,27 @@ import { DESCRIBE, EXPERIMENTAL } from './fixtures'
 
 const ok = (stdout = '', exitCode = 0) => ({ value: { exitCode, stdout, stderr: '' } }) as any
 
+let liveSet: { calls: unknown[]; reply: unknown; failWrite?: string; reject?: boolean; mvs?: number; rms?: string[] } = { calls: [], reply: undefined }
+
 function host(on: Parameters<TestBody>[1], env: Record<string, string> = { CLAUDE_CONFIG_DIR: '/cfg' }, links: Record<string, unknown> = {}) {
   const files: Record<string, string> = {}
+  liveSet = { calls: [], reply: undefined, rms: [] }
+  on('config.set', (_, e: any) => (liveSet.calls.push([e.key, e.value]), liveSet.reject ? (() => { throw new Error('no row') })() : liveSet.reply ?? { value: e.value }) as any)
   on('env.get', (_, e: any) => ({ value: env[e.name] }) as any)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('process.run', (_, e: any) => {
     const [a0, a1] = e.argv as string[]
     if (a0 === 'node') return ok(a1?.endsWith('rules-guard.mjs') ? JSON.stringify(DESCRIBE) : JSON.stringify(EXPERIMENTAL))
+    if (a0 === 'rm') liveSet.rms?.push(e.argv[e.argv.length - 1])
+    if (a0 === 'rm') delete files[e.argv[e.argv.length - 1]]
+    if (a0 === 'mv' && liveSet.mvs !== undefined && liveSet.mvs-- <= 0) return ok('', 1)
     if (a0 === 'mv') { files[e.argv[3]] = files[e.argv[2]] as string; delete files[e.argv[2]] }
     return ok('', a0 === 'git' || a0 === 'realpath' || a0 === 'readlink' ? 1 : 0)
   })
   on('fs.read', (_, e: any) => { if (e.path in files) return { value: files[e.path] } as any; throw new Error('ENOENT') })
   on('fs.exists', (_, e: any) => ({ value: e.path in files }) as any)
-  on('fs.write', (_, e: any) => { files[e.path] = e.content ?? e.text; return { value: undefined } as any })
+  on('fs.write', (_, e: any) => { if (e.path === liveSet.failWrite) throw new Error('disk full'); files[e.path] = e.content ?? e.text; return { value: undefined } as any })
   on('fs.stat', (_, e: any) => { if (e.path in links) return { value: links[e.path] } as any; throw new Error('ENOENT') })
   mock.clock(on, { now: 0 })
   return files
@@ -488,4 +495,110 @@ test('a plain reopen after a focus request starts on the first row', { plugins: 
   const fresh = await mount($)
   await fresh.resize({ columns: 100, rows: 40 })
   expect((await listRows(fresh)).lit).toEqual(['r:hud.layout'])
+})
+
+const OVR = '/cfg/settings.overrides.json'
+const bodyProps = async (ui: Awaited<ReturnType<typeof mount>>) => ((await ui.find({ key: 'body' }))?.props as any).props
+const setSuggestion = async (ui: Awaited<ReturnType<typeof mount>>, value: string, seq = 1) => ui.post({ edits: [{ seq, path: 'ballot.suggestion', value }] })
+
+test('both writes the override as true, saves the row, and sets the /config row', async ($, on) => {
+  const files = host(on)
+  files[OVR] = JSON.stringify({ theme: 'dark' })
+  await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
+  const ui = await mount($)
+  await setSuggestion(ui, 'both')
+  expect(JSON.parse(files[OVR] as string)).toEqual({ theme: 'dark', promptSuggestionEnabled: true })
+  expect(JSON.parse(files['/cfg/claudzilla.json'] as string)).toEqual({ ballot: { suggestion: 'both' } })
+  expect(liveSet.calls).toEqual([['promptSuggestionEnabled', true]])
+  expect((await bodyProps(ui)).views['ballot.suggestion'].later).toBeFalsy()
+})
+test('ballot removes the override key', async ($, on) => {
+  const files = host(on)
+  files[OVR] = JSON.stringify({ theme: 'dark', promptSuggestionEnabled: true })
+  files['/cfg/claudzilla.json'] = JSON.stringify({ ballot: { suggestion: 'both' } })
+  await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
+  const ui = await mount($)
+  await setSuggestion(ui, 'ballot')
+  expect(JSON.parse(files[OVR] as string)).toEqual({ theme: 'dark' })
+  expect(JSON.parse(files['/cfg/claudzilla.json'] as string).ballot?.suggestion).toBeUndefined()
+  expect(liveSet.calls).toEqual([['promptSuggestionEnabled', false]])
+})
+test('ballot with no overrides file writes no overrides file', async ($, on) => {
+  const files = host(on)
+  await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
+  const ui = await mount($)
+  await setSuggestion(ui, 'ballot')
+  expect(files[OVR]).toBeUndefined()
+})
+test('broken overrides file', async ($, on) => {
+  const files = host(on)
+  files[OVR] = '{ nope'
+  await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
+  const ui = await mount($)
+  await setSuggestion(ui, 'both')
+  expect(files[OVR]).toBe('{ nope')
+  expect(files['/cfg/claudzilla.json']).toBeUndefined()
+  expect(liveSet.calls).toEqual([])
+  expect((await bodyProps(ui)).refused).toMatch(/settings.overrides.json is not valid JSON/)
+})
+test('failed row save restores overrides', async ($, on) => {
+  const files = host(on)
+  files['/cfg/claudzilla.json'] = '{'
+  await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
+  const ui = await mount($)
+  await setSuggestion(ui, 'both')
+  expect(files[OVR]).toBeUndefined()
+  expect(files['/cfg/claudzilla.json']).toBe('{')
+  expect(liveSet.calls).toEqual([])
+  files[OVR] = '{"theme": "dark"}'
+  await setSuggestion(ui, 'both', 2)
+  expect(files[OVR]).toBe('{"theme": "dark"}')
+})
+test('ballot with no overrides file and a refused row save runs no rm', async ($, on) => {
+  const files = host(on)
+  files['/cfg/claudzilla.json'] = '{'
+  await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
+  const ui = await mount($)
+  await setSuggestion(ui, 'ballot')
+  expect((await bodyProps(ui)).refused).toBeTruthy()
+  expect(liveSet.rms).toEqual([])
+})
+test('refused live flip', async ($, on) => {
+  const files = host(on)
+  await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
+  const ui = await mount($)
+  liveSet.reply = { deny: 'locked' }
+  await setSuggestion(ui, 'both')
+  expect(JSON.parse(files[OVR] as string)).toEqual({ promptSuggestionEnabled: true })
+  expect((await bodyProps(ui)).views['ballot.suggestion'].later).toBe(true)
+  expect((await bodyProps(ui)).views['hud.layout'].later).toBeFalsy()
+})
+test('overrides write throws', async ($, on) => {
+  const files = host(on)
+  liveSet.failWrite = '/cfg/.settings.overrides.json.claudzilla'
+  await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
+  const ui = await mount($)
+  await setSuggestion(ui, 'both')
+  expect(files['/cfg/claudzilla.json']).toBeUndefined()
+  expect((await bodyProps(ui)).refused).toMatch(/^Could not write \/cfg\/settings\.overrides\.json: /)
+})
+test('config.set rejects', async ($, on) => {
+  const files = host(on)
+  await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
+  const ui = await mount($)
+  liveSet.reject = true
+  await setSuggestion(ui, 'both')
+  expect(JSON.parse(files[OVR] as string)).toEqual({ promptSuggestionEnabled: true })
+  expect(JSON.parse(files['/cfg/claudzilla.json'] as string)).toEqual({ ballot: { suggestion: 'both' } })
+  expect((await bodyProps(ui)).views['ballot.suggestion'].later).toBe(true)
+})
+test('row save fails and the restore fails', async ($, on) => {
+  const files = host(on)
+  files[OVR] = '{"theme": "dark"}'
+  files['/cfg/claudzilla.json'] = '{'
+  liveSet.mvs = 1
+  await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
+  const ui = await mount($)
+  await setSuggestion(ui, 'both')
+  expect((await bodyProps(ui)).refused).toMatch(/settings\.overrides\.json could not be put back/)
 })

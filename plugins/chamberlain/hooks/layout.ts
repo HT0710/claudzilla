@@ -1,7 +1,7 @@
 import { SECTIONS } from './model'
 import type { Layer, Row, Section } from './model'
 
-export type View = { value: unknown; from: Layer | 'default'; start: unknown; writes: string; link: string }
+export type View = { value: unknown; from: Layer | 'default'; start: unknown; writes: string; link: string; later?: boolean }
 export type BodyProps = {
   rows: Row[]
   views: Record<string, View>
@@ -35,6 +35,7 @@ export const CARD: Record<Section, string> = {
   EXPERIMENTAL: 'Features still being tried out. Each row turns one on or off.',
   HERALD: 'Session names, and how long its toasts show: updates, usage limits, context, a cooling cache and waiting sessions.',
   FOLIO: 'How tool calls and edits are drawn in the chat.',
+  BALLOT: "Which suggestion waits in the prompt box after a reply, and whether Claude Code's own suggestions run.",
   'RULES GUARD': "Checks on Claude's git commands, commits and replies, and how firmly each one acts.",
 }
 
@@ -179,6 +180,7 @@ export function detailRows(row: Row, view: View, width: number): Array<{ label: 
     out.push({ label: 'stage', text: `${word}: since v${since}, ${defaultSince ? `on by default since v${defaultSince}` : 'off by default'}` })
   }
   if (row.machineOnly) out.push({ label: '', text: `Read only from ${view.writes}.` })
+  if (view.later) out.push({ label: '', text: "Claude Code's own part applies after the next update." })
   if (view.from === 'shared') out.push({ label: '', text: 'Set in the shared file. An edit goes to the local file.' })
   if (list) out.push({ label: '', text: row.noun === 'phrase' ? NOTE_LIST.replace('word', 'phrase') : NOTE_LIST })
   return out
