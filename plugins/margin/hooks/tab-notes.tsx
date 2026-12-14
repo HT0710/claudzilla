@@ -630,6 +630,10 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
             <Box key="notes:title" width={W} justifyContent="center">
               <Text bold color={HUD.label}>Notes</Text>
             </Box>
+            {/* The note view's back button, empty and inert: the focus ring its press leaves stays here, not on + new. */}
+            <Box position="absolute" top={0} left={0}>
+              <Button plain key="notes:back" onPress={() => undefined}><Text>{''}</Text></Button>
+            </Box>
             <Box position="absolute" top={0} right={0}>
               <Button plain key="notes:new" onPress={() => void newDraft($)}>
                 <Text color={HUD.action}>+ new</Text>
