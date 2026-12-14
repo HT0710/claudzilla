@@ -452,6 +452,8 @@ export function matchPreview(row: NoteRow, query: string, width: number): string
 }
 
 const DELETE_BODY = 'It moves to .claude/notes/.trash and is removed after 30 days.'
+// Content cells of the delete card: the body breaks after `.trash` into two even rows.
+const DELETE_W = 32
 
 // `Delete <name>?` in rows of `width` cells, the name marked hot; past three rows the third is cut.
 function titleRows(name: string, width: number): { ch: string; hot: boolean }[][] {
@@ -510,10 +512,13 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const sheet = (() => {
     if (!confirm) return undefined
     const avail = modalFrame(ctx.props.bodyColumns, Math.max(0, rows - 2), 0).width - 4
-    const inner = Math.max(1, Math.min(avail, cellsOf(DELETE_BODY)))
+    const inner = Math.max(1, Math.min(avail, DELETE_W))
     const head = titleRows(confirm.name, inner)
     const lines = wrapLines(DELETE_BODY, inner)
-    const frame = contentFrame(modalFrame(ctx.props.bodyColumns, Math.max(0, rows - 2), 4 + head.length + lines.length), inner)
+    const label = `${trash} delete`
+    // Both labels, the row's 2-cell insets and a 2-cell gap; narrower, cancel goes under delete.
+    const stack = inner < cellsOf(label) + cellsOf('cancel') + 6
+    const frame = contentFrame(modalFrame(ctx.props.bodyColumns, Math.max(0, rows - 2), (stack ? 6 : 5) + head.length + lines.length), inner)
     const box = (
       <Box key="modal" position="absolute" top={frame.top + 2} left={frame.left - PAD} width={frame.width} height={frame.height} flexDirection="column" borderStyle="round" borderColor="promptBorder" backgroundColor={MENU_BG} paddingX={1}>
         <Box key="notes:delete-title" flexDirection="column" flexShrink={0}>
@@ -525,13 +530,14 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
             </Text>
           ))}
         </Box>
+        <Text> </Text>
         {lines.map((line, i) => (
           <Text key={`b${i}`} color={HUD.faint}>{line}</Text>
         ))}
         <Text> </Text>
-        <Box justifyContent="space-between">
+        <Box key="notes:delete-buttons" flexDirection={stack ? 'column' : 'row'} justifyContent="space-between" paddingX={2}>
           <Button plain key="m:notes:delete" onPress={() => void deleteNow($, ctx)}>
-            <Text color="error">{`${trash} delete`}</Text>
+            <Text color="error">{label}</Text>
           </Button>
           <Button plain key="m:notes:cancel" onPress={() => void cancelDelete(ctx)}>
             <Text>cancel</Text>
