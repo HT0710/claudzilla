@@ -14,6 +14,16 @@ export function readEstimate(raw: unknown): Estimate | undefined {
 export const keepEstimate = (raw: unknown, prev: Estimate | undefined, sameTurn: boolean): Estimate | undefined =>
   readEstimate(raw) ?? (sameTurn ? prev : undefined)
 
+export type MapEntry = { min: number; notice: boolean }
+export type GuessMap = Record<string, MapEntry>
+
+export function mapMinutes(est: Estimate, map: GuessMap | undefined): MapEntry | undefined {
+  const e = map?.[String(est.min)]
+  return e && pos(e.min) && typeof e.notice === 'boolean' ? e : undefined
+}
+
+export const mappedLine = (e: MapEntry): string => `bursar: Mapped: ~${e.min.toFixed(1)} min, ${e.notice ? 'notice' : 'no time notice'}.`
+
 export function readSpend(text: string): number | null | undefined {
   const m = /total list (?:\$(\d+(?:\.\d+)?)|n\/a)/.exec(text)
   return m ? (m[1] === undefined ? null : Number(m[1])) : undefined
