@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { ESTIMATE_SCHEMA, barColours, bursarOn, costFigure, figureColour, keepEstimate, keepSpend, leftPad, meterEstimate, readEstimate, readSpend, stackedRows, timeFigure } from '../hooks/meters'
+import { ESTIMATE_SCHEMA, barColours, bursarOn, costFigure, figureColour, keepEstimate, keepSpend, leftPad, mapMinutes, mappedLine, meterEstimate, readEstimate, readSpend, stackedRows, timeFigure } from '../hooks/meters'
 import { footerParts, leftColumn } from '../hooks/footer'
 import { DEFAULTS } from '../hooks/palette'
 
@@ -94,3 +94,10 @@ test('stackedRows: with no bars the figure follows the label; narrower, the esti
   const rows = (room: number) => stackedRows(room, { spent: 0.07, est: 0.05 }, { spent: 26_400, est: 30_000 }, C).map(plain)
   expect([rows(22)[0], rows(20), rows(14), rows(8), rows(4)]).toEqual(['cost  ▰  $0.07 / $0.05', ['cost $0.07 / $0.05', 'time 26.4s / 30s  '], ['cost $0.07', 'time 26.4s'], ['$0.07', '26.4s'], ['', '']])
 })
+test('mapMinutes: exact raw minutes only; no map, no entry', () => {
+  const map = { '6': { min: 3.1, notice: true } }
+  expect([mapMinutes({ usd: 2.5, min: 6 }, map), mapMinutes({ usd: 2.5, min: 4 }, map), mapMinutes({ usd: 2.5, min: 6 }, undefined)]).toEqual([{ min: 3.1, notice: true }, undefined, undefined])
+})
+test('mapMinutes: half minutes key as their number string', () => expect(mapMinutes({ usd: 1, min: 3.5 }, { '3.5': { min: 2.2, notice: false } })).toEqual({ min: 2.2, notice: false }))
+test('mapMinutes: an entry needs a positive min and a boolean notice', () => expect([mapMinutes({ usd: 1, min: 6 }, { '6': { min: 0, notice: true } }), mapMinutes({ usd: 1, min: 6 }, { '6': { min: 3.1, notice: 'yes' as any } })]).toEqual([undefined, undefined]))
+test('mappedLine: one decimal; notice or no time notice', () => expect([mappedLine({ min: 3.1, notice: true }), mappedLine({ min: 1.8, notice: false }), mappedLine({ min: 3, notice: true })]).toEqual(['bursar: Mapped: ~3.1 min, notice.', 'bursar: Mapped: ~1.8 min, no time notice.', 'bursar: Mapped: ~3.0 min, notice.']))
