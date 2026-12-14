@@ -87,9 +87,12 @@ export const timeFigure = (spentMs: number, estMs: number): string => `${timeSpe
 
 export const leftPad = (width: number, len: number): number => Math.floor((width - len) / 2)
 
-export function stackedRows(room: number, cost: { spent: number | null; est: number }, time: { spent: number; est: number }, c: MeterColours): [Piece[], Piece[]] {
+const SKELETON = ['░░░░░', '░░░']
+
+// No estimate yet (null cost and time): ░ figures and empty bars keep the rows' shape, as the Usage tab does while it loads.
+export function stackedRows(room: number, cost: { spent: number | null; est: number } | null, time: { spent: number; est: number } | null, c: MeterColours): [Piece[], Piece[]] {
   // Spent figures right-align before the slash and estimates left-align after it, so both slashes share a column.
-  const [costFig, timeFig] = [costFigure(cost.spent, cost.est), timeFigure(time.spent, time.est)].map(f => f.split(' / '))
+  const [costFig, timeFig] = cost && time ? [costFigure(cost.spent, cost.est), timeFigure(time.spent, time.est)].map(f => f.split(' / ')) : [SKELETON, SKELETON]
   const fit = Math.max(costFig[0].length, timeFig[0].length)
   const right = 3 + Math.max(costFig[1].length, timeFig[1].length)
   // Two spaces each side of the bar, so a spent figure that widens shortens both bars by a cell.
@@ -102,7 +105,7 @@ export function stackedRows(room: number, cost: { spent: number | null; est: num
   const row = (title: string, [spent, est]: string[], ratio: number | null): Piece[] => {
     if (room < left) return []
     const head: Piece = { text: label ? `${title}${bars ? '  ' : ' '}` : '', color: c.label }
-    const figure: Piece[] = [{ text: spent.padStart(left), color: ratio === null ? c.note : figureColour(ratio, c) }, ...(whole ? [{ text: ` / ${est}`.padEnd(right), color: c.note }] : [])]
+    const figure: Piece[] = [{ text: spent.padStart(left), color: ratio === null || !cost ? c.note : figureColour(ratio, c) }, ...(whole ? [{ text: ` / ${est}`.padEnd(right), color: c.note }] : [])]
     const showBar = bars && ratio !== null
     const pad = { text: ' '.repeat(bars ? room - head.text.length - (showBar ? n : 0) - left - right : 0), color: c.note }
     if (!showBar) return [head, pad, ...figure]
@@ -110,5 +113,6 @@ export function stackedRows(room: number, cost: { spent: number | null; est: num
     const cells = barColours(ratio, n, c).map((color, i) => ({ text: ratio > 1 || i < lit ? '▰' : '▱', color }))
     return [head, ...cells, pad, ...figure]
   }
+  if (!cost || !time) return [row('cost', costFig, 0), row('time', timeFig, 0)]
   return [row('cost', costFig, cost.spent === null ? null : cost.spent / cost.est), row('time', timeFig, time.spent / time.est)]
 }

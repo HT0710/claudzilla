@@ -5,7 +5,7 @@ import type { MeterColours } from './meters'
 
 type Piece = { text: string; color?: string; dimColor?: boolean }
 export type FooterState = 'working' | 'planning' | 'waiting' | 'done' | 'stopped'
-export type Stacked = { cost: { spent: number | null; est: number }; time: { est: number }; colours: MeterColours } | { sizing: true }
+export type Stacked = { cost: { spent: number | null; est: number }; time: { est: number }; colours: MeterColours } | { sizing: true; colours: MeterColours }
 export type FooterProps = { state: FooterState; color: string; since: number; now: number; at?: number; end?: string; right: Piece[]; faint: string; clockColor: string; stacked?: Stacked }
 
 export const TICK = 120
@@ -83,10 +83,8 @@ export const stackedFooter = (el: { Box: any; Text: any }, p: FooterProps, tick:
   const [lp, lr] = side(left.length)
   const [sp, sr] = side(stepsLen)
   const room = columns - col - 3
-  const sizing = 'sizing the job…'
-  // Centred on the right side; a side too narrow for it stays blank rather than overflow.
   const [a, b] = 'sizing' in s
-    ? [[], room >= sizing.length ? [{ text: ' '.repeat(leftPad(room, sizing.length)) }, { text: sizing, color: p.faint }] : []]
+    ? stackedRows(room, null, null, s.colours)
     : stackedRows(room, { spent: s.cost.spent, est: s.cost.est }, { spent: Math.max(0, (p.at ?? now) - p.since), est: s.time.est }, s.colours)
   const divider = <Text color="promptBorder">{' │ '}</Text>
   const pieces = (xs: { text: string; color?: string; dimColor?: boolean }[]) => xs.map(({ text, ...style }, i) => <Text key={i} {...style}>{text}</Text>)

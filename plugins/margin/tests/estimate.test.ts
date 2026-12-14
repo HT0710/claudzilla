@@ -94,6 +94,14 @@ test('stackedRows: with no bars the figure follows the label; narrower, the esti
   const rows = (room: number) => stackedRows(room, { spent: 0.07, est: 0.05 }, { spent: 26_400, est: 30_000 }, C).map(plain)
   expect([rows(22)[0], rows(20), rows(14), rows(8), rows(4)]).toEqual(['cost  ▰  $0.07 / $0.05', ['cost $0.07 / $0.05', 'time 26.4s / 30s  '], ['cost $0.07', 'time 26.4s'], ['$0.07', '26.4s'], ['', '']])
 })
+test('stackedRows: no estimate yet keeps the shape with ░ figures and empty bars, shrinking the same way', () => {
+  const rows = (room: number) => stackedRows(room, null, null, C).map(plain)
+  expect([rows(41), rows(18)[0], rows(8), rows(4)]).toEqual([[`cost  ${'▱'.repeat(22)}  ░░░░░ / ░░░`, `time  ${'▱'.repeat(22)}  ░░░░░ / ░░░`], 'cost ░░░░░ / ░░░', ['░░░░░', '░░░░░'], ['', '']])
+})
+test('stackedRows: the skeleton draws only label, note and track colours, never the ramp', () => {
+  const colours = new Set(stackedRows(41, null, null, C).flat().map(p => p.color))
+  expect([...colours].every(c => [C.label, C.note, C.track].includes(c))).toBe(true)
+})
 test('mapMinutes: exact raw minutes only; no map, no entry', () => {
   const map = { '6': { min: 3.1, notice: true } }
   expect([mapMinutes({ usd: 2.5, min: 6 }, map), mapMinutes({ usd: 2.5, min: 4 }, map), mapMinutes({ usd: 2.5, min: 6 }, undefined)]).toEqual([{ min: 3.1, notice: true }, undefined, undefined])
