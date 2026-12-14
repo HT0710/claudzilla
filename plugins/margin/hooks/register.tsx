@@ -3,10 +3,10 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { CommitView, LogRow, Gh, Intent, Modal, PrView, Spawn, Step, Tab, Take } from '../types'
 import { parseCommitView, parsePrView, parsePrs, printable } from './git-data'
-import { EMPTY_INTENT, EMPTY_OVERVIEW, EMPTY_USED, ICON, PAD, WHEEL_HOLD, applyPalette, basicGlyphs, configDir, readBursar, clock, dim, drawnZones, fadeTree, fit, hoverOf, keepZones, modalOpen, readersOf, setZones } from './kit'
+import { EMPTY_INTENT, EMPTY_OVERVIEW, EMPTY_USED, ICON, PAD, WHEEL_HOLD, applyPalette, basicGlyphs, configDir, readBursar, readEstimateMap, clock, dim, drawnZones, fadeTree, fit, hoverOf, keepZones, modalOpen, readersOf, setZones } from './kit'
 import type { Prompt, Readers, TabCtx, TabDraw, UseEntry, UseKind, Used, Zone } from './kit'
 import { capped } from './modal'
-import { ESTIMATE_SCHEMA, keepEstimate, keepSpend, readEstimate, readSpend } from './meters'
+import { ESTIMATE_SCHEMA, keepEstimate, keepSpend, mapMinutes, mappedLine, readEstimate, readSpend } from './meters'
 import { readPalette } from './palette'
 import { markEdited } from './explorer-recent'
 import { blankOnce, changedOnDisk, checkOpenFile, draw as drawFile, closeEmptyField, closeOnEscape, resetSeeds, explorerPost, escapeSent, fieldOpen, fieldTakesEscape, fieldText, menuPinned, paneBase, showPlace, stepName, stepRecent, unpinMenu } from './tab-file'
@@ -338,7 +338,7 @@ const refreshSpend = async ($: EngineInterface) => {
 const INTENT_SPEC = {
   name: 'intent',
   // The rule rides here, not in prompt.compose: the sec-default guard skips a user mod's system prompt edits.
-  description: `Report how you read the user request and your take on it, for the side panel. Returns nothing useful. ${INTENT_RULE}`,
+  description: `Report how you read the user request and your take on it, for the side panel. Returns ok, or a \`bursar:\` line to act on. ${INTENT_RULE}`,
   isDeferred: false,
   inputSchema: {
     type: 'object',
@@ -1425,6 +1425,7 @@ export const register: Register = (on, options) => {
       const report = e as unknown as Partial<Pick<Intent, 'wants' | 'steps'>> & { take?: { stance?: unknown; label?: unknown; why?: unknown } } & { agentId?: string; now?: unknown; estimate?: unknown }
       if (report.agentId !== undefined) return { result: 'ok' }
       const before = doingOf(await read($, intent))
+      let line = 'ok'
       // A ping moves this turn's marks: done before it, in progress at it. One after an answer, every step
       // done or waiting on a new prompt, is dropped; one after an interrupt picks the report back up, as Claude carries on with pings alone.
       if (report.wants === undefined && typeof report.now === 'number') {
@@ -1436,6 +1437,11 @@ export const register: Register = (on, options) => {
       } else {
         const at = await $.clock.now()
         const turn = await read($, turns)
+        const prior = await read($, intent)
+        const raw = readEstimate(report.estimate)
+        const first = raw && !(prior.turn === turn && readEstimate(prior.estimate)) && (await read($, bursar))
+        const entry = first ? mapMinutes(raw, await readEstimateMap($)) : undefined
+        if (entry) line = mappedLine(entry)
         // A report missing ASK or TAKE, or with a bad take, keeps the last ones, or the tab goes blank.
         await update($, intent, now => ({
           wants: flat(String(report.wants ?? now.wants)),
@@ -1446,7 +1452,7 @@ export const register: Register = (on, options) => {
           at,
           ended: false,
           turn,
-          estimate: keepEstimate(report.estimate, now.estimate, now.turn === turn),
+          estimate: entry && raw ? { usd: raw.usd, min: entry.min } : keepEstimate(report.estimate, now.estimate, now.turn === turn),
         }))
         await update($, expanded, () => -1)
         if (readEstimate(report.estimate)) void refreshSpend($)
@@ -1454,7 +1460,7 @@ export const register: Register = (on, options) => {
       const after = doingOf(await read($, intent))
       if (after >= 0 && after !== before) await refollow($)
 
-      return { result: 'ok' }
+      return { result: line }
     })
 
     // Main-loop agents only: a subagent's or a teammate would read as Claude's own step work. A workflow's
