@@ -14,7 +14,7 @@ test("the note view's header reads the note name, and the field has its placehol
   const ui = await notesPane($, on, 'one', { ...props, bodyColumns: 60 })
   expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('20261212-140455')
   const field = (await ui.find({ key: (await keyMatching(ui, /^notes:field:\d+$/))! }))!.props
-  expect(field.placeholder).toBe('Write a note. It saves as you type and stays across sessions.')
+  expect(field.placeholder).toBe('Write a note. Alt+Enter types a new line. It saves as you type and stays across sessions.')
   const buttons = (await ui.findAll({ type: 'Button' })).map((b: any) => b.props.key ?? b.key)
   expect(buttons.indexOf('notes:mention')).toBe(buttons.indexOf('notes:menu') - 1)
   expect(field.submitLabel).toBe('save')
@@ -108,6 +108,12 @@ test('search: the ring moving onto a card closes the empty field into the button
   await ui.redraw()
   expect(await keyMatching(ui, /^notes:search:\d+$/)).toBeUndefined()
   expect(await ui.find({ key: 'notes:search-open' })).toBeDefined()
+})
+
+test('the focused note field has no placeholder', async ($, on) => {
+  const ui = await notesPane($, on, 'one', { ...props, isFocused: true })
+  const field = (await ui.find({ key: (await keyMatching(ui, /^notes:field:\d+$/))! }))!.props
+  expect(field.placeholder).toBeUndefined()
 })
 
 test('the tab opens the newest note in its field', async ($, on) => {

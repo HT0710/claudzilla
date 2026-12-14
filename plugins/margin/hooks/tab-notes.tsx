@@ -470,7 +470,7 @@ function titleRows(name: string, width: number): { ch: string; hot: boolean }[][
   return [...rows.slice(0, 2), cut.map((ch, i) => ({ ch, hot: tail[Math.min(i, tail.length - 1)]!.hot }))]
 }
 
-const PLACEHOLDER = 'Write a note. It saves as you type and stays across sessions.'
+const PLACEHOLDER = 'Write a note. Alt+Enter types a new line. It saves as you type and stays across sessions.'
 
 export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const { Box, Button, Input, Text } = ctx.el
@@ -889,7 +889,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
         </Box>
       </Box>
       {rule}
-      <Input key={key} value={seedOf(key, st.text)} placeholder={PLACEHOLDER} submitLabel="save" autoFocus onInput={v => typeIn($, v, mount)} onSubmit={v => void submit($, v, mount)} rows={Math.max(2, rows - 2 - (st.deleted ? 1 : 0))} />
+      <Input key={key} value={seedOf(key, st.text)} placeholder={ctx.props.isFocused ? undefined : PLACEHOLDER} submitLabel="save" autoFocus onInput={v => typeIn($, v, mount)} onSubmit={v => void submit($, v, mount)} rows={Math.max(2, rows - 2 - (st.deleted ? 1 : 0))} />
       {st.deleted && (
         <Box key="notes:bar">
           <Text color={HUD.dirty}>Note file was deleted. </Text>
