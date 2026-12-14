@@ -1450,6 +1450,10 @@ closeout 2.5 12 1525000 31; out=$OUT
 check "close: off-estimate line" has "$out" 'Previous estimate off: said ~$2.50, ~12 min; spent $6.10, 31 min (2.4x, 2.6x).'
 check "close: row has session" has "$(head -1 "$ELOG")" "\"session\":\"$SID\""
 check "close: row has first" has "$(head -1 "$ELOG")" '"first":{"usd":2.5,"min":12}'
+printf '{"map":{"12":{"min":3.1,"notice":true}}}' > "$CLAUDE_CONFIG_DIR/claudzilla-estimate-map.json"
+closeout 2.5 12 1525000 31; out=$OUT
+check "close: mapped off-estimate line" has "$out" 'Previous estimate off: said ~$2.50, ~3.1 min mapped; spent $6.10, 31 min (2.4x, 10.0x).'
+check "close: row keeps raw first" has "$(head -1 "$ELOG")" '"first":{"usd":2.5,"min":12}'
 closeout 2.5 12 1000000 13; out=$OUT
 check "close: near estimate, no line" lacks "$out" "Previous estimate off"
 check_eq "close: near estimate, one row" 1 "$(wc -l < "$ELOG" | tr -d " ")"

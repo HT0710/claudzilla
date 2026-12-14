@@ -585,6 +585,10 @@ function closeTurn(prev, d) {
   try {
     const to = Date.now(), usd = turnUsd(d.transcript_path, t.ms, to, t.bytes);
     const actual = { usd, min: ((t.stopMs ?? to) - t.ms) / 60000 }, first = t.first;
+    let entry = null;
+    // Read before the append: the rebuild below moves the map this turn was judged on.
+    try { entry = JSON.parse(readFileSync(estimateMapPath(CONFIG_DIR), "utf8")).map?.[String(first.min)] ?? null; } catch { /* no map */ }
+    const mapped = Number.isFinite(entry?.min) && entry.min > 0 && typeof entry.notice === "boolean" ? entry.min : null;
     try { appendFileSync(estimateLogPath(CONFIG_DIR), JSON.stringify({ session: d.session_id, at: new Date(t.ms).toISOString(), first, last: t.last ?? first, actual, rule: BURSAR_RULE }) + "\n"); } catch { /* log unwritable */ }
     // shortcut: rebuilds from the whole log on every closed turn; upgrade by building from the last N rows or rotating the log once it slows prompts.
     try {
@@ -594,10 +598,10 @@ function closeTurn(prev, d) {
       writeFileSync(tmp, JSON.stringify(buildEstimateMap(rows, BURSAR_RULE)));
       renameSync(tmp, file);
     } catch { /* map unwritable */ }
-    const ur = usd === null ? null : usd / first.usd, mr = actual.min / first.min, notice = prev.levels?.notice ?? 1.65;
+    const ur = usd === null ? null : usd / first.usd, mr = actual.min / (mapped ?? first.min), notice = prev.levels?.notice ?? 1.65;
     const off = (r) => r !== null && (r < 0.5 || r > 2);
     if (!(off(ur) || off(mr)) || !(first.usd >= notice || (usd !== null && usd >= notice))) return null;
-    return `Previous estimate off: said ~$${first.usd.toFixed(2)}, ~${Math.round(first.min)} min; spent ${usd === null ? "cost —" : "$" + usd.toFixed(2)}, ${Math.round(actual.min)} min (${ur === null ? "—" : ur.toFixed(1) + "x"}, ${mr.toFixed(1)}x).`;
+    return `Previous estimate off: said ~$${first.usd.toFixed(2)}, ~${mapped === null ? Math.round(first.min) + " min" : mapped + " min mapped"}; spent ${usd === null ? "cost —" : "$" + usd.toFixed(2)}, ${Math.round(actual.min)} min (${ur === null ? "—" : ur.toFixed(1) + "x"}, ${mr.toFixed(1)}x).`;
   } catch { return null; }
 }
 
