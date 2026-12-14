@@ -334,14 +334,14 @@ function landedOr($: EngineInterface, page: string, one: AgeRun): Promise<Scan |
   if (one.settled || !lastAges.has(page)) return one.run
   if (!one.redraw) {
     one.redraw = true
-    void one.run.then(() => void $.clock.after(0, () => (current(state.nav).path === page ? void update($, file, () => placeOf()) : undefined)))
+    void one.run.then(() => void $.clock.after(0, () => (current(state.nav).path === page ? void $.ui.invalidate('ui.render') : undefined)))
   }
   return Promise.resolve(lastAges.get(page))
 }
 
 // Marks for the tree below `root`, with every listed folder known so a submodule takes a dot; none outside a repo.
 // With `at`, an unsettled status returns the last settled marks and redraws once it lands, if that file is still shown.
-// The redraw rides a timer because a state write is denied while a render is dispatching.
+// The redraw invalidates ui.render, since a state write from a draw's `$` is denied while that render is dispatching.
 async function statusFor($: EngineInterface, root: string, signal: AbortSignal, at?: string): Promise<TreeMarks | undefined> {
   const key = `${root}:${await read($, toolCalls)}:${state.loaded?.mtimeMs}`
   if (statusCache?.key !== key || retry(statusCache, signal)) {
@@ -355,7 +355,7 @@ async function statusFor($: EngineInterface, root: string, signal: AbortSignal, 
   if (at && !cache.settled) {
     // The redraw checks the place that asked last.
     cache.at = at
-    cache.redraw ??= cache.changes.then(() => void $.clock.after(0, () => (current(state.nav).path === cache.at ? void update($, file, () => placeOf()) : undefined)))
+    cache.redraw ??= cache.changes.then(() => void $.clock.after(0, () => (current(state.nav).path === cache.at ? void $.ui.invalidate('ui.render') : undefined)))
     return lastMarks
   }
   const changes = await cache.changes
