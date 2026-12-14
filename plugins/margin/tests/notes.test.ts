@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { HUD, ICON } from '../hooks/kit'
+import { HUD, ICON, TABLE_LINE } from '../hooks/kit'
 import { cardWindow, cutLine, resetNotes } from '../hooks/tab-notes'
 import { resetSeeds } from '../hooks/tab-file'
 import { clock, disk, hold, keyMatching, props, realPaths, runs, store, textOf, tree, waitFor } from './explorer-helpers'
@@ -989,6 +989,30 @@ test('search: focused, the caret sits mid-row; typed, the middle of the typed te
   expect((await searchPad(ui))[0]).toBe(mid - LEAD - 'notes with '.length - 2)
 })
 
+test('sort: newest first; the key button switches to names A to Z, and the arrow flips the order', async ($, on) => {
+  const ui = await notesFiles($, on, found)
+  await toCards(ui)
+  const press = async (key: string) => (await ui.press({ key }), await ui.redraw())
+  expect(textOf(await ui.find({ key: 'notes:sort-dir' }))).toBe('↓')
+  expect(textOf(await ui.find({ key: 'notes:sort-key' }))).toBe('time')
+  // Both in claude.
+  for (const key of ['notes:sort-dir', 'notes:sort-key']) {
+    const button = (await ui.find({ key }))!
+    expect(colourOf(button)).toBe('claude')
+  }
+  expect(await cardKeys(ui)).toEqual(['notes:card:beta', 'notes:card:alpha'])
+  await press('notes:sort-key')
+  expect(textOf(await ui.find({ key: 'notes:sort-key' }))).toBe('name')
+  expect(textOf(await ui.find({ key: 'notes:sort-dir' }))).toBe('↑')
+  expect(await cardKeys(ui)).toEqual(['notes:card:alpha', 'notes:card:beta'])
+  await press('notes:sort-dir')
+  expect(await cardKeys(ui)).toEqual(['notes:card:beta', 'notes:card:alpha'])
+  await press('notes:sort-key')
+  await press('notes:sort-dir')
+  expect(textOf(await ui.find({ key: 'notes:sort-dir' }))).toBe('↑')
+  expect(await cardKeys(ui)).toEqual(['notes:card:alpha', 'notes:card:beta'])
+})
+
 test('search: Enter opens the top card', async ($, on) => {
   const ui = await notesFiles($, on, found)
   await toCards(ui)
@@ -1035,9 +1059,13 @@ test('cardWindow: a list that fits shows no ↓ and no ↑', () => {
   expect(cardWindow(3, 0, 13)).toEqual({ top: 0, full: 3, above: 0, below: 0 })
 })
 
-test('cardWindow: top clamps to the last card', () => {
-  expect(cardWindow(10, 99, 13)).toEqual({ top: 9, full: 1, above: 9, below: 0 })
+test('cardWindow: top clamps so the last card ends on the last row', () => {
+  expect(cardWindow(10, 99, 13)).toEqual({ top: 27, full: 3, above: 7, below: 0 })
   expect(cardWindow(10, -2, 13).top).toBe(0)
+})
+
+test('cardWindow: a top inside a card counts that card above', () => {
+  expect(cardWindow(10, 1, 13)).toEqual({ top: 1, full: 2, above: 1, below: 7 })
 })
 
 const many = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`c${String(i + 1).padStart(2, '0')}`, { text: `note ${i + 1}`, mtimeMs: i + 1 }]))
@@ -1053,15 +1081,24 @@ test('scroll: with 10 cards in 13 viewport rows, ↓ 7 more shows on the last ro
   expect((await ui.find({ key: 'notes:clip:c07' }))!.props.height).toBe(1)
   expect((await ui.find({ key: 'notes:clip:c10' }))!.props.height).toBe(4)
   expect(await ui.find({ key: 'notes:card:c06' })).toBeUndefined()
-  expect(await railAt(ui, 17)).toContain('┼')
+  expect(await railAt(ui, 17)).not.toContain('┼')
 })
 
 test('scroll: the more rules draw dashed', async ($, on) => {
   const ui = await notesFiles($, on, many, tall)
   await toCards(ui)
-  const row = textOf(await ui.find({ key: 'notes:down-row' }))
+  const rule = await ui.find({ key: 'notes:down-row' })
+  const row = textOf(rule)
   expect(row).toContain('╌')
   expect(row).not.toContain('─')
+  expect(colourOf(rule)).toBe(TABLE_LINE)
+  // The count in claude; the arrow and "more" in the text colour.
+  const texts = await ui.findAll({ type: 'Text' })
+  expect(colourOf(texts.find(t => textOf(t) === '7'))).toBe('claude')
+  expect(colourOf((await ui.find({ key: 'notes:down:label' }))!.children[0])).toBeUndefined()
+  // The press covers the whole label, not the arrow alone.
+  expect(textOf(await ui.find({ key: 'notes:down' }))).toBe('↓ 7 more ')
+  expect(colourOf(texts.find(t => textOf(t) === ' more '))).toBeUndefined()
 })
 
 test('scroll: ↓ turns the page by the cards fully shown, and ↑ 3 more shows above', async ($, on) => {
@@ -1071,32 +1108,46 @@ test('scroll: ↓ turns the page by the cards fully shown, and ↑ 3 more shows 
   await ui.redraw()
   expect((await cardKeys(ui))[0]).toBe('notes:card:c07')
   expect(textOf(await ui.find({ key: 'notes:up-row' }))).toContain('↑ 3 more')
-  expect(await railAt(ui, 3)).toContain('┤')
+  expect(textOf(await ui.find({ key: 'notes:up-row' }))).not.toContain('total')
+  expect(await railAt(ui, 3)).not.toContain('┤')
   await ui.press({ key: 'notes:up' })
   await ui.redraw()
   expect((await cardKeys(ui))[0]).toBe('notes:card:c10')
 })
 
-test('scroll: at the top the up row is blank and not in TabDraw.rules', async ($, on) => {
+test('scroll: at the top the up row shows the sort buttons and, faint at its right end, the count; it is not in TabDraw.rules', async ($, on) => {
   const ui = await notesFiles($, on, many, tall)
   await toCards(ui)
-  expect(textOf(await ui.find({ key: 'notes:up-row' })).trim()).toBe('')
+  const row = await ui.find({ key: 'notes:up-row' })
+  expect(textOf(row)).toBe('↓ time10 total')
+  expect(row!.props.justifyContent).toBe('space-between')
+  expect(colourOf(row!.children.at(-1))).toBe(HUD.faint)
+  await find(ui, 'note 1')
+  expect(textOf(await ui.find({ key: 'notes:up-row' }))).toBe('↓ time2 total')
+  // A query lights the count: the number in claude, the word in the text colour.
+  const texts = await ui.findAll({ type: 'Text' })
+  expect(colourOf(texts.find(t => textOf(t) === '2'))).toBe('claude')
+  expect(colourOf(texts.find(t => textOf(t) === ' total'))).toBeUndefined()
   expect(await railAt(ui, 3)).not.toContain('┤')
   expect(await railAt(ui, 1)).toContain('┤')
 })
 
-test('scroll: the wheel moves one card, and no list zone is returned while the modal shows', async ($, on) => {
+test('scroll: the wheel moves one row, and no list zone is returned while the modal shows', async ($, on) => {
   on('ui.scroll', () => ({}) as any)
   const ui = await notesFiles($, on, many, tall)
   await toCards(ui)
+  const shift = async () => (await ui.find({ key: 'notes:rows' }))!.props.marginTop
   await wheelOn($, 1)
   await ui.redraw()
-  expect((await cardKeys(ui))[0]).toBe('notes:card:c09')
+  expect((await cardKeys(ui))[0]).toBe('notes:card:c10')
+  expect(await shift()).toBe(-1)
+  // One row off the first card's top gives the fourth card a second row.
+  expect((await ui.find({ key: 'notes:clip:c07' }))!.props.height).toBe(2)
   store.set('modal', { key: 'notes-delete', top: 0 })
   await ui.redraw()
   await wheelOn($, 1)
   await ui.redraw()
-  expect((await cardKeys(ui))[0]).toBe('notes:card:c09')
+  expect(await shift()).toBe(-1)
 })
 
 test('scroll: a new search starts at the top', async ($, on) => {
