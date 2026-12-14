@@ -479,7 +479,10 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   st.loading ??= (async () => {
     st.root = await noteRoot($)
     await sweepTrash($, st.root, await $.clock.now())
-    st.path = (await listNotes($, st.root))[0]?.path
+    const list = await listNotes($, st.root)
+    st.path = list[0]?.path
+    // No notes: open on the empty card list, not a blank draft.
+    if (!list.length) Object.assign(st, { view: 'cards', cards: list })
     const read = st.path ? await readNote($, st.path) : undefined
     if (read) {
       st.text = read.text
