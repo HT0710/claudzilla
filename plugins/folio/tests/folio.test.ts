@@ -6093,7 +6093,7 @@ test("the turn line's Copy shows on hover and copies the turn's last reply", asy
 })
 
 // A turn whose agent was launched in the background, so its finish row may draw after the turn line.
-const turnThenAgent = async ($: any, on: any, props: object = {}) => {
+const turnThenAgent = async ($: any, on: any, props: object = {}, out: { clock?: any } = {}) => {
   engineTurn(on)
   const clock = mock.clock(on, { now: 0 })
   finished(on)
@@ -6103,6 +6103,7 @@ const turnThenAgent = async ($: any, on: any, props: object = {}) => {
   const turn = await mountTurn($, 't1', props)
   // The line counts as the last one a timer tick after its draw.
   await clock.advance(1)
+  out.clock = clock
   return turn
 }
 const finish = ($: any) => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'n1',
@@ -6114,6 +6115,59 @@ test('a finish row right below the turn line forks its corner', async ($, on) =>
   await finish($)
   await turn.redraw()
   expect(await turn.find({ type: 'Text', text: '├─ ' })).toBeDefined()
+})
+
+// The band hears a switch of transcript only after the new view's first rows are placed, as measured live.
+// The engine draws one band, so a test unmounts the old one before the switch: a redraw would replay its view.
+const band = ($: any, id: string, view: object) => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AbovePrompt', requestId: id, props: { view } as any, viewport: VIEW })
+
+test("an agent's rows, the first placed before its view is known, leave the turn line's fork to the finish row", async ($, on) => {
+  on('ui.render', { component: 'AbovePrompt' }, () => ({ type: 'Text' as const, children: ['band'] }))
+  const out: { clock?: any } = {}
+  const turn = await turnThenAgent($, on, {}, out)
+  await mountRow($, 'Edit', patch('+b'), {}, '/p/agent.txt', 'e1')
+  const v1 = await band($, 'v1', { agentId: 'x1' })
+  await mountRow($, 'Edit', patch('+c'), {}, '/p/agent.txt', 'e2')
+  // Its view's later rows are placed long before the switch back.
+  await out.clock.advance(1000)
+  await v1.unmount()
+  await band($, 'v2', {})
+  await finish($)
+  await turn.redraw()
+  expect(await turn.find({ type: 'Text', text: '├─ ' })).toBeDefined()
+})
+
+test('a finish row placed back in the main view before the band knows it still forks the turn line', async ($, on) => {
+  on('ui.render', { component: 'AbovePrompt' }, () => ({ type: 'Text' as const, children: ['band'] }))
+  const turn = await turnThenAgent($, on)
+  const v1 = await band($, 'v1', { agentId: 'x1' })
+  await finish($)
+  await breakRow($, 'Placed', breakRows[1][2], 'p1')
+  await v1.unmount()
+  await band($, 'v2', {})
+  await turn.redraw()
+  expect(await turn.find({ type: 'Text', text: '├─ ' })).toBeDefined()
+})
+
+test("a reply placed back in the main view before the band knows it keeps the turn line's corner", async ($, on) => {
+  on('ui.render', { component: 'AbovePrompt' }, () => ({ type: 'Text' as const, children: ['band'] }))
+  const turn = await turnThenAgent($, on)
+  const v1 = await band($, 'v1', { agentId: 'x1' })
+  await said($, 'm2')
+  await finish($)
+  await v1.unmount()
+  await band($, 'v2', {})
+  await turn.redraw()
+  expect(await turn.find({ type: 'Text', text: '╰─ ' })).toBeDefined()
+})
+
+test("an agent's finish row placed before its view is known takes back the fork it made", async ($, on) => {
+  on('ui.render', { component: 'AbovePrompt' }, () => ({ type: 'Text' as const, children: ['band'] }))
+  const turn = await turnThenAgent($, on)
+  await finish($)
+  await band($, 'v1', { agentId: 'x1' })
+  await turn.redraw()
+  expect(await turn.find({ type: 'Text', text: '╰─ ' })).toBeDefined()
 })
 
 test('a waiting turn line forks over its finish row and keeps the fork when it turns final', async ($, on) => {

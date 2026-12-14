@@ -648,6 +648,8 @@ const MISS_MS = 5_000
 // A card in `unsure` reads the transcript again this often, for up to 2 s; a preview's row never appears.
 const RESCAN_MS = 100
 const RESCANS = 20
+// A switch of transcript reaches the band 3 to 5 ms after the new view's first rows are placed (live probe, 2026-12-14).
+const SWITCH_MS = 50
 // Each chunk's links by text, so a redraw asks the engine nothing; a chunk with a missed span drops out after MISS_MS to ask again.
 const linksOf = new Map<string, Map<string, Link>>()
 // Repo root, else the start cwd: relative spans fall back to it once a `cd` moved the session cwd.
@@ -811,6 +813,7 @@ export const register: Register = on => {
     lastRow = undefined
     prevRow = undefined
     turnAbove = undefined
+    switching.length = 0
     current = undefined
     await t.flush(traceIo($))
     return next(e)
@@ -921,6 +924,18 @@ export const register: Register = on => {
   }
   const holdsLive = (run: Run) => run.order.some(id => seen.has(id))
   let shownView: string | undefined
+  // Rows placed in the last SWITCH_MS, by the view folio held then: a switch's band settles them as the new view's.
+  const switching: { took?: string; finish: boolean; inAgent: boolean }[] = []
+  // A row takes the turn line's mark only in the main view: an agent's view is another transcript.
+  const takeTurn = (finish: boolean, after: (ms: number, f: () => void) => void) => {
+    const inAgent = shownView !== undefined
+    const took = inAgent ? undefined : turnAbove
+    if (!inAgent) turnAbove = undefined
+    const row = { took, finish, inAgent }
+    switching.push(row)
+    after(SWITCH_MS, () => { const i = switching.indexOf(row); if (i >= 0) switching.splice(i, 1) })
+    return took
+  }
   // Running rows drawn since the last blink: one timer for all, which stops once a blink finds none.
   const blinking = new Set<string>()
   let blink: Timer | undefined
@@ -1275,7 +1290,7 @@ export const register: Register = on => {
   // A group folds into a row of its own, like a run of edits; a click opens a tree of its calls.
   on('ui.render', { component: 'ToolGroup' }, async ($, e, next) => {
     await reopen(e, () => $.session.messages({ last: 1 }))
-    place(() => $.ui.invalidate('ui.render'), e)
+    place(() => $.ui.invalidate('ui.render'), (ms, f) => void $.clock.after(ms, f), e)
     const native = await next(e)
     const { calls, isActive, isExpanded } = e.props
     // Off the fullscreen layout a printed row cannot change: a live header would stay Running.
@@ -1428,9 +1443,28 @@ export const register: Register = on => {
   }
 
   // A run lies in one transcript: an agent's rows must not take in the main chat's.
-  on('ui.render', { component: 'AbovePrompt' }, async (_$, e, next) => {
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const view = e.props.view.agentId
-    if (view !== shownView) current = undefined
+    if (view !== shownView) {
+      current = undefined
+      // The rows placed just before the switch drew in the new view: what they did to the old view's turn line is undone.
+      const moved = switching.filter(r => r.inAgent === (view === undefined))
+      switching.length = 0
+      const taker = moved.find(r => r.took)
+      const took = taker?.took
+      if (view !== undefined && took) {
+        turnAbove = took
+        // A turn line arms once, so a fork on it came from this row.
+        if (taker.finish && turnForks.delete(took)) $.ui.invalidate('ui.render')
+      } else if (view === undefined && moved.length && turnAbove) {
+        if (moved[0].finish) {
+          if (turnForks.size > 500) turnForks.clear()
+          turnForks.add(turnAbove)
+          $.ui.invalidate('ui.render')
+        }
+        turnAbove = undefined
+      }
+    }
     shownView = view
 
     return next(e)
@@ -1468,7 +1502,7 @@ export const register: Register = on => {
   const forkLast = (redraw: () => void, last = lastRow) => {
     if (last && corners.has(last) && frameOf(last)?.n === section.n) redraw()
   }
-  const place = (redraw: () => void, e: any, fresh = false) => {
+  const place = (redraw: () => void, after: (ms: number, f: () => void) => void, e: any, fresh = false) => {
     const isHidden = (e.component === 'ToolUse' && (e.props.tool === INTENT_TOOL || HIDDEN_TOOLS.has(e.props.tool)))
       || (e.component === 'ToolGroup' && e.props.calls.length > 0 && e.props.calls.every((c: ToolGroupCall) => c.tool === INTENT_TOOL || HIDDEN_TOOLS.has(c.tool)))
     // The engine's stand-in row is swapped for the real one, which places itself: after a reload it can draw between two rows.
@@ -1479,8 +1513,7 @@ export const register: Register = on => {
       return
     }
     placed.add(e.requestId)
-    const turn = turnAbove
-    turnAbove = undefined
+    const turn = takeTurn(!!finishOf(e), after)
     if (e.component === 'AssistantMessage') {
       if (replies.size > 500) replies.clear()
       replies.add(e.requestId)
@@ -1982,7 +2015,7 @@ export const register: Register = on => {
     if (e.surface === 'terminal' && !breaks.has(e.requestId)) {
       breaks.add(e.requestId)
       prevRow = e.requestId
-      turnAbove = undefined
+      takeTurn(false, (ms, f) => void $.clock.after(ms, f))
     }
     return next(e)
   })
@@ -2011,7 +2044,7 @@ export const register: Register = on => {
     const messages = () => $.session.messages({ last: 1 })
     await reopen(e, messages)
     // Folio draws a shell finish row only for a launch it saw live, so its first draw is new.
-    place(redraw, e, e.component === 'UserMessage' && !placed.has(e.requestId) && isShellFinish(e))
+    place(redraw, (ms, f) => void $.clock.after(ms, f), e, e.component === 'UserMessage' && !placed.has(e.requestId) && isShellFinish(e))
     // A group grows as calls join it, so its calls are read on every draw.
     if (e.component === 'ToolGroup' && placed.has(e.requestId)) callIds.set(e.requestId, e.props.calls.map((c: ToolGroupCall) => c.tool_use_id).filter(Boolean))
     const agent = e.component === 'ToolUse' && e.props.tool === 'Agent' ? agents.get(e.requestId) : undefined
