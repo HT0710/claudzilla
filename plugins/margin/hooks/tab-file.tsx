@@ -906,9 +906,10 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const isMd = mdFile(place.path, loaded)
   const viewMd = isMd && place.kind === 'file' && place.md !== false
   // The header's right buttons: search, info and menu on a file page, plus the Markdown switch on a readable .md file, search and menu on a folder page.
-  const hdrRight = place.kind === 'file' ? (isMd ? 7 : 5) : 3
-  // The header centre's room: the width less the buttons (5 left, hdrRight right) and a 2-cell gap on each side.
-  const MID = W - 5 - hdrRight - 2 * GAP
+  // Each button is 3 cells wide, the glyph padded by a blank on each side, so a near miss still lands.
+  const hdrRight = place.kind === 'file' ? (isMd ? 12 : 9) : 6
+  // The header centre's room: the width less the buttons (9 left, hdrRight right) and a 2-cell gap on each side.
+  const MID = W - 9 - hdrRight - 2 * GAP
   const lines = loaded?.lines ?? []
   const digits = String(lines.length).length
   const G = digits + 3
@@ -1276,7 +1277,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   }
   const glyph = (key: string, plain: string, code: number, press: () => unknown) => (
     <Button key={key} plain onPress={press}>
-      <Text color="claude">{basic ? plain : String.fromCharCode(code)}</Text>
+      <Text color="claude">{` ${basic ? plain : String.fromCharCode(code)} `}</Text>
     </Button>
   )
   const shown = headOf(place.path, state.root, home, MID)
@@ -1332,8 +1333,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
         await update($, file, () => placeOf())
       }}
     >
-      <Text>{label.padEnd(LABEL)}</Text>
-      <Text color="claude">{mark ?? ' '}</Text>
+      <Text>{`${label.padEnd(LABEL)}${mark ?? ' '}`}</Text>
     </Button>
   )
   let findBar: JSX.Element | undefined
@@ -1344,7 +1344,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     const dim = (s: string) => <Text color={live ? undefined : HUD.faint}>{s}</Text>
     const toggle = (flag: keyof State['toggles'], name: string, plain: string, code: number) => (
       <Button key={`explorer:find:${name}`} plain onPress={() => toggleFind($, flag)}>
-        <Text color="claude" inverse={state.toggles[flag]}>{basic ? plain : String.fromCharCode(code)}</Text>
+        <Text color="claude" inverse={state.toggles[flag]}>{` ${basic ? plain : String.fromCharCode(code)} `}</Text>
       </Button>
     )
     const count = !text ? '' : result.bad ? 'bad pattern' : !total ? 'no matches' : `${result.capped ? `${total}+` : total}`
@@ -1357,38 +1357,34 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
         <Text>{result.capped ? `${total}+` : String(total)}</Text>
       </Text>
     )
-    const toggles = basic ? 'Aa'.length + 1 + 'W'.length + 1 + '.*'.length : 5
+    // Every button is padded by a blank on each side, as in the header.
+    const toggles = basic ? 'Aa'.length + 'W'.length + '.*'.length + 6 : 9
     const countCells = !text ? 0 : result.bad || !total ? count.length : `${state.find.current + 1} of ${count}`.length
-    const group = (words: boolean) => 1 + (words ? 5 : 0) + 2 + countCells + (countCells ? 2 : 0) + (words ? 5 : 0) + 1
-    const words = toggles + 2 + group(true) + 2 + 1 <= W
+    const group = (words: boolean, gap = 1) => 3 + (words ? 5 : 0) + countCells + (countCells ? 2 * gap : 0) + (words ? 5 : 0) + 3
+    const words = 2 * toggles + group(true) <= W
+    // Too narrow to centre: the close box shrinks to its button, then the count gives up its margins.
+    const right = 2 * toggles + group(false) <= W ? toggles : 3
+    const gap = toggles + group(false) + right <= W ? 1 : 0
     findBar = (
       <Box key="explorer:find-bar" flexShrink={0}>
         <Box key="explorer:find:left" width={toggles} flexShrink={0}>
           {toggle('matchCase', 'case', 'Aa', 0xeab1)}
-          <Text> </Text>
           {toggle('word', 'word', 'W', 0xeb7e)}
-          <Text> </Text>
           {toggle('regex', 'regex', '.*', 0xeb38)}
         </Box>
         <Box key="explorer:find:mid" flexGrow={1} justifyContent="center">
           <Button key="explorer:find:prev" plain onPress={() => stepFind($, -1)}>
-            {dim('‹')}
-            {words && dim(' ')}
-            {words && dim('prev')}
+            {dim(words ? ' ‹ prev ' : ' ‹ ')}
           </Button>
-          <Text>  </Text>
-          {shownCount}
-          {shownCount && <Text>  </Text>}
+          {shownCount && <Box key="explorer:find:count" marginX={gap}>{shownCount}</Box>}
           <Button key="explorer:find:next" plain onPress={() => stepFind($, 1)}>
-            {words && dim('next')}
-            {words && dim(' ')}
-            {dim('›')}
+            {dim(words ? ' next › ' : ' › ')}
           </Button>
         </Box>
         {/* As wide as the toggles, so the middle centres on the pane. */}
-        <Box key="explorer:find:right" width={toggles} flexShrink={0} justifyContent="flex-end">
+        <Box key="explorer:find:right" width={right} flexShrink={0} justifyContent="flex-end">
           <Button key="explorer:find:close" plain onPress={() => closeFind($)}>
-            <Text color="claude">✕</Text>
+            <Text color="claude"> ✕ </Text>
           </Button>
         </Box>
       </Box>
@@ -1418,7 +1414,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       display={state.infoPinned ? 'flex' : 'none'}
       hover={state.infoPinned || state.menuPinned ? undefined : { scope: 'explorer:info', display: 'flex' }}
     >
-      <Box flexDirection="column" borderStyle="round" borderColor="promptBorder" backgroundColor={CARD} paddingX={1}>
+      <Box flexDirection="column" borderStyle="round" borderColor="promptBorder" backgroundColor={CARD} paddingLeft={1}>
         {inRepo && infoRow('git', fileMark ? [<Text color={STATUS[fileMark] ?? HUD.faint}>{`${fileMark} ${wordOf(fileMark)}`}</Text>] : [<Text>clean</Text>])}
         {inRepo &&
           infoRow('changes', [
@@ -1460,7 +1456,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       display={state.menuPinned ? 'flex' : 'none'}
       hover={state.menuPinned || state.infoPinned ? undefined : { scope: 'explorer:menu', display: 'flex' }}
     >
-      <Box flexDirection="column" borderStyle="round" borderColor="promptBorder" backgroundColor={CARD} paddingX={1}>
+      <Box flexDirection="column" borderStyle="round" borderColor="promptBorder" backgroundColor={CARD} paddingLeft={1}>
         {item('copy-path', 'Copy path', async () => {
           const rel = target()
           if (await copyText($, rel)) notify($, 'copied', rel)
@@ -1486,8 +1482,8 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
           else notify($, 'failed to open', opened())
         })}
         {!short && (
-          <Box marginX={-1}>
-            <Text color="promptBorder">{'─'.repeat(LABEL + 1 + 2)}</Text>
+          <Box marginLeft={-1}>
+            <Text color="promptBorder">{'─'.repeat(LABEL + 1 + 1)}</Text>
           </Box>
         )}
         <Button
@@ -1500,8 +1496,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
             return update($, file, () => placeOf())
           }}
         >
-          <Text>{'Wrap lines'.padEnd(LABEL)}</Text>
-          <Text color="claude">{state.wrap ? (basic ? '✓' : String.fromCharCode(0xeab2)) : ' '}</Text>
+          <Text>{`${'Wrap lines'.padEnd(LABEL)}${state.wrap ? (basic ? '✓' : String.fromCharCode(0xeab2)) : ' '}`}</Text>
         </Button>
         <Button
           key="show-diff"
@@ -1514,8 +1509,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
             return update($, file, () => placeOf())
           }}
         >
-          <Text>{'Show git diff'.padEnd(LABEL)}</Text>
-          <Text color="claude">{state.showDiff ? (basic ? '✓' : String.fromCharCode(0xeab2)) : ' '}</Text>
+          <Text>{`${'Show git diff'.padEnd(LABEL)}${state.showDiff ? (basic ? '✓' : String.fromCharCode(0xeab2)) : ' '}`}</Text>
         </Button>
       </Box>
       {/* The left corner joins the rule as a tee; the right border is covered so the rail, one column on, reads as the edge. */}
@@ -1563,7 +1557,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     body: (
       <Box flexDirection="column" height={rows} flexShrink={0}>
         <Box>
-          <Box width={5} flexShrink={0} gap={1}>
+          <Box width={9} flexShrink={0}>
             {glyph('back', '‹', 0xea9b, () => goBack($))}
             {glyph('forward', '›', 0xea9c, () => goForward($))}
             {glyph('refresh', '↻', 0xeb37, () => ((statusCache = undefined), reloadPlace($)))}
@@ -1616,7 +1610,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
             )}
           </Box>
           {!editing && (
-            <Box key="explorer:header-right" width={hdrRight} flexShrink={0} gap={1} justifyContent="flex-end">
+            <Box key="explorer:header-right" width={hdrRight} flexShrink={0} justifyContent="flex-end">
               {isMd && (
                 <Button key="explorer:markdown" plain onPress={() => {
                   state.keepLine = viewMd ? state.mdCache?.lines[state.top ?? 0] : state.layout && lineAt(state.layout.layout, state.top ?? 0)
@@ -1625,7 +1619,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
                   if (!viewMd) state.lit = undefined
                   return update($, file, () => placeOf())
                 }}>
-                  <Text color="claude" inverse={viewMd}>{basic ? 'M' : String.fromCharCode(0xeb1d)}</Text>
+                  <Text color="claude" inverse={viewMd}>{` ${basic ? 'M' : String.fromCharCode(0xeb1d)} `}</Text>
                 </Button>
               )}
               {glyph('explorer:search', '/', 0xea6d, () => (place.kind === 'file' ? openFind($) : openNames($)))}
@@ -1635,7 +1629,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
                   state.menuPinned = false
                   return update($, file, () => placeOf())
                 }}>
-                  <Text color={fileMark ? STATUS[fileMark] ?? 'claude' : 'claude'} inverse={state.infoPinned}>{basic ? 'i' : String.fromCharCode(0xea74)}</Text>
+                  <Text color={fileMark ? STATUS[fileMark] ?? 'claude' : 'claude'} inverse={state.infoPinned}>{` ${basic ? 'i' : String.fromCharCode(0xea74)} `}</Text>
                 </Button>
               )}
               <Button key="menu" plain hover={state.infoPinned ? undefined : { scope: 'explorer:menu' }} onPress={() => {
@@ -1643,7 +1637,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
                 state.infoPinned = false
                 return update($, file, () => placeOf())
               }}>
-                <Text color="claude" inverse={state.menuPinned}>{basic ? '≡' : String.fromCharCode(0xeb94)}</Text>
+                <Text color="claude" inverse={state.menuPinned}>{` ${basic ? '≡' : String.fromCharCode(0xeb94)} `}</Text>
               </Button>
             </Box>
           )}
