@@ -1,7 +1,7 @@
 import { atom, read } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type { Modal } from '../types'
-import { CARD as MENU_BG, HUD, PAD, basicGlyphs } from './kit'
+import { CARD as MENU_BG, HUD, PAD, TABLE_LINE, basicGlyphs } from './kit'
 import { contentFrame, modalFrame } from './modal'
 import type { TabCtx, TabDraw } from './kit'
 import { NOTE_DIR, cleanName, createDraft, createNamed, ensureExclude, isUnnamed, listNotes, noteRoot, readNote, removeNote, renameNote, resetFallback, saveNote, statNote, sweepTrash, trashNote, trashText } from './notes-file'
@@ -27,6 +27,8 @@ type State = {
   search: string
   searchN: number
   searching: boolean
+  sortBy: 'time' | 'name'
+  sortDesc: boolean
   top: number
   text: string
   // The text as last read or saved; a rename elsewhere is followed by matching it.
@@ -47,7 +49,7 @@ type State = {
   loading?: Promise<void>
 }
 
-const fresh = (): State => ({ view: 'note', menuPinned: false, nameN: 0, search: '', searchN: 0, searching: false, top: 0, text: '', remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
+const fresh = (): State => ({ view: 'note', menuPinned: false, nameN: 0, search: '', searchN: 0, searching: false, sortBy: 'time', sortDesc: true, top: 0, text: '', remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
 // Module state outlives a mount; tests reset it through resetNotes.
 let state = fresh()
 
@@ -420,11 +422,12 @@ const LABEL = 18
 const MENU_ROWS = 6
 const CARD = 4
 
-// `rows`: the card viewport. `below` counts the cut card too.
+// `top`: the viewport's first row in the card list; `rows`: its height. `above` and `below` count cut cards too.
 export function cardWindow(total: number, top: number, rows: number): { top: number; full: number; above: number; below: number } {
-  const at = Math.max(0, Math.min(top, total - 1))
-  const full = Math.min(Math.floor(rows / CARD), total - at)
-  return { top: at, full, above: at, below: Math.max(0, total - at - full) }
+  const at = Math.max(0, Math.min(top, total * CARD - rows))
+  const first = Math.ceil(at / CARD)
+  const end = Math.max(first, Math.min(Math.floor((at + rows) / CARD), total))
+  return { top: at, full: end - first, above: first, below: total - end }
 }
 
 const nameOf = (st: State): string => st.path?.slice(st.path.lastIndexOf('/') + 1).replace(/\.md$/, '') ?? 'Untitled'
@@ -550,26 +553,43 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       </Text>
     )
     const q = st.search.toLowerCase()
-    const shown = st.cards.filter(c => c.name.toLowerCase().includes(q) || c.text.toLowerCase().includes(q))
+    const order = (a: NoteRow, b: NoteRow) => (st.sortBy === 'time' ? a.stamp.mtimeMs - b.stamp.mtimeMs : a.name.localeCompare(b.name))
+    const shown = st.cards.filter(c => c.name.toLowerCase().includes(q) || c.text.toLowerCase().includes(q)).sort((a, b) => (st.sortDesc ? order(b, a) : order(a, b)))
+    // The arrow flips the order; the key switches time and name, each starting in its natural order: newest first, A to Z.
+    const sortBy = (key: 'time' | 'name', desc: boolean) => {
+      Object.assign(st, { sortBy: key, sortDesc: desc, top: 0 })
+      $.ui.invalidate('ui.render')
+    }
     const room = Math.max(0, rows - 5)
     const win = cardWindow(shown.length, st.top, room)
     st.top = win.top
     const setTop = (to: number) => {
-      st.top = Math.max(0, Math.min(to, shown.length - 1))
+      st.top = Math.max(0, Math.min(to, shown.length * CARD - room))
       $.ui.invalidate('ui.render')
     }
-    // The rule runs over both margins to the rail, which joins it.
+    // The rule runs over both margins to the rail; left out of `rules`, so the rail does not join it.
     const cue = (key: string, arrow: string, n: number, press: () => void) => {
       const mid = ` ${n} more `
       const fill = Math.max(0, W + 2 * PAD - 2 - mid.length)
       return (
         <Box key={`${key}-row`} flexShrink={0} marginX={-PAD}>
-          <Text color="promptBorder">{`${'╌'.repeat(Math.floor(fill / 2))} `}</Text>
-          <Button plain key={key} onPress={press}>
-            <Text bold color="promptBorder">{arrow}</Text>
-          </Button>
-          <Text color={HUD.faint}>{mid}</Text>
-          <Text color="promptBorder">{'╌'.repeat(Math.ceil(fill / 2))}</Text>
+          <Text color={TABLE_LINE}>{'╌'.repeat(Math.floor(fill / 2))}</Text>
+          {/* The press covers the label. A Box makes it a card Button, which keeps a column for its pointer bar: that column is
+              the label's leading space, under a cover. */}
+          <Box flexShrink={0}>
+            <Button plain key={key} onPress={press}>
+              <Box key={`${key}:label`}>
+                <Text hover={{ color: 'claude', bold: true }}>{arrow}</Text>
+                <Text> </Text>
+                <Text color="claude" hover={{ bold: true }}>{String(n)}</Text>
+                <Text hover={{ color: 'claude', bold: true }}>{' more '}</Text>
+              </Box>
+            </Button>
+            <Box key={`${key}:cover`} position="absolute" top={0} left={0} width={1}>
+              <Text> </Text>
+            </Box>
+          </Box>
+          <Text color={TABLE_LINE}>{'╌'.repeat(Math.ceil(fill / 2))}</Text>
         </Box>
       )
     }
@@ -636,7 +656,33 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
               </Box>
             )}
           </Box>
-          {win.above > 0 ? cue('notes:up', '↑', win.above, () => setTop(0)) : blank('notes:up')}
+          {win.above > 0 ? (
+            cue('notes:up', '↑', win.above, () => setTop(0))
+          ) : shown.length > 0 ? (
+            <Box key="notes:up-row" flexShrink={0} justifyContent="space-between">
+              <Box>
+                {/* Each goes bold on its own hover. */}
+                <Button plain key="notes:sort-dir" hover={{ scope: 'notes:sort-dir' }} onPress={() => sortBy(st.sortBy, !st.sortDesc)}>
+                  <Text color="claude" hover={{ scope: 'notes:sort-dir', bold: true }}>{st.sortDesc ? '↓' : '↑'}</Text>
+                </Button>
+                <Text> </Text>
+                <Button plain key="notes:sort-key" hover={{ scope: 'notes:sort-key' }} onPress={() => (st.sortBy === 'time' ? sortBy('name', false) : sortBy('time', true))}>
+                  <Text color="claude" hover={{ scope: 'notes:sort-key', bold: true }}>{st.sortBy}</Text>
+                </Button>
+              </Box>
+              {/* A query lights the count: the number in claude, the word in the text colour. */}
+              {st.search ? (
+                <Box>
+                  <Text color="claude">{String(shown.length)}</Text>
+                  <Text>{' total'}</Text>
+                </Box>
+              ) : (
+                <Text color={HUD.faint}>{`${shown.length} total`}</Text>
+              )}
+            </Box>
+          ) : (
+            blank('notes:up')
+          )}
           {/* Out into the left pad: a card Button keeps its bar column there. */}
           <Box marginLeft={-PAD} height={room} flexShrink={0} flexDirection="column" overflow="hidden">
             {shown.length === 0 && (
@@ -644,13 +690,15 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
                 <Text color={HUD.faint}>{st.cards.length === 0 ? 'No notes yet.' : `No note matches "${st.search}".`}</Text>
               </Box>
             )}
-            {shown.slice(win.top, win.top + Math.ceil(room / CARD)).map((card, i) => {
+            {/* Scrolled by rows: the list starts at the top card and moves up by the rows cut off it. */}
+            <Box key="notes:rows" marginTop={-(win.top % CARD)} flexShrink={0} flexDirection="column">
+            {shown.slice(Math.floor(win.top / CARD), Math.ceil((win.top + room) / CARD)).map((card, i) => {
               const age = ageText(card.stamp.mtimeMs, now)
               const name = cutLine(card.name, Math.max(1, inner - cellsOf(age) - 1))
               const first = matchPreview(card, st.search, inner)
               const scope = `notes:hover:${fnv1a(card.name)}`
               return (
-                <Box key={`notes:clip:${card.name}`} flexDirection="column" height={Math.min(CARD, room - i * CARD)} flexShrink={0} overflow="hidden" hover={{ scope }}>
+                <Box key={`notes:clip:${card.name}`} flexDirection="column" height={Math.min(CARD, room + (win.top % CARD) - i * CARD)} flexShrink={0} overflow="hidden" hover={{ scope }}>
                   {/* A Box inside makes it a card Button: the pointer bars its left column, which the cover hides, instead of inverting it. */}
                   <Button plain key={`notes:card:${card.name}`} onPress={() => void openNote($, card.path)}>
                     <Box>
@@ -702,14 +750,15 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
                 </Box>
               )
             })}
+            </Box>
           </Box>
-          {win.below > 0 ? cue('notes:down', '↓', win.below, () => setTop(win.top + Math.max(1, win.full))) : blank('notes:down')}
+          {win.below > 0 ? cue('notes:down', '↓', win.below, () => setTop(win.top + Math.max(1, win.full) * CARD)) : blank('notes:down')}
           {sheet?.box}
         </Box>
       ),
       zones: sheet ? [sheet.zone] : open ? [] : [{ tab: 'Notes', kind: 'list', from: 4, to: 4 + room, offset: ctx.props.scroll.offset, wheel: async by => setTop(win.top + by) }],
       trace: { tab: 'Notes' },
-      rules: [1, ...(win.above > 0 ? [3] : []), ...(win.below > 0 ? [rows - 1] : [])],
+      rules: [1],
       ...fade,
     }
   }
