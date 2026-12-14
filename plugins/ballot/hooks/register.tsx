@@ -261,9 +261,21 @@ const readReply = async ($: EngineInterface, answer: string) => {
   return parsed
 }
 
+// Whether Claude Code's own suggestion fills the box instead of ballot's.
+let claudeOwns = false
+
+// The config folder's `ballot.suggestion` row decides, as readPalette finds it; any failed step reads as ballot, and only `false` reads as Claude off because Claude Code drops the key at its default `true`.
+const readClaudeOwns = async ($: EngineInterface) => {
+  const dir = (await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)) || `${(await $.env.get('HOME').catch(() => undefined)) ?? ''}/.claude`
+  const row = await $.fs.read(`${dir}/claudzilla.json`).then(text => JSON.parse(text)?.ballot?.suggestion)
+  return row === 'claude' && (await $.settings.read({ key: 'promptSuggestionEnabled' })) !== false
+}
+
+const dim = () => (claudeOwns ? null : handoff ?? (offer ? suggestion(offer) : compact))
+
 // Deferred: the box takes an edit only after the hook returns, and refuses a suggestion while it holds text.
 const suggestBack = ($: EngineInterface) => $.clock.after(0, async () => {
-  const text = handoff ?? (offer ? suggestion(offer) : compact)
+  const text = dim()
   if (!rewound || !text) return
   rewound = !(await $.prompt.suggest({ text })).isShown
   t.event('ballot.suggest', { back: true, shown: !rewound }, 'debug')
@@ -279,7 +291,7 @@ const fromTranscript = async ($: EngineInterface) => {
   const rows = await $.session.messages({ last: 1 }).catch(() => null)
   const now = rows && !('deny' in rows) ? rows.at(-1) : undefined
   if (now?.role === 'assistant' && now.text) await readReply($, now.text)
-  rewound = !!(handoff ?? (offer ? suggestion(offer) : compact))
+  rewound = !!dim()
   $.ui.invalidate('ui.render')
 }
 
@@ -303,7 +315,7 @@ const restoreSent = ($: EngineInterface) => {
   if (!sent) return
   ;({ offer, compact, handoff } = sent)
   sent = null
-  rewound = !!(handoff ?? (offer ? suggestion(offer) : compact))
+  rewound = !!dim()
   t.event('ballot.offer', { restored: rewound, after: 'interrupt' }, 'debug')
   $.ui.invalidate('ui.render')
 }
@@ -312,6 +324,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await t.start(traceIo($))
     FAINT = (await readPalette($)).palette.shared.muted
+    claudeOwns = await readClaudeOwns($).catch(() => false)
     // A resumed session (--resume, --continue) opens on its last reply.
     await fromTranscript($)
     suggestBack($)
@@ -319,6 +332,7 @@ export const register: Register = on => {
   })
 
   on('turn.complete', async ($, e, next) => {
+    claudeOwns = await readClaudeOwns($).catch(() => false)
     if (e.reason === 'answer' && !e.agentId) {
       const parsed = await readReply($, e.answer)
       rewound = false
@@ -334,7 +348,7 @@ export const register: Register = on => {
     } else t.event('ballot.offer', { skipped: e.agentId ? 'agent turn' : e.reason }, 'debug')
     const result = await next(e)
     // After next: the box takes no suggestion while the turn still runs.
-    const text = e.reason === 'answer' && !e.agentId ? (handoff ?? (offer ? suggestion(offer) : compact)) : null
+    const text = e.reason === 'answer' && !e.agentId ? dim() : null
     if (text) await $.prompt.suggest({ text })
     if (offer && e.reason === 'answer' && !e.agentId) t.event('ballot.suggest', { filled: !!text })
     // An Esc that puts the prompt back in the box leaves it waiting for an empty box.
@@ -347,7 +361,7 @@ export const register: Register = on => {
 
   // The engine's own next-prompt guess would replace the pick; another mod's is left alone.
   on('prompt.suggest', async ($, e, next) => {
-    const text = e.origin.kind === 'suggestion' ? (handoff ?? (offer ? suggestion(offer) : compact)) : null
+    const text = e.origin.kind === 'suggestion' ? dim() : null
     if (offer && e.origin.kind === 'suggestion') t.event('ballot.suggest', { replaced: !!text }, 'debug')
     return next(text ? { ...e, text } : e)
   })
@@ -357,7 +371,7 @@ export const register: Register = on => {
     const result = await next(e)
     // shortcut: the closing panel holds the box a moment (isShown false at once, true 100 ms on, 2.1.335); drop the wait once a suggestion set then is kept, as the engine docs say.
     $.clock.after(BTW_WAIT_MS, async () => {
-      const text = handoff ?? (offer ? suggestion(offer) : compact)
+      const text = dim()
       if (text) t.event('ballot.suggest', { after: 'btw', shown: (await $.prompt.suggest({ text })).isShown })
     })
     return result
