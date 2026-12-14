@@ -1,5 +1,5 @@
 export type Layer = 'machine' | 'shared' | 'local'
-export type Section = 'STATUS LINE' | 'EXPERIMENTAL' | 'HERALD' | 'FOLIO' | 'RULES GUARD'
+export type Section = 'STATUS LINE' | 'EXPERIMENTAL' | 'HERALD' | 'FOLIO' | 'BALLOT' | 'RULES GUARD'
 export type Row = {
   path: string
   section: Section
@@ -15,7 +15,7 @@ export type Row = {
 }
 export type Experimental = { id: string; description: string; on: boolean; default: boolean; since?: string; defaultSince?: string | null }
 
-export const SECTIONS: Section[] = ['STATUS LINE', 'EXPERIMENTAL', 'HERALD', 'FOLIO', 'RULES GUARD']
+export const SECTIONS: Section[] = ['STATUS LINE', 'EXPERIMENTAL', 'HERALD', 'FOLIO', 'BALLOT', 'RULES GUARD']
 
 const LAYERS: Layer[] = ['local', 'shared', 'machine']
 const toast = (key: string, description: string, def: number): Row => ({
@@ -31,6 +31,7 @@ export const SMALL_TABLE: Row[] = [
   toast('cacheCold', 'Seconds the toast shows 15 minutes before the prompt cache goes cold.', 60),
   toast('waiting', 'Seconds the toast shows when another session waits on you. 0 stops sending and showing.', 10),
   { path: 'folio.hideEditDiff', section: 'FOLIO', kind: 'bool', default: true, description: 'Folds edits into one row with counts; ctrl+o shows the full diffs.', applies: 'next session', machineOnly: false },
+  { path: 'ballot.suggestion', section: 'BALLOT', kind: 'choice', choices: ['ballot', 'both', 'claude'], default: 'ballot', description: "Whose suggestion waits in the prompt box. both and claude turn on Claude Code's own: a hidden request after each reply.", applies: 'next reply', machineOnly: true },
 ]
 
 const isToast = (row: Row) => /^herald\.(update|usage|context|cacheCold|waiting)$/.test(row.path)
