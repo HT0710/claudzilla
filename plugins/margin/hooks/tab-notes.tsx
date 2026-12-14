@@ -563,7 +563,9 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       Object.assign(st, { sortBy: key, sortDesc: desc, top: 0 })
       $.ui.invalidate('ui.render')
     }
-    const room = Math.max(0, rows - 5)
+    // No notes to find: the search row hides and the list area takes its row.
+    const bare = st.cards.length === 0
+    const room = Math.max(0, rows - (bare ? 4 : 5))
     const win = cardWindow(shown.length, st.top, room)
     st.top = win.top
     const setTop = (to: number) => {
@@ -629,36 +631,38 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
             </Box>
           </Box>
           {rule}
-          <Box key="notes:search" justifyContent="flex-start" flexShrink={0}>
-            {st.searching && <Text>{' '.repeat(Math.max(0, typing ? anchored : rest))}</Text>}
-            {st.searching && <Text>{lead}</Text>}
-            {st.searching && <Text color={HUD.faint}>{label}</Text>}
-            {st.searching && (
-              <Box width={capWidth(st.search, 'open', across - (st.search ? cellsOf(label) : 0))} flexShrink={0}>
-                <Input key={searchKey} value={seedOf(searchKey, st.search)} submitLabel="open" autoFocus onInput={v => ((st.search = fitField($, v, across - 9, st.search, () => st.searchN++)), (st.top = 0), $.ui.invalidate('ui.render'))} onSubmit={() => (shown[0] ? void openNote($, shown[0].path) : undefined)} />
-              </Box>
-            )}
-            {!st.searching && (
-              // The whole row presses. Out into the left pad, as a card: the Box makes it a card Button, which keeps the pad's
-              // column for its pointer bar; the cover hides the bar.
-              <Box marginLeft={-PAD} flexShrink={0}>
-                <Button plain key="notes:search-open" onPress={() => void takeSearch($)}>
-                  <Box key="notes:search-open:row" width={W}>
-                    <Text>{' '.repeat(Math.max(0, rest))}</Text>
-                    {/* Each piece lights in one accent while the row is hovered, as kit's press rows do. */}
-                    <Text hover={{ color: 'claude', bold: true }}>{lead}</Text>
-                    <Text color={HUD.faint} hover={{ color: 'claude', bold: true }}>{label}</Text>
-                    <Text hover={{ color: 'claude', bold: true }}>{st.search}</Text>
-                    {/* A press lands only on drawn cells, so blanks fill the rest of the row. */}
-                    <Text>{' '.repeat(Math.max(0, W - Math.max(0, rest) - cellsOf(head + st.search)))}</Text>
-                  </Box>
-                </Button>
-                <Box key="notes:search-open:cover" position="absolute" top={0} left={0} width={1}>
-                  <Text> </Text>
+          {!bare && (
+            <Box key="notes:search" justifyContent="flex-start" flexShrink={0}>
+              {st.searching && <Text>{' '.repeat(Math.max(0, typing ? anchored : rest))}</Text>}
+              {st.searching && <Text>{lead}</Text>}
+              {st.searching && <Text color={HUD.faint}>{label}</Text>}
+              {st.searching && (
+                <Box width={capWidth(st.search, 'open', across - (st.search ? cellsOf(label) : 0))} flexShrink={0}>
+                  <Input key={searchKey} value={seedOf(searchKey, st.search)} submitLabel="open" autoFocus onInput={v => ((st.search = fitField($, v, across - 9, st.search, () => st.searchN++)), (st.top = 0), $.ui.invalidate('ui.render'))} onSubmit={() => (shown[0] ? void openNote($, shown[0].path) : undefined)} />
                 </Box>
-              </Box>
-            )}
-          </Box>
+              )}
+              {!st.searching && (
+                // The whole row presses. Out into the left pad, as a card: the Box makes it a card Button, which keeps the pad's
+                // column for its pointer bar; the cover hides the bar.
+                <Box marginLeft={-PAD} flexShrink={0}>
+                  <Button plain key="notes:search-open" onPress={() => void takeSearch($)}>
+                    <Box key="notes:search-open:row" width={W}>
+                      <Text>{' '.repeat(Math.max(0, rest))}</Text>
+                      {/* Each piece lights in one accent while the row is hovered, as kit's press rows do. */}
+                      <Text hover={{ color: 'claude', bold: true }}>{lead}</Text>
+                      <Text color={HUD.faint} hover={{ color: 'claude', bold: true }}>{label}</Text>
+                      <Text hover={{ color: 'claude', bold: true }}>{st.search}</Text>
+                      {/* A press lands only on drawn cells, so blanks fill the rest of the row. */}
+                      <Text>{' '.repeat(Math.max(0, W - Math.max(0, rest) - cellsOf(head + st.search)))}</Text>
+                    </Box>
+                  </Button>
+                  <Box key="notes:search-open:cover" position="absolute" top={0} left={0} width={1}>
+                    <Text> </Text>
+                  </Box>
+                </Box>
+              )}
+            </Box>
+          )}
           {win.above > 0 ? (
             cue('notes:up', '↑', win.above, () => setTop(0))
           ) : shown.length > 0 ? (
@@ -689,17 +693,15 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
           {/* Out into the left pad: a card Button keeps its bar column there. */}
           <Box marginLeft={-PAD} height={room} flexShrink={0} flexDirection="column" overflow="hidden">
             {shown.length === 0 && (
-              <Box key="notes:empty" paddingLeft={PAD} flexDirection="column">
-                {st.cards.length === 0 ? (
+              // The card centres on the whole body, as History's does: up past the title, rule and blank row above the list.
+              <Box key="notes:empty" paddingLeft={PAD} flexDirection="column" flexShrink={0} marginTop={bare ? -3 : 0}>
+                {bare ? (
                   emptyNote(
                     ctx.el,
-                    room,
+                    rows,
                     'No notes yet',
                     <Text color={HUD.faint}>Your own notes for this project.</Text>,
-                    <Box>
-                      <Text color={HUD.action}>+ new</Text>
-                      <Text color={HUD.faint}> to start one.</Text>
-                    </Box>,
+                    <Text color={HUD.faint}>+ new to start one.</Text>,
                   )
                 ) : (
                   <Text color={HUD.faint}>{`No note matches "${st.search}".`}</Text>
