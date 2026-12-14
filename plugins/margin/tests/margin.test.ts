@@ -3475,7 +3475,7 @@ test("the next prompt swaps an answered report for placeholders, not a stopped o
   await $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } })
   await ui.drawn()
   expect(await stateText(ui)).toBe('◐ planning')
-  expect((await footerTexts(ui)).some(t => t.text === '… steps')).toBe(true)
+  expect((await footerTexts(ui)).some(t => t.text === '░/░ steps')).toBe(true)
   for (const text of ['parsing the ask…', 'forming an opinion…', 'sketching a route…']) expect(await ui.find({ type: 'Text', text })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'a third tab' })).toBeUndefined()
   expect(await ui.find({ key: 'o:step:0' })).toBeUndefined()
@@ -3489,7 +3489,7 @@ test("placeholders wait for Claude's next report: a ping leaves them, an answer 
   await $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } })
   await $.tool.call({ tool: INTENT, now: 2 } as any)
   await ui.drawn()
-  expect((await footerTexts(ui)).some(t => t.text === '… steps')).toBe(true)
+  expect((await footerTexts(ui)).some(t => t.text === '░/░ steps')).toBe(true)
   expect(await ui.find({ type: 'Text', text: 'sketching a route…' })).toBeDefined()
   await turnEnd($)
   await ui.drawn()
@@ -3498,7 +3498,7 @@ test("placeholders wait for Claude's next report: a ping leaves them, an answer 
   await $.prompt.submit({ text: 'again', wait: false, origin: { kind: 'composer' } })
   await $.tool.call({ tool: INTENT, ...REPORT, wants: 'a fourth tab' } as any)
   await ui.drawn()
-  expect((await footerTexts(ui)).some(t => t.text === '… steps')).toBe(false)
+  expect((await footerTexts(ui)).some(t => t.text === '░/░ steps')).toBe(false)
   expect(await colorOf(ui, 'a fourth tab')).toBeUndefined()
 })
 
@@ -3508,15 +3508,15 @@ test('a prompt shows planning… until Claude reports', async ($, on) => {
   await $.prompt.submit({ text: 'hi', wait: false, origin: { kind: 'composer' } })
   await ui.drawn()
   expect(await stateText(ui)).toBe('◐ planning')
-  expect((await footerTexts(ui)).some(t => t.text === '… steps')).toBe(true)
+  expect((await footerTexts(ui)).some(t => t.text === '░/░ steps')).toBe(true)
   await $.tool.call({ tool: INTENT, ...REPORT } as any)
   await ui.drawn()
   expect(await stateText(ui)).toBe('· working')
-  expect((await footerTexts(ui)).some(t => t.text === '… steps')).toBe(false)
+  expect((await footerTexts(ui)).some(t => t.text === '░/░ steps')).toBe(false)
   expect(await countText(ui)).toBe('0/2 steps')
 })
 
-test("waiting holds USED with taking stock…, shows ◐ planning… and … steps, and swaps when the report lands", async ($, on) => {
+test("waiting holds USED with taking stock…, shows ◐ planning… and ░/░ steps, and swaps when the report lands", async ($, on) => {
   on('prompt.submit', (_, e) => ({ text: e.text }) as any)
   on('tool.call', () => ({ result: {} }) as any)
   const ui = await intentPane($, on)
@@ -3527,12 +3527,12 @@ test("waiting holds USED with taking stock…, shows ◐ planning… and … ste
   await $.tool.call({ tool: 'Read', file_path: '/proj/new.ts' } as any)
   await ui.drawn()
   expect(await stateColor(ui)).toBe('claude')
-  expect((await footerTexts(ui)).find(t => t.text === '… steps' && t.props.color)?.props.color).toBe('#4f5c68')
+  expect((await footerTexts(ui)).find(t => t.text === '░/░ steps' && t.props.color)?.props.color).toBe('#4f5c68')
   expect(await stateText(ui)).not.toBe('· working')
   expect(await usedPiece(ui, 'files', /old\.ts/)).toBeUndefined()
   expect(await colorOf(ui, /^USED/)).toBe('#a396d2')
   expect(await colorOf(ui, 'taking stock…')).toBe('#4f5c68')
-  expect(await inFooter(ui, 'sizing the job…')).toBeUndefined()
+  expect(await inFooter(ui, '░░░░░')).toBeUndefined()
   expect(await usedPiece(ui, 'files', /new\.ts/)).toBeUndefined()
   await $.tool.call({ tool: INTENT, ...REPORT, wants: 'a fourth tab' } as any)
   await ui.drawn()
@@ -3545,7 +3545,7 @@ const inFooter = async (ui: any, text: string) => {
   await ui.resize({ columns: 53, rows: 2, in: 'footer-row' })
   return ui.find({ type: 'Text', text, in: 'footer-row' })
 }
-test("with Bursar on, waiting holds the meter row with sizing the job…, the report swaps in the meters, and a stop before the next report brings last turn's meters back", async ($, on) => {
+test("with Bursar on, waiting holds the meter row with its skeleton, the report swaps in the meters, and a stop before the next report brings last turn's meters back", async ($, on) => {
   let t = 60_000
   let total = '0.40'
   paletteHost(on, JSON.stringify({ experimental: { bursar: true } }), '', () => t)
@@ -3559,11 +3559,11 @@ test("with Bursar on, waiting holds the meter row with sizing the job…, the re
   await turnEnd($)
   await $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } })
   await ui.drawn()
-  expect((await inFooter(ui, 'sizing the job…'))?.props.color).toBe('#4f5c68')
+  expect((await inFooter(ui, '░░░░░'))?.props.color).toBe('#4f5c68')
   t = 120_000
   await $.tool.call({ tool: INTENT, ...REPORT, wants: 'a fourth tab', estimate: { usd: 1, min: 5 } } as any)
   await ui.drawn()
-  expect([await inFooter(ui, 'sizing the job…'), !!(await inFooter(ui, 'time '))]).toEqual([undefined, true])
+  expect([await inFooter(ui, '░░░░░'), !!(await inFooter(ui, 'time '))]).toEqual([undefined, true])
   await turnEnd($)
   t = 180_000
   total = '0.90'
@@ -3635,7 +3635,7 @@ test("a spend refresh still running when a stop restores last turn's spend leave
   await ui.drawn()
   expect(!!(await inFooter(ui, '$0.40'))).toBe(true)
 })
-test('Bursar off at session start but on by the next prompt holds the meter row with sizing the job…', async ($, on) => {
+test('Bursar off at session start but on by the next prompt holds the meter row with its skeleton', async ($, on) => {
   let config = '{}'
   on('clock.now', () => ({ value: 0 }))
   on('env.get', () => ({ value: '/home/me' }))
@@ -3650,7 +3650,7 @@ test('Bursar off at session start but on by the next prompt holds the meter row 
   config = JSON.stringify({ experimental: { bursar: true } })
   await $.prompt.submit({ text: 'hi', wait: false, origin: { kind: 'composer' } })
   await ui.drawn()
-  expect((await inFooter(ui, 'sizing the job…'))?.props.color).toBe('#4f5c68')
+  expect((await inFooter(ui, '░░░░░'))?.props.color).toBe('#4f5c68')
 })
 const stackedSteps = (done: number, total: number) => Array.from({ length: total }, (_, i) => ({ text: `step ${i}`, status: i < done ? 'completed' : 'pending' }))
 const stackedReport = { ...REPORT, steps: stackedSteps(3, 5), estimate: { usd: 14, min: 240 } }
@@ -3738,13 +3738,14 @@ test('an estimate with no turn start keeps one footer row and no ┬; the turn s
   expect(await footerRule(ui)).toContain('┬')
   expect((await joinedRows(ui)).at(-1)).toBe(props.scroll.bodyRows - 4)
 })
-test('waiting with no estimate yet: sizing the job… right, … steps left, faint', async ($, on) => {
+test('waiting with no estimate yet: skeleton meters right, ░/░ steps left, faint', async ($, on) => {
   const ui = await bursarPane($, on, () => 1_000_000)
   await sendPrompt($)
   await ui.drawn()
   const [a, b] = await footerRows(ui)
-  expect([a.trimEnd(), b.trimEnd()]).toEqual(['◐ planning │', ` … steps   │ ${' '.repeat(12)}sizing the job…`])
-  expect((await ui.find({ type: 'Text', text: 'sizing the job…', in: 'footer-row' }))?.props.color).toBe('#4f5c68')
+  expect(a.trimEnd()).toMatch(/^◐ planning │ cost  ▱+  ░░░░░ \/ ░░░$/)
+  expect(b.trimEnd()).toMatch(/^░\/░ steps  │ time  ▱+  ░░░░░ \/ ░░░$/)
+  for (const text of ['cost  ', '▱', '░░░░░', ' / ░░░']) expect((await ui.find({ type: 'Text', text, in: 'footer-row' }))?.props.color).toBe('#4f5c68')
 })
 test('the rail joins the stacked rule one row above the single-row rule', async ($, on) => {
   const ui = await bursarPane($, on, () => 1_000_000)
