@@ -3743,7 +3743,7 @@ test('waiting with no estimate yet: sizing the job… right, … steps left, fai
   await sendPrompt($)
   await ui.drawn()
   const [a, b] = await footerRows(ui)
-  expect([a.trimEnd(), b.trimEnd()]).toEqual([`◐ planning │ ${' '.repeat(12)}sizing the job…`, ' … steps   │'])
+  expect([a.trimEnd(), b.trimEnd()]).toEqual(['◐ planning │', ` … steps   │ ${' '.repeat(12)}sizing the job…`])
   expect((await ui.find({ type: 'Text', text: 'sizing the job…', in: 'footer-row' }))?.props.color).toBe('#4f5c68')
 })
 test('the rail joins the stacked rule one row above the single-row rule', async ($, on) => {
