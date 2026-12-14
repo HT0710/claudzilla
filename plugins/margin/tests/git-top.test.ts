@@ -2070,6 +2070,51 @@ test('commit card: long refs share the info column, cut with … at its end, so 
   expect(await ui.find({ type: 'Text', text: '+105' })).toBeDefined()
 })
 
+test('commit rows draw while their cards’ counts are read; the counts show once read', async ($, on) => {
+  quiet(on)
+  const held: (() => void)[] = []
+  const stat = `\x1e${A}\n\n 2 files changed, 80 insertions(+), 4 deletions(-)\n`
+  on('process.run', (_, e) => (e.argv.includes('--shortstat') ? new Promise(done => held.push(() => done(ran(stat)))) : ran(commitsRepo([logLine(A, 'feat: one')], [A])(e.argv) ?? '')) as any)
+  const ui = await mount($)
+  expect(await rowText(ui, /one$/)).toBeDefined()
+  expect(held.length).toBe(1)
+  held[0]!()
+  await ui.drawn()
+  await hover(ui, `c:${A}`)
+  expect(await ui.find({ type: 'Text', text: '+80' })).toBeDefined()
+})
+
+test('a wheel notch over COMMITS reads no counts: the first read takes the rows a screen past those drawn', async ($, on) => {
+  quiet(on)
+  const shas = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0').repeat(20))
+  const reads: string[][] = []
+  on('process.run', (_, e) => {
+    const asked = e.argv.filter(arg => /^\d{40}$/.test(arg))
+    if (!e.argv.includes('--shortstat')) return ran(commitsRepo(shas.map((sha, i) => logLine(sha, `feat: c${i}`)), [])(e.argv) ?? '')
+    reads.push(asked)
+    return ran(asked.map(sha => `\x1e${sha}\n\n 1 file changed, 1 insertion(+)\n`).join(''))
+  })
+  const ui = await mount($)
+  await wheel($, 1, 5)
+  await ui.drawn()
+  expect(reads.length).toBe(1)
+  expect(reads[0]).toContain(shas[30])
+})
+
+for (const exit of [0, 1])
+  test(`a counts read that ${exit ? 'fails' : 'answers for no commit'} draws nothing again of its own`, async ($, on) => {
+    quiet(on)
+    let reads = 0
+    on('process.run', (_, e) => (e.argv.includes('--shortstat') ? (reads++, ran('', exit)) : ran(commitsRepo([logLine(A, 'feat: one')], [A])(e.argv) ?? '')))
+    const ui = await mount($)
+    await ui.drawn()
+    const settled = reads
+    await new Promise(done => setTimeout(done, 50))
+    await ui.drawn()
+    expect(settled).toBeGreaterThan(0)
+    expect(reads).toBe(settled)
+  })
+
 test('commit card: the current branch in refs is bold, its name drawn as any other, as in the branch modal', async ($, on) => {
   quiet(on)
   on('process.run', (_, e) => ran(commitsRepo([logLine(A, 'feat: one', 'HEAD -> refs/heads/b')], [A])(e.argv) ?? ''))
