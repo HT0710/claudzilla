@@ -1407,6 +1407,13 @@ test('delete: the modal body says the note moves to the trash', async ($, on) =>
   expect(textOf(await ui.find({ key: 'modal' })).replace(/\s/g, '')).toContain(want.replace(/\s/g, ''))
 })
 
+test('delete: a card too narrow for one button row stacks cancel under delete', async ($, on) => {
+  recordFs(on)
+  const ui = await notesPane($, on, 'one', { ...props, bodyColumns: 20 })
+  await openDelete(ui)
+  expect((await ui.find({ key: 'notes:delete-buttons' }))?.props.flexDirection).toBe('column')
+})
+
 test('trash: the first draw removes trash files more than 30 days old', async ($, on) => {
   const { removes } = recordFs(on)
   const f = { text: 'x', mtimeMs: 1 }
