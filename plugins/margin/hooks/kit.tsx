@@ -3,6 +3,7 @@ import type { Elements, EngineInterface, RenderPropsOf, RenderSurface } from 'cl
 
 import type { Intent, Modal, Overview, Tab } from '../types'
 import { bursarOn } from './meters'
+import type { GuessMap } from './meters'
 import { scrollWindow } from './modal'
 import type { Frame } from './modal'
 import { mdRows } from './markdown'
@@ -194,6 +195,12 @@ export async function readBursar($: EngineInterface): Promise<boolean> {
     .then(dir => $.fs.read(`${dir}/claudzilla.json`))
     .then(text => bursarOn(JSON.parse(text)))
     .catch(() => false)
+}
+export async function readEstimateMap($: EngineInterface): Promise<GuessMap | undefined> {
+  return configDir($)
+    .then(dir => $.fs.read(`${dir}/claudzilla-estimate-map.json`))
+    .then(text => JSON.parse(text).map as GuessMap)
+    .catch(() => undefined)
 }
 // Whether install.sh chose basic glyphs: read once a session.
 let basic: Promise<boolean> | undefined
