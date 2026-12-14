@@ -269,6 +269,7 @@ test('save: clearing the field saves an empty file', async ($, on) => {
 test('draft: the first save is Untitled.md, and the next draft is Untitled 2.md', async ($, on) => {
   const writes = recordWrites(on)
   const ui = await notesPane($, on, null)
+  await newNote(ui)
   await send(ui, 'first', 'change')
   await clock.advance(1000)
   await waitFor(() => notesOnly(writes).length > 0)
@@ -450,6 +451,7 @@ test('ifVersion miss at tab level', async ($, on) => {
     return { value: { isSet: true, version: 3 } }
   }) as any)
   const ui = await notesPane($, on, null)
+  await newNote(ui)
   await send(ui, 'one a', 'submit')
   await waitFor(() => writes === 1)
   await ui.redraw()
@@ -831,6 +833,7 @@ test('after Edit: a change the call made reloads the tab at once', async ($, on)
 const two = { a: { text: 'first note', mtimeMs: 1 }, b: { text: 'second note\nmore', mtimeMs: 3 } }
 const cardKeys = async (ui: Ui) => (await ui.findAll({})).map(n => n.key).filter((k): k is string => !!k && /^notes:card:[^:]+$/.test(k))
 const toCards = async (ui: Ui) => (await ui.press({ key: 'notes:back' }), await ui.redraw())
+const newNote = async (ui: Ui) => (await ui.press({ key: 'notes:new' }), await ui.redraw())
 
 test('cards: newest change first', async ($, on) => {
   const ui = await notesFiles($, on, two)
@@ -885,9 +888,9 @@ test('leave: pending typing saves when another tab is pressed', async ($, on) =>
   expect(notesOnly(writes)).toEqual([{ path: NOTE, text: 'abc' }])
 })
 
-test('cards: with no notes says so', async ($, on) => {
+test('cards: with no notes the tab opens on the empty card', async ($, on) => {
   const ui = await notesPane($, on, null)
-  await toCards(ui)
+  expect(await keyMatching(ui, /^notes:field:\d+$/)).toBeUndefined()
   expect(await ui.find({ type: 'Text', text: 'No notes yet' })).toBeDefined()
 })
 
@@ -1193,6 +1196,7 @@ test('menu: on a draft the file items are faint and do nothing; after the first 
   const toasts = toastsOf(on)
   on('fs.write', ((_, e: any) => (disk.set(e.path, { text: e.text, mtimeMs: 2 }), { value: { isSet: true, version: 3 } })) as any)
   const ui = await notesPane($, on, null)
+  await newNote(ui)
   for (const id of ['copy-path', 'copy-abs', 'open-editor', 'show-folder']) expect(colourOf(await ui.find({ key: `notes:menu:${id}` }))).toBe(HUD.faint)
   expect(colourOf(await ui.find({ key: 'notes:menu:delete' }))).toBe(HUD.faint)
   expect(colourOf(await ui.find({ key: 'notes:mention' }))).toBe(HUD.faint)
@@ -1345,6 +1349,7 @@ test('delete: a rejected rename toasts and keeps the file', async ($, on) => {
 
 test('menu: Delete on a draft is faint and opens nothing', async ($, on) => {
   const ui = await notesPane($, on, null)
+  await newNote(ui)
   await openDelete(ui)
   expect(colourOf(await ui.find({ key: 'notes:menu:delete' }))).toBe(HUD.faint)
   expect(await shown(ui)).toBe(false)
