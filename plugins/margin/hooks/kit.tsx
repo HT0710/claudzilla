@@ -419,10 +419,9 @@ export function mdBody(el: Els, body: string, width: number, copy?: CodeCopy, la
 export const emptyNote = (el: Els, rows: number, title: string, ...lines: JSX.Element[]): JSX.Element => {
   const { Box, Text } = el
   return (
-    // The last row reads as the pane's bottom edge (the rail's ├ joint), and centring rounds an odd spare row onto the top.
-    // Centring in all but the last 2 rows offsets both, so an odd spare row lands below and the card never sits low.
+    // Centring rounds an odd spare row onto the top; centring in all but the last row moves it below, so the card never sits low.
     <Box height={Math.max(0, rows)} flexDirection="column">
-      <Box height={Math.max(0, rows - 2)} justifyContent="center" alignItems="center">
+      <Box height={Math.max(0, rows - 1)} justifyContent="center" alignItems="center">
         <Box flexDirection="column" alignItems="center" borderStyle="round" borderColor="promptBorder" paddingX={2} paddingY={1}>
           <Text bold color={HUD.label}>{title}</Text>
           <Text> </Text>

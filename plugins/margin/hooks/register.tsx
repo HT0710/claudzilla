@@ -48,13 +48,13 @@ const openGuide = async ($: EngineInterface, topic?: string) => {
     if (err instanceof TypeError) $.ui.toast('Could not open the Guide: is primer installed?')
   }
 }
-// The Guide, Worlds and Settings rows; -1 hides one. Guide and Worlds sit above the corner, the lowest hiding first,
+// The Guide, Worlds and Settings rows; -1 hides one. Guide and Worlds take the rail's last rows, the lowest hiding first,
 // with a blank row under the last tab; Settings takes the top row once a blank row parts it from the first tab.
 export const railRows = (inner: number, top: number, span: number) => {
-  const both = inner > top + span + 2
+  const both = inner > top + span + 1
   return {
-    guide: both ? inner - 3 : inner > top + span + 1 ? inner - 2 : -1,
-    worlds: both ? inner - 2 : -1,
+    guide: both ? inner - 2 : inner > top + span ? inner - 1 : -1,
+    worlds: both ? inner - 1 : -1,
     settings: top >= 2 ? 0 : -1,
   }
 }
@@ -1875,8 +1875,6 @@ export const register: Register = (on, options) => {
     const flagged = await read($, notices)
     const modalShown = modalOpen()
     const top = railTop(inner)
-    // The rail's last row ends it with ├, unless a short pane puts a tab there.
-    const cornerRow = inner >= top + SPAN ? inner - 1 : -1
     // Hidden when a short pane leaves no blank row between the last tab and the Guide row; Worlds hides first.
     const { guide: guideRow, worlds: worldsRow, settings: settingsRow } = railRows(inner, top, SPAN)
     // A modal hides the rules' rows from the person: nothing joins.
@@ -1893,8 +1891,8 @@ export const register: Register = (on, options) => {
       const glyph = one ? ` ${basic ? KEYS[one] : ICON[one]} ` : ''
       return (
         <Box key={`rail:${row}`}>
-          {edge(row, <Text color="promptBorder">{row === cornerRow ? (joined.has(row) ? '┼' : '├') + '─'.repeat(RAIL_COLUMNS - 1) : joined.has(row) ? '┤' : '│'}</Text>)}
-          {row === cornerRow ? null : row === guideRow ? (
+          {edge(row, <Text color="promptBorder">{joined.has(row) ? '┤' : '│'}</Text>)}
+          {row === guideRow ? (
             <Box key="guide" width={RAIL_COLUMNS - 1}>
               <Button key="Guide" plain onPress={() => openGuide($)}>
                 <Text color="claude">{` ${basic ? 'i' : ICON.Guide} `}</Text>
@@ -1929,14 +1927,13 @@ export const register: Register = (on, options) => {
       )
     })
     // Every row paints all WIDE cells, so the body under it stays hidden. Row 0 is the pane's top rule (┬ joins it);
-    // the last row ends it as the rail's does; the box is open at the right (the pane edge).
+    // the box is open at the bottom and at the right (the pane edge).
     const wide = [
       <Text key="wide-top" color="promptBorder">{'┬' + '─'.repeat(WIDE - 1)}</Text>,
       ...Array.from({ length: inner }, (_, row) => {
         const at = row - top
         const n = at >= 0 && at % 2 === 0 ? at / 2 : -1
         const one = RAIL[n]
-        if (row === cornerRow) return <Text key="wide-bottom" color="promptBorder">{(joined.has(row) ? '┼' : '├') + '─'.repeat(WIDE - 1)}</Text>
         const border = edge(row, <Text color="promptBorder">{joined.has(row) ? '┤' : '│'}</Text>)
         if (row === guideRow)
           return (
