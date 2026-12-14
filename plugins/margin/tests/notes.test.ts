@@ -892,6 +892,7 @@ test('cards: with no notes the tab opens on the empty card', async ($, on) => {
   const ui = await notesPane($, on, null)
   expect(await keyMatching(ui, /^notes:field:\d+$/)).toBeUndefined()
   expect(await ui.find({ type: 'Text', text: 'No notes yet' })).toBeDefined()
+  expect(await ui.find({ key: 'notes:search' })).toBeUndefined()
 })
 
 test('cards: a note saved elsewhere appears on the next tick', async ($, on) => {
