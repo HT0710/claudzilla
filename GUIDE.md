@@ -146,6 +146,8 @@ To answer, type one of these and press **Enter**, or write a question or correct
 - `1B` picks option B of Decision 1.
 - `go, but 2B` accepts the rest and changes one pick.
 
+A recommendation you leave unanswered stays open. Claude does not take silence, a new topic or an answer about something else as a yes. Memory, handoff notes and specs say who decided, and quote your words for your decisions.
+
 If you installed the ballot plugin, the ballot card numbers the options so a digit answers. See *The ballot card* (`/claudzilla ballot`).
 
 ### How a task runs

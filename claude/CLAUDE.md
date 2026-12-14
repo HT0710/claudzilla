@@ -62,6 +62,12 @@ Then wait for the go-ahead before editing. One go-ahead covers the agreed items 
 
 State only what you checked. Every claim about code, state, or a number carries the command, `file:line`, or measurement behind it — otherwise label it unverified. A citation you didn't open, a line you didn't re-read, and "presumably/should be/I believe" are assertions. Didn't run it → say so; a measured 6% beats a reasoned 50%. Name inputs read and inputs skipped.
 
+A recommendation stays open until the user answers it. Silence, a new topic or a reply about something else is not a yes.
+
+Memory, handoff notes, specs and planning docs say who decided: a user decision quotes the user's words; an unanswered one reads `proposed, not agreed`.
+
+Before saying the user said or agreed to something, find their message. If none is found, say so.
+
 A memory index line is a catalogue entry, not the fact — open the file. Before anything irreversible or outward-facing (`git push`, opening or completing a PR, a deploy, a schema change), read the memory files covering it, not their one-line hooks. Re-check a finding against the current remote, not the tree you started on.
 
 A memory asserting what code currently does carries `verified: <repo>@<sha>` in its metadata, and its index line states the conclusion, not the topic. Sha behind the remote → re-verify: a confidently wrong "not fixed" or "unpushed" costs more than a missing memory.
