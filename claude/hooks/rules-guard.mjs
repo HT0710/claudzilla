@@ -1422,7 +1422,8 @@ function ghBody(t, full, dir, n = 0) {
   if (!isGhWrite(t)) return null;
   const a = ghWords(t);
   const at = [...full.matchAll(/\bgh\b[^\n;&|]*?\b(?:pr|issue)\s+(?:create|edit|comment)\b/g)][n]?.index ?? 0;
-  const heredoc = () => full.slice(at).match(HEREDOC_RE)?.[3] ?? null;
+  // A heredoc opened on a later line belongs to a later command.
+  const heredoc = () => { const s = full.slice(at), m = s.match(HEREDOC_RE); return m && !s.slice(0, m.index).replace(/\\\n/g, "").includes("\n") ? m[3] : null; };
   for (let i = 2; i < a.length; i++) {
     const m = a[i].match(/^(--body|--body-file)=(.*)$/s);
     const flag = m ? m[1] : a[i];
