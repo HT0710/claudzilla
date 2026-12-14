@@ -533,7 +533,7 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
       ? [<Box key="topic" paddingLeft={2} flexShrink={0} height={1} overflow="hidden">{dimText(dimFor(sessionRows + 1), HUD.faint, 'naming the thread…')}</Box>]
       : []
   const right = shown.waiting
-    ? shown.agents ? [] : [{ text: '… steps', color: HUD.faint }]
+    ? shown.agents ? [] : [{ text: '░/░ steps', color: HUD.faint }]
     : shown.steps.length
       ? [{ text: `${done}`, color: 'claude' }, { text: '/', color: HUD.faint }, { text: `${shown.steps.length}`, color: 'claude' }, { text: ' steps', color: HUD.faint }]
       : []
@@ -544,7 +544,7 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
     ...(shown.ended && { at: shown.at, end: clock(shown.at) }),
     // Stacked, row two's left is blank while agents run, as the right side is when waiting on them.
     right: stacked && state === 'waiting' ? [] : right, faint: HUD.faint, clockColor: HUD.clock,
-    ...(stacked && { stacked: est && since > 0 ? { cost: { spent: spendNow.turn === shown.turn ? spendNow.usd : null, est: est.usd }, time: { est: est.min * 60_000 }, colours } : { sizing: true as const } }),
+    ...(stacked && { stacked: est && since > 0 ? { cost: { spent: spendNow.turn === shown.turn ? spendNow.usd : null, est: est.usd }, time: { est: est.min * 60_000 }, colours } : { sizing: true as const, colours: { ...colours, label: HUD.faint, note: HUD.faint, track: HUD.faint } } }),
   }
   // Without a Client the row is drawn once, at the first frame.
   const footer =
