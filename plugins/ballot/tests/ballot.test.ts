@@ -885,3 +885,86 @@ test('handoff span: the Compact suggestion still shows when no handoff Next', as
   await $.turn.complete(done('Done.\n\n' + CLINE))
   expect(shown).toEqual(['/claudzilla compact'])
 })
+
+const claudeSetup = (on: any, cfg: { file?: string | null; path?: string; enabled?: unknown; fail?: boolean }) => {
+  const shown = shownOf(on)
+  on('env.get', (_: any, e: any) => ({ value: ({ CLAUDE_CONFIG_DIR: '/cfg', HOME: '/home/u' } as Record<string, string>)[e.name] }))
+  on('fs.read', (_: any, e: any) => ({ value: e.path === (cfg.path ?? '/cfg/claudzilla.json') && cfg.file != null ? cfg.file : '' }))
+  on('settings.read', () => {
+    if (cfg.fail) throw new Error('read failed')
+    return { value: { promptSuggestionEnabled: cfg.enabled } } as any
+  })
+  return shown
+}
+const row = (suggestion: string) => JSON.stringify({ ballot: { suggestion } })
+
+test('claude with the setting on: a Decision reply sets no dim text, and the card still shows', async ($, on) => {
+  const shown = claudeSetup(on, { file: row('claude'), enabled: true })
+  await $.turn.complete(done(LONE))
+  const ui = await $.ui.mount({ plugin: 'ballot', surface: 'terminal', ...BAND })
+  expect(shown).toEqual([])
+  expect(await labels(ui)).toContain('push + PR')
+})
+
+test('claude with the setting on: a Compact line or a handoff Next fills nothing', async ($, on) => {
+  const shown = claudeSetup(on, { file: row('claude'), enabled: true })
+  await $.turn.complete(done('Done.\n\n' + CLINE))
+  await $.turn.complete(done(NEXT(ASK)))
+  expect(shown).toEqual([])
+})
+
+test('claude with the setting on: an engine guess passes through unchanged', async ($, on) => {
+  const shown = claudeSetup(on, { file: row('claude'), enabled: true })
+  await $.turn.complete(done(LONE))
+  await $.prompt.suggest(GUESS)
+  expect(shown).toEqual(['run the tests'])
+})
+
+test('claude with the setting off: the pick fills as under ballot', async ($, on) => {
+  const shown = claudeSetup(on, { file: row('claude'), enabled: false })
+  await $.turn.complete(done(LONE))
+  expect(shown).toEqual(['2: push + PR'])
+})
+
+test('claude: a switch applies from the next reply', async ($, on) => {
+  let enabled = false
+  const shown = shownOf(on)
+  on('env.get', (_: any, e: any) => ({ value: ({ CLAUDE_CONFIG_DIR: '/cfg' } as Record<string, string>)[e.name] }))
+  on('fs.read', () => ({ value: row('claude') }))
+  on('settings.read', () => ({ value: { promptSuggestionEnabled: enabled } }) as any)
+  await $.turn.complete(done(LONE))
+  enabled = true
+  await $.turn.complete(done(PICKS))
+  expect(shown).toEqual(['2: push + PR'])
+})
+
+test('both with the setting on: a reply with nothing to offer lets the guess through', async ($, on) => {
+  const shown = claudeSetup(on, { file: row('both'), enabled: true })
+  await $.turn.complete(done('Done.'))
+  await $.prompt.suggest(GUESS)
+  expect(shown).toEqual(['run the tests'])
+})
+
+test('unknown value reads as ballot', async ($, on) => {
+  const bogus = claudeSetup(on, { file: row('bogus'), enabled: true })
+  await $.turn.complete(done(LONE))
+  expect(bogus).toEqual(['2: push + PR'])
+})
+
+test('a claude file under the repo, with no config file, reads as ballot', async ($, on) => {
+  const shown = claudeSetup(on, { file: row('claude'), path: '/proj/.claude/claudzilla.json', enabled: true })
+  await $.turn.complete(done(LONE))
+  expect(shown).toEqual(['2: push + PR'])
+})
+
+test('a failed settings read reads as ballot', async ($, on) => {
+  const shown = claudeSetup(on, { file: row('claude'), fail: true })
+  await $.turn.complete(done(LONE))
+  expect(shown).toEqual(['2: push + PR'])
+})
+
+test('claude with the setting key absent: a Decision reply sets no dim text', async ($, on) => {
+  const shown = claudeSetup(on, { file: row('claude') })
+  await $.turn.complete(done(LONE))
+  expect(shown).toEqual([])
+})
