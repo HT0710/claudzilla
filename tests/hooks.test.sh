@@ -99,6 +99,7 @@ check_eq "prompt: typed skill recorded" '"superpowers:verification-before-comple
 check "prompt: typed skill skips triggers" [ -z "$out" ]
 for p in $'<task-notification>\n<status>failed</status> build broken' \
   $'Another Claude session sent a message:\n<cross-session-message from="x">login is broken</cross-session-message>' \
+  $'<cross-session-message from="x" from-name="peer">\nlogin is broken</cross-session-message>' \
   '[Cross-session idle notice] peer hit an error' \
   $'<agent-message from="kestrel">login is broken</agent-message>' \
   $'<agent-message from="kestrel" kind="result">\nthe build is broken: bug in parser</agent-message>'; do
@@ -281,6 +282,8 @@ hook PostToolUse tool_name=Skill tool_input.skill=superpowers:verification-befor
 check "push: re-invoked verify needs a new check" denied "$(sh_ 'git push')"
 hook UserPromptSubmit 'prompt=<task-notification>x</task-notification>' >/dev/null
 check_eq "push: mid-turn notification keeps the verify skill" '"superpowers:verification-before-completion"' "$(state '.skills[0]')"
+hook UserPromptSubmit $'prompt=<cross-session-message from="x">\nhi</cross-session-message>' >/dev/null
+check_eq "push: mid-turn peer message keeps the verify skill" '"superpowers:verification-before-completion"' "$(state '.skills[0]')"
 sh_ 'npm test' >/dev/null
 hook UserPromptSubmit 'prompt=<task-notification>x</task-notification>' >/dev/null
 check "push: mid-turn notification keeps the check" silent sh_ 'git push'
