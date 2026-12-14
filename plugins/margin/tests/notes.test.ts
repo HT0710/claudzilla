@@ -42,6 +42,17 @@ const recordTakes = (on: any) => {
   return takes
 }
 
+test('a title press in a pane without the keys takes them for the name field, with Escape', async ($, on) => {
+  const takes: any[] = []
+  on('ui.open', (_: any, e: any) => (e.focus && takes.push(e), { value: {} }) as any)
+  on('ui.focus', () => ({ value: {} }) as any)
+  const ui = await notesPane($, on, 'one', props)
+  await ui.press({ key: 'notes:title' })
+  await waitFor(() => takes.length > 0)
+  // Without closeOnEscape, Escape would close the pane instead of the field.
+  expect(takes[0]).toMatchObject({ closeOnEscape: true })
+})
+
 test('search: ‹ back and a Notes tab pick leave the search a button', async ($, on) => {
   const takes = recordTakes(on)
   const ui = await notesFiles($, on, found)
