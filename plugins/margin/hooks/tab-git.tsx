@@ -129,17 +129,29 @@ function readLog($: EngineInterface, page: number) {
   return $.process.run(['git', 'log', '--decorate=full', `--skip=${page * PAGE}`, `-${2 * PAGE}`, `--format=${LOG_FORMAT}`]).catch(() => undefined)
 }
 let logRead: { key: string; signal: AbortSignal; run: ReturnType<typeof readLog> } | undefined
-// The commit card's file and line counts, per commit, read for the rows drawn only: a commit's never change.
-// A merge counts against its first parent.
+// The commit card's file and line counts, per commit: a commit's never change. A merge counts against its first parent.
 type Stat = { files: number; add: number; del: number }
 const stats = new Map<string, Stat>()
-async function readStats($: EngineInterface, shas: string[]) {
-  const missing = shas.filter(sha => !stats.has(sha))
-  if (missing.length) {
-    const run = await $.process.run(['git', 'log', '--no-walk', '--shortstat', '--diff-merges=first-parent', '--format=%x1e%H', ...missing]).catch(() => undefined)
-    if (run?.exitCode === 0) for (const [sha, one] of parseShortstat(run.stdout)) stats.set(sha, one)
-  }
-  return stats
+// Commits a read answered, counts or none: asked again, a commit git gives no counts for would redraw forever.
+const statsAsked = new Set<string>()
+let statsRun: Promise<void> | undefined
+// Reads the counts `shas` lack outside the draw, one read at a time, and redraws once they land: awaited, a read
+// per wheel notch would hold each draw back ~30 ms. A failed read redraws nothing, so the next draw tries again.
+function readStats($: EngineInterface, shas: string[]) {
+  const missing = shas.filter(sha => !stats.has(sha) && !statsAsked.has(sha))
+  if (!missing.length || statsRun) return
+  statsRun = $.process
+    .run(['git', 'log', '--no-walk', '--shortstat', '--diff-merges=first-parent', '--format=%x1e%H', ...missing])
+    .then(run => {
+      if (run.exitCode) return
+      for (const [sha, one] of parseShortstat(run.stdout)) stats.set(sha, one)
+      for (const sha of missing) statsAsked.add(sha)
+      // Cleared first, so the redraw can start the next read.
+      statsRun = undefined
+      $.ui.invalidate('ui.render')
+    })
+    .catch(() => undefined)
+    .finally(() => (statsRun = undefined))
 }
 // Untracked files' line counts, as `wc -l -c` gives them: only the rows drawn, and none for a file over 1 MiB.
 const WC_MAX = 1 << 20
@@ -196,6 +208,7 @@ async function readOp($: EngineInterface, dir: string, names: string[], branch: 
 // For `pick`: an importer cannot assign these.
 export function resetGitReads() {
   gitRead = lastGit = logRead = opRead = prRead = wcRead = branchRead = treeRead = undefined
+  statsAsked.clear()
 }
 
 export type GitCtx = TabCtx & {
@@ -405,7 +418,10 @@ export async function draw($: EngineInterface, ctx: GitCtx): Promise<TabDraw> {
   // Every loaded commit's age right-aligned in one column, so the cut holds while scrolling: subjects stop 2 before it.
   const ageW = colWidth(commits.map(c => age(c.at, now)))
   const commitsAt0 = topRows + 2 + (files.length ? changesRows + 2 : 0) + (commitsW.above ? 1 : 0)
-  const commitStats = shownCommits.length ? await readStats($, shownCommits.map(c => c.full)) : stats
+  // A drawn row with no counts reads the loaded rows from a screen above to a screen below the drawn ones, so the
+  // next screen of wheel notches reads none.
+  const atRow = commitsW.top - page * PAGE
+  if (shownCommits.some(c => !stats.has(c.full))) readStats($, commits.slice(Math.max(0, atRow - commitsW.shown), atRow + 2 * commitsW.shown).map(c => c.full))
   // The CHANGES rows drawn: a deleted file has nothing to open, so no act; untracked ones count their lines.
   const shownChanges = changes.slice(changesW.top, changesW.top + changesW.shown)
   const changesCues = cues(ctx.el, 'changes', room + 3, changesW, to => update($, scrolled, top => ({ ...top, changes: to })), true, true, PAD)
@@ -470,7 +486,7 @@ export async function draw($: EngineInterface, ctx: GitCtx): Promise<TabDraw> {
   }
   const lower = [
     ...shownChanges.map((c, i) => ({ key: fileKey(c.path), zone: 'changes', at: topRows + 2 + (changesW.above ? 1 : 0) + i, n: pillRows(c).length })),
-    ...shownCommits.map((c, j) => ({ key: commitKey(c.full), zone: 'commits', at: commitsAt0 + j, n: 1 + (c.refs.length || c.tags.length ? 1 : 0) + (commitStats.has(c.full) ? 1 : 0) })),
+    ...shownCommits.map((c, j) => ({ key: commitKey(c.full), zone: 'commits', at: commitsAt0 + j, n: 1 + (c.refs.length || c.tags.length ? 1 : 0) + (stats.has(c.full) ? 1 : 0) })),
   ]
   const upOf = (at: number, n: number) => at + 4 + n > tabRows
   const lines = [...topLines, ...lower.map(l => [l.key])]
@@ -1403,7 +1419,7 @@ export async function draw($: EngineInterface, ctx: GitCtx): Promise<TabDraw> {
               <Text color={isLocal ? undefined : HUD.faint}>{rest}</Text>,
             ]
           : [<Text>  </Text>, <Text color={isLocal ? undefined : HUD.faint}>{shown}</Text>]
-        const stat = commitStats.get(full)
+        const stat = stats.get(full)
         // The author gives way first: the age and counts stay whole. `commit` or `changes`, and 2 more, sets the label.
         const authorRoom = cardWidth - 4 - (stat ? 9 : 8) - 2 - when.length - short.length - 4
         return topRow(
