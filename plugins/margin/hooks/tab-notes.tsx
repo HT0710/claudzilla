@@ -849,12 +849,14 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
             <Button
               plain
               key="notes:title"
-              onPress={() => {
+              onPress={async () => {
                 st.naming = name
                 st.nameN++
                 $.ui.invalidate('ui.render')
-                // autoFocus acts only when the pane takes the keys; here the ring already sits in the note field.
-                void $.ui.focus({ requestId: 'margin', key: `notes:name:${st.nameN}` }).catch(() => undefined)
+                // With the caret in the prompt the pane holds no keys, and the field does not draw until it does; take them, as takeSearch does.
+                escapeSent.value = true
+                await $.ui.open({ ...paneBase, closeOnEscape: true, focus: true }).catch(() => undefined)
+                await $.ui.focus({ requestId: 'margin', key: `notes:name:${st.nameN}` }).catch(() => undefined)
               }}
             >
               <Text bold color={HUD.label}>{title}</Text>
