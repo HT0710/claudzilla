@@ -342,6 +342,30 @@ export const logPath = (env) => join(env.CLAUDE_CONFIG_DIR || join(homedir(), ".
 
 export const estimateLogPath = (dir) => join(dir, "claudzilla-estimate.jsonl");
 
+export const estimateMapPath = (dir) => join(dir, "claudzilla-estimate-map.json");
+
+// v1.11.0 shipped the job-type rule.
+const RULE_SINCE = Date.parse("2026-12-08T18:12:43Z");
+
+export function buildEstimateMap(rows, rule) {
+  const groups = {};
+  for (const r of rows) {
+    const g = r?.first?.min, a = r?.actual?.min;
+    if (!Number.isFinite(g) || !Number.isFinite(a)) continue;
+    if (!(r.rule === undefined ? Date.parse(r.at) > RULE_SINCE : r.rule === rule)) continue;
+    (groups[String(g)] ??= []).push(a);
+  }
+  const map = {};
+  // shortcut: a guess with under 15 turns stays unmapped even between mapped neighbours; upgrade by bucketing neighbouring guesses.
+  for (const [k, v] of Object.entries(groups)) {
+    if (v.length < 15) continue;
+    v.sort((x, y) => x - y);
+    const h = v.length >> 1;
+    map[k] = { min: Math.round((v.length % 2 ? v[h] : (v[h - 1] + v[h]) / 2) * 10) / 10, notice: v.filter((x) => x >= 3.5).length / v.length >= 0.3 };
+  }
+  return { map };
+}
+
 const lsDir = (d) => { try { return readdirSync(d, { withFileTypes: true }); } catch { return []; } };
 const mtimeOf = (p) => { try { return statSync(p).mtimeMs; } catch { return 0; } };
 const readText = (p) => { try { return readFileSync(p, "utf8"); } catch { return null; } };
