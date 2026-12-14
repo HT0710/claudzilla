@@ -102,7 +102,7 @@ test('entries: gap, rule, title before every section but the first', () => {
   const e = entries(rows)
   expect(e[0]).toEqual({ kind: 'title', section: 'STATUS LINE' })
   const titles = e.map((x, i) => (x.kind === 'title' ? i : -1)).filter(i => i > 0)
-  expect(titles).toHaveLength(4)
+  expect(titles).toHaveLength(5)
   for (const i of titles) {
     expect(e[i - 2]).toEqual({ kind: 'gap' })
     expect(e[i - 1]).toEqual({ kind: 'rule' })
@@ -111,11 +111,12 @@ test('entries: gap, rule, title before every section but the first', () => {
 })
 test('footer and cards are exact', () => {
   expect(FOOTER).toBe('↑↓ move  ←→ change  ⏎ toggle  esc close')
-  expect(Object.keys(CARD)).toEqual(['STATUS LINE', 'EXPERIMENTAL', 'HERALD', 'FOLIO', 'RULES GUARD'])
+  expect(Object.keys(CARD)).toEqual(['STATUS LINE', 'EXPERIMENTAL', 'HERALD', 'FOLIO', 'BALLOT', 'RULES GUARD'])
   expect(CARD['STATUS LINE']).toBe('The rows under the prompt box: model, context, usage limits, git and the session.')
   expect(CARD.EXPERIMENTAL).toBe('Features still being tried out. Each row turns one on or off.')
   expect(CARD.HERALD).toBe('Session names, and how long its toasts show: updates, usage limits, context, a cooling cache and waiting sessions.')
   expect(CARD.FOLIO).toBe('How tool calls and edits are drawn in the chat.')
+  expect(CARD.BALLOT).toBe("Which suggestion waits in the prompt box after a reply, and whether Claude Code's own suggestions run.")
   expect(CARD['RULES GUARD']).toBe("Checks on Claude's git commands, commits and replies, and how firmly each one acts.")
 })
 test('cardWidth caps at 75% of the block, cardPlacement flips above', () => {
@@ -252,4 +253,9 @@ test('detail: stage line for an experiment', () => {
   expect(text('bursar')).toBe('new: since v1.11, off by default')
   expect(text('chancery')).toBe('trial: since v1.10, on by default since v1.11')
   expect(detailRows(row('herald.names'), view({ value: 'task' }), 65).some(d => d.label === 'stage')).toBe(false)
+})
+test('a later row says Claude Code applies its part after the next update', () => {
+  const text = (v: View) => detailRows(row('ballot.suggestion'), v, 65).map(d => d.text)
+  expect(text(view({ value: 'both', later: true }))).toContain("Claude Code's own part applies after the next update.")
+  expect(text(view({ value: 'both' }))).not.toContain("Claude Code's own part applies after the next update.")
 })

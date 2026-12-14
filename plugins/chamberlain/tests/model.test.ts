@@ -55,7 +55,9 @@ test('rowsFrom: counts and section order', () => {
   expect(e).toHaveLength(exp.length)
   expect(e.every(r => r.machineOnly)).toBe(true)
   expect(SMALL_TABLE.every(s => rows.some(r => r.path === s.path && r.section === s.section))).toBe(true)
-  expect([...new Set(rows.map(r => r.section))]).toEqual(['STATUS LINE', 'EXPERIMENTAL', 'HERALD', 'FOLIO', 'RULES GUARD'])
+  expect([...new Set(rows.map(r => r.section))]).toEqual(['STATUS LINE', 'EXPERIMENTAL', 'HERALD', 'FOLIO', 'BALLOT', 'RULES GUARD'])
+  const b = rows.find(r => r.path === 'ballot.suggestion')
+  expect(b).toMatchObject({ section: 'BALLOT', kind: 'choice', choices: ['ballot', 'both', 'claude'], default: 'ballot', machineOnly: true })
 })
 test('rowsFrom: stage from the current release', () => {
   const stage = (release: string) => Object.fromEntries(rowsFrom(DESCRIBE, EXPERIMENTAL, release).filter(r => r.section === 'EXPERIMENTAL').map(r => [r.path.slice(13), r.stage?.word]))

@@ -152,3 +152,35 @@ export async function save($: EngineInterface, row: Row, value: unknown, layers:
     return { refused: `Could not write ${await display($, target)}: ${(err as Error).message}` }
   }
 }
+
+const SUGGESTIONS_KEY = 'promptSuggestionEnabled'
+
+export async function saveSuggestion($: EngineInterface, row: Row, value: 'ballot' | 'both' | 'claude', layers: Record<Layer, unknown>, cwd: string): Promise<{ saved: string; live: boolean } | { refused: string }> {
+  let file = ''
+  try {
+    file = `${await configDir($)}/settings.overrides.json`
+    const before = (await $.fs.exists(file)) ? await $.fs.read(file) : undefined
+    const on = value !== 'ballot'
+    let dest = file
+    let wrote = false
+    if (before !== undefined || on) {
+      // shortcut: removes the key when off, which assumes settings.base.json has it false; upgrade to read the base value.
+      const set = await editFile($, file, (text, d) => setValue(text, SUGGESTIONS_KEY, on, false, d))
+      if ('refused' in set) return set
+      dest = set.dest
+      wrote = true
+    }
+    const res = await save($, row, value, layers, cwd)
+    if ('refused' in res) {
+      if (!wrote) return res
+      const back = before === undefined
+        ? (await $.process.run(['rm', '-f', dest])).exitCode === 0
+        : !('refused' in (await editFile($, file, () => ({ text: before }))))
+      return back ? res : { refused: `${res.refused}; ${file} could not be put back.` }
+    }
+    const r = await $.config.set({ key: SUGGESTIONS_KEY, value: on }).catch(() => undefined)
+    return { saved: res.saved, live: !!r && !('deny' in r) }
+  } catch (err) {
+    return { refused: `Could not write ${file}: ${(err as Error).message}` }
+  }
+}
