@@ -1611,6 +1611,23 @@ export const register: Register = on => {
       if (!early) late.clear()
       else for (const id of late.keys()) { late.delete(id); if (id === e.requestId) break }
     }
+    // Rows drawn under a message before its text came leave the run above it, and the next row still joins them. A run
+    // holds its calls in draw order, so it splits at the first of them: that takes in calls a re-keyed group gained there.
+    // The split-off run gets its own frame, so the section move below leaves the rows above in theirs.
+    const below = new Set(early?.rows.flatMap(id => callIds.get(id) ?? []))
+    const first = [...below].find(id => runs.has(id))
+    const upper = first ? runs.get(first)! : undefined
+    const at = upper ? upper.order.findIndex(id => below.has(id)) : -1
+    if (upper && at > 0) {
+      const own: Run = { order: upper.order.slice(at), isLive: upper.isLive, ...(upper.frame && { frame: { ...upper.frame } }) }
+      upper.order = upper.order.slice(0, at)
+      for (const id of own.order) runs.set(id, own)
+      // A group that joined the run has no frame of its own: as the new owner it draws the rail from this one.
+      const owner = members.get(own.order[0]!)?.requestId
+      if (own.frame && owner) frames.set(owner, own.frame)
+      if (current === upper) current = own
+      redraw()
+    }
     const n = section.n - 1
     if (early?.n === n) {
       let moved = 0
@@ -1648,7 +1665,7 @@ export const register: Register = on => {
     // A new finish row is a member under an id of folio's own; it joins the current run whatever its live state, if that run holds a call seen live.
     const finishId = fresh ? `finish:${e.requestId}` : undefined
     if (!ids && !finishId) {
-      current = undefined
+      if (!early?.rows.length) current = undefined
       if (e.component === 'ToolUse' || e.component === 'ToolGroup' || finishOf(e)) take()
       return
     }
