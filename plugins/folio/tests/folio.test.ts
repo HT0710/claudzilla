@@ -5353,6 +5353,32 @@ test('a prompt sent after a cancelled one takes ╭ when its first step lands be
   expect(await ruleOf(card)).toBe('╭')
 })
 
+test("a resume that keeps the chat on screen: old rows redrawn after the next prompt's card leave it ╭", async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  on('session.end', () => ({ sessionId: 's1' }))
+  const old = await prompt($, 'old')
+  const oldRow = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  await $.session.end({ reason: 'resume' } as any)
+  const card = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'p2',
+    props: { text: 'new', origin: { kind: 'composer' } }, viewport: VIEW })
+  // The rows above keep their ids, so they first redraw after the new card.
+  await old.redraw()
+  await oldRow.redraw()
+  await mountRow($, 'Read', 'y', {}, '/p/b.txt', 'r2')
+  expect(await ruleOf(card)).toBe('╭')
+  expect(await ruleOf(old)).toBe('╭')
+})
+
+test("after a resume into another chat, its first tool row draws its own fold, not into the old chat's run", async ($, on) => {
+  native(on)
+  on('session.end', () => ({ sessionId: 's1' }))
+  await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  await $.session.end({ reason: 'resume' } as any)
+  const row = await mountRow($, 'Read', 'y', {}, '/p/b.txt', 'r2')
+  expect(await textOf(row, 'r2')).toBe('◼ Read (1 file)')
+})
+
 test("a prompt queued with the text of the turn's re-keyed prompt still waits: its card keeps ╌", async ($, on) => {
   native(on)
   nativePrompt(on)
