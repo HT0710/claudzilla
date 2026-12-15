@@ -31,6 +31,8 @@ type State = {
   top: number
   taking: boolean
   text: string
+  editing: boolean
+  focusSeen: boolean
   // The text as last read or saved; a rename elsewhere is followed by matching it.
   saved?: string
   stamp?: Stamp
@@ -49,7 +51,7 @@ type State = {
   loading?: Promise<void>
 }
 
-const fresh = (): State => ({ view: 'note', menuPinned: false, nameN: 0, search: '', searchN: 0, searching: false, sortBy: 'time', sortDesc: true, top: 0, taking: false, text: '', remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
+const fresh = (): State => ({ view: 'note', menuPinned: false, nameN: 0, search: '', searchN: 0, searching: false, sortBy: 'time', sortDesc: true, top: 0, taking: false, text: '', editing: false, focusSeen: false, remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
 // Module state outlives a mount; tests reset it through resetNotes.
 let state = fresh()
 
@@ -88,6 +90,7 @@ async function submit($: EngineInterface, v: string, from: number): Promise<void
   if (from !== st.remount) return
   startOver(st)
   st.text = v
+  if (v !== '') (st.editing = false, st.focusSeen = false)
   st.remount++
   $.ui.invalidate('ui.render')
   await save($, st, v)
@@ -152,6 +155,7 @@ async function reloadFromDisk($: EngineInterface, toast: boolean): Promise<void>
   if (st.path !== path) return
   if (!read) return (await followRename($, path)) || st.path !== path ? undefined : await markDeleted($)
   if (!toast && st.typed !== undefined) return
+  if (read.text === '' || st.deleted || (!toast && st.text === '')) (st.editing = read.text === '', st.focusSeen = false)
   st.deleted = false
   st.text = read.text
   st.saved = read.text
@@ -185,6 +189,8 @@ async function markDeleted($: EngineInterface): Promise<void> {
   if (st.deleted) return
   st.lost = st.text
   st.text = ''
+  st.editing = true
+  st.focusSeen = false
   st.typed = undefined
   st.stamp = undefined
   st.deleted = true
@@ -200,6 +206,8 @@ export async function restoreNote($: EngineInterface): Promise<void> {
   if (!done) return $.ui.toast('Could not restore the note.')
   if (done === 'miss') return await reloadFromDisk($, true)
   st.text = st.lost
+  st.editing = false
+  st.focusSeen = false
   st.stamp = done.stamp
   st.deleted = false
   st.typed = undefined
@@ -242,14 +250,14 @@ export async function openNote($: EngineInterface, path: string): Promise<void> 
   const st = state
   const read = await readNote($, path)
   if (!read) return void (st.cards = undefined, $.ui.invalidate('ui.render'))
-  Object.assign(st, { view: 'note', path, text: read.text, saved: read.text, stamp: read.stamp, typed: undefined, deleted: false, naming: undefined })
+  Object.assign(st, { view: 'note', path, text: read.text, editing: read.text === '', focusSeen: false, saved: read.text, stamp: read.stamp, typed: undefined, deleted: false, naming: undefined })
   st.remount++
   $.ui.invalidate('ui.render')
 }
 
 export async function newDraft($: EngineInterface): Promise<void> {
   const st = state
-  Object.assign(st, { view: 'note', path: undefined, stamp: undefined, text: '', typed: undefined, deleted: false, naming: undefined })
+  Object.assign(st, { view: 'note', path: undefined, stamp: undefined, text: '', editing: true, focusSeen: false, typed: undefined, deleted: false, naming: undefined })
   st.remount++
   $.ui.invalidate('ui.render')
 }
@@ -481,6 +489,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       st.saved = read.text
       st.stamp = read.stamp
     }
+    st.editing = st.text === ''
   })().catch(e => {
     st.loading = undefined
     throw e
@@ -564,6 +573,9 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       ...fade,
     }
   }
+  // A draw before the field takes focus keeps the field.
+  if (st.editing && ctx.props.isFocused) st.focusSeen = true
+  if (st.editing && st.focusSeen && !ctx.props.isFocused && st.text !== '') (st.editing = false, st.focusSeen = false)
   const mount = st.remount
   const key = `notes:field:${mount}`
   const backGlyph = basic ? '‹' : String.fromCharCode(0xea9b)
@@ -574,6 +586,13 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const name = nameOf(st)
   const nameKey = `notes:name:${st.nameN}`
   const live = !!st.path
+  // One text row always stays, so there is a row to click.
+  const room = Math.max(1, rows - 4 - (st.deleted ? 1 : 0))
+  const blank = (k: string) => (
+    <Box key={`${k}-row`} flexShrink={0}>
+      <Text> </Text>
+    </Box>
+  )
   // The card is 8 rows at top 1; a shorter body lifts it beside the menu button and drops the divider.
   const short = rows < 10
   const unpin = () => {
@@ -692,7 +711,37 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
         </Box>
       </Box>
       {rule}
-      <Input key={key} value={seedOf(key, st.text)} placeholder={ctx.props.isFocused ? undefined : PLACEHOLDER} submitLabel="save" autoFocus onInput={v => typeIn($, v, mount)} onSubmit={v => void submit($, v, mount)} rows={Math.max(2, rows - 2 - (st.deleted ? 1 : 0))} />
+      {st.editing ? (
+        <Input key={key} value={seedOf(key, st.text)} placeholder={ctx.props.isFocused ? undefined : PLACEHOLDER} submitLabel="save" autoFocus onInput={v => typeIn($, v, mount)} onSubmit={v => void submit($, v, mount)} rows={Math.max(2, rows - 2 - (st.deleted ? 1 : 0))} />
+      ) : (
+        [
+          blank('notes:up'),
+          <Button
+            plain
+            key="notes:text"
+            onPress={async () => {
+              st.editing = true
+              st.focusSeen = false
+              st.remount++
+              $.ui.invalidate('ui.render')
+              if (ctx.props.isFocused) return
+              await $.ui.open({ ...paneBase, ...(escapeSent.value && { closeOnEscape: true as const }), focus: true }).catch(() => undefined)
+              await $.ui.focus({ requestId: 'margin', key: `notes:field:${st.remount}` }).catch(() => undefined)
+            }}
+          >
+            <Box key="notes:text-rows" height={room} flexShrink={0} flexDirection="column" overflow="hidden">
+              {wrapCells(st.text, W - 1)
+                .slice(0, room)
+                .map((row, i) => (
+                  <Box key={`notes:row:${i}`} flexShrink={0}>
+                    <Text>{row || ' '}</Text>
+                  </Box>
+                ))}
+            </Box>
+          </Button>,
+          blank('notes:down'),
+        ]
+      )}
       {st.deleted && (
         <Box key="notes:bar">
           <Text color={HUD.dirty}>Note file was deleted. </Text>
