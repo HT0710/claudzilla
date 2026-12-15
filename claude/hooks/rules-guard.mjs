@@ -394,11 +394,16 @@ function readKv(path) {
   for (const l of readFileSync(path, "utf8").split("\n")) { const i = l.indexOf("\t"); if (i > 0) o[l.slice(0, i)] = l.slice(i + 1); }
   return o;
 }
+function sessionHud(sid, k) {
+  try { return readKv(join(stateDir(), `hud-${String(sid ?? "").replace(/[^\w-]/g, "") || "nosession"}`))[k]; } catch { return undefined; }
+}
 function sessionAcct(sid) {
-  try {
-    const a = readKv(join(stateDir(), `hud-${String(sid ?? "").replace(/[^\w-]/g, "") || "nosession"}`)).acct;
-    return /^[0-9a-f]{8}$/.test(a) ? a : null;
-  } catch { return null; }
+  const a = sessionHud(sid, "acct");
+  return /^[0-9a-f]{8}$/.test(a) ? a : null;
+}
+function sessionKeyLeft(sid) {
+  const v = sessionHud(sid, "key_left");
+  return v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v);
 }
 function accountRecord(acct) {
   try {
@@ -434,7 +439,7 @@ function untilText(sec) {
   const m = Math.max(1, Math.ceil(sec / 60)), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60);
   return d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : `${m}m`;
 }
-function usageLine(ctx, cache, acct, rec, fit, nearLimit) {
+function usageLine(ctx, cache, acct, rec, fit, nearLimit, keyLeft) {
   const parts = [`ctx ~${Math.round(ctx / 1000)}k`], num = (n) => String(Number(n.toFixed(2)));
   if (cache) parts.push(cache);
   const nowSec = Date.now() / 1000;
@@ -447,6 +452,7 @@ function usageLine(ctx, cache, acct, rec, fit, nearLimit) {
     const note = [has && `$${num(r)} per 1%${fitted ? "" : " plan est"}`, has && `~$${Math.round((100 - v) * r)} left`, reset].filter(Boolean).join(", ");
     parts.push(note ? `${name} ${v}% (${note})` : `${name} ${v}%`);
   }
+  if (keyLeft !== null) parts.push(`key ~$${Math.round(Math.max(0, keyLeft))} left`);
   const line = parts.join(" · ");
   return `Usage: ${line}${lv ? ` · notice ~$${num(lv.notice)}, ask ~$${num(lv.ask)}` : ""}${nearLimit === "continue" ? " · near limit: continue" : ""}`;
 }
@@ -627,7 +633,7 @@ function onPrompt(d) {
   if (!machine && isOn("bursar")) {
     const acct = sessionAcct(d.session_id);
     const rec = acct ? accountRecord(acct) : {}, fit = readFit();
-    lines.push(usageLine(ctx, cachePart(reply, tail, Date.now(), d.transcript_path), acct, rec, fit, cfg.rules.nearLimit));
+    lines.push(usageLine(ctx, cachePart(reply, tail, Date.now(), d.transcript_path), acct, rec, fit, cfg.rules.nearLimit, sessionKeyLeft(d.session_id)));
   }
   if (!machine && isOn("bursar")) {
     const closed = closeTurn(prev, d);
