@@ -405,11 +405,21 @@ function sessionKeyLeft(sid) {
   const v = sessionHud(sid, "key_left");
   return v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v);
 }
+// "t:v,t:v" from hud.pl; a pair that is not two finite numbers is dropped.
+function parseSamples(text) {
+  const out = [];
+  for (const pair of String(text ?? "").split(",")) {
+    const [t, v] = pair.split(":").map((x) => (x.trim() === "" ? NaN : Number(x)));
+    if (Number.isFinite(t) && Number.isFinite(v)) out.push({ t, v });
+  }
+  return out;
+}
 function accountRecord(acct) {
   try {
     const kv = readKv(join(stateDir(), `hud-acct-${acct}`)), rec = {};
     for (const k of ["5h", "5h_reset", "wk", "wk_reset"]) { const v = kv[k] === undefined || kv[k] === "" ? NaN : Number(kv[k]); if (Number.isFinite(v)) rec[k] = v; }
     if (typeof kv.tier === "string" && kv.tier) rec.tier = kv.tier;
+    for (const w of ["5h", "wk"]) rec[w + "_samples"] = parseSamples(kv[w + "_samples"]);
     return rec;
   } catch { return {}; }
 }
@@ -425,6 +435,23 @@ function readFit() {
 }
 // A fit of 0 or less is no fit: it would give a $0 level.
 const windowRatio = (acct, rec, fit, w) => fit[acct]?.[w] > 0 ? fit[acct][w] : PLAN[rec.tier]?.[w];
+// $/min other sessions spent in window w: the account's rise over the 20+ minute span minus this session's own spend; null when unknown or not clearly above noise.
+function othersPerMin(d, s, acct, rec, fit, w) {
+  const r = windowRatio(acct, rec, fit, w), nowSec = Date.now() / 1000;
+  if (typeof r !== "number" || !Number.isFinite(r)) return null;
+  const list = rec[w + "_samples"] ?? [], newest = list[list.length - 1];
+  if (!newest || newest.t > nowSec) return null;
+  const base = list.findLast((x) => x.t <= nowSec - 1200);
+  if (!base || newest.t <= base.t) return null;
+  // shortcut: a session younger than its base sample shows no rate, when to upgrade: read from byte 0 when the transcript is small
+  const mark = (Array.isArray(s.marks) ? s.marks : []).findLast((m) => m.ms <= base.t * 1000);
+  if (!mark) return null;
+  let own;
+  try { own = turnUsd(d.transcript_path, base.t * 1000, newest.t * 1000, mark.bytes); } catch { return null; }
+  if (own === null || own === undefined) return null;
+  const others = (newest.v - base.v) * r - own;
+  return others > Math.max(1, r, 0.2 * own) ? others / ((nowSec - base.t) / 60) : null;
+}
 function ratiosOf(acct, rec, fit) {
   const rs = [];
   if (acct) for (const w of ["5h", "wk"]) {
@@ -439,7 +466,7 @@ function untilText(sec) {
   const m = Math.max(1, Math.ceil(sec / 60)), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60);
   return d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : `${m}m`;
 }
-function usageLine(ctx, cache, acct, rec, fit, nearLimit, keyLeft) {
+function usageLine(ctx, cache, acct, rec, fit, nearLimit, keyLeft, others = {}) {
   const parts = [`ctx ~${Math.round(ctx / 1000)}k`], num = (n) => String(Number(n.toFixed(2)));
   if (cache) parts.push(cache);
   const nowSec = Date.now() / 1000;
@@ -449,7 +476,7 @@ function usageLine(ctx, cache, acct, rec, fit, nearLimit, keyLeft) {
     const r = windowRatio(acct, rec, fit, w), fitted = fit[acct]?.[w] > 0, has = typeof r === "number" && Number.isFinite(r);
     if (v === null) continue;
     const reset = v >= 80 && rec[w + "_reset"] !== undefined ? `resets in ${untilText(rec[w + "_reset"] - nowSec)}` : "";
-    const note = [has && `$${num(r)} per 1%${fitted ? "" : " plan est"}`, has && `~$${Math.round((100 - v) * r)} left`, reset].filter(Boolean).join(", ");
+    const note = [has && `$${num(r)} per 1%${fitted ? "" : " plan est"}`, has && `~$${Math.round((100 - v) * r)} left`, others[w] > 0 && num(others[w]) !== "0" && `others ~$${num(others[w])}/min`, reset].filter(Boolean).join(", ");
     parts.push(note ? `${name} ${v}% (${note})` : `${name} ${v}%`);
   }
   if (keyLeft !== null) parts.push(`key ~$${Math.round(Math.max(0, keyLeft))} left`);
@@ -620,8 +647,8 @@ function onPrompt(d) {
   const machine = MACHINE_PROMPT.test(p);
   const carry = machine && prev.ended && isOn("bursar") && prev.turn;
   const s = machine && !prev.ended ? { ...prev, flags: [] }
-    : carry ? { ...fresh(), reportFrom: prev.reportFrom, turn: prev.turn, levels: prev.levels, prevLast: prev.prevLast, nearWarned: prev.nearWarned }
-    : { ...fresh(), nearWarned: prev.nearWarned };
+    : carry ? { ...fresh(), reportFrom: prev.reportFrom, turn: prev.turn, levels: prev.levels, prevLast: prev.prevLast, nearWarned: prev.nearWarned, marks: prev.marks }
+    : { ...fresh(), nearWarned: prev.nearWarned, marks: prev.marks };
   const { cfg, warnings } = loadConfig(d.cwd ?? process.cwd());
   const lines = warnings.map((w) => `claudzilla config: ${w}`);
   if (prev.flags.length) lines.push(`Previous reply broke: ${prev.flags.join("; ")}. Apply from this reply on.`);
@@ -633,7 +660,8 @@ function onPrompt(d) {
   if (!machine && isOn("bursar")) {
     const acct = sessionAcct(d.session_id);
     const rec = acct ? accountRecord(acct) : {}, fit = readFit();
-    lines.push(usageLine(ctx, cachePart(reply, tail, Date.now(), d.transcript_path), acct, rec, fit, cfg.rules.nearLimit, sessionKeyLeft(d.session_id)));
+    const others = acct ? { "5h": othersPerMin(d, s, acct, rec, fit, "5h"), wk: othersPerMin(d, s, acct, rec, fit, "wk") } : {};
+    lines.push(usageLine(ctx, cachePart(reply, tail, Date.now(), d.transcript_path), acct, rec, fit, cfg.rules.nearLimit, sessionKeyLeft(d.session_id), others));
   }
   if (!machine && isOn("bursar")) {
     const closed = closeTurn(prev, d);
@@ -642,6 +670,9 @@ function onPrompt(d) {
     try { bytes = statSync(d.transcript_path).size; } catch { /* not written yet */ }
     const acct = sessionAcct(d.session_id);
     s.turn = { ms: Date.now(), bytes, stopMs: null, first: null, last: null, toolAfter: false };
+    // An offset per 5+ minutes lets othersPerMin find where the transcript stood at a sample's time.
+    const marks = Array.isArray(s.marks) ? s.marks : [];
+    if (!marks.length || Date.now() - marks[marks.length - 1].ms >= 300000) s.marks = [...marks, { ms: Date.now(), bytes }].slice(-10);
     s.levels = levelsOf(ratiosOf(acct, acct ? accountRecord(acct) : {}, readFit())) ?? { notice: 1.65, ask: 5 };
     s.prevLast = prev.turn?.seen?.est ?? prev.turn?.last ?? null;
   }
