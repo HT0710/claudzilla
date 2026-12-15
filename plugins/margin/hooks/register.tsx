@@ -14,7 +14,7 @@ import { autoFetch, draw as drawGit, resetGitReads } from './tab-git'
 import { draw as drawHistory } from './tab-history'
 import { draw as drawUsage, readUsage } from './tab-usage'
 import { beforeEdit, draw as drawNotes, leaveNotesSearch, notesEscape, notesTick, notesWantsEscape, saveNow, unpinNoteMenu } from './tab-notes'
-import { draw as drawMemory, leaveMemorySearch, memoryTick } from './tab-memory'
+import { draw as drawMemory, leaveMemory, leaveMemorySearch, memoryTick } from './tab-memory'
 import { draw as drawOverview, resetStepsHeld, same } from './tab-overview'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
@@ -1011,6 +1011,7 @@ const unpinNotes = ($: EngineInterface, element?: string) => {
 }
 const pick = async ($: EngineInterface, next: Tab) => {
   unpinNotes($)
+  if (next !== 'Memory' && (await read($, tab)) === 'Memory') leaveMemory()
   if (next !== (await read($, tab)) && (await read($, modal))) await setModal($, () => null)
   // Picking Git reads the repo afresh: it may have changed outside this chat.
   if (next === 'Git') resetGitReads()

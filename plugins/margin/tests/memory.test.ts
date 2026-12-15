@@ -123,3 +123,129 @@ test('the tick lists a new memory without a restart', async ($, on) => {
   await until(async () => (await cardKeys(ui)).includes('memory:card:fresh'), ui)
   expect((await cardKeys(ui))[0]).toBe('memory:card:fresh')
 })
+
+// The cards keep an empty inert `memory:back`; the reader's draws a glyph.
+const inReader = async (ui: Ui) => textOf(await ui.find({ key: 'memory:back' })).trim() !== ''
+const wide = { ...props, isFocused: true, bodyColumns: 60 }
+// The source of every Code row drawn: the reader's front matter pieces.
+const codeRows = async (ui: Ui) => (await ui.findAll({})).map(n => (n.props as any)?.source).filter((s): s is string => typeof s === 'string')
+// Each reader row's drawn text, from the `memory:read` box's children. The engine puts `…` only on a row wider than the room, so the harness shows a row too wide as text over the room.
+const readerRows = async (ui: Ui) => ((await ui.find({ key: 'memory:read' }))?.children ?? []).map((c: any) => textOf(c.children?.[0]?.props?.source ?? c.text ?? ''))
+const wheelOn = ($: any, by: number, bodyRows = props.scroll.bodyRows) =>
+  $.ui.scroll({ component: 'Pane', requestId: 'margin', offset: 0, by, bodyRows, contentRows: bodyRows, origin: { kind: 'person' }, pointer: { column: 20, row: 6 } })
+const longBody = Array.from({ length: 40 }, (_, i) => `body line ${i + 1}`).join('\n\n')
+const tabTo = async ($: any, ui: Ui, name: string) => (await $.command.run({ command: `margin-${name}`, args: '', origin: { kind: 'composer' } } as any), await ui.redraw())
+
+test('a click opens the memory in the reader, drawn as Markdown', async ($, on) => {
+  const ui = await memoryPane($, on, three, undefined, at)
+  await press(ui, 'memory:card:new-tip')
+  expect(await inReader(ui)).toBe(true)
+  expect(textOf(await ui.drawn())).toContain('body three')
+})
+
+test('a long front matter line wraps in the reader', async ($, on) => {
+  const ascii = 'a'.repeat(200)
+  const cjk = '漢'.repeat(100)
+  const ui = await memoryPane($, on, { one: mem('one', ascii, 'user', 'b', NOW), two: mem('two', cjk, 'user', 'b', NOW - 1000) }, wide, at)
+  for (const [file, text] of [['one', ascii], ['two', cjk]] as const) {
+    await press(ui, `memory:card:${file}`)
+    const rows = await codeRows(ui)
+    const mine = rows.filter(r => r.includes(text[0]!) && !r.startsWith('name:'))
+    expect(mine.length).toBeGreaterThanOrEqual(4)
+    for (const r of rows) expect(cellsOf(r)).toBeLessThanOrEqual(57)
+    const drawn = await readerRows(ui)
+    expect(drawn.length).toBeGreaterThan(0)
+    for (const r of drawn) {
+      expect(cellsOf(r)).toBeLessThanOrEqual(57)
+      expect(r.endsWith('…')).toBe(false)
+    }
+    await press(ui, 'memory:back')
+  }
+})
+
+test('a long name is cut in the reader beside the back button', async ($, on) => {
+  const ui = await memoryPane($, on, { long: mem('x'.repeat(200), 'd', 'user', 'b', NOW) }, wide, at)
+  await press(ui, 'memory:card:long')
+  const title = textOf(await ui.find({ key: 'memory:title' })).trim()
+  expect(title.endsWith('…')).toBe(true)
+  expect(cellsOf(title)).toBeLessThanOrEqual(wide.bodyColumns - 2 - 2 * cellsOf(' ‹ '))
+})
+
+test('the wheel scrolls the reader by rows, with a down cue', async ($, on) => {
+  const ui = await memoryPane($, on, { long: mem('long', 'd', 'user', longBody, NOW) }, undefined, at)
+  await press(ui, 'memory:card:long')
+  expect(textOf(await ui.find({ key: 'memory:down-row' }))).toMatch(/↓ \d+ more/)
+  const first = async () => (textOf(await ui.drawn()).match(/body line (\d+)/) ?? [])[1]
+  const before = await first()
+  await wheelOn($, 3)
+  await ui.redraw()
+  expect(textOf(await ui.find({ key: 'memory:up-row' }))).toMatch(/↑ 3 more/)
+  await wheelOn($, 10)
+  await ui.redraw()
+  expect(textOf(await ui.find({ key: 'memory:up-row' }))).toMatch(/↑ 13 more/)
+  expect(await first()).not.toBe(before)
+})
+
+// The pane's top rule takes pointer row 0, so zone row 3 is pointer row 4.
+test('a wheel over the first body row scrolls the reader', async ($, on) => {
+  const ui = await memoryPane($, on, { long: mem('long', 'd', 'user', longBody, NOW) }, undefined, at)
+  await press(ui, 'memory:card:long')
+  await $.ui.scroll({ component: 'Pane', requestId: 'margin', offset: 0, by: 3, bodyRows: props.scroll.bodyRows, contentRows: props.scroll.bodyRows, origin: { kind: 'person' }, pointer: { column: 20, row: 4 } })
+  await ui.redraw()
+  expect(textOf(await ui.find({ key: 'memory:up-row' }))).toMatch(/↑ 3 more/)
+})
+
+test('back returns to the cards at the same scroll place and search', async ($, on) => {
+  const ui = await memoryPane($, on, three, undefined, at)
+  await find(ui, 'feedback')
+  await press(ui, 'memory:card:new-tip')
+  expect(await inReader(ui)).toBe(true)
+  await press(ui, 'memory:back')
+  expect(await inReader(ui)).toBe(false)
+  expect(await cardKeys(ui)).toEqual(['memory:card:new-tip', 'memory:card:old-rule'])
+  expect(textOf(await ui.drawn())).toContain('feedback')
+})
+
+test('switching to another tab and back shows the cards', async ($, on) => {
+  const ui = await memoryPane($, on, three, undefined, at)
+  await press(ui, 'memory:card:new-tip')
+  expect(await inReader(ui)).toBe(true)
+  await tabTo($, ui, 'overview')
+  await tabTo($, ui, 'memory')
+  expect(await inReader(ui)).toBe(false)
+  expect((await cardKeys(ui)).length).toBe(3)
+})
+
+test('the reader header has no menu and no @', async ($, on) => {
+  const ui = await memoryPane($, on, three, undefined, at)
+  await press(ui, 'memory:card:new-tip')
+  expect(await ui.find({ key: 'memory:menu' })).toBeUndefined()
+  expect(await ui.find({ key: 'memory:mention' })).toBeUndefined()
+  expect((await ui.findAll({})).filter(n => textOf(n).trim() === '@')).toEqual([])
+})
+
+test('the tick re-reads a changed memory and keeps the scroll place', async ($, on) => {
+  const ui = await memoryPane($, on, { long: mem('long', 'd', 'user', longBody, NOW) }, undefined, at)
+  await press(ui, 'memory:card:long')
+  await wheelOn($, 5)
+  await ui.redraw()
+  disk.set(`${FOLDER}/long.md`, mem('long', 'd', 'user', `${longBody}\n\nnewly added tail`, NOW + 1000))
+  await clock.advance(5000)
+  await until(async () => (await ui.find({ key: 'memory:down-row' })) !== undefined && textOf(await ui.find({ key: 'memory:down-row' })).includes('↓ 6 more'), ui)
+  expect(textOf(await ui.find({ key: 'memory:up-row' }))).toMatch(/↑ 5 more/)
+  await wheelOn($, 500)
+  await ui.redraw()
+  expect(textOf(await ui.drawn())).toContain('newly added tail')
+})
+
+test('a removed memory takes the reader back to the cards', async ($, on) => {
+  const ui = await memoryPane($, on, three, undefined, at)
+  await press(ui, 'memory:card:new-tip')
+  expect(await inReader(ui)).toBe(true)
+  disk.delete(`${FOLDER}/new-tip.md`)
+  tree.set(FOLDER, tree.get(FOLDER)!.filter(e => e.name !== 'new-tip.md'))
+  await clock.advance(5000)
+  await until(async () => !(await inReader(ui)), ui)
+  expect(await inReader(ui)).toBe(false)
+  expect(await cardKeys(ui)).toEqual(['memory:card:mid-fact', 'memory:card:old-rule'])
+})

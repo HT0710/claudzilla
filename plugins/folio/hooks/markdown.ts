@@ -393,7 +393,7 @@ const blockRows = (lines: string[], at: number[], width: number, fit: Fit): [MdR
 // Rows of `md` at `width`: blocks split at blank lines, never inside a fence, a blank row between those that draw.
 // An HTML comment reads as blank, as GitHub hides it. Only one that opens a line: mid-line it stays text.
 // `lines[i]` is row i's source line index; a blank row between blocks takes the row above's.
-export function mdLayout(md: string, width: number, fit: Fit = {}): { rows: MdRow[]; lines: number[] } {
+export function mdLayout(md: string, width: number, fit: Fit = {}, cells?: (text: string) => number): { rows: MdRow[]; lines: number[] } {
   const blocks: { lines: string[]; at: number[] }[] = []
   let cur: string[] = []
   let at: number[] = []
@@ -404,7 +404,17 @@ export function mdLayout(md: string, width: number, fit: Fit = {}): { rows: MdRo
   const src = md.replace(/\r/g, '').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ' ').split('\n')
   const bar = (l: string) => /^---\s*$/.test(l)
   const fmEnd = bar(src[0]!) ? src.findIndex((l, i) => i > 0 && bar(l)) : -1
-  for (let n = 0; n <= fmEnd; n++) rows.push({ code: src[n]!, language: 'yaml' }), lines.push(n)
+  for (let n = 0; n <= fmEnd; n++) {
+    // With `cells`, a long line wraps into pieces that each fit the width, one code point at a time.
+    const pieces: string[] = []
+    let piece = ''
+    for (const ch of cells ? src[n]! : '') {
+      if (piece && cells!(piece + ch) > width) pieces.push(piece), (piece = '')
+      piece += ch
+    }
+    pieces.push(cells ? piece : src[n]!)
+    for (const code of pieces) rows.push({ code, language: 'yaml' }), lines.push(n)
+  }
   const end = () => {
     if (cur.length) blocks.push({ lines: cur, at })
     cur = []
@@ -445,7 +455,7 @@ export function mdLayout(md: string, width: number, fit: Fit = {}): { rows: MdRo
   return { rows, lines }
 }
 
-export const mdRows = (md: string, width: number, fit: Fit = {}): MdRow[] => mdLayout(md, width, fit).rows
+export const mdRows = (md: string, width: number, fit: Fit = {}, cells?: (text: string) => number): MdRow[] => mdLayout(md, width, fit, cells).rows
 
 // The first row of the last item or block starting at or above source line `line`.
 export function mdTopFor(lines: readonly number[], line: number): number {
