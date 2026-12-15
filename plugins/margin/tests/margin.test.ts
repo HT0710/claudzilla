@@ -991,11 +991,11 @@ test('Overview tab with nothing read yet shows a note', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: 'Nothing here yet' })).toBeDefined()
 })
 
-test('built tabs only: Overview, History, Explorer, Git, Usage, Notes', async ($, on) => {
+test('built tabs only: Overview, History, Explorer, Git, Usage, Notes, Memory', async ($, on) => {
   noHistory(on)
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
   const cells = (await ui.findAll({ type: 'Box' })).map(b => b.key).filter(key => key?.startsWith('tab:'))
-  expect(cells).toEqual(['tab:Overview', 'tab:History', 'tab:Explorer', 'tab:Git', 'tab:Usage', 'tab:Notes'])
+  expect(cells).toEqual(['tab:Overview', 'tab:History', 'tab:Explorer', 'tab:Git', 'tab:Usage', 'tab:Notes', 'tab:Memory'])
 })
 
 test('the shown tab is inverse; another tab presses', async ($, on) => {
@@ -1034,9 +1034,9 @@ test('basic glyphs draw the key letters', async ($, on) => {
     expect((await textsUnder(ui, `tab:${tab}`)).map(t => t.text).join('').trim()).toBe(letter)
 })
 
-test('the rail group sits in the middle, 12 rows with the blank after each tab', () => {
-  expect(railTop(19)).toBe(3)
-  expect(railTop(20)).toBe(4)
+test('the rail group sits in the middle, 14 rows with the blank after each tab', () => {
+  expect(railTop(19)).toBe(2)
+  expect(railTop(20)).toBe(3)
   expect(railTop(3)).toBe(0)
 })
 
@@ -1068,18 +1068,27 @@ test('Guide and Worlds take the last two rows with no corner under them; Setting
   expect((await wideRows(ui)).rows.join('')).not.toContain('Settings')
 })
 
-// 15 body rows leave room under the last tab for one button: the Guide stays and Worlds hides. Settings hides because only one row sits above the tabs.
+// 17 body rows leave room under the last tab for one button: the Guide stays and Worlds hides. Settings hides because only one row sits above the tabs.
 test('a pane with room for one button draws the Guide but not Worlds or Settings', async ($, on) => {
   noHistory(on)
-  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: 15 } }, requestId: 'margin' })
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: 17 } }, requestId: 'margin' })
   expect(await ui.find({ key: 'guide' })).toBeDefined()
   expect(await ui.find({ key: 'worlds' })).toBeUndefined()
   expect(await ui.find({ key: 'settings' })).toBeUndefined()
 })
 
-test('a pane with room for two buttons and two rows above the tabs draws Guide, Worlds and Settings', async ($, on) => {
+// 18 body rows: room for both bottom buttons, but one row above the tabs, so Settings hides.
+test('a pane with room for two buttons and one row above the tabs draws Guide and Worlds but not Settings', async ($, on) => {
   noHistory(on)
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: 18 } }, requestId: 'margin' })
+  expect(await ui.find({ key: 'guide' })).toBeDefined()
+  expect(await ui.find({ key: 'worlds' })).toBeDefined()
+  expect(await ui.find({ key: 'settings' })).toBeUndefined()
+})
+
+test('a pane with room for two buttons and two rows above the tabs draws Guide, Worlds and Settings', async ($, on) => {
+  noHistory(on)
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: 20 } }, requestId: 'margin' })
   expect(await ui.find({ key: 'guide' })).toBeDefined()
   expect(await ui.find({ key: 'worlds' })).toBeDefined()
   expect(await ui.find({ key: 'settings' })).toBeDefined()
@@ -6723,7 +6732,7 @@ test('widened names sit on the narrow icon rows', async ($, on) => {
   const { rows } = await wideRows(ui)
   const top = railTop(props.scroll.bodyRows - 1)
   // rows[0] is inner row 1, the header rule.
-  for (const [n, name] of ['Overview', 'History', 'Explorer', 'Git', 'Usage', 'Notes'].entries()) expect(rows[top + 2 * n - 1]).toContain(name)
+  for (const [n, name] of ['Overview', 'History', 'Explorer', 'Git', 'Usage', 'Notes', 'Memory'].entries()) expect(rows[top + 2 * n - 1]).toContain(name)
 })
 
 test('a widened row is padded to the rail width, so it presses and lights across', async ($, on) => {
