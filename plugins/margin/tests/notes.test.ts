@@ -1081,21 +1081,29 @@ test('search: a query longer than the row keeps the field within the tab width',
   expect(textOf(await ui.find({ key: await searchKey(ui) })).replace(/\s+$/, '').length).toBeLessThan(200)
 })
 
+const cards = (n: number): number[] => Array(n).fill(4)
+
 test('cardWindow: 10 cards in 13 rows give full 3, below 7, and the cut card counted', () => {
-  expect(cardWindow(10, 0, 13)).toEqual({ top: 0, full: 3, above: 0, below: 7 })
+  expect(cardWindow(cards(10), 0, 13)).toEqual({ top: 0, full: 3, above: 0, below: 7 })
 })
 
 test('cardWindow: a list that fits shows no ↓ and no ↑', () => {
-  expect(cardWindow(3, 0, 13)).toEqual({ top: 0, full: 3, above: 0, below: 0 })
+  expect(cardWindow(cards(3), 0, 13)).toEqual({ top: 0, full: 3, above: 0, below: 0 })
 })
 
 test('cardWindow: top clamps so the last card ends on the last row', () => {
-  expect(cardWindow(10, 99, 13)).toEqual({ top: 27, full: 3, above: 7, below: 0 })
-  expect(cardWindow(10, -2, 13).top).toBe(0)
+  expect(cardWindow(cards(10), 99, 13)).toEqual({ top: 27, full: 3, above: 7, below: 0 })
+  expect(cardWindow(cards(10), -2, 13).top).toBe(0)
 })
 
 test('cardWindow: a top inside a card counts that card above', () => {
-  expect(cardWindow(10, 1, 13)).toEqual({ top: 1, full: 2, above: 1, below: 7 })
+  expect(cardWindow(cards(10), 1, 13)).toEqual({ top: 1, full: 2, above: 1, below: 7 })
+})
+
+test('cardWindow: one-row headings count as items and keep the last row reachable', () => {
+  const heights = [1, ...cards(5), 1]
+  expect(cardWindow(heights, 0, 13)).toEqual({ top: 0, full: 4, above: 0, below: 3 })
+  expect(cardWindow(heights, 99, 13)).toEqual({ top: 9, full: 4, above: 3, below: 0 })
 })
 
 const many = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`c${String(i + 1).padStart(2, '0')}`, { text: `note ${i + 1}`, mtimeMs: i + 1 }]))
