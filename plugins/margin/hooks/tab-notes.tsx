@@ -1,16 +1,15 @@
 import { atom, read } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type { Modal } from '../types'
-import { CARD as MENU_BG, HUD, PAD, TABLE_LINE, basicGlyphs, emptyNote } from './kit'
+import { CARD as MENU_BG, HUD, PAD, basicGlyphs } from './kit'
 import { contentFrame, modalFrame } from './modal'
 import type { TabCtx, TabDraw } from './kit'
 import { NOTE_DIR, cleanName, createDraft, createNamed, ensureExclude, isUnnamed, listNotes, noteRoot, readNote, removeNote, renameNote, resetFallback, saveNote, statNote, sweepTrash, trashNote, trashText } from './notes-file'
 import type { NoteRow, Stamp } from './notes-file'
 import { cellsOf } from './explorer-layout'
+import { cardList, cardWindow, cutLine, leaveSearch } from './card-list'
 import { wrapLines } from './tab-overview'
-import { ageText } from './explorer-recent'
 import { OPEN_EDITOR_SH, SHOW_IN_FOLDER_SH } from './explorer-load'
-import { fnv1a } from './git-data'
 import { capWidth, copyText, escapeSent, fitField, paneBase, seedOf } from './tab-file'
 
 const modal = atom({ plugin: 'margin', key: 'modal' } as const, null as Modal | null)
@@ -30,6 +29,7 @@ type State = {
   sortBy: 'time' | 'name'
   sortDesc: boolean
   top: number
+  taking: boolean
   text: string
   // The text as last read or saved; a rename elsewhere is followed by matching it.
   saved?: string
@@ -49,37 +49,13 @@ type State = {
   loading?: Promise<void>
 }
 
-const fresh = (): State => ({ view: 'note', menuPinned: false, nameN: 0, search: '', searchN: 0, searching: false, sortBy: 'time', sortDesc: true, top: 0, text: '', remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
+const fresh = (): State => ({ view: 'note', menuPinned: false, nameN: 0, search: '', searchN: 0, searching: false, sortBy: 'time', sortDesc: true, top: 0, taking: false, text: '', remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
 // Module state outlives a mount; tests reset it through resetNotes.
 let state = fresh()
 
 export function resetNotes(): void {
   state = fresh()
-  taking = false
   resetFallback()
-}
-
-// At rest the search is a button: an autoFocus field would take every click on blank space, and a field takes no click itself.
-// The press opens the field and asks for the keys, as Explorer's takeKeys does.
-async function takeSearch($: EngineInterface): Promise<void> {
-  state.searching = true
-  taking = true
-  $.ui.invalidate('ui.render')
-  try {
-    await $.ui.open({ ...paneBase, ...(escapeSent.value && { closeOnEscape: true as const }), focus: true }).catch(() => undefined)
-    await $.ui.focus({ requestId: 'margin', key: `notes:search:${state.searchN}` }).catch(() => undefined)
-  } finally {
-    taking = false
-  }
-}
-let taking = false
-
-// The ring moving off the search closes the field into its button; it would not take a click back.
-// Not while the field takes the keys: the pressed ‹ leaves the list, and the ring falling off it is no move.
-export function leaveSearch(element: string | undefined): boolean {
-  if (taking || state.view !== 'cards' || !state.searching || !element || element.startsWith('notes:search')) return false
-  state.searching = false
-  return true
 }
 
 // Typing over a deleted note drops its path, so the next save creates a new one.
@@ -420,36 +396,14 @@ async function renameTo($: EngineInterface, raw: string): Promise<void> {
 
 const LABEL = 18
 const MENU_ROWS = 6
-const CARD = 4
 
-// `top`: the viewport's first row in the card list; `rows`: its height. `above` and `below` count cut cards too.
-export function cardWindow(total: number, top: number, rows: number): { top: number; full: number; above: number; below: number } {
-  const at = Math.max(0, Math.min(top, total * CARD - rows))
-  const first = Math.ceil(at / CARD)
-  const end = Math.max(first, Math.min(Math.floor((at + rows) / CARD), total))
-  return { top: at, full: end - first, above: first, below: total - end }
+export { cardWindow, cutLine }
+
+export function leaveNotesSearch(element: string | undefined): boolean {
+  return state.view === 'cards' && leaveSearch(state, 'notes', element)
 }
 
 const nameOf = (st: State): string => st.path?.slice(st.path.lastIndexOf('/') + 1).replace(/\.md$/, '') ?? 'Untitled'
-
-export function cutLine(text: string, width: number): string {
-  if (cellsOf(text) <= width) return text
-  let head = ''
-  for (const ch of text) {
-    if (cellsOf(head + ch) > width - 1) break
-    head += ch
-  }
-  return `${head}…`
-}
-
-export function matchPreview(row: NoteRow, query: string, width: number): string {
-  const lines = row.text.split('\n')
-  const q = query.toLowerCase()
-  const hit = q ? lines.find(l => l.toLowerCase().includes(q)) : undefined
-  if (hit === undefined) return cutLine(lines.find(l => l.trim()) ?? '', width)
-  const at = hit.toLowerCase().indexOf(q)
-  return cutLine(at + q.length >= width ? `…${hit.slice(Math.max(0, at - 12))}` : hit, width)
-}
 
 const DELETE_BODY = 'It moves to .claude/notes/.trash and is removed after 30 days.'
 // Content cells of the delete card: the body breaks after `.trash` into two even rows.
@@ -551,236 +505,24 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const fade = sheet ? { fade: { keep: new Set(['modal']) } } : {}
   if (st.view === 'cards') {
     st.cards ??= await listNotes($, st.root!)
-    const now = await $.clock.now()
-    // One blank cell, the frame and one pad space on each side: the tab's columns minus 6.
-    const inner = Math.max(1, ctx.props.bodyColumns - 6)
-    const side = (text: any) => (
-      <Text>
-        <Text color="promptBorder">│ </Text>
-        {text}
-        <Text color="promptBorder"> │</Text>
-      </Text>
-    )
-    const q = st.search.toLowerCase()
-    const order = (a: NoteRow, b: NoteRow) => (st.sortBy === 'time' ? a.stamp.mtimeMs - b.stamp.mtimeMs : a.name.localeCompare(b.name))
-    const shown = st.cards.filter(c => c.name.toLowerCase().includes(q) || c.text.toLowerCase().includes(q)).sort((a, b) => (st.sortDesc ? order(b, a) : order(a, b)))
-    // The arrow flips the order; the key switches time and name, each starting in its natural order: newest first, A to Z.
-    const sortBy = (key: 'time' | 'name', desc: boolean) => {
-      Object.assign(st, { sortBy: key, sortDesc: desc, top: 0 })
-      $.ui.invalidate('ui.render')
-    }
-    // No notes to find: the search row hides and the list area takes its row.
-    const bare = st.cards.length === 0
-    const room = Math.max(0, rows - (bare ? 4 : 5))
-    const win = cardWindow(shown.length, st.top, room)
-    st.top = win.top
-    const setTop = (to: number) => {
-      st.top = Math.max(0, Math.min(to, shown.length * CARD - room))
-      $.ui.invalidate('ui.render')
-    }
-    // The rule runs over both margins to the rail; left out of `rules`, so the rail does not join it.
-    const cue = (key: string, arrow: string, n: number, press: () => void) => {
-      const mid = ` ${n} more `
-      const fill = Math.max(0, W + 2 * PAD - 2 - mid.length)
-      return (
-        <Box key={`${key}-row`} flexShrink={0} marginX={-PAD}>
-          <Text color={TABLE_LINE}>{'╌'.repeat(Math.floor(fill / 2))}</Text>
-          {/* The press covers the label. A Box makes it a card Button, which keeps a column for its pointer bar: that column is
-              the label's leading space, under a cover. */}
-          <Box flexShrink={0}>
-            <Button plain key={key} onPress={press}>
-              <Box key={`${key}:label`}>
-                <Text hover={{ color: 'claude', bold: true }}>{arrow}</Text>
-                <Text> </Text>
-                <Text color="claude" hover={{ bold: true }}>{String(n)}</Text>
-                <Text hover={{ color: 'claude', bold: true }}>{' more '}</Text>
-              </Box>
-            </Button>
-            <Box key={`${key}:cover`} position="absolute" top={0} left={0} width={1}>
-              <Text> </Text>
-            </Box>
-          </Box>
-          <Text color={TABLE_LINE}>{'╌'.repeat(Math.ceil(fill / 2))}</Text>
-        </Box>
-      )
-    }
-    const blank = (key: string) => (
-      <Box key={`${key}-row`} flexShrink={0}>
-        <Text> </Text>
-      </Box>
-    )
-    const searchKey = `notes:search:${st.searchN}`
-    // Off the keys the field closes into its button, which takes a click; not mid-take, while the keys are on their way to it.
-    if (st.searching && !ctx.props.isFocused && !taking) st.searching = false
-    const typing = st.searching && ctx.props.isFocused
-    const lead = `${basic ? '/' : String.fromCharCode(0xea6d)} `
-    const across = W - cellsOf(lead)
-    const label = !st.search ? 'type to find ' : cellsOf(st.search) > across - cellsOf('notes with ') - 9 ? '' : 'notes with '
-    const head = lead + label
-    // Typing, the caret marks mid-row while the field is empty, then the middle of the typed text does; the row stops at the right edge.
-    // At rest no caret or Enter hint draws, so the text centres alone.
-    const rest = Math.floor((W - cellsOf((head + st.search).trimEnd())) / 2)
-    const typed = cellsOf(st.search)
-    const anchored = Math.min(Math.floor(W / 2) - cellsOf(head) - Math.floor(Math.max(0, typed - 1) / 2), W - (cellsOf(head) + typed + 5 + 'open'.length))
-    const edge = (l: string, r: string) => <Text color="promptBorder">{`${l}${'─'.repeat(inner + 2)}${r}`}</Text>
+    const list = await cardList($, ctx, st, {
+      prefix: 'notes',
+      title: 'Notes',
+      cards: st.cards ?? [],
+      empty: { title: 'No notes yet', lines: ['Your own notes for this project.', '+ new to start one.'] },
+      noMatch: query => `No note matches "${query}".`,
+      onOpen: path => openNote($, path),
+      onFill: path => fillPath($, path),
+      onDelete: card => askDelete($, ctx, card, 'card'),
+      onNew: () => newDraft($),
+    })
     return {
       body: (
         <Box flexDirection="column" height={rows} flexShrink={0}>
-          <Box height={1} flexShrink={0}>
-            <Box key="notes:title" width={W} justifyContent="center">
-              <Text bold color={HUD.label}>Notes</Text>
-            </Box>
-            {/* The note view's back button, empty and inert: the focus ring its press leaves stays here, not on + new. */}
-            <Box position="absolute" top={0} left={0}>
-              <Button plain key="notes:back" onPress={() => undefined}><Text>{''}</Text></Button>
-            </Box>
-            <Box position="absolute" top={0} right={0}>
-              <Button plain key="notes:new" onPress={() => void newDraft($)}>
-                <Text color={HUD.action}>+ new</Text>
-              </Button>
-            </Box>
-          </Box>
-          {rule}
-          {!bare && (
-            <Box key="notes:search" justifyContent="flex-start" flexShrink={0}>
-              {st.searching && <Text>{' '.repeat(Math.max(0, typing ? anchored : rest))}</Text>}
-              {st.searching && <Text>{lead}</Text>}
-              {st.searching && <Text color={HUD.faint}>{label}</Text>}
-              {st.searching && (
-                <Box width={capWidth(st.search, 'open', across - (st.search ? cellsOf(label) : 0))} flexShrink={0}>
-                  <Input key={searchKey} value={seedOf(searchKey, st.search)} submitLabel="open" autoFocus onInput={v => ((st.search = fitField($, v, across - 9, st.search, () => st.searchN++)), (st.top = 0), $.ui.invalidate('ui.render'))} onSubmit={() => (shown[0] ? void openNote($, shown[0].path) : undefined)} />
-                </Box>
-              )}
-              {!st.searching && (
-                // The whole row presses. Out into the left pad, as a card: the Box makes it a card Button, which keeps the pad's
-                // column for its pointer bar; the cover hides the bar.
-                <Box marginLeft={-PAD} flexShrink={0}>
-                  <Button plain key="notes:search-open" onPress={() => void takeSearch($)}>
-                    <Box key="notes:search-open:row" width={W}>
-                      <Text>{' '.repeat(Math.max(0, rest))}</Text>
-                      {/* Each piece lights in one accent while the row is hovered, as kit's press rows do. */}
-                      <Text hover={{ color: 'claude', bold: true }}>{lead}</Text>
-                      <Text color={HUD.faint} hover={{ color: 'claude', bold: true }}>{label}</Text>
-                      <Text hover={{ color: 'claude', bold: true }}>{st.search}</Text>
-                      {/* A press lands only on drawn cells, so blanks fill the rest of the row. */}
-                      <Text>{' '.repeat(Math.max(0, W - Math.max(0, rest) - cellsOf(head + st.search)))}</Text>
-                    </Box>
-                  </Button>
-                  <Box key="notes:search-open:cover" position="absolute" top={0} left={0} width={1}>
-                    <Text> </Text>
-                  </Box>
-                </Box>
-              )}
-            </Box>
-          )}
-          {win.above > 0 ? (
-            cue('notes:up', '↑', win.above, () => setTop(0))
-          ) : shown.length > 0 ? (
-            <Box key="notes:up-row" flexShrink={0} justifyContent="space-between">
-              <Box>
-                {/* Each goes bold on its own hover. */}
-                <Button plain key="notes:sort-dir" hover={{ scope: 'notes:sort-dir' }} onPress={() => sortBy(st.sortBy, !st.sortDesc)}>
-                  <Text color="claude" hover={{ scope: 'notes:sort-dir', bold: true }}>{st.sortDesc ? ' ↓ ' : ' ↑ '}</Text>
-                </Button>
-                <Button plain key="notes:sort-key" hover={{ scope: 'notes:sort-key' }} onPress={() => (st.sortBy === 'time' ? sortBy('name', false) : sortBy('time', true))}>
-                  <Text color="claude" hover={{ scope: 'notes:sort-key', bold: true }}>{st.sortBy}</Text>
-                </Button>
-              </Box>
-              {/* A query lights the count: the number in claude, the word in the text colour. */}
-              {st.search ? (
-                <Box>
-                  <Text color="claude">{String(shown.length)}</Text>
-                  <Text>{' total'}</Text>
-                </Box>
-              ) : (
-                <Text color={HUD.faint}>{`${shown.length} total`}</Text>
-              )}
-            </Box>
-          ) : (
-            blank('notes:up')
-          )}
-          {/* Out into the left pad: a card Button keeps its bar column there. */}
-          <Box marginLeft={-PAD} height={room} flexShrink={0} flexDirection="column" overflow="hidden">
-            {shown.length === 0 && (
-              // The card centres on the whole body, as History's does: up past the title, rule and blank row above the list.
-              <Box key="notes:empty" paddingLeft={PAD} flexDirection="column" flexShrink={0} marginTop={bare ? -3 : 0}>
-                {bare ? (
-                  emptyNote(
-                    ctx.el,
-                    rows,
-                    'No notes yet',
-                    <Text color={HUD.faint}>Your own notes for this project.</Text>,
-                    <Text color={HUD.faint}>+ new to start one.</Text>,
-                  )
-                ) : (
-                  <Text color={HUD.faint}>{`No note matches "${st.search}".`}</Text>
-                )}
-              </Box>
-            )}
-            {/* Scrolled by rows: the list starts at the top card and moves up by the rows cut off it. */}
-            <Box key="notes:rows" marginTop={-(win.top % CARD)} flexShrink={0} flexDirection="column">
-            {shown.slice(Math.floor(win.top / CARD), Math.ceil((win.top + room) / CARD)).map((card, i) => {
-              const age = ageText(card.stamp.mtimeMs, now)
-              const name = cutLine(card.name, Math.max(1, inner - cellsOf(age) - 1))
-              const first = matchPreview(card, st.search, inner)
-              const scope = `notes:hover:${fnv1a(card.name)}`
-              return (
-                <Box key={`notes:clip:${card.name}`} flexDirection="column" height={Math.min(CARD, room + (win.top % CARD) - i * CARD)} flexShrink={0} overflow="hidden" hover={{ scope }}>
-                  {/* A Box inside makes it a card Button: the pointer bars its left column, which the cover hides, instead of inverting it. */}
-                  <Button plain key={`notes:card:${card.name}`} onPress={() => void openNote($, card.path)}>
-                    <Box>
-                      <Text>
-                        {edge('╭', '╮')}
-                        {'\n'}
-                        {side(
-                          <Text>
-                            <Text bold>{name}</Text>
-                            <Text>{' '.repeat(Math.max(1, inner - cellsOf(name) - cellsOf(age)))}</Text>
-                            <Text color={HUD.faint}>{age}</Text>
-                          </Text>,
-                        )}
-                        {'\n'}
-                        {side(
-                          <Text>
-                            <Text color={HUD.faint}>{first}</Text>
-                            <Text>{' '.repeat(Math.max(0, inner - cellsOf(first)))}</Text>
-                          </Text>,
-                        )}
-                      </Text>
-                    </Box>
-                  </Button>
-                  <Box flexShrink={0}>
-                    <Box width={1} flexGrow={1} height={1} overflow="hidden">
-                      <Button plain key={`notes:card:${card.name}:fill`} onPress={() => void openNote($, card.path)}>
-                        <Box>
-                          <Text color="promptBorder">{`╰${'─'.repeat(inner + 1)}`}</Text>
-                        </Box>
-                      </Button>
-                    </Box>
-                    <Box key={`notes:card:${card.name}:edge`} display="none" hover={{ scope, display: 'flex' }}>
-                      <Button plain key={`notes:card:${card.name}:at`} onPress={() => void fillPath($, card.path)}>
-                        <Text color={HUD.action}>{' @ '}</Text>
-                      </Button>
-                      <Text color="promptBorder">│</Text>
-                      <Button plain key={`notes:card:${card.name}:trash`} onPress={() => void askDelete($, ctx, card, 'card')}>
-                        <Text color="error">{` ${trash} `}</Text>
-                      </Button>
-                    </Box>
-                    <Text color="promptBorder">─╯</Text>
-                  </Box>
-                  <Box key={`notes:card:${card.name}:cover`} position="absolute" top={0} left={0} width={1} height={CARD}>
-                    <Text>{Array(CARD).fill(' ').join('\n')}</Text>
-                  </Box>
-                </Box>
-              )
-            })}
-            </Box>
-          </Box>
-          {win.below > 0 ? cue('notes:down', '↓', win.below, () => setTop(win.top + Math.max(1, win.full) * CARD)) : blank('notes:down')}
-          {sheet?.box}
+          {[...list.body, sheet?.box]}
         </Box>
       ),
-      zones: sheet ? [sheet.zone] : open ? [] : [{ tab: 'Notes', kind: 'list', from: 4, to: 4 + room, offset: ctx.props.scroll.offset, wheel: async by => setTop(win.top + by) }],
+      zones: sheet ? [sheet.zone] : open ? [] : [{ tab: 'Notes', kind: 'list', from: 4, to: 4 + list.room, offset: ctx.props.scroll.offset, wheel: async by => list.wheel(by) }],
       trace: { tab: 'Notes' },
       rules: [1],
       ...fade,
