@@ -9,6 +9,7 @@ import type { ReadText, Scan } from './prompt'
 import { alignNumeric, isWide, padTable } from './table'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
+import { ago, LOGO, readStart, type Start } from './welcome'
 
 let LIT = DEFAULTS.shared.lit
 let FAINT = DEFAULTS.shared.faint
@@ -751,6 +752,54 @@ export const register: Register = on => {
     root = read.top || e.cwd
     linksOf.clear()
     return next(e)
+  })
+
+  // The engine asks for the card once more while /clear still has the old session id, then keeps that answer.
+  on('classic.SessionStart', async ($, e, next) => {
+    const out = await next(e)
+    $.ui.invalidate('ui.render')
+    return out
+  })
+
+  // What the start card adds to the engine's props, read once per session id: /clear starts a new one with no session.start.
+  let started: Start = { version: '' }
+  let readFor: string | undefined
+  on('ui.render', { component: 'Welcome' }, async ($, e) => {
+    const id = await $.session.id()
+    if (readFor !== id) {
+      readFor = id
+      void readStart($).then(read => {
+        if (readFor !== id) return
+        started = read
+        t.event('folio.start', { version: read.version, ask: !!read.ask })
+        $.ui.invalidate('ui.render')
+      }, () => {})
+    }
+    const { Box, Text } = $.ui.resolve(e)
+    const { version, model, plan, cwd, agent, isLive } = e.props
+    // An empty folder is one the engine hides, so what was typed there stays hidden too.
+    const ask = isLive && cwd ? started.ask : undefined
+    return (
+      <Box>
+        <Box flexDirection="column" flexShrink={0} width={11}>
+          {LOGO.map(([head, body, tail]) => (
+            <Text color="claude">{head}<Text color="claude" backgroundColor="#000000">{body}</Text>{tail}</Text>
+          ))}
+        </Box>
+        <Box flexDirection="column" flexShrink={1}>
+          <Text wrap="truncate-end">
+            <Text color="claude" bold>claudzilla</Text>
+            <Text color="inactive">{`${started.version && ` ${started.version}`} · `}</Text>
+            <Text bold>Claude Code</Text>
+            <Text color="inactive">{` ${version}`}</Text>
+          </Text>
+          <Text color="inactive" wrap="truncate-end">{[model.replace(/ with (\S+) effort$/, ' $1'), plan, agent].filter(Boolean).join(' · ')}</Text>
+          {ask
+            ? <Text wrap="truncate-end"><Text color="inactive">{`last here, ${ago(Date.now() - ask.at)}: `}</Text>{`"${ask.text}"`}</Text>
+            : <Text color="inactive" wrap="truncate-end">{cwd}</Text>}
+        </Box>
+      </Box>
+    )
   })
 
   // Prompts typed over a running turn, with the main requests sent before each: the engine draws each as a prompt row
