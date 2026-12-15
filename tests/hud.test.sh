@@ -816,6 +816,28 @@ arun as1 3 $((now - 100)); arun as1 0
 check_eq "acct file: used 0, no resets_at -> 0" 0 "$(afile 5h)"
 check_eq "acct file: used 0, no resets_at -> no 5h_reset" "" "$(afile 5h_reset)"
 check "acct: no .tmp file left in the state dir" bash -c '[ -z "$(find "$1" -name "*.tmp")" ]' _ "$AD"
+SAT="$TMP/samtmp"; mkdir -p "$SAT"
+ftick() { # ftick <epoch> <5h used> [5h resets_at]: one status-line tick of session sm1
+  local five="{\"used_percentage\":$2${3:+,\"resets_at\":$3}}"
+  printf '{"session_id":"sm1","workspace":{"current_dir":"%s"},"model":{"display_name":"Opus"},"rate_limits":{"five_hour":%s}}' "$TR" "$five" |
+    FROZEN_TIME=$1 TZ=UTC PERL5LIB="$PL" CLAUDE_CONFIG_DIR="$AUD" TMPDIR="$SAT" HUD_DUMP=1 perl -MFrozen "$HUD/hud.pl" |
+    FROZEN_TIME=$1 TZ=UTC PERL5LIB="$PL" CLAUDE_CONFIG_DIR="$AUD" TMPDIR="$SAT" COLUMNS=120 HUD_KV=1 perl -MFrozen "$HUD/hud.pl" >/dev/null
+}
+sfile() { awk -F'\t' -v k="$1" '$1==k{print $2}' "$SAT/claudzilla-rules-$(id -u)/hud-acct-$AH" 2>/dev/null; }
+F=1795845600; SR=2000000000; SR2=2000018000
+ftick $F 50 $SR; ftick $((F+600)) 55 $SR
+check_eq "samples: a raised value records a sample" "$F:50,$((F+600)):55" "$(sfile 5h_samples)"
+ftick $((F+700)) 52 $SR
+check_eq "samples: a lower value adds none" "$F:50,$((F+600)):55" "$(sfile 5h_samples)"
+ftick $((F+1300)) 60 $SR
+check_eq "samples: within 20 minutes all kept" "$F:50,$((F+600)):55,$((F+1300)):60" "$(sfile 5h_samples)"
+ftick $((F+2000)) 60 $SR
+check_eq "samples: past 20 minutes trimmed to one base" "$((F+600)):55,$((F+1300)):60" "$(sfile 5h_samples)"
+ftick $((F+2200)) 0
+check_eq "samples: a zero while the reset is live keeps them" "$((F+600)):55,$((F+1300)):60" "$(sfile 5h_samples)"
+check_eq "samples: a zero while the reset is live keeps the value" 60 "$(sfile 5h)"
+ftick $((F+2100)) 3 $SR2
+check_eq "samples: a reset drops the samples" "$((F+2100)):3" "$(sfile 5h_samples)"
 # cache reuse: an API-key .claude.json is opened once across two ticks
 cat > "$PL/OpenLog.pm" <<'EOF'
 package OpenLog;
