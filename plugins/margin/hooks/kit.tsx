@@ -412,8 +412,8 @@ export function mdView(el: Els, rows: MdRow[], copy?: CodeCopy, layer: 'm' | 's'
   )
 }
 // A Markdown body 1 column in.
-export function mdBody(el: Els, body: string, width: number, copy?: CodeCopy, layer: 'm' | 's' = 'm'): JSX.Element[] {
-  return mdView(el, mdRows(body, width - 1, TABLE_FIT), copy, layer)
+export function mdBody(el: Els, body: string, width: number, copy?: CodeCopy, layer: 'm' | 's' = 'm', cells?: (text: string) => number): JSX.Element[] {
+  return mdView(el, mdRows(body, width - 1, TABLE_FIT, cells), copy, layer)
 }
 // A tab with nothing to list: a framed note, centered in `rows`.
 export const emptyNote = (el: Els, rows: number, title: string, ...lines: JSX.Element[]): JSX.Element => {
