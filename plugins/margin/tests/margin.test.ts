@@ -6,7 +6,7 @@ import { fileKey } from '../hooks/git-data'
 import { DIMMED, clock, hoverOf, readersOf, rowHovers } from '../hooks/kit'
 import { duration } from '../hooks/footer'
 
-import { EMPTY_USED, ICON, RAIL_COLUMNS, railRows, railTop, dayLabel, gitWeb, gone, hang, inView, keepNewest, keepPin, lastRowIds, litPrompt, nearestCommandId, nearestId, needles, ordered, parseSummary, parseTopics, pinHolds, readStamps, recordUse, resetScrollState, SKILL_ROW, resetUsed, stampPattern, useOf, bashPaths, wrapLines, zoneWindow } from '../hooks/register'
+import { EMPTY_USED, ICON, RAIL, RAIL_COLUMNS, railRows, railTabRows, railTop, dayLabel, gitWeb, gone, hang, inView, keepNewest, keepPin, lastRowIds, litPrompt, nearestCommandId, nearestId, needles, ordered, parseSummary, parseTopics, pinHolds, readStamps, recordUse, resetScrollState, SKILL_ROW, resetUsed, stampPattern, useOf, bashPaths, wrapLines, zoneWindow } from '../hooks/register'
 import { modelName } from '../hooks/tab-overview'
 import { pathText } from './explorer-helpers'
 
@@ -348,8 +348,11 @@ test('a one-row CHANGES zone scrolls with no cues', async ($, on) => {
   const files = Array.from({ length: 10 }, (_, i) => ` M file${i}.ts`).join('\n')
   on('process.run', (_, e) => ran(git({ status: `## main\n${files}\n`, log: 'abc1234ffff abc1234 first\n' })(e.argv) ?? ''))
   const scroll = { offset: 0, bodyRows: 9 - 1 }
+  // The short pane cuts the Git icon, so a taller one opens the tab.
+  const tall = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
+  await tall.press({ key: 'Git' })
+  await tall.unmount()
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll }, requestId: 'margin' })
-  await ui.press({ key: 'Git' })
   // 9 body rows less 7 fixed: COMMITS keeps 1, CHANGES the 1 left, on row 5.
   await $.ui.scroll({ component: 'Pane', requestId: 'margin', offset: 0, by: 100, bodyRows: 9, contentRows: 9 - 2, origin: { kind: 'person' }, pointer: { column: 0, row: 4 } })
   await ui.drawn()
@@ -991,11 +994,11 @@ test('Overview tab with nothing read yet shows a note', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: 'Nothing here yet' })).toBeDefined()
 })
 
-test('built tabs only: Overview, History, Explorer, Git, Usage, Notes, Memory', async ($, on) => {
+test('built tabs only, top to bottom: Usage, Overview, History, Explorer, Git, Notes, Memory', async ($, on) => {
   noHistory(on)
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
   const cells = (await ui.findAll({ type: 'Box' })).map(b => b.key).filter(key => key?.startsWith('tab:'))
-  expect(cells).toEqual(['tab:Overview', 'tab:History', 'tab:Explorer', 'tab:Git', 'tab:Usage', 'tab:Notes', 'tab:Memory'])
+  expect(cells).toEqual(['tab:Usage', 'tab:Overview', 'tab:History', 'tab:Explorer', 'tab:Git', 'tab:Notes', 'tab:Memory'])
 })
 
 test('the shown tab is inverse; another tab presses', async ($, on) => {
@@ -1034,14 +1037,33 @@ test('basic glyphs draw the key letters', async ($, on) => {
     expect((await textsUnder(ui, `tab:${tab}`)).map(t => t.text).join('').trim()).toBe(letter)
 })
 
-test('the rail group sits in the middle, 14 rows with the blank after each tab', () => {
+test('the packed rail group sits in the middle, 14 rows with the blank after each tab', () => {
   expect(railTop(19)).toBe(2)
   expect(railTop(20)).toBe(3)
   expect(railTop(3)).toBe(0)
 })
 
+test('Usage sits under Settings, Overview to Git in the middle, Notes and Memory midway to Guide; a short pane packs them', () => {
+  // Overview, History, Explorer, Git, Usage, Notes, Memory.
+  expect(railTabRows(47)).toEqual([20, 22, 24, 26, 2, 34, 36])
+  expect(railTabRows(21)).toEqual([6, 8, 10, 12, 2, 14, 16])
+  expect(railTabRows(18)).toEqual([4, 6, 8, 10, 2, 12, 14])
+  expect(railTabRows(17)).toEqual([3, 5, 7, 9, 1, 11, 13])
+  expect(railTabRows(7)).toEqual([2, 4, 6, 8, 0, 10, 12])
+})
+
+test('at every height each tab has a row, with a blank row to the tab or button beside it', () => {
+  for (let inner = 1; inner <= 120; inner++) {
+    const tabs = railTabRows(inner)
+    expect(tabs.length).toBe(RAIL.length)
+    const { guide, settings } = railRows(inner, railTop(inner), 2 * RAIL.length)
+    const rows = [settings, ...tabs, guide].filter(row => row >= 0).sort((a, b) => a - b)
+    for (let i = 1; i < rows.length; i++) expect(rows[i]! - rows[i - 1]!).toBeGreaterThan(1)
+  }
+})
+
 test('the bottom rail buttons hide from the bottom: Worlds, then Guide', () => {
-  expect(railRows(18, 10, 5)).toEqual({ guide: 16, worlds: 17, settings: 0 })
+  expect(railRows(18, 10, 5)).toEqual({ guide: 15, worlds: 17, settings: 0 })
   expect(railRows(17, 10, 5)).toEqual({ guide: 15, worlds: 16, settings: 0 })
   expect(railRows(16, 10, 5)).toEqual({ guide: 15, worlds: -1, settings: 0 })
   expect(railRows(15, 10, 5)).toEqual({ guide: -1, worlds: -1, settings: 0 })
@@ -1053,7 +1075,7 @@ test('Settings takes the top row once a blank row parts it from the first tab', 
   expect(railRows(19, 0, 5).settings).toBe(-1)
 })
 
-test('Guide and Worlds take the last two rows with no corner under them; Settings sits on the top row', async ($, on) => {
+test('Guide and Worlds take the last two rows of an 18-row rail with no corner under them; Settings sits on the top row', async ($, on) => {
   noHistory(on)
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
   const last = props.scroll.bodyRows - 2
@@ -1123,10 +1145,10 @@ test('basic glyphs draw s for the Settings button', async ($, on) => {
   expect((await textsUnder(ui, 'settings')).map(t => t.text).join('').trim()).toBe('s')
 })
 
-// 9 body rows: Git sits on the row above the rail's last row, so no blank row would part them.
-test('a short pane with no blank row under Git draws no Guide button', async ($, on) => {
+// 10 body rows: Git sits on row 8, the last row.
+test('a pane with the Git tab on its last row draws no Guide button', async ($, on) => {
   noHistory(on)
-  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: 9 } }, requestId: 'margin' })
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: 10 } }, requestId: 'margin' })
   expect(await ui.find({ key: 'guide' })).toBeUndefined()
   expect(await ui.find({ key: 'tab:Git' })).toBeDefined()
 })
@@ -6706,15 +6728,15 @@ test('a short pane keeps the widened rail from the top rule, so its first tab ke
   const { box, rows } = await wideRows(ui)
   expect(box.props.top).toBe(0)
   expect(rows[0]).toBe('┬' + '─'.repeat(13))
-  expect(rows[1 + railTop(14)]).toContain('Overview')
+  expect(rows[1 + railTop(14)]).toContain('Usage')
 })
 
 test('in a short pane every widened tab keeps its row', async ($, on) => {
   noHistory(on)
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: 8 } }, requestId: 'margin' })
   // The shown tab's Text keeps no key: its row Box does.
-  for (const n of [0, 1, 2, 3]) expect(await ui.find({ key: `wide-row:${n}` })).toBeDefined()
-  expect(await ui.find({ key: 'wide:Git' })).toBeDefined()
+  for (const n of [0, 1, 2, 4]) expect(await ui.find({ key: `wide-row:${n}` })).toBeDefined()
+  expect(await ui.find({ key: 'wide:Explorer' })).toBeDefined()
 })
 
 test('every widened row is painted to the full width, so no body text shows through', async ($, on) => {
@@ -6728,10 +6750,14 @@ test('every widened row is painted to the full width, so no body text shows thro
 
 test('widened names sit on the narrow icon rows', async ($, on) => {
   noHistory(on)
-  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
+  const inner = 47
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: inner + 1 } }, requestId: 'margin' })
   const { rows } = await wideRows(ui)
-  const top = railTop(props.scroll.bodyRows - 1)
-  for (const [n, name] of ['Overview', 'History', 'Explorer', 'Git', 'Usage', 'Notes', 'Memory'].entries()) expect(rows[1 + top + 2 * n]).toContain(name)
+  const at = railTabRows(inner)
+  for (const [n, name] of ['Overview', 'History', 'Explorer', 'Git', 'Usage', 'Notes', 'Memory'].entries()) {
+    expect(rows[1 + at[n]!]).toContain(name)
+    expect((await textsUnder(ui, `rail:${at[n]}`)).map(t => t.text).join('')).toContain(ICON[name as keyof typeof ICON])
+  }
 })
 
 test('a widened row is padded to the rail width, so it presses and lights across', async ($, on) => {

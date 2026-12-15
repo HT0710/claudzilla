@@ -50,20 +50,31 @@ const openGuide = async ($: EngineInterface, topic?: string) => {
   }
 }
 // The Guide, Worlds and Settings rows; -1 hides one. Guide and Worlds take the rail's last rows, the lowest hiding first,
-// with a blank row under the last tab; Settings takes the top row once a blank row parts it from the first tab.
+// with a blank row under the last tab, and one between them when it fits; Settings takes the top row once a blank row
+// parts it from the first tab.
 export const railRows = (inner: number, top: number, span: number) => {
   const both = inner > top + span + 1
   return {
-    guide: both ? inner - 2 : inner > top + span ? inner - 1 : -1,
+    guide: inner > top + span + 2 ? inner - 3 : both ? inner - 2 : inner > top + span ? inner - 1 : -1,
     worlds: both ? inner - 1 : -1,
     settings: top >= 2 ? 0 : -1,
   }
 }
 // The border column and the 3 columns of a tab's cell.
 export const RAIL_COLUMNS = 4
-// A tab takes 1 row and 1 blank row follows each: the 4 tabs sit in the rail's middle.
+// A tab takes 1 row and 1 blank row follows each: packed, the tabs sit in the rail's middle.
 const SPAN = 2 * RAIL.length
 export const railTop = (bodyRows: number) => Math.max(0, Math.floor((bodyRows - SPAN) / 2))
+// Each tab's row, in RAIL's order. Usage sits under Settings, Overview to Git in the rail's middle, Notes and Memory
+// midway down to Guide. A pane too short for the Settings row packs them all.
+export const railTabRows = (bodyRows: number) => {
+  const top = railTop(bodyRows)
+  const { guide } = railRows(bodyRows, top, SPAN)
+  // Higher than the middle when Notes and Memory need the room.
+  const mid = Math.min(Math.floor((bodyRows - 7) / 2), guide - 12)
+  const [usage, overview, notes] = top < 2 ? [top, top + 2, top + 10] : [2, mid, Math.floor((mid + guide) / 2) + 2]
+  return [overview, overview + 2, overview + 4, overview + 6, usage, notes, notes + 2]
+}
 // The rail widened by hover, names beside the icons.
 export const WIDE = 14
 // The rule on the pane's first row: tabs and the rail get the rows below it.
@@ -1882,6 +1893,7 @@ export const register: Register = (on, options) => {
     const top = railTop(inner)
     // Hidden when a short pane leaves no blank row between the last tab and the Guide row; Worlds hides first.
     const { guide: guideRow, worlds: worldsRow, settings: settingsRow } = railRows(inner, top, SPAN)
+    const tabRows = railTabRows(inner)
     // A modal hides the rules' rows from the person: nothing joins.
     const joined = new Set(modalShown ? [] : out.rules)
     // A rail cell lit by a hovered scope shows ┤ over its │.
@@ -1891,8 +1903,7 @@ export const register: Register = (on, options) => {
       return t ? <Box>{line}<Box position="absolute" left={0} display="none" hover={{ scope: t.scope, display: 'flex' }}><Text color="promptBorder">┤</Text></Box></Box> : line
     }
     const rail = Array.from({ length: inner }, (_, row) => {
-      const at = row - top
-      const one = at >= 0 && at % 2 === 0 ? RAIL[at / 2] : undefined
+      const one = RAIL[tabRows.indexOf(row)]
       const glyph = one ? ` ${basic ? KEYS[one] : ICON[one]} ` : ''
       return (
         <Box key={`rail:${row}`}>
@@ -1939,8 +1950,7 @@ export const register: Register = (on, options) => {
     const wide = [
       <Text key="wide-top" color="promptBorder">{'┬' + '─'.repeat(WIDE - 1)}</Text>,
       ...Array.from({ length: inner }, (_, row) => {
-        const at = row - top
-        const n = at >= 0 && at % 2 === 0 ? at / 2 : -1
+        const n = tabRows.indexOf(row)
         const one = RAIL[n]
         const border = edge(row, <Text color="promptBorder">{joined.has(row) ? '┤' : '│'}</Text>)
         if (row === guideRow)
