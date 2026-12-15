@@ -919,7 +919,7 @@ rm -f "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
 : > "$TX"; usage "$TX" 40000 5000; new_session
 check_eq "usage: ctx from transcript" 'Usage: ctx ~45k' "$(ul prompt=q "transcript_path=$TX")"
 # reply <file> <minutes ago> <cache write> <cache read> <1h|5m>: an Opus main-chat reply
-reply() { node -e 'const [f,m,w,r,t]=process.argv.slice(1);require("fs").appendFileSync(f,JSON.stringify({type:"assistant",timestamp:new Date(Date.now()-m*60000).toISOString(),message:{model:"claude-opus-5-5",usage:{input_tokens:0,cache_creation_input_tokens:+w,cache_read_input_tokens:+r,cache_creation:{ephemeral_1h_input_tokens:t==="1h"?+w:0,ephemeral_5m_input_tokens:t==="5m"?+w:0}}}})+"\n")' "$@"; }
+reply() { node -e 'const [f,m,w,r,t]=process.argv.slice(1);require("fs").appendFileSync(f,JSON.stringify({type:"assistant",timestamp:new Date(Date.now()-m*60000).toISOString(),message:{id:"m"+Math.random(),model:"claude-opus-5-5",usage:{input_tokens:0,cache_creation_input_tokens:+w,cache_read_input_tokens:+r,cache_creation:{ephemeral_1h_input_tokens:t==="1h"?+w:0,ephemeral_5m_input_tokens:t==="5m"?+w:0}}}})+"\n")' "$@"; }
 : > "$TX"; reply "$TX" 4 1000 99000 1h; new_session
 check_eq "usage: warm cache, idle of TTL" 'Usage: ctx ~100k · cache warm, 4m idle of 1h' "$(ul prompt=q "transcript_path=$TX")"
 : > "$TX"; reply "$TX" 72 150000 0 1h; new_session
@@ -939,6 +939,45 @@ check_eq "usage: unpriced model, no first call cost" 'Usage: ctx ~150k · cache 
 : > "$TX"; reply "$TX" 72 150000 0 1h; node -e 'require("fs").appendFileSync(process.argv[1],(JSON.stringify({type:"user",message:{content:"x".repeat(1000)}})+"\n").repeat(1100))' "$TX"; new_session
 check_eq "usage: reply past the read tail is no new session" 'Usage: ctx ~0k' "$(ul prompt=q "transcript_path=$TX")"
 rm -f "$TX.bak"
+# --- others rate ---
+printf '{"experimental":{"bursar":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+# ucase <hud-acct body> <mark ms, or empty> <5h $ per 1%>: fresh session, fit, optional mark, then one prompt
+ucase() {
+  ust 1a2b3c4d "$1"
+  printf '{"1a2b3c4d":{"5h":%s,"wk":2.2,"at":1}}' "$3" > "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
+  [ -n "$2" ] && printf '{"marks":[{"ms":%s,"bytes":0}]}' "$2" > "$STATE/$SID.json"
+  ul prompt=q "transcript_path=$TX"
+}
+S52="5h\t62\n5h_reset\t$FUT\n5h_samples\t$((NOW-1500)):52,$((NOW-120)):62\n"
+M50=$(((NOW-3000)*1000))
+L1='Usage: ctx ~150k · cache warm, 10m idle of 1h · 5h 62% ($0.35 per 1%, ~$13 left, others ~$0.09/min) · notice ~$1.75, ask ~$5.25'
+L6='Usage: ctx ~150k · cache warm, 10m idle of 1h · 5h 62% ($0.35 per 1%, ~$13 left) · notice ~$1.75, ask ~$5.25'
+: > "$TX"; reply "$TX" 10 150000 0 1h
+check_eq "usage: others rate when the account rose more than own spend" "$L1" "$(ucase "$S52" "$M50" 0.35)"
+check_eq "usage: others under \$1 shows nothing" "$L6" "$(ucase "5h\t62\n5h_reset\t$FUT\n5h_samples\t$((NOW-1500)):58,$((NOW-120)):62\n" "$M50" 0.35)"
+: > "$TX"
+check_eq "usage: one week step shows nothing" 'Usage: ctx ~0k · cache cold, new session · week 31% ($2.2 per 1%, ~$152 left) · notice ~$1.75, ask ~$5.25' "$(ucase "wk\t31\nwk_reset\t$FUT\nwk_samples\t$((NOW-1500)):30,$((NOW-120)):31\n" "$M50" 0.35)"
+check_eq "usage: two week steps show" 'Usage: ctx ~0k · cache cold, new session · week 32% ($2.2 per 1%, ~$150 left, others ~$0.18/min) · notice ~$1.75, ask ~$5.25' "$(ucase "wk\t32\nwk_reset\t$FUT\nwk_samples\t$((NOW-1500)):30,$((NOW-120)):32\n" "$M50" 0.35)"
+: > "$TX"; reply "$TX" 10 150000 0 1h; reply "$TX" 1 150000 0 1h
+check_eq "others: a reply after the newest sample is not own" 'Usage: ctx ~150k · cache warm, 1m idle of 1h · 5h 62% ($0.35 per 1%, ~$13 left, others ~$0.09/min) · notice ~$1.75, ask ~$5.25' "$(ucase "$S52" "$M50" 0.35)"
+: > "$TX"; reply "$TX" 10 150000 0 1h
+check_eq "others: no base 20 minutes old, no rate" "$L6" "$(ucase "5h\t62\n5h_reset\t$FUT\n5h_samples\t$((NOW-600)):52,$((NOW-60)):62\n" "$M50" 0.35)"
+check_eq "others: bad pairs dropped, good pairs kept" "$L1" "$(ucase "5h\t62\n5h_reset\t$FUT\n5h_samples\t$((NOW-1500)):52,junk,$((NOW-120)):62,9:x\n" "$M50" 0.35)"
+check_eq "others: no mark at or before the base, no rate" "$L6" "$(ucase "$S52" "$(((NOW-600)*1000))" 0.35)"
+check_eq "others: no stored mark, no rate" "$L6" "$(ucase "$S52" "" 0.35)"
+sed -i.bak 's/claude-opus-5-5/x-unknown/' "$TX"; rm -f "$TX.bak"
+check_eq "others: unpriced model in the span, no rate" "$L6" "$(ucase "$S52" "$M50" 0.35)"
+: > "$TX"; reply "$TX" 10 150000 0 1h
+check_eq "others: a newest sample in the future, no rate" "$L6" "$(ucase "5h\t62\n5h_reset\t$FUT\n5h_samples\t$((NOW-1500)):52,$((NOW+120)):62\n" "$M50" 0.35)"
+ucase "$S52" "$M50" 0.35 >/dev/null
+check_eq "marks: a prompt adds an offset when the newest is 5 minutes old" 2 "$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).marks.length' "$STATE/$SID.json")"
+ucase "$S52" "$(((NOW-200)*1000))" 0.35 >/dev/null
+check_eq "marks: no new offset inside 5 minutes" 1 "$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).marks.length' "$STATE/$SID.json")"
+: > "$TX"; reply "$TX" 10 1250000 0 1h
+check_eq "others: under 20% of own spend, no rate" 'Usage: ctx ~1250k · cache warm, 10m idle of 1h · 5h 62% ($0.5 per 1%, ~$19 left) · notice ~$2.5, ask ~$7.5' "$(ucase "5h\t62\n5h_reset\t$FUT\n5h_samples\t$((NOW-1500)):39,$((NOW-120)):62\n" "$M50" 0.5)"
+: > "$TX"; mkdir -p "${TX%.jsonl}/subagents"; reply "${TX%.jsonl}/subagents/agent-a.jsonl" 10 150000 0 1h
+check_eq "others: subagent spend is own spend" 'Usage: ctx ~0k · cache cold, new session · 5h 62% ($0.35 per 1%, ~$13 left, others ~$0.09/min) · notice ~$1.75, ask ~$5.25' "$(ucase "$S52" "$M50" 0.35)"
+rm -rf "${TX%.jsonl}"; rm -f "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
 printf '{"experimental":{"bursar":false}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 check_eq "usage: bursar off, no line" '(none)' "$(ul prompt=q "transcript_path=$TX")"
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
