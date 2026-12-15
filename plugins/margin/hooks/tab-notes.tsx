@@ -403,7 +403,7 @@ export function leaveNotesSearch(element: string | undefined): boolean {
   return state.view === 'cards' && leaveSearch(state, 'notes', element)
 }
 
-const nameOf = (st: State): string => st.path?.slice(st.path.lastIndexOf('/') + 1).replace(/\.md$/, '') ?? 'Untitled'
+const nameOf = (st: State): string => st.path?.slice(st.path.lastIndexOf('/') + 1).replace(/\.txt$/, '') ?? 'Untitled'
 
 const DELETE_BODY = 'It moves to .claude/notes/.trash and is removed after 30 days.'
 // Content cells of the delete card: the body breaks after `.trash` into two even rows.
@@ -578,7 +578,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     >
       <Box flexDirection="column" borderStyle="round" borderColor="promptBorder" backgroundColor={MENU_BG} paddingLeft={1}>
         {item('copy-path', 'Copy path', async () => {
-          const rel = `${NOTE_DIR}/${name}.md`
+          const rel = `${NOTE_DIR}/${name}.txt`
           if (await copyText($, rel)) $.ui.toast(`copied ${rel}`)
         })}
         {item('copy-abs', 'Copy absolute path', async p => {

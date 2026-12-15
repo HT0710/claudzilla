@@ -34,13 +34,13 @@ export async function listNotes($: EngineInterface, root: string, known: readonl
   const dir = `${root}/${NOTE_DIR}`
   const list = await $.fs.list(dir).catch(() => [])
   const rows = await Promise.all(
-    list.filter(x => x.kind === 'file' && x.name.endsWith('.md')).map(async (x): Promise<NoteRow | undefined> => {
+    list.filter(x => x.kind === 'file' && x.name.endsWith('.txt')).map(async (x): Promise<NoteRow | undefined> => {
       const path = `${dir}/${x.name}`
       const stamp = await statNote($, path)
       if (!stamp) return undefined
       const old = known.find(k => k.path === path && k.stamp.mtimeMs === stamp.mtimeMs && k.stamp.size === stamp.size)
       const text = old ? old.text : await $.fs.read(path).then(String, () => undefined)
-      return text === undefined ? undefined : { path, name: x.name.slice(0, -3), text, stamp }
+      return text === undefined ? undefined : { path, name: x.name.slice(0, -4), text, stamp }
     }),
   )
   return rows.filter((r): r is NoteRow => !!r).sort((a, b) => b.stamp.mtimeMs - a.stamp.mtimeMs)
@@ -76,7 +76,7 @@ export async function ensureExclude($: EngineInterface, root: string): Promise<v
   const run = (...args: string[]) => $.process.run(gitArgs(...args), { cwd: root }).catch(() => undefined)
   const path = await run('rev-parse', '--git-path', 'info/exclude')
   if (path?.exitCode !== 0) return
-  const [tracked, ignored] = await Promise.all([run('ls-files', NOTE_DIR), run('check-ignore', '-q', '--no-index', `${NOTE_DIR}/x.md`)])
+  const [tracked, ignored] = await Promise.all([run('ls-files', NOTE_DIR), run('check-ignore', '-q', '--no-index', `${NOTE_DIR}/x.txt`)])
   if (tracked?.stdout.trim() || ignored?.exitCode === 0) return
   const rel = path.stdout.split('\n')[0]!.trim()
   const file = rel.startsWith('/') ? rel : `${root}/${rel}`
@@ -91,7 +91,7 @@ export function cleanName(raw: string): string {
   const name = raw
     .trim()
     .replace(/[/\u0000-\u001f\u007f]/g, '')
-    .replace(/\.md$/, '')
+    .replace(/\.txt$/, '')
     .replace(/^\.+/, '')
     .trim()
   return Array.from(name).slice(0, 100).join('')
@@ -106,8 +106,8 @@ export async function nameTaken($: EngineInterface, root: string, file: string, 
 }
 
 export async function createNamed($: EngineInterface, root: string, name: string, text: string): Promise<{ path: string; stamp: Stamp; ignored: boolean } | 'taken'> {
-  if (await nameTaken($, root, `${name}.md`)) return 'taken'
-  const path = `${root}/${NOTE_DIR}/${name}.md`
+  if (await nameTaken($, root, `${name}.txt`)) return 'taken'
+  const path = `${root}/${NOTE_DIR}/${name}.txt`
   const out = await saveNote($, path, text, 0)
   return out === 'miss' ? 'taken' : { path, ...out }
 }
@@ -122,8 +122,8 @@ export async function createDraft($: EngineInterface, root: string, text: string
 
 // strict: the source file lives in the folder, so a failed list is an error, and `rename` would replace a file at `to`.
 export async function renameNote($: EngineInterface, root: string, from: string, name: string): Promise<string | 'taken'> {
-  if (await nameTaken($, root, `${name}.md`, from.slice(from.lastIndexOf('/') + 1), true)) return 'taken'
-  const to = `${root}/${NOTE_DIR}/${name}.md`
+  if (await nameTaken($, root, `${name}.txt`, from.slice(from.lastIndexOf('/') + 1), true)) return 'taken'
+  const to = `${root}/${NOTE_DIR}/${name}.txt`
   await $.fs.rename(from, to)
   return to
 }
@@ -153,7 +153,7 @@ async function trashPath($: EngineInterface, root: string, name: string, ms: num
   const taken = new Set((await $.fs.list(dir).catch(() => [])).map(x => x.name.toLowerCase()))
   for (let n = 1; ; n++) {
     const head = `${timeId(ms)} `
-    const tail = `${n === 1 ? '' : ` ${n}`}.md`
+    const tail = `${n === 1 ? '' : ` ${n}`}.txt`
     const cut = Array.from(name)
     while (cut.length && new TextEncoder().encode(head + cut.join('') + tail).length > 255) cut.pop()
     const file = head + cut.join('') + tail
