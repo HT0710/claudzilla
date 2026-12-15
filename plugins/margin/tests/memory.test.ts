@@ -143,6 +143,25 @@ test('a click opens the memory in the reader, drawn as Markdown', async ($, on) 
   expect(textOf(await ui.drawn())).toContain('body three')
 })
 
+test('index opens MEMORY.md in the reader, titled Index', async ($, on) => {
+  const ui = await memoryPane($, on, { ...three, MEMORY: { text: '- [New tip](new-tip.md) — the index hook\n', mtimeMs: NOW } }, undefined, at)
+  expect(await cardKeys(ui)).not.toContain('memory:card:MEMORY')
+  await press(ui, 'memory:index')
+  expect(await inReader(ui)).toBe(true)
+  expect(textOf(await ui.find({ key: 'memory:title' })).trim()).toBe('Index')
+  expect(textOf(await ui.drawn())).toContain('the index hook')
+})
+
+test('the index button shows only once MEMORY.md exists', async ($, on) => {
+  const ui = await memoryPane($, on, three, undefined, at)
+  expect(await ui.find({ key: 'memory:index' })).toBeUndefined()
+  disk.set(`${FOLDER}/MEMORY.md`, { text: '- [New tip](new-tip.md) — hook\n', mtimeMs: NOW })
+  tree.set(FOLDER, [...tree.get(FOLDER)!, { name: 'MEMORY.md', kind: 'file' } as never])
+  await clock.advance(5000)
+  await until(async () => !!(await ui.find({ key: 'memory:index' })), ui)
+  expect(await ui.find({ key: 'memory:index' })).toBeDefined()
+})
+
 test('a long front matter line wraps in the reader', async ($, on) => {
   const ascii = 'a'.repeat(200)
   const cjk = '漢'.repeat(100)
