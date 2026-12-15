@@ -44,8 +44,8 @@ test('basic glyphs draw m for the Memory tab', async ($, on) => {
 test('the cards list the folder newest first, each keyed by file name, with its type tag and age', async ($, on) => {
   const ui = await memoryPane($, on, three, undefined, at)
   expect(await cardKeys(ui)).toEqual(['memory:card:new-tip', 'memory:card:mid-fact', 'memory:card:old-rule'])
-  expect(cardRow(textOf(await ui.find({ key: 'memory:card:mid-fact' })), 1)).toContain('project  2d')
-  expect(cardRow(textOf(await ui.find({ key: 'memory:card:old-rule' })), 1)).toContain('feedback  3d')
+  expect(cardRow(textOf(await ui.find({ key: 'memory:card:mid-fact' })), 1)).toContain('project   2d')
+  expect(cardRow(textOf(await ui.find({ key: 'memory:card:old-rule' })), 1)).toContain('feedback   3d')
   expect(await ui.find({ key: 'memory:new' })).toBeUndefined()
 })
 
@@ -53,7 +53,7 @@ test('a long CJK name is cut before its tag', async ($, on) => {
   const name = '漢'.repeat(80)
   const ui = await memoryPane($, on, { long: mem(name, 'd', 'user', 'b', NOW) })
   const row = cardRow(textOf(await ui.find({ key: 'memory:card:long' })), 1)
-  expect(row).toMatch(/…\s+user \S+ │$/)
+  expect(row).toMatch(/…\s+user  \S+ │$/)
   expect(cellsOf(row.slice(2, -2))).toBeLessThanOrEqual(props.bodyColumns - 6)
 })
 
@@ -308,7 +308,6 @@ test('the reader header has no menu and no @', async ($, on) => {
   expect(await ui.find({ key: 'memory:mention' })).toBeUndefined()
   expect((await ui.findAll({})).filter(n => textOf(n).trim() === '@')).toEqual([])
 })
-
 test('the tick re-reads a changed memory and keeps the scroll place', async ($, on) => {
   const ui = await memoryPane($, on, { long: mem('long', 'd', 'user', longBody, NOW) }, undefined, at)
   await press(ui, 'memory:card:long')
@@ -360,4 +359,120 @@ test('a resized pane wraps the open memory again', async ($, on) => {
   const rows = (await narrow.find({ key: 'memory:read' }))!.children.map((c: any) => textOf(c).trimEnd())
   expect(rows.some((r: string) => r.includes('word'))).toBe(true)
   for (const r of rows) expect(cellsOf(r)).toBeLessThanOrEqual(37)
+})
+
+const groupRows = async (ui: Ui) => (await ui.findAll({})).filter(n => /^memory:group:.*(?<!-row|-item)$/.test(n.key ?? '')).map(n => textOf(n).trim().replace(/\s+/g, ' '))
+const mixed = {
+  ...three,
+  plain: mem('plain', 'No type here', undefined, 'body four', NOW - 4 * DAY),
+}
+
+test('the group button folds the cards into one heading per type, with no type last', async ($, on) => {
+  const ui = await memoryPane($, on, mixed, undefined, at)
+  expect(await groupRows(ui)).toEqual([])
+  await press(ui, 'memory:group')
+  expect(await groupRows(ui)).toEqual(['▸ feedback 2', '▸ project 1', '▸ other 1'])
+  expect(await cardKeys(ui)).toEqual([])
+  await press(ui, 'memory:group')
+  expect(await groupRows(ui)).toEqual([])
+  expect((await cardKeys(ui)).length).toBe(4)
+})
+
+test('a blank row of its own sits above the first heading only, outside its press', async ($, on) => {
+  const ui = await memoryPane($, on, mixed, undefined, at)
+  await press(ui, 'memory:group')
+  const boxes = ((await ui.find({ key: 'memory:rows' }))!.children as any[]).map(c => (c.children as any[]).map(x => x.key ?? x.props?.key))
+  expect(boxes.map(b => b.length)).toEqual([2, 1, 1])
+  expect(textOf(await ui.find({ key: 'memory:gap-row' })).trim()).toBe('')
+  expect((await ui.find({ key: 'memory:group:feedback-row' }))!.props).not.toHaveProperty('paddingTop')
+})
+
+test('a heading opens its own cards in the sort order, and folds them again', async ($, on) => {
+  const ui = await memoryPane($, on, mixed, undefined, at)
+  await press(ui, 'memory:group')
+  await press(ui, 'memory:group:feedback')
+  expect(await groupRows(ui)).toEqual(['▾ feedback 2', '▸ project 1', '▸ other 1'])
+  expect(await cardKeys(ui)).toEqual(['memory:card:new-tip', 'memory:card:old-rule'])
+  await press(ui, 'memory:sort-dir')
+  expect(await cardKeys(ui)).toEqual(['memory:card:old-rule', 'memory:card:new-tip'])
+  await press(ui, 'memory:group:feedback')
+  expect(await cardKeys(ui)).toEqual([])
+})
+
+test('a grouped card leaves its type to the heading', async ($, on) => {
+  const ui = await memoryPane($, on, three, undefined, at)
+  await press(ui, 'memory:group')
+  await press(ui, 'memory:group:project')
+  const card = textOf(await ui.find({ key: 'memory:card:mid-fact' }))
+  expect(cardRow(card, 1)).not.toContain('project')
+  expect(cardRow(card, 1)).toMatch(/mid-fact\s+2d │$/)
+  expect(cellsOf(cardRow(card, 1))).toBe(cellsOf(cardRow(card, 0)))
+})
+
+test('a search opens every group with a match, and clearing it brings the folds back', async ($, on) => {
+  const ui = await memoryPane($, on, mixed, { ...props, isFocused: true, scroll: { offset: 0, bodyRows: 40 } }, at)
+  await press(ui, 'memory:group')
+  await press(ui, 'memory:group:project')
+  await find(ui, 'rule')
+  expect(await groupRows(ui)).toEqual(['▾ feedback 1'])
+  expect(await cardKeys(ui)).toEqual(['memory:card:old-rule'])
+  await press(ui, 'memory:group:feedback')
+  expect(await groupRows(ui)).toEqual(['▸ feedback 1'])
+  await find(ui, 'body')
+  expect(await groupRows(ui)).toEqual(['▾ feedback 2', '▾ project 1', '▾ other 1'])
+  await find(ui, '')
+  expect(await groupRows(ui)).toEqual(['▸ feedback 2', '▾ project 1', '▸ other 1'])
+})
+
+test('Enter in a grouped search opens the first card shown', async ($, on) => {
+  const ui = await memoryPane($, on, { fact: mem('fact', 'd', 'project', 'body newest', NOW), tip: mem('tip', 'd', 'feedback', 'body older', NOW - DAY) }, undefined, at)
+  await press(ui, 'memory:group')
+  await find(ui, 'body')
+  await ui.input({ key: (await keyMatching(ui, /^memory:search:\d+$/))!, text: 'body', kind: 'submit' })
+  await ui.redraw()
+  expect(textOf(await ui.find({ key: 'memory:title' })).trim()).toBe('tip')
+})
+
+test('memories with no type at all draw no group button', async ($, on) => {
+  const ui = await memoryPane($, on, { plain: mixed.plain }, undefined, at)
+  expect(await ui.find({ key: 'memory:sort-key' })).toBeDefined()
+  expect(await ui.find({ key: 'memory:group' })).toBeUndefined()
+})
+
+test('a long open group scrolls to its last card and the heading after it', async ($, on) => {
+  const files = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`f${i + 1}`, mem(`f${i + 1}`, 'd', 'feedback', 'b', NOW - i * DAY)]))
+  const ui = await memoryPane($, on, { ...files, p: mem('p', 'd', 'project', 'b', NOW) }, undefined, at)
+  await press(ui, 'memory:group')
+  await press(ui, 'memory:group:feedback')
+  expect(textOf(await ui.find({ key: 'memory:down-row' }))).toMatch(/↓ \d+ more/)
+  await wheelOn($, 500)
+  await ui.redraw()
+  expect((await cardKeys(ui)).at(-1)).toBe('memory:card:f12')
+  expect(await groupRows(ui)).toEqual(['▸ project 1'])
+  expect(textOf(await ui.find({ key: 'memory:down-row' })).trim()).toBe('')
+  await press(ui, 'memory:up')
+  expect(await groupRows(ui)).toEqual(['▾ feedback 12'])
+})
+
+test('the down cue pages past a heading to the first cut card', async ($, on) => {
+  const files = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`f${i + 1}`, mem(`f${i + 1}`, 'd', 'feedback', 'b', NOW - i * DAY)]))
+  const ui = await memoryPane($, on, files, { ...props, isFocused: true, scroll: { offset: 0, bodyRows: 18 } }, at)
+  await press(ui, 'memory:group')
+  await press(ui, 'memory:group:feedback')
+  await press(ui, 'memory:down')
+  expect((await cardKeys(ui))[0]).toBe('memory:card:f3')
+})
+
+test('a pane with no room for a card still draws, scrolled to the end', async ($, on) => {
+  const ui = await memoryPane($, on, three, { ...props, isFocused: true, scroll: { offset: 0, bodyRows: 6 } }, at)
+  for (let i = 0; i < 3; i++) await press(ui, 'memory:down')
+  expect(await ui.find({ key: 'memory:title' })).toBeDefined()
+  expect(await cardKeys(ui)).toEqual([])
+})
+
+test('the down cue steps one heading at a time when only one row shows', async ($, on) => {
+  const ui = await memoryPane($, on, mixed, { ...props, isFocused: true, scroll: { offset: 0, bodyRows: 7 } }, at)
+  await press(ui, 'memory:group')
+  await press(ui, 'memory:down')
+  expect(await groupRows(ui)).toEqual(['▸ project 1'])
 })
