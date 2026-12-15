@@ -1064,7 +1064,8 @@ test('Guide and Worlds take the last two rows with no corner under them; Setting
   expect((await ui.find({ type: 'Text', text: ` ${ICON.Worlds} ` }))?.props.inverse).toBeFalsy()
   expect((await wideRows(ui)).rows.at(-2)).toContain('Guide')
   expect((await wideRows(ui)).rows.at(-1)).toMatch(/^│.*Worlds/)
-  expect((await wideRows(ui)).rows[1]).toContain('Settings')
+  // The widened rail starts below the header rule, so the top row's Settings has no widened row.
+  expect((await wideRows(ui)).rows.join('')).not.toContain('Settings')
 })
 
 // 15 body rows leave room under the last tab for one button: the Guide stays and Worlds hides. Settings hides because only one row sits above the tabs.
@@ -1096,16 +1097,14 @@ for (const key of ['Worlds', 'wide:Worlds'])
   })
 
 // chamberlain's own press hook answers a Settings press before this onPress; the test engine cannot drive that cross-plugin chain.
-for (const key of ['Settings', 'wide:Settings']) {
-  test(`a press on ${key} toasts when no press hook opens Settings`, async ($, on) => {
-    noHistory(on)
-    const toasts: string[] = []
-    on('ui.toast', (_$, e: any) => (toasts.push(e.text), { value: undefined }) as any)
-    const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: 20 } }, requestId: 'margin' })
-    await ui.press({ key })
-    expect(toasts).toEqual(['Could not open Settings: is chamberlain installed?'])
-  })
-}
+test('a press on Settings toasts when no press hook opens Settings', async ($, on) => {
+  noHistory(on)
+  const toasts: string[] = []
+  on('ui.toast', (_$, e: any) => (toasts.push(e.text), { value: undefined }) as any)
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: 20 } }, requestId: 'margin' })
+  await ui.press({ key: 'Settings' })
+  expect(toasts).toEqual(['Could not open Settings: is chamberlain installed?'])
+})
 
 test('basic glyphs draw s for the Settings button', async ($, on) => {
   noHistory(on)
@@ -6642,6 +6641,16 @@ test('the widened rail is hidden until hover, at the right edge', async ($, on) 
   expect(findIn(await ui.drawn(), n => n.props?.key === 'rail-wide')[0]?.hover).toMatchObject({ scope: 'rail', display: 'flex' })
 })
 
+// An overshoot past the header icons lands on the rail's first rows: they open nothing, so the icons stay in view.
+test('the header row and the rule under it open no widened rail', async ($, on) => {
+  noHistory(on)
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
+  const narrow = JSON.stringify(findIn(await ui.drawn(), n => n.hover?.scope === 'rail' && n.props?.key !== 'rail-wide'))
+  expect(narrow).not.toContain('"rail:0"')
+  expect(narrow).not.toContain('"rail:1"')
+  expect(narrow).toContain('"rail:2"')
+})
+
 test('a press on a widened row switches; the shown row draws inverse', async ($, on) => {
   noHistory(on)
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
@@ -6657,12 +6666,12 @@ const wideRows = async (ui: { drawn: () => Promise<unknown> }) => {
   return { box, rows: [box.children ?? box.props.children].flat().map(text) }
 }
 
-test('the widened rail spans the pane height: top rule row to the last inner row', async ($, on) => {
+test('the widened rail spans the header rule row to the last inner row', async ($, on) => {
   noHistory(on)
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
   const { box, rows } = await wideRows(ui)
-  expect(rows.length).toBe(props.scroll.bodyRows)
-  expect(box.props.top ?? 0).toBe(0)
+  expect(rows.length).toBe(props.scroll.bodyRows - 2)
+  expect(box.props.top).toBe(2)
   expect(box.props.backgroundColor).toBeUndefined()
 })
 
@@ -6670,8 +6679,25 @@ test('the widened rail is bordered top and left, open below and at the right', a
   noHistory(on)
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
   const { rows } = await wideRows(ui)
-  expect(rows[0]).toBe('┬' + '─'.repeat(13))
+  // Overview with no report draws no header rule, so ┌ starts the border; ┴ meets the narrow rail's line above it.
+  expect(rows[0]).toBe('┌' + '─'.repeat(9) + '┴' + '─'.repeat(3))
   for (const row of rows.slice(1)) expect(row[0]).toMatch(/[│┤]/)
+})
+
+test('the widened rail joins a header rule with ┬', async ($, on) => {
+  noHistory(on)
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
+  await ui.press({ key: 'Notes' })
+  expect((await wideRows(ui)).rows[0]).toBe('┬' + '─'.repeat(9) + '┴' + '─'.repeat(3))
+})
+
+test('a short pane keeps the widened rail from the top rule, so its first tab keeps a row', async ($, on) => {
+  noHistory(on)
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, scroll: { offset: 0, bodyRows: 15 } }, requestId: 'margin' })
+  const { box, rows } = await wideRows(ui)
+  expect(box.props.top).toBe(0)
+  expect(rows[0]).toBe('┬' + '─'.repeat(13))
+  expect(rows[1 + railTop(14)]).toContain('Overview')
 })
 
 test('in a short pane every widened tab keeps its row', async ($, on) => {
@@ -6696,7 +6722,8 @@ test('widened names sit on the narrow icon rows', async ($, on) => {
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
   const { rows } = await wideRows(ui)
   const top = railTop(props.scroll.bodyRows - 1)
-  for (const [n, name] of ['Overview', 'History', 'Explorer', 'Git', 'Usage', 'Notes'].entries()) expect(rows[1 + top + 2 * n]).toContain(name)
+  // rows[0] is inner row 1, the header rule.
+  for (const [n, name] of ['Overview', 'History', 'Explorer', 'Git', 'Usage', 'Notes'].entries()) expect(rows[top + 2 * n - 1]).toContain(name)
 })
 
 test('a widened row is padded to the rail width, so it presses and lights across', async ($, on) => {
