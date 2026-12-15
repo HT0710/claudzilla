@@ -10,6 +10,7 @@ import { listMemories, memoryFolder } from './memory-files'
 import type { MemoryRow } from './memory-files'
 import { noteRoot, readNote, statNote } from './notes-file'
 import type { Stamp } from './notes-file'
+import { openLink } from './tab-file'
 import { fillPath } from './tab-notes'
 
 type State = ListState & { view: 'cards' | 'reader'; path?: string; text?: string; stamp?: Stamp; laid?: { text: string; width: number; rows: MdRow[] }; readTop: number; root?: string; folder?: string; cards?: MemoryRow[]; index?: Stamp; loading?: Promise<void> }
@@ -143,7 +144,7 @@ async function reader($: EngineInterface, ctx: TabCtx, st: State): Promise<TabDr
     </Box>,
     top > 0 ? cue(ctx.el, W, 'memory:up', '↑', top, () => setTop(0)) : blank('memory:up'),
     <Box key="memory:read" height={room} flexShrink={0} flexDirection="column" overflow="hidden">
-      {mdView(ctx.el, all.slice(top, top + room))}
+      {mdView(ctx.el, all.slice(top, top + room), undefined, 'm', t => openLink($, ctx, st.path!.slice(0, st.path!.lastIndexOf('/')), t))}
     </Box>,
     below > 0 ? cue(ctx.el, W, 'memory:down', '↓', below, () => setTop(top + Math.max(1, room))) : blank('memory:down'),
   ]

@@ -7,7 +7,7 @@ import type { GuessMap } from './meters'
 import { scrollWindow } from './modal'
 import type { Frame } from './modal'
 import { mdRows } from './markdown'
-import type { Fit, MdRow } from './markdown'
+import type { Fit, MdRow, MdSpan } from './markdown'
 import { DEFAULTS } from './palette'
 import type { Palette } from './palette'
 
@@ -335,11 +335,48 @@ export type CodeCopy = (key: string, text: string, surface: RenderSurface) => un
 // Markdown rows drawn: numbers in counted()'s colour, code spans in the colour the engine gives them, fence lines
 // through the engine's highlighter, a fence as a card framed like folio's code card. `copy` adds its Copy button.
 // `layer` keys Copy apart from the same body drawn in a stacked modal.
-export function mdView(el: Els, rows: MdRow[], copy?: CodeCopy, layer: 'm' | 's' = 'm'): JSX.Element[] {
+export function mdView(el: Els, rows: MdRow[], copy?: CodeCopy, layer: 'm' | 's' = 'm', openFile?: (target: string) => unknown): JSX.Element[] {
   const { Box, Button, Code, Link, Text } = el
   const edge = 'promptBorder'
   const key = (id?: number) => `${layer}:code:${id}`
-  return rows.map(r =>
+  type Line = Extract<MdRow, { spans: MdSpan[] }>
+  // A file link is a Button, which the engine refuses inside a Text: a row holding one is a Box of pieces.
+  const press = (r: Line) => !!openFile && r.spans.some(sp => sp.file)
+  const span = (r: Line, sp: MdSpan, k: number, i: number, apart: boolean) => {
+    const it = sp.italic || (!!r.quote && !r.level) || undefined
+    if (openFile && sp.file) {
+      return (
+        <Button key={`${layer}:link:${i}:${k}`} plain onPress={() => openFile(sp.file!)}>
+          <Text color="permission" bold={sp.bold} italic={it} strikethrough={sp.strike}>
+            {sp.text}
+          </Text>
+        </Button>
+      )
+    }
+    const link = sp.href ? (
+      <Link href={sp.href}>
+        <Text color={sp.code ? 'permission' : r.level && r.level < 3 ? HUD.label : undefined} bold={sp.bold} italic={it} strikethrough={sp.strike}>
+          {sp.text}
+        </Text>
+      </Link>
+    ) : null
+    // A Link is inline: in a Box row it sits in its own Text.
+    if (link) return apart ? <Text>{link}</Text> : link
+    return sp.code ? (
+      <Text color="permission" bold={sp.bold} italic={it} strikethrough={sp.strike}>
+        {sp.text}
+      </Text>
+    ) : r.level && r.level < 3 ? (
+      <Text color={HUD.label} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>
+        {sp.text}
+      </Text>
+    ) : (
+      <Text bold={sp.bold} italic={it} strikethrough={sp.strike}>
+        {counted(el, sp.text, it)}
+      </Text>
+    )
+  }
+  return rows.map((r, i) =>
     'code' in r && r.card ? (
       <Box paddingLeft={1} hover={{ scope: key(r.id) }}>
         {r.card === 'body' ? (
@@ -386,33 +423,23 @@ export function mdView(el: Els, rows: MdRow[], copy?: CodeCopy, layer: 'm' | 's'
         )}
       </Text>
     ) : (
-      <Text>
-        {' '}
-        {r.quote ? <Text color={HUD.faint}>{'▎ '.repeat(r.quote)}</Text> : null}
-        {' '.repeat(r.indent)}
-        {r.spans.map(sp => {
-          const it = sp.italic || (!!r.quote && !r.level) || undefined
-          return sp.href ? (
-            <Link href={sp.href}>
-              <Text color={sp.code ? 'permission' : r.level && r.level < 3 ? HUD.label : undefined} bold={sp.bold} italic={it} strikethrough={sp.strike}>
-                {sp.text}
-              </Text>
-            </Link>
-          ) : sp.code ? (
-            <Text color="permission" bold={sp.bold} italic={it} strikethrough={sp.strike}>
-              {sp.text}
-            </Text>
-          ) : r.level && r.level < 3 ? (
-            <Text color={HUD.label} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>
-              {sp.text}
-            </Text>
-          ) : (
-            <Text bold={sp.bold} italic={it} strikethrough={sp.strike}>
-              {counted(el, sp.text, it)}
-            </Text>
-          )
-        })}
-      </Text>
+      press(r) ? (
+        <Box>
+          <Text>
+            {' '}
+            {r.quote ? <Text color={HUD.faint}>{'▎ '.repeat(r.quote)}</Text> : null}
+            {' '.repeat(r.indent)}
+          </Text>
+          {r.spans.map((sp, k) => span(r, sp, k, i, true))}
+        </Box>
+      ) : (
+        <Text>
+          {' '}
+          {r.quote ? <Text color={HUD.faint}>{'▎ '.repeat(r.quote)}</Text> : null}
+          {' '.repeat(r.indent)}
+          {r.spans.map((sp, k) => span(r, sp, k, i, false))}
+        </Text>
+      )
     ),
   )
 }
