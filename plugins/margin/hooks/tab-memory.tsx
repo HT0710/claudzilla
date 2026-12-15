@@ -1,15 +1,18 @@
 import type { EngineInterface } from 'claude-code'
+import { HUD, PAD, basicGlyphs, mdBody } from './kit'
 import type { TabCtx, TabDraw } from './kit'
-import { cardList, leaveSearch } from './card-list'
+import { cardList, cue, cutLine, leaveSearch } from './card-list'
+import { cellsOf } from './explorer-layout'
 import type { ListState } from './card-list'
 import { listMemories, memoryFolder } from './memory-files'
 import type { MemoryRow } from './memory-files'
-import { noteRoot } from './notes-file'
+import { noteRoot, readNote, statNote } from './notes-file'
+import type { Stamp } from './notes-file'
 import { fillPath } from './tab-notes'
 
-type State = ListState & { view: 'cards' | 'reader'; root?: string; folder?: string; cards?: MemoryRow[]; loading?: Promise<void> }
+type State = ListState & { view: 'cards' | 'reader'; path?: string; text?: string; stamp?: Stamp; readTop: number; root?: string; folder?: string; cards?: MemoryRow[]; loading?: Promise<void> }
 
-const fresh = (): State => ({ view: 'cards', search: '', searchN: 0, searching: false, sortBy: 'time', sortDesc: true, top: 0, taking: false })
+const fresh = (): State => ({ view: 'cards', readTop: 0, search: '', searchN: 0, searching: false, sortBy: 'time', sortDesc: true, top: 0, taking: false })
 // Module state outlives a mount; tests reset it through resetMemory.
 let state = fresh()
 
@@ -21,9 +24,35 @@ export function leaveMemorySearch(element: string | undefined): boolean {
   return state.view === 'cards' && leaveSearch(state, 'memory', element)
 }
 
+export function leaveMemory(): void {
+  state.view = 'cards'
+  state.readTop = 0
+}
+
+async function openMemory($: EngineInterface, path: string): Promise<void> {
+  const st = state
+  const read = await readNote($, path)
+  if (!read) return
+  Object.assign(st, { view: 'reader', path, text: read.text, stamp: read.stamp, readTop: 0 })
+  $.ui.invalidate('ui.render')
+}
+
+function goCards($: EngineInterface): void {
+  leaveMemory()
+  $.ui.invalidate('ui.render')
+}
+
 export async function memoryTick($: EngineInterface): Promise<void> {
   const st = state
   if (!st.folder) return
+  if (st.view === 'reader' && st.path) {
+    const now = await statNote($, st.path)
+    if (!now) leaveMemory()
+    else if (now.mtimeMs !== st.stamp?.mtimeMs || now.size !== st.stamp?.size) {
+      const read = await readNote($, st.path)
+      if (read) Object.assign(st, { text: read.text, stamp: read.stamp })
+    }
+  }
   st.cards = await listMemories($, st.folder, st.cards ?? [])
   $.ui.invalidate('ui.render')
 }
@@ -41,13 +70,14 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   })
   await st.loading
   const rows = Math.max(0, ctx.props.scroll.bodyRows)
+  if (st.view === 'reader' && st.text !== undefined) return reader($, ctx, st)
   const list = await cardList($, ctx, st, {
     prefix: 'memory',
     title: 'Memory',
     cards: (st.cards ?? []).map(m => ({ ...m, id: m.file, hay: [m.name, m.description, m.type ?? '', m.text], desc: m.description, tag: m.type })),
     empty: { title: 'No memories yet', lines: ['Claude saves what it learns here.'] },
     noMatch: query => `No memory matches "${query}".`,
-    onOpen: () => undefined,
+    onOpen: path => openMemory($, path),
     onFill: path => fillPath($, path),
   })
   return {
@@ -57,6 +87,59 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       </Box>
     ),
     zones: [{ tab: 'Memory', kind: 'list', from: 4, to: 4 + list.room, offset: ctx.props.scroll.offset, wheel: async by => list.wheel(by) }],
+    trace: { tab: 'Memory' },
+    rules: [1],
+  }
+}
+
+async function reader($: EngineInterface, ctx: TabCtx, st: State): Promise<TabDraw> {
+  const { Box, Button, Text } = ctx.el
+  const rows = Math.max(0, ctx.props.scroll.bodyRows)
+  const basic = await basicGlyphs($)
+  const W = ctx.props.bodyColumns - 2 * PAD
+  const backGlyph = basic ? '‹' : String.fromCharCode(0xea9b)
+  const all = mdBody(ctx.el, st.text!, W, undefined, 'm', cellsOf)
+  const room = Math.max(0, rows - 4)
+  const top = Math.max(0, Math.min(st.readTop, all.length - room))
+  st.readTop = top
+  const below = Math.max(0, all.length - top - room)
+  const setTop = (to: number) => {
+    st.readTop = Math.max(0, to)
+    $.ui.invalidate('ui.render')
+  }
+  const blank = (key: string) => (
+    <Box key={`${key}-row`} flexShrink={0}>
+      <Text> </Text>
+    </Box>
+  )
+  const name = (st.cards ?? []).find(c => c.path === st.path)?.name ?? st.path!.split('/').pop()!.replace(/\.md$/, '')
+  const body = [
+    <Box key="memory:head" height={1} flexShrink={0}>
+      <Box key="memory:title" width={W} justifyContent="center">
+        <Text bold color={HUD.label}>{cutLine(name, Math.max(1, W - 2 * cellsOf(` ${backGlyph} `)))}</Text>
+      </Box>
+      <Box position="absolute" top={0} left={0}>
+        <Button plain key="memory:back" onPress={() => goCards($)}>
+          <Text color="claude">{` ${backGlyph} `}</Text>
+        </Button>
+      </Box>
+    </Box>,
+    <Box key="memory:rule" marginX={-PAD}>
+      <Text color="promptBorder">{'─'.repeat(W + 2 * PAD)}</Text>
+    </Box>,
+    top > 0 ? cue(ctx.el, W, 'memory:up', '↑', top, () => setTop(0)) : blank('memory:up'),
+    <Box key="memory:read" height={room} flexShrink={0} flexDirection="column" overflow="hidden">
+      {all.slice(top, top + room)}
+    </Box>,
+    below > 0 ? cue(ctx.el, W, 'memory:down', '↓', below, () => setTop(top + Math.max(1, room))) : blank('memory:down'),
+  ]
+  return {
+    body: (
+      <Box flexDirection="column" height={rows} flexShrink={0}>
+        {body}
+      </Box>
+    ),
+    zones: [{ tab: 'Memory', kind: 'list', from: 3, to: 3 + room, offset: ctx.props.scroll.offset, wheel: async by => setTop(top + by) }],
     trace: { tab: 'Memory' },
     rules: [1],
   }
