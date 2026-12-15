@@ -979,10 +979,15 @@ eval {
             my ($v, $r) = ($f{$w}, $f{"${w}_reset"});
             next unless defined $v;
             my $max = defined $old{$w} && $old{$w} > $v ? $old{$w} : $v;
-            if (defined $r && defined $old{"${w}_reset"} && $old{"${w}_reset"} == $r) { $rec{$w} = $max }
-            elsif (defined $r) { @rec{$w, "${w}_reset"} = ($v, $r) }
-            elsif ($v == 0) { if (!defined $old{"${w}_reset"} || $old{"${w}_reset"} <= $T) { $rec{$w} = 0; delete $rec{"${w}_reset"} } }
-            else { $rec{$w} = $max }
+            my @s = map { /^(\d+):(\d+)$/ ? [$1, $2] : () } split /,/, $old{"${w}_samples"} // '';
+            my $add = sub { push @s, [$T, $rec{$w}] if !defined $old{$w} || $rec{$w} > $old{$w} };
+            if (defined $r && defined $old{"${w}_reset"} && $old{"${w}_reset"} == $r) { $rec{$w} = $max; $add->() }
+            elsif (defined $r) { @rec{$w, "${w}_reset"} = ($v, $r); @s = ([$T, $v]) }
+            elsif ($v == 0) { if (!defined $old{"${w}_reset"} || $old{"${w}_reset"} <= $T) { $rec{$w} = 0; delete $rec{"${w}_reset"}; @s = () } }
+            else { $rec{$w} = $max; $add->() }
+            my $n = grep { $_->[0] < $T - 1200 } @s;
+            splice @s, 0, $n - 1 if $n > 1;
+            if (@s) { $rec{"${w}_samples"} = join ',', map { "$_->[0]:$_->[1]" } @s } else { delete $rec{"${w}_samples"} }
         }
         $rec{tier} = $book{tier} if exists $book{tier};
         # shortcut: two sessions writing the same account file in one instant can drop the higher value, when to upgrade: when a stale high shows in practice
