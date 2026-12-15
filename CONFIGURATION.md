@@ -152,7 +152,7 @@ Only an exact `true` turns a feature on, and only an exact `false` turns Steward
 
 ## Keybindings
 
-`~/.claude/keybindings.json` holds your keys. Install adds alt+o, alt+h, alt+e, alt+g, alt+u and alt+n for the margin's Overview, History, Explorer, Git, Usage and Notes tabs, alt+k to focus the ballot card, alt+i to toggle the guide (`/claudzilla`), alt+w to open it on Worlds (`/claudzilla-worlds`) and alt+s to open the settings pane (`/claudzilla-settings`), each with its part (removing the part removes the key), and each unless you bound that key (`Chat` or `Global`) or gave its action a key; a symlinked file is left alone; `"alt+o": null`, `"alt+h": null`, `"alt+e": null`, `"alt+g": null`, `"alt+u": null`, `"alt+n": null`, `"alt+k": null`, `"alt+i": null`, `"alt+w": null` or `"alt+s": null` in `Chat` opts out.
+`~/.claude/keybindings.json` holds your keys. Install adds alt+o, alt+h, alt+e, alt+g, alt+u, alt+n and alt+m for the margin's Overview, History, Explorer, Git, Usage, Notes and Memory tabs, alt+k to focus the ballot card, alt+i to toggle the guide (`/claudzilla`), alt+w to open it on Worlds (`/claudzilla-worlds`) and alt+s to open the settings pane (`/claudzilla-settings`), each with its part (removing the part removes the key), and each unless you bound that key (`Chat` or `Global`) or gave its action a key; a symlinked file is left alone; `"alt+o": null`, `"alt+h": null`, `"alt+e": null`, `"alt+g": null`, `"alt+u": null`, `"alt+n": null`, `"alt+m": null`, `"alt+k": null`, `"alt+i": null`, `"alt+w": null` or `"alt+s": null` in `Chat` opts out.
 
 ## Notes
 
