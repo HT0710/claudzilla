@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { HUD, ICON, TABLE_LINE } from '../hooks/kit'
-import { cardWindow, cutLine, resetNotes } from '../hooks/tab-notes'
+import { cardWindow, cutLine, resetNotes, wrapCells } from '../hooks/tab-notes'
 import { resetSeeds } from '../hooks/tab-file'
 import { clock, disk, hold, keyMatching, props, realPaths, runs, store, textOf, tree, waitFor } from './explorer-helpers'
 import { NOTE, notesFiles, notesPane, recordFs, recordWrites } from './notes-helpers'
@@ -141,6 +141,31 @@ test('cutLine: a line within the width is unchanged', () => {
 
 test('cutLine: a longer line ends in … at the width', () => {
   expect(cutLine('abcdefghij', 5)).toBe('abcd…')
+})
+
+test('wrapCells: words pack greedily and no row passes the width', () => {
+  expect(wrapCells('abc def', 3)).toEqual(['abc', 'def'])
+  expect(wrapCells('abcd', 4)).toEqual(['abcd'])
+})
+
+test('wrapCells: a word wider than the row breaks by cells, and a wide glyph moves whole', () => {
+  expect(wrapCells('abcdefgh', 3)).toEqual(['abc', 'def', 'gh'])
+  expect(wrapCells('ab日', 3)).toEqual(['ab', '日'])
+  expect(wrapCells('abc日本語', 4)).toEqual(['abc', '日本', '語'])
+})
+
+test("wrapCells: a line's leading spaces stay on its first row", () => {
+  expect(wrapCells('  alpha beta gamma', 8)).toEqual(['  alpha', 'beta', 'gamma'])
+})
+
+test('wrapCells: blank lines stay, CR is dropped, tabs expand to the next stop', () => {
+  expect(wrapCells('x\n\ny', 5)).toEqual(['x', '', 'y'])
+  expect(wrapCells('a\r\nb', 5)).toEqual(['a', 'b'])
+  expect(wrapCells('a\tb', 20)).toEqual(['a   b'])
+  expect(wrapCells('abc\tdefgh', 6)).toEqual(['abc', 'defgh'])
+  expect(wrapCells('abc def\r\nxy', 5)).toEqual(['abc', 'def', 'xy'])
+  expect(wrapCells('\tabcdefgh', 6)).toEqual(['    ab', 'cdefgh'])
+  expect(wrapCells('', 5)).toEqual([''])
 })
 
 test('header: a title longer than the room is cut with … and both edge buttons stay drawn', async ($, on) => {

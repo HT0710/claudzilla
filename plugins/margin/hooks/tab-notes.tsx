@@ -6,7 +6,7 @@ import { contentFrame, modalFrame } from './modal'
 import type { TabCtx, TabDraw } from './kit'
 import { NOTE_DIR, cleanName, createDraft, createNamed, ensureExclude, isUnnamed, listNotes, noteRoot, readNote, removeNote, renameNote, resetFallback, saveNote, statNote, sweepTrash, trashNote, trashText } from './notes-file'
 import type { NoteRow, Stamp } from './notes-file'
-import { cellsOf } from './explorer-layout'
+import { cellsOf, expandTabs } from './explorer-layout'
 import { cardList, cardWindow, cutLine, leaveSearch } from './card-list'
 import { wrapLines } from './tab-overview'
 import { OPEN_EDITOR_SH, SHOW_IN_FOLDER_SH } from './explorer-load'
@@ -408,6 +408,42 @@ const nameOf = (st: State): string => st.path?.slice(st.path.lastIndexOf('/') + 
 const DELETE_BODY = 'It moves to .claude/notes/.trash and is removed after 30 days.'
 // Content cells of the delete card: the body breaks after `.trash` into two even rows.
 const DELETE_W = 32
+
+/** Text in rows of at most `width` cells, broken at spaces; a line's leading spaces stay on its first row. */
+export function wrapCells(text: string, width: number): string[] {
+  const out: string[] = []
+  for (const line of text.replace(/\r/g, '').split('\n')) {
+    let row = ''
+    let n = 0
+    let gap = ''
+    for (const tok of expandTabs(line).match(/ +|[^ ]+/g) ?? []) {
+      if (tok[0] === ' ') {
+        gap = tok
+        continue
+      }
+      let piece = gap + tok
+      gap = ''
+      if (row !== '' && n + cellsOf(piece) > width) {
+        out.push(row)
+        row = ''
+        n = 0
+        piece = tok
+      }
+      for (const ch of piece) {
+        const c = cellsOf(ch)
+        if (row !== '' && n + c > width) {
+          out.push(row)
+          row = ''
+          n = 0
+        }
+        row += ch
+        n += c
+      }
+    }
+    out.push(row)
+  }
+  return out
+}
 
 // `Delete <name>?` in rows of `width` cells, the name marked hot; past three rows the third is cut.
 function titleRows(name: string, width: number): { ch: string; hot: boolean }[][] {
