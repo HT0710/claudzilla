@@ -1,5 +1,5 @@
 import type { EngineInterface } from 'claude-code'
-import { HUD, PAD, basicGlyphs, mdBody } from './kit'
+import { HUD, PAD, basicGlyphs, mdBody, redrawPane } from './kit'
 import type { TabCtx, TabDraw } from './kit'
 import { cardList, cue, cutLine, leaveSearch } from './card-list'
 import { cellsOf } from './explorer-layout'
@@ -55,7 +55,7 @@ export async function memoryTick($: EngineInterface): Promise<void> {
   }
   st.cards = await listMemories($, st.folder, st.cards ?? [])
   st.index = await statNote($, `${st.folder}/MEMORY.md`)
-  $.ui.invalidate('ui.render')
+  await redrawPane($)
 }
 
 export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
@@ -89,7 +89,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
         {list.body}
       </Box>
     ),
-    zones: [{ tab: 'Memory', kind: 'list', from: 4, to: 4 + list.room, offset: ctx.props.scroll.offset, wheel: async by => list.wheel(by) }],
+    zones: [{ tab: 'Memory', kind: 'list', from: 4, to: 4 + list.room, offset: ctx.props.scroll.offset, wheel: list.wheel }],
     trace: { tab: 'Memory' },
     rules: [1],
   }
@@ -107,8 +107,8 @@ async function reader($: EngineInterface, ctx: TabCtx, st: State): Promise<TabDr
   st.readTop = top
   const below = Math.max(0, all.length - top - room)
   const setTop = (to: number) => {
-    st.readTop = Math.max(0, to)
-    $.ui.invalidate('ui.render')
+    st.readTop = Math.max(0, Math.min(to, all.length - room))
+    return redrawPane($)
   }
   const blank = (key: string) => (
     <Box key={`${key}-row`} flexShrink={0}>
@@ -143,7 +143,7 @@ async function reader($: EngineInterface, ctx: TabCtx, st: State): Promise<TabDr
         {body}
       </Box>
     ),
-    zones: [{ tab: 'Memory', kind: 'list', from: 3, to: 3 + room, offset: ctx.props.scroll.offset, wheel: async by => setTop(top + by) }],
+    zones: [{ tab: 'Memory', kind: 'list', from: 3, to: 3 + room, offset: ctx.props.scroll.offset, wheel: by => setTop(st.readTop + by) }],
     trace: { tab: 'Memory' },
     rules: [1],
   }
