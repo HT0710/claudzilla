@@ -290,7 +290,7 @@ let j={bindings:[]};
 if(fs.existsSync(dst))try{j=JSON.parse(fs.readFileSync(dst,"utf8"))}catch{process.exit(2)}
 if(!isObj(j)||!Array.isArray(j.bindings)||!j.bindings.every(b=>isObj(b)&&isObj(b.bindings)))process.exit(2);
 const chat=j.bindings.filter(b=>b.context==="Chat");
-const keys=[["o","command:margin-overview","margin"],["h","command:margin-history","margin"],["e","command:margin-explorer","margin"],["g","command:margin-git","margin"],["u","command:margin-usage","margin"],["n","command:margin-notes","margin"],["k","abovePrompt:focus","ballot"],["i","command:claudzilla","primer"],["w","command:claudzilla-worlds","primer"],["s","command:claudzilla-settings","chamberlain"]],msg=[];
+const keys=[["o","command:margin-overview","margin"],["h","command:margin-history","margin"],["e","command:margin-explorer","margin"],["g","command:margin-git","margin"],["u","command:margin-usage","margin"],["n","command:margin-notes","margin"],["m","command:margin-memory","margin"],["k","abovePrompt:focus","ballot"],["i","command:claudzilla","primer"],["w","command:claudzilla-worlds","primer"],["s","command:claudzilla-settings","chamberlain"]],msg=[];
 for(const b of j.bindings)if(["Chat","Global"].includes(b.context))for(const x in b.bindings)if(b.bindings[x]==="command:panel"){b.bindings[x]="command:margin";msg.push(`${x} -> command:margin`)}
 // File tab renamed Explorer: alt+l moves to alt+e unless the user has an alt+e; the command renames on any key
 const altE=j.bindings.some(b=>["Chat","Global"].includes(b.context)&&Object.keys(b.bindings).some(x=>/^(alt|opt|option|meta)\+e$/i.test(x)));
