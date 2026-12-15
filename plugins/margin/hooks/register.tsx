@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { CommitView, LogRow, Gh, Intent, Modal, PrView, Spawn, Step, Tab, Take } from '../types'
 import { parseCommitView, parsePrView, parsePrs, printable } from './git-data'
-import { EMPTY_INTENT, EMPTY_OVERVIEW, EMPTY_USED, ICON, PAD, WHEEL_HOLD, applyPalette, basicGlyphs, configDir, readBursar, readEstimateMap, clock, dim, drawnZones, fadeTree, fit, hoverOf, keepZones, modalOpen, readersOf, setZones } from './kit'
+import { EMPTY_INTENT, EMPTY_OVERVIEW, EMPTY_USED, ICON, PAD, WHEEL_HOLD, applyPalette, basicGlyphs, configDir, readBursar, readEstimateMap, clock, dim, drawnZones, fadeTree, fit, hoverOf, keepZones, modalOpen, readersOf, redrawPane, setZones } from './kit'
 import type { Prompt, Readers, TabCtx, TabDraw, UseEntry, UseKind, Used, Zone } from './kit'
 import { capped } from './modal'
 import { ESTIMATE_SCHEMA, keepEstimate, keepSpend, mapMinutes, mappedLine, readEstimate, readSpend } from './meters'
@@ -235,7 +235,7 @@ const recordOne = (used: Used, call: { tool: string } & Record<string, unknown>,
 export const resetUsed = (used: Used): Used => ({ kinds: {}, last: used.kinds, stale: [...used.stale, ...used.seen], seen: [] })
 
 const tab = atom({ plugin: 'margin', key: 'tab' } as const, 'Overview' as Tab)
-// Bumped by a chat move so the History pane redraws alone.
+// Bumped by redrawPane; every tab reads it.
 const paneTick = atom({ plugin: 'margin', key: 'paneTick' } as const, 0)
 // Content hooks flag tabs here.
 const notices = atom({ plugin: 'margin', key: 'notices' } as const, [] as Tab[])
@@ -925,7 +925,7 @@ const paneDraw = async ($: EngineInterface) => {
     moveUnplaced = true
     return
   }
-  await update($, paneTick, n => n + 1)
+  await redrawPane($)
   if (moveAt > settleAt) {
     const seq = ++settleSeq
     $.clock.after(Math.max(0, moveAt + SCROLL_SETTLE - (await $.clock.now())), () => seq === settleSeq && settle($))
@@ -1528,7 +1528,7 @@ export const register: Register = (on, options) => {
     if ((await stepName($, e.element).catch(() => false)) || (await stepRecent($, e.element).catch(() => false))) return {}
     await closeEmptyField($, e).catch(() => undefined)
     if (e.element?.startsWith('notes:field:') && unpinNoteMenu()) $.ui.invalidate('ui.render')
-    if (leaveNotesSearch(e.element) || leaveMemorySearch(e.element)) $.ui.invalidate('ui.render')
+    if (leaveNotesSearch(e.element) || leaveMemorySearch(e.element)) void redrawPane($)
     return next(e)
   })
 
@@ -1827,11 +1827,12 @@ export const register: Register = (on, options) => {
       fieldDrawn = field + pinned
       $.clock.after(0, () => syncEscape($))
     }
+    // Read on every tab: redrawPane redraws the pane through it.
+    await read($, paneTick)
     let out: TabDraw
     if (current === 'Explorer') {
       out = await drawFile($, ctx)
     } else if (current === 'History') {
-      await read($, paneTick)
       out = await drawHistory($, {
         ...ctx,
         reads: async () => {

@@ -1104,6 +1104,24 @@ const railAt = async (ui: Ui, row: number) => textOf(await ui.find({ key: `rail:
 const wheelOn = ($: any, by: number) =>
   $.ui.scroll({ component: 'Pane', requestId: 'margin', offset: 0, by, bodyRows: 19, contentRows: 19, origin: { kind: 'person' }, pointer: { column: 20, row: 6 } })
 
+// An invalidate redraws every chat row margin hooks; the pane alone redraws on its own state.
+test('cards: the wheel and the tick redraw the pane alone', async ($, on) => {
+  let full = 0
+  on('ui.invalidate', (() => (full++, { value: undefined })) as any)
+  const ui = await notesFiles($, on, many, tall)
+  await toCards(ui)
+  full = 0
+  await wheelOn($, 4)
+  expect((await cardKeys(ui))[0]).toBe('notes:card:c09')
+  const dir = [...tree.keys()].find(k => k.endsWith('/notes'))!
+  disk.set(`${dir}/c11.txt`, { text: 'note 11', mtimeMs: 11 })
+  tree.set(dir, [...tree.get(dir)!, { name: 'c11.txt', kind: 'file' } as never])
+  await clock.advance(5000)
+  for (let i = 0; i < 40 && (await cardKeys(ui))[0] !== 'notes:card:c10'; i++) await new Promise(done => setTimeout(done, 5))
+  expect((await cardKeys(ui))[0]).toBe('notes:card:c10')
+  expect(full).toBe(0)
+})
+
 test('scroll: with 10 cards in 13 viewport rows, ↓ 7 more shows on the last row, and the fourth card shows one row', async ($, on) => {
   const ui = await notesFiles($, on, many, tall)
   await toCards(ui)
