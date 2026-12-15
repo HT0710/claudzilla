@@ -2147,3 +2147,114 @@ test('the menu pins from the text view', async ($, on) => {
   await ui.redraw()
   expect((await menuCard(ui))!.props.display).toBe('flex')
 })
+
+// 40 lines in a 14-row text block: the top row goes from 0 to 26.
+const upRow = async (ui: Ui) => textOf(await ui.find({ key: 'notes:up-row' }))
+const downRow = async (ui: Ui) => textOf(await ui.find({ key: 'notes:down-row' }))
+
+test('the wheel moves the top row and clamps at both ends', async ($, on) => {
+  const ui = await notesPane($, on, lines(40))
+  await wheelOn($, 3)
+  await ui.redraw()
+  expect(await upRow(ui)).toMatch(/↑ 3 more/)
+  await wheelOn($, 500)
+  await ui.redraw()
+  expect(await upRow(ui)).toMatch(/↑ 26 more/)
+  expect((await downRow(ui)).trim()).toBe('')
+  await wheelOn($, -500)
+  await ui.redraw()
+  expect((await upRow(ui)).trim()).toBe('')
+})
+
+test('the up and down rows page the text', async ($, on) => {
+  const ui = await notesPane($, on, lines(40))
+  expect(await downRow(ui)).toMatch(/↓ 26 more/)
+  await ui.press({ key: 'notes:down' })
+  await ui.redraw()
+  expect(await upRow(ui)).toMatch(/↑ 14 more/)
+  await ui.press({ key: 'notes:up' })
+  await ui.redraw()
+  expect((await upRow(ui)).trim()).toBe('')
+})
+
+test('the wheel over the text redraws the pane alone', async ($, on) => {
+  let full = 0
+  on('ui.invalidate', (() => (full++, { value: undefined })) as any)
+  const ui = await notesPane($, on, lines(40))
+  full = 0
+  await wheelOn($, 3)
+  expect(await upRow(ui)).toMatch(/↑ 3 more/)
+  expect(full).toBe(0)
+})
+
+test('another modal takes the wheel', async ($, on) => {
+  // With no Notes zone, the wheel falls through to the engine.
+  on('ui.scroll', () => ({ value: {} }) as any)
+  const ui = await notesPane($, on, lines(40))
+  store.set('modal', { key: 'other', top: 0 })
+  await ui.redraw()
+  await wheelOn($, 3)
+  await ui.redraw()
+  expect((await upRow(ui)).trim()).toBe('')
+})
+
+test('the delete sheet takes the wheel, and the text stays put', async ($, on) => {
+  const ui = await notesPane($, on, lines(40))
+  await wheelOn($, 3)
+  await openDelete(ui)
+  await wheelOn($, 3)
+  await ui.redraw()
+  expect(await upRow(ui)).toMatch(/↑ 3 more/)
+})
+
+test('Enter goes back to the text at the same top row', async ($, on) => {
+  const writes = recordWrites(on)
+  const ui = await notesPane($, on, lines(40))
+  await wheelOn($, 3)
+  await editField(ui)
+  await send(ui, lines(40), 'submit')
+  await waitFor(() => notesOnly(writes).length > 0)
+  await ui.redraw()
+  expect(await fieldKey(ui)).toBeUndefined()
+  expect(await upRow(ui)).toMatch(/↑ 3 more/)
+})
+
+test('an unfocused draw goes back to the text at the same top row', async ($, on) => {
+  const ui = await notesPane($, on, lines(40), props)
+  await wheelOn($, 3)
+  await editField(ui)
+  await ui.redraw({ ...props, isFocused: true })
+  await ui.redraw({ ...props, isFocused: false })
+  expect(await fieldKey(ui)).toBeUndefined()
+  expect(await upRow(ui)).toMatch(/↑ 3 more/)
+})
+
+test('a shorter text clamps the top row', async ($, on) => {
+  const writes = recordWrites(on)
+  const ui = await notesPane($, on, lines(40))
+  await wheelOn($, 500)
+  await editField(ui)
+  await send(ui, 'short', 'submit')
+  await waitFor(() => notesOnly(writes).length > 0)
+  await ui.redraw()
+  expect((await upRow(ui)).trim()).toBe('')
+  expect(await rowOf(ui)).toBe('short')
+})
+
+test('opening another note starts at the top', async ($, on) => {
+  const ui = await notesFiles($, on, { long: { text: lines(40), mtimeMs: 3 }, second: { text: lines(40), mtimeMs: 1 } })
+  await wheelOn($, 3)
+  await ui.redraw()
+  expect(await upRow(ui)).toMatch(/↑ 3 more/)
+  await toCards(ui)
+  await ui.press({ key: 'notes:card:second' })
+  await ui.redraw()
+  expect((await upRow(ui)).trim()).toBe('')
+})
+
+test('a narrower body re-wraps the open note', async ($, on) => {
+  const ui = await notesPane($, on, '  alpha beta gamma', { ...props, bodyColumns: 60 })
+  expect(await rowOf(ui)).toBe('  alpha beta gamma')
+  await ui.redraw({ ...props, bodyColumns: 8 + 2 * PAD + RAIL_COLUMNS })
+  expect(await rowOf(ui)).toBe('  alpha')
+})
