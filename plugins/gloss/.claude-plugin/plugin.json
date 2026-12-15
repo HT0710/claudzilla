@@ -1,0 +1,5 @@
+{
+  "name": "gloss",
+  "description": "Adds /sharpen: sends a task with 5 to 10 best-practice terms Opus picks for it",
+  "author": { "name": "HT0710", "url": "https://github.com/HT0710" }
+}
