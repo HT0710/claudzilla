@@ -359,7 +359,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     const shown = at === end ? Math.min(listed.length, Math.max(0, space)) : Math.max(0, space - 1)
     const w = { top: at, shown, above: at, below: listed.length - at - shown }
     const setTop = (to: number) => update($, usageTop, () => Math.max(0, Math.min(to, end)))
-    zones.push({ tab: 'Usage', kind: 'list', from: splitRow + 1, to: splitRow + 2 + Math.min(listed.length, space), offset: ctx.props.scroll.offset, wheel: by => setTop(w.top + by) })
+    zones.push({ tab: 'Usage', kind: 'list', from: splitRow + 1, to: splitRow + 2 + Math.min(listed.length, space), offset: ctx.props.scroll.offset, wheel: by => update($, usageTop, top => Math.max(0, Math.min(Math.min(top, end) + by, end))) })
     const listCues = cues(ctx.el, 'usage:list', wide, w, setTop, true, false)
     // A $0 span, or an agent split before any agent ran, says so where its split rows go, when a row is left for it.
     const empty = splitNow === 'agent' ? 'no agents yet' : !total ? 'nothing yet' : ''

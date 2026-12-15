@@ -595,6 +595,9 @@ test('a long breakdown scrolls in the rows left under it, by wheel or its cues',
   // 15 rows: the ↑ cue sits in the blank row, so 14 items show, m3 to m16, over the ↓ cue.
   expect(after).toContain('m16 ')
   expect(after).not.toContain('m17 ')
+  // A step before the next draw counts from the stored row, not the drawn one.
+  await first.zones[0]!.wheel(2)
+  expect(await read($, usageTop)).toBe(5)
   // A new split starts the list from its top.
   await pickUsage($, { split: 'agent' })
   expect(await read($, usageTop)).toBe(0)
