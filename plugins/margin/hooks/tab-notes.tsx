@@ -1,7 +1,7 @@
 import { atom, read } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type { Modal } from '../types'
-import { CARD as MENU_BG, HUD, PAD, basicGlyphs } from './kit'
+import { CARD as MENU_BG, HUD, PAD, basicGlyphs, redrawPane } from './kit'
 import { contentFrame, modalFrame } from './modal'
 import type { TabCtx, TabDraw } from './kit'
 import { NOTE_DIR, cleanName, createDraft, createNamed, ensureExclude, isUnnamed, listNotes, noteRoot, readNote, removeNote, renameNote, resetFallback, saveNote, statNote, sweepTrash, trashNote, trashText } from './notes-file'
@@ -313,7 +313,7 @@ export async function notesTick($: EngineInterface): Promise<string[]> {
   const st = state
   if (st.view === 'cards' && st.root && !st.saving) {
     st.cards = await listNotes($, st.root, st.cards)
-    $.ui.invalidate('ui.render')
+    await redrawPane($)
   }
   if (st.view === 'note' && st.path && !st.deleted && !st.saving && !st.renaming) {
     const now = await statNote($, st.path)
@@ -522,7 +522,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
           {[...list.body, sheet?.box]}
         </Box>
       ),
-      zones: sheet ? [sheet.zone] : open ? [] : [{ tab: 'Notes', kind: 'list', from: 4, to: 4 + list.room, offset: ctx.props.scroll.offset, wheel: async by => list.wheel(by) }],
+      zones: sheet ? [sheet.zone] : open ? [] : [{ tab: 'Notes', kind: 'list', from: 4, to: 4 + list.room, offset: ctx.props.scroll.offset, wheel: list.wheel }],
       trace: { tab: 'Notes' },
       rules: [1],
       ...fade,

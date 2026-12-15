@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { ICON } from '../hooks/kit'
 import { cellsOf } from '../hooks/explorer-layout'
-import { clock, disk, keyMatching, props, textOf, tree } from './explorer-helpers'
+import { clock, disk, keyMatching, props, reads, textOf, tree, waitFor } from './explorer-helpers'
 import { recordFs, recordWrites } from './notes-helpers'
 import { FOLDER, mem, memoryPane } from './memory-helpers'
 
@@ -135,6 +135,72 @@ const wheelOn = ($: any, by: number, bodyRows = props.scroll.bodyRows) =>
   $.ui.scroll({ component: 'Pane', requestId: 'margin', offset: 0, by, bodyRows, contentRows: bodyRows, origin: { kind: 'person' }, pointer: { column: 20, row: 6 } })
 const longBody = Array.from({ length: 40 }, (_, i) => `body line ${i + 1}`).join('\n\n')
 const tabTo = async ($: any, ui: Ui, name: string) => (await $.command.run({ command: `margin-${name}`, args: '', origin: { kind: 'composer' } } as any), await ui.redraw())
+
+const twenty = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`m${String(i + 1).padStart(2, '0')}`, mem(`m${i + 1}`, 'd', 'user', 'b', NOW - i * DAY)]))
+
+test('wheel steps faster than the redraw all move the cards', async ($, on) => {
+  const ui = await memoryPane($, on, twenty, undefined, at)
+  await Promise.all([1, 1, 1, 1, 1].map(by => wheelOn($, by)))
+  await ui.redraw()
+  expect((await cardKeys(ui))[0]).toBe('memory:card:m02')
+  expect((await ui.find({ key: 'memory:rows' }))!.props.marginTop).toBe(-1)
+})
+
+test('wheel steps faster than the redraw all move the reader, and stop at its end', async ($, on) => {
+  const ui = await memoryPane($, on, { long: mem('long', 'd', 'user', longBody, NOW) }, undefined, at)
+  await press(ui, 'memory:card:long')
+  await Promise.all([3, 3, 3].map(by => wheelOn($, by)))
+  await ui.redraw()
+  expect(textOf(await ui.find({ key: 'memory:up-row' }))).toMatch(/↑ 9 more/)
+  await Promise.all([wheelOn($, 500), wheelOn($, 500), wheelOn($, -1)])
+  await ui.redraw()
+  expect(textOf(await ui.find({ key: 'memory:down-row' }))).toMatch(/↓ 1 more/)
+})
+
+// An invalidate redraws every chat row margin hooks; the pane alone redraws on its own state.
+test('the wheel, the tick, the sort and the search redraw the pane alone', async ($, on) => {
+  let full = 0
+  on('ui.invalidate', (() => (full++, { value: undefined })) as any)
+  on('ui.focus', () => ({ value: {} }) as any)
+  const ui = await memoryPane($, on, twenty, undefined, at)
+  const top = async () => (await cardKeys(ui))[0]
+  full = 0
+  await wheelOn($, 4)
+  expect(await top()).toBe('memory:card:m02')
+  await ui.press({ key: 'memory:up' })
+  expect(await top()).toBe('memory:card:m01')
+  await ui.press({ key: 'memory:sort-dir' })
+  expect(await top()).toBe('memory:card:m20')
+  disk.set(`${FOLDER}/m20.md`, mem('renamed', 'd', 'user', 'b', NOW - 19 * DAY + 1))
+  await clock.advance(5000)
+  await waitFor(() => full > 0 || reads.filter(p => p.endsWith('m20.md')).length > 1)
+  expect(full).toBe(0)
+  await press(ui, 'memory:search-open')
+  const field = () => keyMatching(ui, /^memory:search:\d+$/)
+  const first = (await field())!
+  expect(full).toBe(0)
+  await ui.input({ key: first, text: 'm7', kind: 'change' })
+  expect(await cardKeys(ui)).toEqual(['memory:card:m07'])
+  expect(full).toBe(0)
+  // Text past the field's width is cut, which remounts the field.
+  await ui.input({ key: first, text: 'm7'.repeat(200), kind: 'change' })
+  expect(await field()).not.toBe(first)
+  expect(full).toBe(0)
+  await $.ui.focus({ component: 'Pane', requestId: 'margin', element: 'memory:sort-dir', origin: { kind: 'person' } } as any)
+  expect(await ui.find({ key: 'memory:search-open' })).toBeDefined()
+  expect(full).toBe(0)
+})
+
+test('the wheel over the reader redraws the pane alone', async ($, on) => {
+  let full = 0
+  on('ui.invalidate', (() => (full++, { value: undefined })) as any)
+  const ui = await memoryPane($, on, { long: mem('long', 'd', 'user', longBody, NOW) }, undefined, at)
+  await press(ui, 'memory:card:long')
+  full = 0
+  await wheelOn($, 3)
+  expect(textOf(await ui.find({ key: 'memory:up-row' }))).toMatch(/↑ 3 more/)
+  expect(full).toBe(0)
+})
 
 test('a click opens the memory in the reader, drawn as Markdown', async ($, on) => {
   const ui = await memoryPane($, on, three, undefined, at)

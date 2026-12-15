@@ -1,5 +1,5 @@
 import type { EngineInterface } from 'claude-code'
-import { HUD, PAD, TABLE_LINE, basicGlyphs, emptyNote } from './kit'
+import { HUD, PAD, TABLE_LINE, basicGlyphs, emptyNote, redrawPane } from './kit'
 import type { Els, TabCtx } from './kit'
 import type { NoteRow } from './notes-file'
 import { cellsOf } from './explorer-layout'
@@ -29,8 +29,8 @@ const CARD = 4
 async function takeSearch($: EngineInterface, st: ListState, prefix: string): Promise<void> {
   st.searching = true
   st.taking = true
-  $.ui.invalidate('ui.render')
   try {
+    await redrawPane($).catch(() => undefined)
     await $.ui.open({ ...paneBase, ...(escapeSent.value && { closeOnEscape: true as const }), focus: true }).catch(() => undefined)
     await $.ui.focus({ requestId: 'margin', key: `${prefix}:search:${st.searchN}` }).catch(() => undefined)
   } finally {
@@ -101,7 +101,7 @@ export function cue(el: Els, W: number, key: string, arrow: string, n: number, p
   )
 }
 
-export async function cardList($: EngineInterface, ctx: TabCtx, st: ListState, opts: CardListOptions): Promise<{ body: JSX.Element[]; room: number; wheel: (by: number) => void }> {
+export async function cardList($: EngineInterface, ctx: TabCtx, st: ListState, opts: CardListOptions): Promise<{ body: JSX.Element[]; room: number; wheel: (by: number) => Promise<unknown> }> {
   const { Box, Button, Input, Text } = ctx.el
   const { prefix, cards } = opts
   const rows = Math.max(0, ctx.props.scroll.bodyRows)
@@ -124,7 +124,7 @@ export async function cardList($: EngineInterface, ctx: TabCtx, st: ListState, o
   // The arrow flips the order; the key switches time and name, each starting in its natural order: newest first, A to Z.
   const sortBy = (key: 'time' | 'name', desc: boolean) => {
     Object.assign(st, { sortBy: key, sortDesc: desc, top: 0 })
-    $.ui.invalidate('ui.render')
+    void redrawPane($)
   }
   // No notes to find: the search row hides and the list area takes its row.
   const bare = cards.length === 0
@@ -133,7 +133,7 @@ export async function cardList($: EngineInterface, ctx: TabCtx, st: ListState, o
   st.top = win.top
   const setTop = (to: number) => {
     st.top = Math.max(0, Math.min(to, shown.length * CARD - room))
-    $.ui.invalidate('ui.render')
+    return redrawPane($)
   }
   const blank = (key: string) => (
     <Box key={`${key}-row`} flexShrink={0}>
@@ -189,7 +189,7 @@ export async function cardList($: EngineInterface, ctx: TabCtx, st: ListState, o
         {st.searching && <Text color={HUD.faint}>{label}</Text>}
         {st.searching && (
           <Box width={capWidth(st.search, 'open', across - (st.search ? cellsOf(label) : 0))} flexShrink={0}>
-            <Input key={searchKey} value={seedOf(searchKey, st.search)} submitLabel="open" autoFocus onInput={v => ((st.search = fitField($, v, across - 9, st.search, () => st.searchN++)), (st.top = 0), $.ui.invalidate('ui.render'))} onSubmit={() => (shown[0] ? void opts.onOpen(shown[0].path) : undefined)} />
+            <Input key={searchKey} value={seedOf(searchKey, st.search)} submitLabel="open" autoFocus onInput={v => ((st.search = fitField($, v, across - 9, st.search, () => st.searchN++)), (st.top = 0), void redrawPane($))} onSubmit={() => (shown[0] ? void opts.onOpen(shown[0].path) : undefined)} />
           </Box>
         )}
         {!st.searching && (
@@ -323,5 +323,5 @@ export async function cardList($: EngineInterface, ctx: TabCtx, st: ListState, o
     </Box>,
     win.below > 0 ? cue(ctx.el, W, `${prefix}:down`, '↓', win.below, () => setTop(win.top + Math.max(1, win.full) * CARD)) : blank(`${prefix}:down`),
   ]
-  return { body: body as JSX.Element[], room, wheel: by => setTop(win.top + by) }
+  return { body: body as JSX.Element[], room, wheel: by => setTop(st.top + by) }
 }

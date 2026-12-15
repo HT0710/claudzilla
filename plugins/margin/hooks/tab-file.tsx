@@ -23,7 +23,7 @@ import type { Listing } from './explorer-tree'
 import { fileKey, printable } from './git-data'
 import { mdLayout, mdTopFor } from './markdown'
 import type { MdRow } from './markdown'
-import { CARD, DIMMED, FLASH, HUD, LIT, PAD, PILL_BG, STATUS, TABLE_FIT, TYPES, basicGlyphs, clock, emptyNote, flashCopied, mdView, mixHex, readTheme, rowHovers, themeHex, toPieces } from './kit'
+import { CARD, DIMMED, FLASH, HUD, LIT, PAD, PILL_BG, STATUS, TABLE_FIT, TYPES, basicGlyphs, clock, emptyNote, flashCopied, mdView, mixHex, readTheme, redrawPane, rowHovers, themeHex, toPieces } from './kit'
 import type { TabCtx, TabDraw } from './kit'
 
 // The open place, so a change redraws the pane; the draw applies a place whose rev it has not seen.
@@ -789,7 +789,7 @@ export function fitField($: EngineInterface, text: string, room: number, prev: s
   }
   if (head !== text) {
     remount()
-    $.ui.invalidate('ui.render')
+    void redrawPane($)
   }
   return head
 }

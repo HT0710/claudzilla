@@ -51,6 +51,11 @@ export const setZones = (tab: Tab, drawn: Zone[]) => {
   zones = [...zones.filter(z => z.tab !== tab), ...drawn]
 }
 export const modalOpen = () => zones.some(z => z.kind === 'modal')
+const paneTick = atom({ plugin: 'margin', key: 'paneTick' } as const, 0)
+// Redraws the pane alone; `$.ui.invalidate('ui.render')` redraws every chat row margin hooks too.
+export function redrawPane($: EngineInterface): Promise<unknown> {
+  return update($, paneTick, n => n + 1)
+}
 
 export const PAD = 1
 // HUD colors (claudzilla/claude/hud/hud.pl) the theme has no key for; latest, a lighter
