@@ -1123,6 +1123,20 @@ X=$(repo); hook PreToolUse tool_name=Write tool_input.file_path="$X/docs/superpo
 check "config: specExclude off" [ "$(grep -c superpowers "$X/.git/info/exclude")" -eq 0 ]
 Y=$(repo); hook PreToolUse tool_name=Write tool_input.file_path="$Y/docs/chancery/2026-11-27-x/spec.md" >/dev/null
 check "config: specExclude off covers chancery" [ "$(grep -c chancery "$Y/.git/info/exclude")" -eq 0 ]
+Z=$(repo); znote="$Z/.claude/notes/upload-retry.txt"; new_session
+hook PreToolUse tool_name=Write tool_input.file_path="$znote" >/dev/null
+hook PreToolUse tool_name=Write tool_input.file_path="$znote" >/dev/null
+check_eq "note: folder excluded once, also with specExclude off" 1 "$(grep -cx '\.claude/notes/' "$Z/.git/info/exclude")"
+check "note: now ignored" git -C "$Z" check-ignore -q "$znote"
+hook PreToolUse tool_name=Write tool_input.file_path="$Z/sub/.claude/notes/a.txt" >/dev/null
+check_eq "note: a subfolder write adds no second line" 1 "$(grep -cx '\.claude/notes/' "$Z/.git/info/exclude")"
+hook PreToolUse tool_name=Write tool_input.file_path=/x/.claude/notes/a.txt >/dev/null
+check_eq "note: a write is not work to check" false "$(state .edited)"
+hook PreToolUse tool_name=Bash 'tool_input.command=echo x >> .claude/notes/todo.txt' >/dev/null
+check_eq "note: a shell append is not work to check" false "$(state .edited)"
+ZT=$(repo); mkdir -p "$ZT/.claude/notes"; touch "$ZT/.claude/notes/a.txt"; git -C "$ZT" add .claude
+hook PreToolUse tool_name=Write tool_input.file_path="$ZT/.claude/notes/b.txt" >/dev/null
+check "note: tracked folder untouched" [ "$(grep -c 'claude/notes' "$ZT/.git/info/exclude")" -eq 0 ]
 mcfg '{"statusline":{"x":1}}'
 new_session; check "config: file without rulesGuard is silent" silent hook UserPromptSubmit prompt=hi
 printf '{bad' > "$CLAUDE_CONFIG_DIR/claudzilla.json"

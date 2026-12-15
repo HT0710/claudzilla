@@ -1242,6 +1242,7 @@ function report(hits) {
 }
 
 const SPEC_DIRS = ["docs/superpowers", "docs/chancery"];
+const NOTE_DIR = ".claude/notes";
 
 function excludeSpecs(file, specDir) {
   let dir = dirname(file);
@@ -1251,6 +1252,7 @@ function excludeSpecs(file, specDir) {
   const ex = resolve(top, git(top, "rev-parse", "--git-path", "info/exclude"));
   mkdirSync(dirname(ex), { recursive: true });
   const cur = existsSync(ex) ? readFileSync(ex, "utf8") : "";
+  if (cur.split("\n").includes(`${specDir}/`)) return;
   appendFileSync(ex, `${cur && !cur.endsWith("\n") ? "\n" : ""}${specDir}/\n`);
 }
 
@@ -1288,6 +1290,7 @@ function onPreTool(d) {
   const file = String(d.tool_input?.file_path ?? d.tool_input?.notebook_path ?? "");
   const specDir = SPEC_DIRS.find((s) => file.includes(`/${s}/`));
   if (cfg.rules.specExclude === "on" && d.tool_name === "Write" && specDir) excludeSpecs(file, specDir);
+  if (d.tool_name === "Write" && file.includes(`/${NOTE_DIR}/`)) excludeSpecs(file, NOTE_DIR);
   const wmsg = mdWritingMsg(d, cfg, file, s);
   // The debug gate waits for the user's go, which a dispatched subagent already has.
   if (d.agent_id) return wmsg && out("PreToolUse", { additionalContext: wmsg });
@@ -1311,8 +1314,8 @@ function mdWritingMsg(d, cfg, file, s) {
 const EDGE_L = "│├┤┼└", EDGE_R = "│├┤┼┘";
 // "want it fixed", "once fixed", "not done" talk about a fix; they don't claim one.
 const CLAIM_RE = /\b(?<!\b(?:want|get|once|if|until|when|not)\s+(?:it\s+|them\s+)?)(?:done|fixed|passing|all tests pass|works now|verified|merged|implemented|finished|(?:\d+(?:\/\d+)?|tests?) (?:\w+ )?pass(?:ed|es)?|is in(?=[.,;]|$))\b/im;
-// Bash file writes count as edits; /tmp, /dev, docs (.md .log) and `=>` arrows don't. Shell never redirects inside quotes.
-const NOT_SCRATCH = String.raw`(?!\/dev\/|\/tmp\/)(?![^\s;&|<>]*\.(?:md|log)(?![\w.]))[\w~.\/$"'-]`;
+// Bash file writes count as edits; /tmp, /dev, docs (.md .log), notes and `=>` arrows don't. Shell never redirects inside quotes.
+const NOT_SCRATCH = String.raw`(?!\/dev\/|\/tmp\/)(?![^\s;&|<>]*(?:\.(?:md|log)(?![\w.])|\.claude\/notes\/))[\w~.\/$"'-]`;
 const REDIRECT_RE = new RegExp(String.raw`\b(?:sed|perl)\s+(?:-\w+\s+)*(?:-[A-Za-z]*i\b|--in-place)|\btee\s+(?:-\w+\s+)*${NOT_SCRATCH}|(?<![=-])>>?\s*${NOT_SCRATCH}`);
 const CODE_WRITE_RE = /\.write(?:_text|FileSync)?\(|open\([^)]*["'][wa][b+]?["']/;
 // A heredoc fed to git is a commit or tag message, not a file.
@@ -1321,8 +1324,8 @@ const writes = (cmd) => {
   const c = cmd.replace(GIT_HEREDOC_RE, "");
   return REDIRECT_RE.test(c.replace(/'[^']*'|"[^"]*"/g, '""')) || CODE_WRITE_RE.test(c);
 };
-// Docs and scratch under /tmp (as for Bash writes) and Claude's own session files and memory aren't work to check.
-const notWork = (file) => /\.(?:md|log)$/.test(file) || file.startsWith("/tmp/") || file.startsWith(join(CONFIG_DIR, "projects") + sep);
+// Docs, notes and scratch under /tmp (as for Bash writes) and Claude's own session files and memory aren't work to check.
+const notWork = (file) => /\.(?:md|log)$/.test(file) || file.includes(`/${NOTE_DIR}/`) || file.startsWith("/tmp/") || file.startsWith(join(CONFIG_DIR, "projects") + sep);
 // A real command: `2>&1` leaves a bare "1", `&>/dev/null` a ">/dev/null", loops "for" and "done".
 const SHELL_WORDS = new Set(["for", "done", "fi", "case", "esac", "select"]);
 const ran = (t) => isCheck(t) && /^[A-Za-z_.\/~$]/.test(t[0]) && !SHELL_WORDS.has(t[0]);
