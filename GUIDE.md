@@ -387,7 +387,7 @@ Claude Code's [status line](https://code.claude.com/docs/en/statusline) page exp
 ### The margin
 <!-- topic: margin -->
 
-If you installed the margin, it is a pane with a narrow rail of seven icons down its right edge: Overview, History, Explorer, Git, Usage, Notes and Memory. Hover the rail and it widens to show each tab's name. It shows how Claude read your request and what it is doing, and it lets you move around a long chat without scrolling. The Guide button at the foot of the rail opens this guide at its start, or keeps your place if it is already open. The Worlds button under it, or alt+w, opens the guide on *Lore*, the first page of *Worlds*. The Settings button on the rail's top row, or alt+s, opens the settings pane, described under *Other plugins*. If you did not install it, run `~/claudzilla/install.sh --add margin` in a terminal.
+If you installed the margin, it is a pane with a narrow rail of seven icons down its right edge: Usage, Overview, History, Explorer, Git, Notes and Memory. Hover the rail and it widens to show each tab's name. It shows how Claude read your request and what it is doing, and it lets you move around a long chat without scrolling. The Guide button at the foot of the rail opens this guide at its start, or keeps your place if it is already open. The Worlds button under it, or alt+w, opens the guide on *Lore*, the first page of *Worlds*. The Settings button on the rail's top row, or alt+s, opens the settings pane, described under *Other plugins*. If you did not install it, run `~/claudzilla/install.sh --add margin` in a terminal.
 
 To open or close the margin, type `/margin`, or press a tab's key (see the key table). A new session opens it if you left it open, and the first session opens it too; on a terminal under 144 columns it waits for room (110 once you have opened it yourself); a tab key shows it at any width. In the fullscreen layout, on a terminal 110 columns or wider, it docks beside the chat; otherwise it opens over the prompt. It opens on the Overview tab; click a tab's icon or name, or press its key, to switch. Each tab key opens the margin on that tab, switches to it when another tab shows, and closes the margin when that tab already shows. The key letter is underlined in the tab name on the widened rail. On macOS, alt is the Option key, and your terminal must send it as Meta; see [Option key shortcuts on macOS](https://code.claude.com/docs/en/terminal-config#enable-option-key-shortcuts-on-macos).
 
@@ -969,7 +969,7 @@ Every part of claudzilla is a creature with a name. Most come from the print sho
   - **Memory:** it forgets a session's entries when that session ends, and any entry after 30 minutes.
   - **First seen:** v1.6.
 - **margin:** a chronicler who lives in the side pane. It writes down Claude's plan and your prompts, and keeps a file view and git close at hand.
-  - **Lair:** it keeps seven tabs on a narrow rail down its edge: Overview, History, Explorer, Git, Usage, Notes and Memory.
+  - **Lair:** it keeps seven tabs on a narrow rail down its edge: Usage, Overview, History, Explorer, Git, Notes and Memory.
   - **Habit:** click a prompt in History, and the chat scrolls to it. `⟲ rewind` opens the `/rewind` picker.
   - **First seen:** v1.0, then called panel.
 - **primer:** the keeper of this guide, who lives in the Primer tab beside the margin. Call it with `/claudzilla [topic]`, and it opens one page at a time.
