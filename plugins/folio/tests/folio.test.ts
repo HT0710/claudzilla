@@ -5668,6 +5668,71 @@ for (const order of [['d1', 'd2'], ['d2', 'd1']]) {
   })
 }
 
+// A running turn that prompts queue over; the transcript holds a card only once `confirm` writes it.
+const queuedTurn = async ($: any, on: any) => {
+  finished(on)
+  on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
+  const step = mainSteps($, on)
+  const clock = mock.clock(on, { now: 0 })
+  let file = JSON.stringify(sentRow) + '\n'
+  on('session.info', () => ({ value: { transcriptPath: '/t/s.jsonl' } }))
+  on('fs.read', (_: any, e: any) => ({ value: file.slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? file.length)) }))
+  await $.prompt.submit({ text: 'hi' } as any)
+  const first = await prompt($, 'hi')
+  await step()
+  const confirm = async (uuid: string, card: any) => {
+    file += JSON.stringify({ parentUuid: sentRow.uuid, type: 'user', uuid, timestamp: sentRow.timestamp }) + '\n'
+    await clock.advance(100)
+    await card.find({ type: 'Text', text: stamp(0) })
+  }
+  const queue = async (text: string, preview: string) => { await $.prompt.submit({ text, turnId: 't1' } as any); await queuedRow($, preview, text) }
+  return { first, step, confirm, queue }
+}
+
+for (const where of ['after a reply', 'under a live group']) {
+  test(`a background shell's finish row delivered under a queued prompt joins its card, ${where}`, async ($, on) => {
+    const { step, confirm, queue } = await queuedTurn($, on)
+    const above = await liveBash($, 'b1', 'make build')
+    if (where === 'after a reply') { await endBash(above, 'b1', 'make build'); await said($, 'm1') }
+    await queue('oke', 'q1')
+    // The whole batch draws before its request goes out and before the transcript holds the card.
+    const card = await queuedRow($, 'd1')
+    const fin = await shellNotice($, undefined, npmTest, DONE)
+    await confirm('d1', card)
+    await step()
+    const below = await liveBash($, 'b2', 'ls docs')
+    await endBash(below, 'b2', 'ls docs')
+    expect(await textOf(fin, 'n1')).toBe('◼ Finished (1) · Ran (1 command)')
+    expect(await ruleOf(card)).toBe('╭')
+  })
+}
+
+for (const when of ['after', 'before']) {
+  test(`of two queued prompts over a finish row, only the lower card takes ╭ when the upper is confirmed ${when} the row draws`, async ($, on) => {
+    const { confirm, queue } = await queuedTurn($, on)
+    await liveBash($, 'b1', 'make build')
+    await queue('oke', 'q1')
+    await queue('also', 'q2')
+    const upper = await queuedRow($, 'd1')
+    const lower = await queuedRow($, 'd2', 'also')
+    if (when === 'before') await confirm('d1', upper)
+    await shellNotice($, undefined, npmTest, DONE)
+    if (when === 'after') await confirm('d1', upper)
+    await confirm('d2', lower)
+    expect(await Promise.all([upper, lower].map(ruleOf))).toEqual(['╌', '╭'])
+  })
+}
+
+test("a turn's prompt with no row of its own leaves ╭ to a queued card that a finish row draws under", async ($, on) => {
+  const { first, confirm, queue } = await queuedTurn($, on)
+  await queue('oke', 'q1')
+  const card = await queuedRow($, 'd1')
+  await shellNotice($, undefined, npmTest, DONE)
+  await confirm('d1', card)
+  expect(await Promise.all([first, card].map(ruleOf))).toEqual(['╌', '╭'])
+})
+
 test('a request sent while a queued prompt runs its submit hooks leaves ╭ to its chat row, not to a preview', async ($, on) => {
   native(on)
   nativePrompt(on)

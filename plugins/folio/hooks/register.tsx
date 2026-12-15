@@ -811,7 +811,8 @@ export const register: Register = on => {
   const delivered = new Map<string, { at: number; row: string }>()
   // Rows drawn as previews of a queued prompt, with the last row then: a turn aborted before any reply hands the prompt
   // to the next turn, whose chat row draws before the abort and the next step reach folio. Only the transcript holds it.
-  const unsure = new Map<string, { text: string; at: number; last: string | undefined }>()
+  // `next` is the first row drawn below it.
+  const unsure = new Map<string, { text: string; at: number; last: string | undefined; next?: string }>()
   // Cards in `unsure` that already started looking for their transcript row on a timer.
   const rescans = new Set<string>()
   // Queued prompts whose submit hooks still run.
@@ -902,8 +903,13 @@ export const register: Register = on => {
   const displaced = new Map<string, string | undefined>()
   // shortcut: a prompt pulled back into the composer counts as sent at the next request; needs a queue-removal event to drop it.
   const waiting = (id: string) => queuedRows.has(id) && queued.get(prompts.get(id)!) === steps && delivered.get(prompts.get(id)!)?.row !== id
-  // A row the transcript holds is the chat row: it takes the join, unless a row drew below it first. Its turn may have
-  // ended by now, so `queued` no longer has its text.
+  // The lowest card in `unsure`, while no row has drawn below it.
+  const cardAbove = () => {
+    const row = [...unsure.values()].at(-1)
+    return row && row.last === lastRow ? row : undefined
+  }
+  // A row the transcript holds is the chat row: it takes the join. Its turn may have ended by now, so `queued` no longer
+  // has its text.
   const confirm = (id: string) => {
     const row = unsure.get(id)
     if (!row) return
@@ -912,9 +918,18 @@ export const register: Register = on => {
     unsure.delete(id)
     const late = lastRow !== row.last
     joinNote('sent', id, { row: id, ...(late && { late: lastRow }) })
-    if (late || delivered.get(row.text)?.at === row.at) return
+    if ((late && !row.next) || delivered.get(row.text)?.at === row.at) return
     delivered.set(row.text, { at: row.at, row: id })
     prompts.set(id, row.text)
+    // A row of the same batch, such as a finish row, can draw below the card first: that row joins it, and leaves the
+    // card it joined across this one.
+    if (late) {
+      const was = promptBefore.get(row.next!)
+      if (was && joinRow.get(was) === row.next) { joinRow.delete(was); framedAfter.delete(was) }
+      promptBefore.set(row.next!, id)
+      redrawAll()
+      return
+    }
     queuedRows.add(id)
     displaced.set(id, lastRow)
     lastRow = id
@@ -1712,6 +1727,8 @@ export const register: Register = on => {
         redraw()
       }
       if (frame) frames.set(e.requestId, frame)
+      const above = cardAbove()
+      if (above) above.next = e.requestId
       lastRow = e.requestId
       tails.set(section.n, e.requestId)
       for (const { rows } of late.values()) rows.push(e.requestId)
@@ -1736,7 +1753,7 @@ export const register: Register = on => {
       if (e.component === 'ToolUse') { if (isLive && e.props.tool.startsWith('mcp__')) markSeen(e.requestId) }
       else for (const c of e.props.calls) if (isGoing(c) && c.tool.startsWith('mcp__') && c.tool_use_id) markSeen(c.tool_use_id)
     }
-    const joined = e.viewport?.isFullscreen && (finishId ? !!current && holdsLive(current) : current?.isLive === isLive) && current
+    const joined = e.viewport?.isFullscreen && (finishId ? !!current && holdsLive(current) && !cardAbove() : current?.isLive === isLive) && current
     const run: Run = joined || { order: [], isLive, frame }
     // A row joining a run is the run's owner's to draw: it takes no frame of its own.
     if (!joined) take()
