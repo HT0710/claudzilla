@@ -2197,6 +2197,45 @@ test('commit modal: a table in DESCRIPTION draws its rule in promptBorder', asyn
   expect((await ui.find({ type: 'Text', text: /^─{15}$/ }))?.props.color).toBe('promptBorder')
 })
 
+// Opens the PR or commit modal on `body`, then its DESCRIPTION whole in the stacked modal.
+const openBody = async ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], kind: string, body: string) => {
+  quiet(on)
+  if (kind === 'PR') withPr(on, repoOn('a'), [prJson()], viewJson({ body }))
+  else on('process.run', (_, e) => ran(showRepo([A], `feat: one\n\n${body}\n`)(e.argv) ?? ''))
+  const ui = await mount($)
+  await tap(ui, kind === 'PR' ? 'pr' : `c:${A}`)
+  const start = performance.now()
+  await ui.press({ key: 'm:all:DESCRIPTION' })
+  return { ui, open: performance.now() - start }
+}
+
+for (const kind of ['PR', 'commit']) {
+  // Timed against its own show all, which must lay the body out, so the machine's speed cancels out.
+  test(`${kind} modal: a wheel step in a long DESCRIPTION does not lay out or draw it whole again`, async ($, on) => {
+    const body = Array.from({ length: 1500 }, (_, i) => `- **item ${i + 1}** with \`code\`, a [link](https://x.io) and enough words`).join('\n')
+    const { ui, open } = await openBody($, on, kind, body)
+    const start = performance.now()
+    for (let i = 0; i < 2; i++) {
+      await wheel($, 1, 10)
+      await ui.redraw()
+    }
+    const steps = performance.now() - start
+    expect(await ui.find({ type: 'Text', text: ' 2 more ' })).toBeDefined()
+    expect(steps).toBeLessThan(open)
+  })
+
+  test(`${kind} modal: a resized pane wraps an open DESCRIPTION again`, async ($, on) => {
+    const { ui } = await openBody($, on, kind, 'word '.repeat(200))
+    const widest = async (of: Ui) => Math.max(...(await of.findAll({ type: 'Text', text: /^(word ?)+$/ })).map(t => t.text.length))
+    const before = await widest(ui)
+    await ui.unmount()
+    const narrower = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, bodyColumns: 50 }, requestId: 'margin' })
+    const after = await widest(narrower)
+    expect(after).toBeGreaterThan(0)
+    expect(after).toBeLessThan(before)
+  })
+}
+
 test('commit modal: FILES with N total and counts, middle-cut paths', async ($, on) => {
   quiet(on)
   const long = `plugins/margin/${'deep/'.repeat(12)}register.tsx`

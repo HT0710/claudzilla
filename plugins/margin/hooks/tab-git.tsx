@@ -4,7 +4,7 @@ import type { EngineInterface, RenderSurface } from 'claude-code'
 import type { Check, CheckState, CommitView, Counts, Gh, LogRow, Modal, ModalKey, Op, Pr, PrState, PrView, Stage, Word } from '../types'
 import { LOG_FORMAT, age, ago, branches, cutMiddle, fetchDue, fileKey, incomingPrs, ownPrs, parseHead, parseLog, parseMerge, parseNumstat, parseRebase, parseShortstat, parseStatusZ, printable, sortChecks, stashCount, syncMark, treeRows, untrackedFlag, worktrees, worst } from './git-data'
 import { AHEAD, BEHIND, DIMMED, HUD, LIT, PAD, PILL_BG, PILL_CAPS, SCOPE, STATUS, TYPES, basicGlyphs, nf, capped, card as kitCard, clock, configDir, contentFrame, counted as kitCounted, cues, dayName, dim, drawLayer as kitDrawLayer, emptyNote, fade, fadeBg, fit, flashCopied, heading as kitHeading, mdBody, kv as kitKv, line as kitLine, modalFrame, modalZone, nudge, readTheme, row as kitRow, rowHovers, stackFrame, toPieces, colWidth, zoneWindow } from './kit'
-import type { Frame, Layer, LayerCtx, Piece, RowCtx, TabCtx, TabDraw, Zone } from './kit'
+import type { Frame, Layer, LayerCtx, LazyRow, Piece, RowCtx, TabCtx, TabDraw, Zone } from './kit'
 import { firstChangeLine } from './explorer-diff'
 import { gitDiff, statOf } from './explorer-load'
 import { openPlace } from './tab-file'
@@ -563,7 +563,7 @@ export async function draw($: EngineInterface, ctx: GitCtx): Promise<TabDraw> {
   const lastChangeLine = lastChange && underLast && !upOf(lastChange.at, lastChange.n) ? `line:${topLines.length + lower.indexOf(lastChange)}` : undefined
   const layers: { m?: Layer; s?: Layer } = {}
   const lc: LayerCtx = { el: ctx.el, layers, setModal: change => ctx.setModal(change) }
-  const drawLayer = (layer: 'm' | 's', f: Frame, at: { top: number; left: number }, acts: JSX.Element[], pin: JSX.Element[], rows: JSX.Element[], top: number, centre?: number) =>
+  const drawLayer = (layer: 'm' | 's', f: Frame, at: { top: number; left: number }, acts: JSX.Element[], pin: JSX.Element[], rows: LazyRow[], top: number, centre?: number) =>
     kitDrawLayer($, lc, layer, f, at, acts, pin, rows, top, centre)
   // A commit subject as COMMITS colours it: the type in its colour, the scope grey, the rest plain.
   const subjectTexts = (text: string, room = Infinity, bold = false) => {
@@ -963,7 +963,7 @@ export async function draw($: EngineInterface, ctx: GitCtx): Promise<TabDraw> {
   // A check: its mark and name, its run time at the right.
   const checkLine = (c: Check) => line([<Text> </Text>, glyph(c.state), <Text>{` ${c.name}`}</Text>], <Text color={c.state === 'run' ? 'claude' : HUD.faint}>{c.time}</Text>)
   // `full`: the rows a stacked modal shows at its own width, where they wrap to it.
-  type Section = { label: string; right?: JSX.Element; rows: JSX.Element[]; shown?: JSX.Element[]; from?: number; full?: (inner: number) => JSX.Element[] }
+  type Section = { label: string; right?: JSX.Element; rows: LazyRow[]; shown?: JSX.Element[]; from?: number; full?: (inner: number) => LazyRow[] }
   // A modal of sections under a head: each list capped, "show all" opening it whole in a stacked modal.
   const sectionModal = (head: JSX.Element[], sections: Section[], acts: JSX.Element[], subActs: (label: string) => JSX.Element[]) => {
     const rows = [
