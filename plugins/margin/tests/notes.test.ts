@@ -267,14 +267,14 @@ test('save: clearing the field saves an empty file', async ($, on) => {
   expect(notesOnly(writes)).toEqual([{ path: NOTE, text: '' }])
 })
 
-test('draft: the first save is Untitled.md, and the next draft is Untitled 2.md', async ($, on) => {
+test('draft: the first save is Untitled.txt, and the next draft is Untitled 2.txt', async ($, on) => {
   const writes = recordWrites(on)
   const ui = await notesPane($, on, null)
   await newNote(ui)
   await send(ui, 'first', 'change')
   await clock.advance(1000)
   await waitFor(() => notesOnly(writes).length > 0)
-  expect(notesOnly(writes)).toEqual([{ path: '/repo/.claude/notes/Untitled.md', text: 'first' }])
+  expect(notesOnly(writes)).toEqual([{ path: '/repo/.claude/notes/Untitled.txt', text: 'first' }])
   await ui.press({ key: 'notes:back' })
   await ui.redraw()
   await ui.press({ key: 'notes:new' })
@@ -282,8 +282,8 @@ test('draft: the first save is Untitled.md, and the next draft is Untitled 2.md'
   await send(ui, 'second', 'change')
   await clock.advance(1000)
   await waitFor(() => notesOnly(writes).length > 1)
-  expect(notesOnly(writes)[1]).toEqual({ path: '/repo/.claude/notes/Untitled 2.md', text: 'second' })
-  expect(disk.get('/repo/.claude/notes/Untitled.md')!.text).toBe('first')
+  expect(notesOnly(writes)[1]).toEqual({ path: '/repo/.claude/notes/Untitled 2.txt', text: 'second' })
+  expect(disk.get('/repo/.claude/notes/Untitled.txt')!.text).toBe('first')
 })
 
 test('draft: + new then back with nothing typed writes no file', async ($, on) => {
@@ -325,12 +325,12 @@ test('draft: no free Untitled name toasts and keeps the typed text', async ($, o
   await ui.redraw()
   expect(toasts).toEqual(['Could not save the note.'])
   expect(notesOnly(writes)).toEqual([])
-  disk.delete('/repo/.claude/notes/Untitled 7.md')
-  tree.set('/repo/.claude/notes', (tree.get('/repo/.claude/notes') ?? []).filter(x => x.name !== 'Untitled 7.md'))
+  disk.delete('/repo/.claude/notes/Untitled 7.txt')
+  tree.set('/repo/.claude/notes', (tree.get('/repo/.claude/notes') ?? []).filter(x => x.name !== 'Untitled 7.txt'))
   await ui.redraw()
   await toCards(ui)
   await waitFor(() => notesOnly(writes).length > 0)
-  expect(notesOnly(writes)).toEqual([{ path: '/repo/.claude/notes/Untitled 7.md', text: 'mine' }])
+  expect(notesOnly(writes)).toEqual([{ path: '/repo/.claude/notes/Untitled 7.txt', text: 'mine' }])
 })
 
 test('save: a rejected write keeps the text, and the next change saves', async ($, on) => {
@@ -550,7 +550,7 @@ test('save: a write that throws toasts, and the text stays unsaved', async ($, o
   expect(disk.get(NOTE)!.text).toBe('one')
 })
 
-test('deleted: typing after a deleted note starts a draft saved as Untitled.md', async ($, on) => {
+test('deleted: typing after a deleted note starts a draft saved as Untitled.txt', async ($, on) => {
   const writes = recordWrites(on)
   const ui = await notesPane($, on)
   disk.delete(NOTE)
@@ -558,7 +558,7 @@ test('deleted: typing after a deleted note starts a draft saved as Untitled.md',
   await until(async () => (await ui.find({ key: 'notes:bar' })) !== undefined, ui)
   await send(ui, 'fresh', 'submit')
   await waitFor(() => notesOnly(writes).length === 1)
-  expect(notesOnly(writes)[0]).toEqual({ path: '/repo/.claude/notes/Untitled.md', text: 'fresh' })
+  expect(notesOnly(writes)[0]).toEqual({ path: '/repo/.claude/notes/Untitled.txt', text: 'fresh' })
 })
 
 const gone = async (ui: Awaited<ReturnType<typeof notesPane>>) => {
@@ -623,7 +623,7 @@ test('mention: the @ button appends @ and the relative path with no trailing spa
   const ui = await notesPane($, on)
   await mention(ui)
   await waitFor(() => filled.length > 0)
-  expect(filled[0]).toMatchObject({ text: '@.claude/notes/20261212-140455.md', mode: 'append' })
+  expect(filled[0]).toMatchObject({ text: '@.claude/notes/20261212-140455.txt', mode: 'append' })
 })
 
 test('mention: the @ button gives the absolute path when the note lives outside the session folder', async ($, on) => {
@@ -632,7 +632,7 @@ test('mention: the @ button gives the absolute path when the note lives outside 
   const ui = await notesPane($, on, 'far', props, '/elsewhere')
   await mention(ui)
   await waitFor(() => filled.length > 0)
-  expect(filled[0]!.text).toBe('@/elsewhere/.claude/notes/20261212-140455.md')
+  expect(filled[0]!.text).toBe('@/elsewhere/.claude/notes/20261212-140455.txt')
 })
 
 test('mention: the @ button toasts when the prompt box refuses the fill', async ($, on) => {
@@ -650,7 +650,7 @@ test('mention: the @ button quotes a path with a space', async ($, on) => {
   const ui = await notesPane($, on, 'far', props, '/my project')
   await mention(ui)
   await waitFor(() => filled.length > 0)
-  expect(filled[0]!.text).toBe('@"/my project/.claude/notes/20261212-140455.md"')
+  expect(filled[0]!.text).toBe('@"/my project/.claude/notes/20261212-140455.txt"')
 })
 
 const menuCard = async (ui: Ui) => await ui.find({ key: 'notes:menu-card' })
@@ -688,15 +688,15 @@ test('menu: pinned, the pane asks for Escape; unpinned, it gives it back', async
   expect(opens.at(-1)).toBeUndefined()
 })
 
-test('menu: Copy path copies .claude/notes/<name>.md and toasts it', async ($, on) => {
+test('menu: Copy path copies .claude/notes/<name>.txt and toasts it', async ($, on) => {
   const toasts = toastsOf(on)
   const copied: string[] = []
   on('ui.copy', (_, e) => (copied.push(e.text), { value: { isCopied: true } }) as any)
   const ui = await notesPane($, on)
   await ui.press({ key: 'notes:menu:copy-path' })
   await waitFor(() => toasts.length > 0)
-  expect(copied).toEqual(['.claude/notes/20261212-140455.md'])
-  expect(toasts).toEqual(['copied .claude/notes/20261212-140455.md'])
+  expect(copied).toEqual(['.claude/notes/20261212-140455.txt'])
+  expect(toasts).toEqual(['copied .claude/notes/20261212-140455.txt'])
 })
 
 test('menu: Copy absolute path copies the full path and toasts it', async ($, on) => {
@@ -774,9 +774,9 @@ test('before Edit: a symlinked path matches by real path', async ($, on) => {
   hostOk(on)
   const writes = recordWrites(on)
   const ui = await notesPane($, on)
-  realPaths.set('/link/note.md', NOTE)
+  realPaths.set('/link/note.txt', NOTE)
   await send(ui, 'one a', 'change')
-  await $.tool.call({ tool: 'Write', file_path: '/link/note.md' } as any)
+  await $.tool.call({ tool: 'Write', file_path: '/link/note.txt' } as any)
   expect(notesOnly(writes)).toEqual([{ path: NOTE, text: 'one a' }])
 })
 
@@ -907,8 +907,8 @@ test('cards: with no notes the tab opens on the empty card', async ($, on) => {
 test('cards: a note saved elsewhere appears on the next tick', async ($, on) => {
   const ui = await notesFiles($, on, two)
   await toCards(ui)
-  tree.set('/repo/.claude/notes', [...tree.get('/repo/.claude/notes')!, { name: 'c.md', kind: 'file' }])
-  disk.set('/repo/.claude/notes/c.md', { text: 'third', mtimeMs: 9 })
+  tree.set('/repo/.claude/notes', [...tree.get('/repo/.claude/notes')!, { name: 'c.txt', kind: 'file' }])
+  disk.set('/repo/.claude/notes/c.txt', { text: 'third', mtimeMs: 9 })
   await clock.advance(5000)
   for (let i = 0; i < 100 && !(await cardKeys(ui)).includes('notes:card:c'); i++) (await new Promise(done => setTimeout(done, 5)), await ui.redraw())
   expect((await cardKeys(ui))[0]).toBe('notes:card:c')
@@ -1226,7 +1226,7 @@ test('menu: on a draft the file items are faint and do nothing; after the first 
 const FLAG = 'Note changed on disk: not deleted.'
 const NOW = new Date(2026, 11, 13, 23, 15, 0).getTime()
 const TRASH = '/repo/.claude/notes/.trash'
-const TRASHED = `${TRASH}/20261213-231500 20261212-140455.md`
+const TRASHED = `${TRASH}/20261213-231500 20261212-140455.txt`
 const openDelete = async (ui: Ui) => (await ui.press({ key: 'notes:menu' }), await ui.redraw(), await ui.press({ key: 'notes:menu:delete' }), await ui.redraw())
 const shown = async (ui: Ui) => !!(await ui.find({ key: 'm:notes:delete' }))
 
@@ -1240,7 +1240,7 @@ test('delete: the Delete menu item opens the confirm modal titled Delete <name>?
   expect(await ui.find({ key: 'm:notes:cancel' })).toBeDefined()
 })
 
-test('delete: delete moves the file to .trash/<time> <name>.md and goes to the cards', async ($, on) => {
+test('delete: delete moves the file to .trash/<time> <name>.txt and goes to the cards', async ($, on) => {
   const { renames } = recordFs(on)
   const ui = await notesPane($, on, 'one', props, '/repo', { now: NOW })
   await openDelete(ui)
@@ -1426,10 +1426,10 @@ test('delete: a card too narrow for one button row stacks cancel under delete', 
 test('trash: the first draw removes trash files more than 30 days old', async ($, on) => {
   const { removes } = recordFs(on)
   const f = { text: 'x', mtimeMs: 1 }
-  const trash = { '20261101-000000 old.md': f, '20261113-231459 edge.md': f, '20261113-231500 edge.md': f, '20261201-000000 new.md': f, 'kept.md': f }
+  const trash = { '20261101-000000 old.txt': f, '20261113-231459 edge.txt': f, '20261113-231500 edge.txt': f, '20261201-000000 new.txt': f, 'kept.txt': f }
   await notesFiles($, on, {}, props, '/repo', { now: NOW, trash })
-  expect(removes.map(r => r.path).sort()).toEqual([`${TRASH}/20261101-000000 old.md`, `${TRASH}/20261113-231459 edge.md`])
-  for (const k of ['20261113-231500 edge.md', '20261201-000000 new.md', 'kept.md']) expect(disk.has(`${TRASH}/${k}`)).toBe(true)
+  expect(removes.map(r => r.path).sort()).toEqual([`${TRASH}/20261101-000000 old.txt`, `${TRASH}/20261113-231459 edge.txt`])
+  for (const k of ['20261113-231500 edge.txt', '20261201-000000 new.txt', 'kept.txt']) expect(disk.has(`${TRASH}/${k}`)).toBe(true)
 })
 
 const leftGone = async (ui: Ui) => {
@@ -1444,7 +1444,7 @@ test('trash: a note deleted elsewhere, left by back, leaves its text in .trash',
   const ui = await notesPane($, on, 'one', props, '/repo', { now: NOW })
   await leftGone(ui)
   await toCards(ui)
-  expect(notesOnly(writes)).toEqual([{ path: `${TRASH}/20261213-231505 20261212-140455.md`, text: 'one' }])
+  expect(notesOnly(writes)).toEqual([{ path: `${TRASH}/20261213-231505 20261212-140455.txt`, text: 'one' }])
   expect(toasts).toEqual([])
   expect(await ui.find({ key: 'notes:empty' })).toBeDefined()
 })
@@ -1491,7 +1491,7 @@ test("hover: @ fills the card's note path, with no trailing space", async ($, on
   await toCards(ui)
   await cardPress(ui, 'a', 'at')
   await waitFor(() => filled.length > 0)
-  expect(filled[0]).toMatchObject({ text: '@.claude/notes/a.md', mode: 'append' })
+  expect(filled[0]).toMatchObject({ text: '@.claude/notes/a.txt', mode: 'append' })
 })
 
 test('hover: trash opens the confirm modal for that card', async ($, on) => {
@@ -1509,7 +1509,7 @@ test('delete: a successful delete from a card removes that card and keeps the li
   await cardPress(ui, 'a', 'trash')
   await ui.press({ key: 'm:notes:delete' })
   await ui.redraw()
-  expect(renames).toEqual([{ from: '/repo/.claude/notes/a.md', to: `${TRASH}/20261213-231500 a.md` }])
+  expect(renames).toEqual([{ from: '/repo/.claude/notes/a.txt', to: `${TRASH}/20261213-231500 a.txt` }])
   expect(await cardKeys(ui)).toEqual(['notes:card:b'])
   expect(await shown(ui)).toBe(false)
 })
@@ -1519,7 +1519,7 @@ test('delete: a miss from a card keeps the card list and toasts', async ($, on) 
   const { renames } = recordFs(on)
   const ui = await notesFiles($, on, two)
   await toCards(ui)
-  disk.set('/repo/.claude/notes/a.md', { text: 'first note', mtimeMs: 2 })
+  disk.set('/repo/.claude/notes/a.txt', { text: 'first note', mtimeMs: 2 })
   await cardPress(ui, 'a', 'trash')
   await ui.press({ key: 'm:notes:delete' })
   await ui.redraw()
@@ -1579,10 +1579,10 @@ test('rename: typed text saves before the rename and lands in the new file', asy
   const ui = await notesFiles($, on, { a: { text: 'one', mtimeMs: 1 } })
   await send(ui, 'abc', 'change')
   await renameTo(ui, 'ideas')
-  expect(notesOnly(writes)).toEqual([{ path: '/repo/.claude/notes/a.md', text: 'abc' }])
-  expect(renames).toEqual([{ from: '/repo/.claude/notes/a.md', to: '/repo/.claude/notes/ideas.md' }])
-  expect(disk.get('/repo/.claude/notes/ideas.md')?.text).toBe('abc')
-  expect(disk.has('/repo/.claude/notes/a.md')).toBe(false)
+  expect(notesOnly(writes)).toEqual([{ path: '/repo/.claude/notes/a.txt', text: 'abc' }])
+  expect(renames).toEqual([{ from: '/repo/.claude/notes/a.txt', to: '/repo/.claude/notes/ideas.txt' }])
+  expect(disk.get('/repo/.claude/notes/ideas.txt')?.text).toBe('abc')
+  expect(disk.has('/repo/.claude/notes/a.txt')).toBe(false)
   expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('ideas')
   expect(await nameKey(ui)).toBeUndefined()
 })
@@ -1598,7 +1598,7 @@ test('rename: a draft with unsaved typing is written under its new name with tha
   await send(ui, 'hello', 'change')
   await renameTo(ui, 'plan')
   expect(toasts).toEqual([])
-  expect(notesOnly(writes)).toEqual([{ path: '/repo/.claude/notes/plan.md', text: 'hello' }])
+  expect(notesOnly(writes)).toEqual([{ path: '/repo/.claude/notes/plan.txt', text: 'hello' }])
   await clock.advance(2000)
   expect(notesOnly(writes)).toHaveLength(1)
   expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('plan')
@@ -1612,7 +1612,7 @@ test('rename: an empty draft is renamed to an empty file', async ($, on) => {
   await ui.press({ key: 'notes:new' })
   await ui.redraw()
   await renameTo(ui, 'blank')
-  expect(notesOnly(writes)).toEqual([{ path: '/repo/.claude/notes/blank.md', text: '' }])
+  expect(notesOnly(writes)).toEqual([{ path: '/repo/.claude/notes/blank.txt', text: '' }])
   expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('blank')
 })
 
@@ -1624,8 +1624,8 @@ test('rename: a name taken by another note shows the toast and keeps the field o
   expect(toasts).toEqual(['A note named "a" already exists.'])
   expect(renames).toEqual([])
   expect(await nameKey(ui)).toBeDefined()
-  expect(disk.get('/repo/.claude/notes/a.md')?.text).toBe('first note')
-  expect(disk.get('/repo/.claude/notes/b.md')?.text).toBe('second note\nmore')
+  expect(disk.get('/repo/.claude/notes/a.txt')?.text).toBe('first note')
+  expect(disk.get('/repo/.claude/notes/b.txt')?.text).toBe('second note\nmore')
 })
 
 test('rename: a draft renamed to a taken name keeps its typed text, and saves it once the pause ends', async ($, on) => {
@@ -1643,7 +1643,7 @@ test('rename: a draft renamed to a taken name keeps its typed text, and saves it
   await clock.advance(1000)
   await waitFor(() => notesOnly(writes).length > 0)
   expect(notesOnly(writes)[0]!.text).toBe('hello')
-  expect(disk.get('/repo/.claude/notes/a.md')?.text).toBe('first note')
+  expect(disk.get('/repo/.claude/notes/a.txt')?.text).toBe('first note')
 })
 
 test('rename: a rejected rename toasts and keeps the field open', async ($, on) => {
@@ -1659,7 +1659,7 @@ test('rename: a case-only change of the same note is allowed', async ($, on) => 
   const { renames } = recordFs(on)
   const ui = await notesFiles($, on, { meeting: { text: 'x', mtimeMs: 1 } })
   await renameTo(ui, 'Meeting')
-  expect(renames).toEqual([{ from: '/repo/.claude/notes/meeting.md', to: '/repo/.claude/notes/Meeting.md' }])
+  expect(renames).toEqual([{ from: '/repo/.claude/notes/meeting.txt', to: '/repo/.claude/notes/Meeting.txt' }])
   expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('Meeting')
 })
 
@@ -1669,7 +1669,7 @@ test('rename: an empty name, or the same name in the same case, does nothing', a
   const ui = await notesFiles($, on, { meeting: { text: 'x', mtimeMs: 1 } })
   await renameTo(ui, '  /. ')
   expect(await nameKey(ui)).toBeUndefined()
-  await renameTo(ui, 'meeting.md')
+  await renameTo(ui, 'meeting.txt')
   expect(await nameKey(ui)).toBeUndefined()
   expect(renames).toEqual([])
   expect(toasts).toEqual([])
@@ -1714,7 +1714,7 @@ test('emptied: a named note emptied and left is kept', async ($, on) => {
   await send(ui, '', 'change')
   await toCards(ui)
   expect(removes).toEqual([])
-  expect(disk.get('/repo/.claude/notes/b.md')!.text).toBe('')
+  expect(disk.get('/repo/.claude/notes/b.txt')!.text).toBe('')
   expect(await cardKeys(ui)).toContain('notes:card:b')
 })
 
@@ -1732,8 +1732,8 @@ test('emptied: a renamed draft emptied and left is kept', async ($, on) => {
   await ui.redraw()
   await toCards(ui)
   expect(removes).toEqual([])
-  expect(disk.get('/repo/.claude/notes/plan.md')!.text).toBe('')
-  expect(notesOnly(writes).every(w => w.path.endsWith('/plan.md'))).toBe(true)
+  expect(disk.get('/repo/.claude/notes/plan.txt')!.text).toBe('')
+  expect(notesOnly(writes).every(w => w.path.endsWith('/plan.txt'))).toBe(true)
 })
 
 test('emptied: a file changed elsewhere is kept and its card shows', async ($, on) => {
@@ -1782,9 +1782,9 @@ test('emptied: a rejected remove toasts, keeps the file and its card, and still 
 
 const moveElsewhere = () => {
   const dir = '/repo/.claude/notes'
-  disk.set(`${dir}/b.md`, disk.get(`${dir}/a.md`)!)
-  disk.delete(`${dir}/a.md`)
-  tree.set(dir, tree.get(dir)!.map(x => (x.name === 'a.md' ? { ...x, name: 'b.md' } : x)))
+  disk.set(`${dir}/b.txt`, disk.get(`${dir}/a.txt`)!)
+  disk.delete(`${dir}/a.txt`)
+  tree.set(dir, tree.get(dir)!.map(x => (x.name === 'a.txt' ? { ...x, name: 'b.txt' } : x)))
 }
 
 test('follow: a rename made elsewhere moves the session, with no deleted bar', async ($, on) => {
@@ -1800,8 +1800,8 @@ test('follow: a rename made elsewhere moves the session, with no deleted bar', a
   await send(ui, 'two', 'change')
   await clock.advance(1000)
   await waitFor(() => writes.length > 0)
-  expect(notesOnly(writes).map(w => w.path)).toEqual(['/repo/.claude/notes/b.md'])
-  expect(disk.get('/repo/.claude/notes/b.md')?.text).toBe('two')
+  expect(notesOnly(writes).map(w => w.path)).toEqual(['/repo/.claude/notes/b.txt'])
+  expect(disk.get('/repo/.claude/notes/b.txt')?.text).toBe('two')
 })
 
 test('follow: two notes with the same text leave the deleted bar', async ($, on) => {
@@ -1827,20 +1827,20 @@ test('follow: typing pending when the file is renamed elsewhere still reaches th
   moveElsewhere()
   await clock.advance(1000)
   await clock.advance(1000)
-  await waitFor(() => disk.get('/repo/.claude/notes/b.md')?.text === 'two')
+  await waitFor(() => disk.get('/repo/.claude/notes/b.txt')?.text === 'two')
   await ui.redraw()
   expect(await ui.find({ key: 'notes:bar' })).toBeUndefined()
-  expect(disk.has('/repo/.claude/notes/a.md')).toBe(false)
-  expect(notesOnly(writes).map(w => w.path)).toEqual(['/repo/.claude/notes/b.md'])
+  expect(disk.has('/repo/.claude/notes/a.txt')).toBe(false)
+  expect(notesOnly(writes).map(w => w.path)).toEqual(['/repo/.claude/notes/b.txt'])
 })
 
 test('follow: opening another card while the follow waits leaves that card alone', async ($, on) => {
   const writes = recordWrites(on)
   const ui = await notesFiles($, on, { a: { text: 'one', mtimeMs: 2 }, c: { text: 'one', mtimeMs: 1 } })
   const dir = '/repo/.claude/notes'
-  disk.set(`${dir}/a2.md`, disk.get(`${dir}/a.md`)!)
-  disk.delete(`${dir}/a.md`)
-  tree.set(dir, tree.get(dir)!.map(x => (x.name === 'a.md' ? { ...x, name: 'a2.md' } : x)))
+  disk.set(`${dir}/a2.txt`, disk.get(`${dir}/a.txt`)!)
+  disk.delete(`${dir}/a.txt`)
+  tree.set(dir, tree.get(dir)!.map(x => (x.name === 'a.txt' ? { ...x, name: 'a2.txt' } : x)))
   hold.reads = []
   const waiting = hold.reads
   const tick = clock.advance(5000)
@@ -1856,6 +1856,6 @@ test('follow: opening another card while the follow waits leaves that card alone
   expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('c')
   await send(ui, 'typed', 'submit')
   await waitFor(() => notesOnly(writes).length > 0)
-  expect(notesOnly(writes).map(w => w.path)).toEqual([`${dir}/c.md`])
-  expect(disk.get(`${dir}/a2.md`)!.text).toBe('one')
+  expect(notesOnly(writes).map(w => w.path)).toEqual([`${dir}/c.txt`])
+  expect(disk.get(`${dir}/a2.txt`)!.text).toBe('one')
 })
