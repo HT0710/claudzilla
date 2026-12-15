@@ -658,12 +658,13 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
                       const stepsEnd = zoneWindow(rows.length, Infinity, stepRoom).top
                       drawn.push({
                         tab: 'Overview', kind: 'list', from, to: from + Math.min(rows.length, stepRoom), offset: props.scroll.offset,
-                        // From the row drawn: following may have scrolled past the offset stored.
+                        // While following, from the row drawn: it may be past the offset stored. Then from the offset, as steps may beat the redraw.
                         wheel: async by => {
                           const now = await $.clock.now()
+                          let followed = false
                           await update($, stepsScrolledAt, () => now)
-                          await update($, stepsFollow, () => false)
-                          await update($, stepsTop, () => Math.max(0, Math.min(w.top + by, stepsEnd)))
+                          await update($, stepsFollow, was => ((followed = was), false))
+                          await update($, stepsTop, top => Math.max(0, Math.min((followed ? w.top : Math.min(top, stepsEnd)) + by, stepsEnd)))
                         },
                       })
                       const stepCues = cues(ctx.el, 'steps', width - LABEL, w, setSteps, true, false)
