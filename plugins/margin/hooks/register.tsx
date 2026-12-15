@@ -1931,16 +1931,13 @@ export const register: Register = (on, options) => {
         </Box>
       )
     })
-    // The header row and its rule stay out of the widened rail, so an overshoot past the header icons opens nothing over
-    // them. A short pane puts tabs on those rows, so its widened rail keeps the full height.
+    // The header row and its rule open no widened rail, so an overshoot past the header icons opens nothing over them;
+    // once open, the widened rail still covers them, so Settings widens too. A short pane puts tabs on those rows.
     const below = top >= 2 ? 2 : 0
-    // Every row paints all WIDE cells, so the body under it stays hidden. Its top row is the pane's top rule, or the
-    // header rule (┬ joins either, and ┴ meets the narrow rail's line above it); the box is open at the bottom and at the
-    // right (the pane edge).
+    // Every row paints all WIDE cells, so the body under it stays hidden. Row 0 is the pane's top rule (┬ joins it);
+    // the box is open at the bottom and at the right (the pane edge).
     const wide = [
-      <Text key="wide-top" color="promptBorder">
-        {below ? (joined.has(1) ? '┬' : '┌') + '─'.repeat(WIDE - RAIL_COLUMNS - 1) + '┴' + '─'.repeat(RAIL_COLUMNS - 1) : '┬' + '─'.repeat(WIDE - 1)}
-      </Text>,
+      <Text key="wide-top" color="promptBorder">{'┬' + '─'.repeat(WIDE - 1)}</Text>,
       ...Array.from({ length: inner }, (_, row) => {
         const at = row - top
         const n = at >= 0 && at % 2 === 0 ? at / 2 : -1
@@ -1964,6 +1961,15 @@ export const register: Register = (on, options) => {
               </Button>
             </Box>
           )
+        if (row === settingsRow)
+          return (
+            <Box key="wide-row:settings" width={WIDE}>
+              {border}
+              <Button key="wide:Settings" plain onPress={() => noSettings($)}>
+                <Text color="claude">{[` ${basic ? 's' : ICON.Settings} `, <Text underline>S</Text>, 'ettings'.padEnd(WIDE - 5)]}</Text>
+              </Button>
+            </Box>
+          )
         if (!one) return <Box key={`wide-fill:${row}`}>{border}<Text>{' '.repeat(WIDE - 1)}</Text></Box>
         const name = one.toLowerCase().indexOf(KEYS[one])
         // The key's letter keeps the name's case.
@@ -1983,7 +1989,7 @@ export const register: Register = (on, options) => {
             )}
           </Box>
         )
-      }).slice(below),
+      }),
     ]
     const rule = (key: string, join: string) => (
       <Text key={key} color="promptBorder">
@@ -2008,7 +2014,7 @@ export const register: Register = (on, options) => {
           </Box>
         </Box>
         </Box>
-        <Box key="rail-wide" position="absolute" top={below} left={Math.max(0, e.props.bodyColumns - WIDE)} width={WIDE} height={Math.max(0, e.props.scroll.bodyRows - below)} display="none" hover={{ scope: 'rail', display: 'flex' }} flexDirection="column">
+        <Box key="rail-wide" position="absolute" top={0} left={Math.max(0, e.props.bodyColumns - WIDE)} width={WIDE} height={Math.max(0, e.props.scroll.bodyRows)} display="none" hover={{ scope: 'rail', display: 'flex' }} flexDirection="column">
           {wide}
         </Box>
       </Box>
