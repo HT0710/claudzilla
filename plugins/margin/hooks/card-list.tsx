@@ -145,7 +145,7 @@ export async function cardList($: EngineInterface, ctx: TabCtx, st: ListState, o
   const typing = st.searching && ctx.props.isFocused
   const lead = `${basic ? '/' : String.fromCharCode(0xea6d)} `
   const across = W - cellsOf(lead)
-  const with_ = `${prefix} with `
+  const with_ = `${prefix === 'memory' ? 'memories' : prefix} with `
   const label = !st.search ? 'type to find ' : cellsOf(st.search) > across - cellsOf(with_) - 9 ? '' : with_
   const head = lead + label
   // Typing, the caret marks mid-row while the field is empty, then the middle of the typed text does; the row stops at the right edge.

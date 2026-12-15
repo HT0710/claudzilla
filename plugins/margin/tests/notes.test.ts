@@ -152,10 +152,11 @@ test('header: a title longer than the room is cut with … and both edge buttons
   expect(await ui.find({ key: 'notes:back' })).toBeDefined()
 })
 
-test('Notes is the last rail tab', async ($, on) => {
+test('Memory is the last rail tab, after Notes', async ($, on) => {
   const ui = await notesPane($, on)
   const cells = (await ui.findAll({ type: 'Box' })).map(b => b.key).filter(key => key?.startsWith('tab:'))
-  expect(cells.at(-1)).toBe('tab:Notes')
+  expect(cells.at(-1)).toBe('tab:Memory')
+  expect(cells.at(-2)).toBe('tab:Notes')
   expect(ICON.Notes).toBe('\uEB26')
 })
 

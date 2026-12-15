@@ -14,6 +14,7 @@ import { autoFetch, draw as drawGit, resetGitReads } from './tab-git'
 import { draw as drawHistory } from './tab-history'
 import { draw as drawUsage, readUsage } from './tab-usage'
 import { beforeEdit, draw as drawNotes, leaveNotesSearch, notesEscape, notesTick, notesWantsEscape, saveNow, unpinNoteMenu } from './tab-notes'
+import { draw as drawMemory, leaveMemorySearch, memoryTick } from './tab-memory'
 import { draw as drawOverview, resetStepsHeld, same } from './tab-overview'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
@@ -30,11 +31,11 @@ const t = tracer('margin')
 let lastPane = ''
 
 const PANE = 'margin'
-export type RailTab = 'Overview' | 'History' | 'Explorer' | 'Git' | 'Usage' | 'Notes'
-export const RAIL: RailTab[] = ['Overview', 'History', 'Explorer', 'Git', 'Usage', 'Notes']
+export type RailTab = 'Overview' | 'History' | 'Explorer' | 'Git' | 'Usage' | 'Notes' | 'Memory'
+export const RAIL: RailTab[] = ['Overview', 'History', 'Explorer', 'Git', 'Usage', 'Notes', 'Memory']
 const TABS = RAIL
 // The tabs with an alt key: each runs /margin-<tab>.
-const KEYS: Record<RailTab, string> = { Overview: 'o', History: 'h', Explorer: 'e', Git: 'g', Usage: 'u', Notes: 'n' }
+const KEYS: Record<RailTab, string> = { Overview: 'o', History: 'h', Explorer: 'e', Git: 'g', Usage: 'u', Notes: 'n', Memory: 'm' }
 // The Guide and Worlds buttons on the rail's bottom rows: primer's pane, not margin tabs.
 const GUIDE = /^(wide:)?(Guide|Worlds)$/
 const SETTINGS = /^(wide:)?Settings$/
@@ -1263,6 +1264,7 @@ export const register: Register = (on, options) => {
       void (async () => {
         if ((await read($, tab)) === 'Explorer' && (await isPlaced($))) await checkOpenFile($)
         if ((await read($, tab)) === 'Notes' && (await isPlaced($))) for (const line of await notesTick($)) t.event(line)
+        if ((await read($, tab)) === 'Memory' && (await isPlaced($))) await memoryTick($)
       })()
     })
     for (const name of Object.keys(KEYS)) await $.command.register({ name: tabCommand(name), description: `Margin: ${name} tab`, immediate: true })
@@ -1514,7 +1516,7 @@ export const register: Register = (on, options) => {
     if ((await stepName($, e.element).catch(() => false)) || (await stepRecent($, e.element).catch(() => false))) return {}
     await closeEmptyField($, e).catch(() => undefined)
     if (e.element?.startsWith('notes:field:') && unpinNoteMenu()) $.ui.invalidate('ui.render')
-    if (leaveNotesSearch(e.element)) $.ui.invalidate('ui.render')
+    if (leaveNotesSearch(e.element) || leaveMemorySearch(e.element)) $.ui.invalidate('ui.render')
     return next(e)
   })
 
@@ -1845,6 +1847,8 @@ export const register: Register = (on, options) => {
       out = await drawUsage($, ctx)
     } else if (current === 'Notes') {
       out = await drawNotes($, ctx)
+    } else if (current === 'Memory') {
+      out = await drawMemory($, ctx)
     } else {
       viewing = e.props.view?.agentId
       const at = await $.clock.now()
