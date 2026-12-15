@@ -12,7 +12,7 @@ import { MIXED, treeMarks, wordOf } from './explorer-status'
 import type { TreeMarks } from './explorer-status'
 import { ageOf } from './explorer-ages'
 import type { Scan } from './explorer-ages'
-import { OPEN_EDITOR_SH, SHOW_IN_FOLDER_SH, cleanLine, gitDiff, gitStatus, listDir, listNames, loadFile, latestOf, projectRoot, scanAges, statOf } from './explorer-load'
+import { OPEN_EDITOR_SH, SHOW_IN_FOLDER_SH, cleanLine, gitDiff, gitStatus, listDir, listNames, loadFile, latestOf, normal, projectRoot, scanAges, statOf } from './explorer-load'
 import type { Loaded } from './explorer-load'
 import { back, current, forward, navStart, remember, setView, visit } from './explorer-nav'
 import type { Nav } from './explorer-nav'
@@ -291,6 +291,26 @@ export function showFolder(path: string): number {
 export function openPlace($: EngineInterface, place: { path: string; line?: number; kind?: 'file' | 'folder' }): Promise<void> {
   if (place.kind === 'folder') return update($, file, () => (showFolder(place.path), placeOf()))
   return update($, file, () => ({ rev: showPlace(place), path: place.path, line: place.line }))
+}
+
+// Opens a Markdown link's target, taken from `folder`, in the Explorer tab: a folder page, or the file at the line `#L<n>` names.
+export async function openLink($: EngineInterface, ctx: TabCtx, folder: string, target: string): Promise<void> {
+  const [raw, part = ''] = target.split(/#(.*)/s)
+  let name = raw!
+  try {
+    name = decodeURIComponent(name)
+  } catch {
+    // keep it raw
+  }
+  const path = normal(name.startsWith('/') ? name : `${folder}/${name}`)
+  const st = await statOf($, path)
+  if (!st) return void $.ui.toast(`No such file: ${printable(path)}`)
+  if (st.kind === 'dir') await openPlace($, { path, kind: 'folder' })
+  else {
+    const line = /^L(\d+)/.exec(part)?.[1]
+    await openPlace($, line ? { path, line: Number(line) } : { path })
+  }
+  await ctx.pick('Explorer')
 }
 
 // Lists every folder again at the next draw, which reads only those on screen.
@@ -1116,7 +1136,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     state.top = win.top
     body.push(
       <Box key="view">
-        <Box flexDirection="column" width={C + G} flexShrink={0} height={codeRows}>{mdView(ctx.el, mdr.slice(win.top, win.last), (key, text, surface) => void copyText($, text, surface).then(ok => ok && flashCopied($, key, () => update($, file, () => placeOf()))))}</Box>
+        <Box flexDirection="column" width={C + G} flexShrink={0} height={codeRows}>{mdView(ctx.el, mdr.slice(win.top, win.last), (key, text, surface) => void copyText($, text, surface).then(ok => ok && flashCopied($, key, () => update($, file, () => placeOf()))), 'm', t => openLink($, ctx, loaded.path.slice(0, loaded.path.lastIndexOf('/')) || '/', t))}</Box>
         {Client && <Client key="explorer:vbar" module="./explorer-bar.tsx" width={1} height={codeRows} props={bar('v', codeRows, mdr.length, win.top)} />}
       </Box>,
     )

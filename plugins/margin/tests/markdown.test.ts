@@ -290,6 +290,35 @@ test('only http and https links stay links: the text of any other scheme draws p
   expect(mdRows('[a](HTTP://x.io)', 80)).toEqual([{ indent: 0, spans: [{ text: 'a', href: 'HTTP://x.io' }] }])
 })
 
+test('a link to a file keeps its target; anchors, other schemes and // targets stay text', () => {
+  expect(mdRows('[a](use-branch.md) [b](../x/y.ts#L3) [c](/abs/z.md)', 80)).toEqual([
+    { indent: 0, spans: [{ text: 'a', file: 'use-branch.md' }, { text: ' ' }, { text: 'b', file: '../x/y.ts#L3' }, { text: ' ' }, { text: 'c', file: '/abs/z.md' }] },
+  ])
+  expect(mdRows('[a](#x) [b](mailto:a@b.io) [c](file:///etc/passwd) [d](//host/x)', 80)).toEqual([{ indent: 0, spans: [{ text: 'a b c d' }] }])
+})
+
+test('a link title in double or single quotes is dropped, for web and file targets', () => {
+  expect(mdRows('[a](https://x.com "t") [b](https://x.com \'t u\') [c](f.md "t") [d](f.md \'t\')', 80)).toEqual([
+    { indent: 0, spans: [{ text: 'a', href: 'https://x.com' }, { text: ' ' }, { text: 'b', href: 'https://x.com' }, { text: ' ' }, { text: 'c', file: 'f.md' }, { text: ' ' }, { text: 'd', file: 'f.md' }] },
+  ])
+})
+
+test('a target in <> may hold spaces; a bare space with no title stays text', () => {
+  expect(mdRows('[a](<my file.md>)', 80)).toEqual([{ indent: 0, spans: [{ text: 'a', file: 'my file.md' }] }])
+  expect(mdRows('[a](my file.md)', 80)).toEqual([{ indent: 0, spans: [{ text: '[a](my file.md)' }] }])
+})
+
+test('an image of a local file draws as before, with no file target', () => {
+  expect(mdRows('![alt](local.png)', 80)).toEqual([{ indent: 0, spans: [{ text: '!alt' }] }])
+})
+
+test('a file link of several words wrapped over rows keeps its target on each row', () => {
+  const rows = mdRows('[one two three four](f.md)', 10) as { spans: { text: string; file?: string }[] }[]
+  expect(rows.length).toBeGreaterThan(1)
+  for (const r of rows) for (const sp of r.spans) expect(sp.file).toBe('f.md')
+  expect(rows.map(r => r.spans.map(sp => sp.text).join('')).join(' ')).toBe('one two three four')
+})
+
 test('a multi-line HTML comment reads as blank, as GitHub hides it; inside a fence it stays', () => {
   expect(texts('a\n<!--\nhide\n-->\nb', 80)).toEqual(['a', '', 'b'])
   expect(texts('a\n<!-- hide\nhide -->\nb', 80)).toEqual(['a', '', 'b'])

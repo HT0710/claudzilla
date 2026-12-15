@@ -26,6 +26,19 @@ export function statOf($: EngineInterface, path: string): Promise<{ kind: 'file'
   return $.fs.stat(path).then(s => s, () => undefined)
 }
 
+// Collapses `.`, `..` and repeated slashes, so a joined `${cwd}/./x.ts` matches the path an Edit names.
+export const normal = (path: string): string => {
+  const abs = path.startsWith('/')
+  const out: string[] = []
+  for (const part of path.split('/')) {
+    if (part === '..') {
+      if (out.length && out[out.length - 1] !== '..') out.pop()
+      else if (!abs) out.push('..')
+    } else if (part && part !== '.') out.push(part)
+  }
+  return (abs ? '/' : '') + out.join('/')
+}
+
 export const cleanLine = (text: string): string => text.slice(0, CUT).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ' ')
 
 export async function loadFile($: EngineInterface, path: string): Promise<Loaded> {
