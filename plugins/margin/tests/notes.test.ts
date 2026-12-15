@@ -1,9 +1,10 @@
 import { expect, test } from 'claude-code/testing'
 
-import { HUD, ICON, TABLE_LINE } from '../hooks/kit'
+import { HUD, ICON, PAD, TABLE_LINE } from '../hooks/kit'
+import { RAIL_COLUMNS } from '../hooks/register'
 import { cardWindow, cutLine, resetNotes, wrapCells } from '../hooks/tab-notes'
-import { resetSeeds } from '../hooks/tab-file'
-import { clock, disk, hold, keyMatching, props, realPaths, runs, store, textOf, tree, waitFor } from './explorer-helpers'
+import { escapeSent, resetSeeds } from '../hooks/tab-file'
+import { clock, disk, hold, keyMatching, lines, props, realPaths, runs, store, textOf, tree, waitFor } from './explorer-helpers'
 import { NOTE, notesFiles, notesPane, recordFs, recordWrites } from './notes-helpers'
 import { fnv1a } from '../hooks/git-data'
 
@@ -12,6 +13,7 @@ const colourOf = (n: any): string | undefined => (!n || typeof n !== 'object' ? 
 
 test("the note view's header reads the note name, and the field has its placeholder and submit label", async ($, on) => {
   const ui = await notesPane($, on, 'one', { ...props, bodyColumns: 60 })
+  await editField(ui)
   expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('20261212-140455')
   const field = (await ui.find({ key: (await keyMatching(ui, /^notes:field:\d+$/))! }))!.props
   expect(field.placeholder).toBe('Write a note. Alt+Enter types a new line. It saves as you type and stays across sessions.')
@@ -24,6 +26,7 @@ test('one press on the title opens the name field and moves the ring onto it', a
   const focused: string[] = []
   on('ui.focus', (_: any, e: any) => (e.origin?.kind === 'plugin' && focused.push(e.element), { value: {} }) as any)
   const ui = await notesPane($, on)
+  await editField(ui)
   await ui.press({ key: 'notes:title' })
   await ui.redraw()
   // The pressed title goes away, so the ring drops back into the note field.
@@ -123,13 +126,15 @@ test('search: the ring moving onto a card closes the empty field into the button
 
 test('the focused note field has no placeholder', async ($, on) => {
   const ui = await notesPane($, on, 'one', { ...props, isFocused: true })
+  await editField(ui)
   const field = (await ui.find({ key: (await keyMatching(ui, /^notes:field:\d+$/))! }))!.props
   expect(field.placeholder).toBeUndefined()
 })
 
-test('the tab opens the newest note in its field', async ($, on) => {
+test('the tab opens the newest note as text', async ($, on) => {
   const ui = await notesPane($, on)
-  expect((await ui.find({ key: (await keyMatching(ui, /^notes:field:\d+$/))! }))!.props.value).toBe('one')
+  expect(await rowOf(ui)).toBe('one')
+  expect(await keyMatching(ui, /^notes:field:\d+$/)).toBeUndefined()
   expect(await ui.find({ key: 'notes:menu' })).toBeDefined()
   expect(await ui.find({ key: 'notes:at' })).toBeUndefined()
   expect(await ui.find({ key: 'notes:status' })).toBeUndefined()
@@ -193,10 +198,11 @@ test('basic glyphs draw n for the Notes tab', async ($, on) => {
 
 test('a 44-column body draws the field', async ($, on) => {
   const ui = await notesPane($, on, 'one', { ...props, bodyColumns: 44 })
+  await editField(ui)
   expect(await keyMatching(ui, /^notes:field:\d+$/)).toBeDefined()
 })
 
-test('draws that overlap the first load all show the note in the field', async ($, on) => {
+test('draws that overlap the first load all show the note in the text view', async ($, on) => {
   const ui = await notesPane($, on)
   resetNotes()
   resetSeeds()
@@ -208,18 +214,20 @@ test('draws that overlap the first load all show the note in the field', async (
   hold.reads.splice(0).forEach(release => release())
   hold.reads = undefined
   await Promise.all([first, second])
-  const field = await ui.find({ key: (await keyMatching(ui, /^notes:field:\d+$/))! })
-  expect(field!.props.value).toBe('one')
+  expect(await rowOf(ui)).toBe('one')
 })
 
 type Ui = Awaited<ReturnType<typeof notesPane>>
 const send = async (ui: Ui, text: string, kind: 'change' | 'submit') => ui.input({ key: (await keyMatching(ui, /^notes:field:\d+$/))!, text, kind })
+const editField = async (ui: Ui) => (await ui.press({ key: 'notes:text' }), await ui.redraw())
+const rowOf = async (ui: Ui, i = 0) => textOf(await ui.find({ key: `notes:row:${i}` }))
 const hostOk = (on: any) => on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
 const notesOnly = (writes: { path: string; text: string }[]) => writes.filter(w => w.path.includes('/.claude/notes/'))
 
 test('save: 1 s after the last change', async ($, on) => {
   const writes = recordWrites(on)
   const ui = await notesPane($, on)
+  await editField(ui)
   await send(ui, 'one a', 'change')
   await clock.advance(500)
   await send(ui, 'one ab', 'change')
@@ -233,6 +241,7 @@ test('save: 1 s after the last change', async ($, on) => {
 test('save: Enter saves at once', async ($, on) => {
   const writes = recordWrites(on)
   const ui = await notesPane($, on)
+  await editField(ui)
   await send(ui, 'one!', 'submit')
   await waitFor(() => notesOnly(writes).length > 0)
   expect(notesOnly(writes)).toEqual([{ path: NOTE, text: 'one!' }])
@@ -241,10 +250,14 @@ test('save: Enter saves at once', async ($, on) => {
 test('save: after Enter the field is reseeded with the note, and typing adds to it', async ($, on) => {
   const writes = recordWrites(on)
   const ui = await notesPane($, on)
+  await editField(ui)
   const before = (await keyMatching(ui, /^notes:field:\d+$/))!
   await send(ui, 'FFF', 'submit')
   await waitFor(() => notesOnly(writes).length > 0)
   await ui.redraw()
+  expect(await keyMatching(ui, /^notes:field:\d+$/)).toBeUndefined()
+  expect(await rowOf(ui)).toBe('FFF')
+  await editField(ui)
   const after = (await keyMatching(ui, /^notes:field:\d+$/))!
   // The engine drops a redrawn value equal to the last one it had, so a new key remounts the field.
   expect(after).not.toBe(before)
@@ -259,13 +272,13 @@ test('save: after Enter the field is reseeded with the note, and typing adds to 
 test('save: a burst from the replaced field carrying the full text plus new keys leaves the note as submitted', async ($, on) => {
   const writes = recordWrites(on)
   const ui = await notesPane($, on)
+  await editField(ui)
   const old = (await keyMatching(ui, /^notes:field:\d+$/))!
   await Promise.all([ui.input({ key: old, text: 'FFF', kind: 'submit' }), ui.input({ key: old, text: 'FFFGGG', kind: 'change' })])
   await ui.redraw()
   await clock.advance(1000)
   await waitFor(() => notesOnly(writes).length > 0)
-  const field = await ui.find({ key: (await keyMatching(ui, /^notes:field:\d+$/))! })
-  expect(field!.props.value).toBe('FFF')
+  expect(await rowOf(ui)).toBe('FFF')
   expect(notesOnly(writes).map(w => w.text)).not.toContain('FFFFFFGGG')
   expect(notesOnly(writes).at(-1)!.text).toBe('FFF')
 })
@@ -273,19 +286,20 @@ test('save: a burst from the replaced field carrying the full text plus new keys
 test('save: a burst from the replaced field carrying only new keys leaves the note as submitted', async ($, on) => {
   const writes = recordWrites(on)
   const ui = await notesPane($, on)
+  await editField(ui)
   const old = (await keyMatching(ui, /^notes:field:\d+$/))!
   await Promise.all([ui.input({ key: old, text: 'FFF', kind: 'submit' }), ui.input({ key: old, text: 'GGG', kind: 'change' })])
   await ui.redraw()
   await clock.advance(1000)
   await waitFor(() => notesOnly(writes).length > 0)
-  const field = await ui.find({ key: (await keyMatching(ui, /^notes:field:\d+$/))! })
-  expect(field!.props.value).toBe('FFF')
+  expect(await rowOf(ui)).toBe('FFF')
   expect(notesOnly(writes).at(-1)!.text).toBe('FFF')
 })
 
 test('save: clearing the field saves an empty file', async ($, on) => {
   const writes = recordWrites(on)
   const ui = await notesPane($, on)
+  await editField(ui)
   await send(ui, '', 'change')
   await clock.advance(1000)
   await waitFor(() => notesOnly(writes).length > 0)
@@ -369,6 +383,7 @@ test('save: a rejected write keeps the text, and the next change saves', async (
     return { value: undefined }
   }) as any)
   const ui = await notesPane($, on)
+  await editField(ui)
   await send(ui, 'one x', 'change')
   await clock.advance(1000)
   await ui.redraw()
@@ -384,6 +399,7 @@ test('save: a rejected write keeps the text, and the next change saves', async (
 test('save: the file holds the typed text once the pause ends', async ($, on) => {
   recordWrites(on)
   const ui = await notesPane($, on)
+  await editField(ui)
   await send(ui, 'one 2', 'change')
   await ui.redraw()
   expect(disk.get(NOTE)!.text).toBe('one')
@@ -401,6 +417,7 @@ test('save: text typed during a write is saved after it', async ($, on) => {
     return writes.length > 1 ? put() : new Promise(done => (release = () => done(put())))
   }) as any)
   const ui = await notesPane($, on)
+  await editField(ui)
   await send(ui, 'one a', 'change')
   await clock.advance(1000)
   await waitFor(() => writes.length === 1)
@@ -424,19 +441,20 @@ const CHANGED = 'Note changed on disk: reloaded, your unsaved typing was dropped
 test('poll: another writer changes the file, the tab reloads with no toast', async ($, on) => {
   const toasts = toastsOf(on)
   const ui = await notesPane($, on)
-  const before = await keyMatching(ui, /^notes:field:\d+$/)
+  expect(await keyMatching(ui, /^notes:field:\d+$/)).toBeUndefined()
   disk.set(NOTE, { text: 'two', mtimeMs: 2 })
   await clock.advance(5000)
-  await until(async () => (await keyMatching(ui, /^notes:field:\d+$/)) !== before, ui)
+  await until(async () => (await rowOf(ui)) === 'two', ui)
+  expect(await rowOf(ui)).toBe('two')
+  expect(await keyMatching(ui, /^notes:field:\d+$/)).toBeUndefined()
   expect(toasts).toEqual([])
-  expect(await keyMatching(ui, /^notes:field:\d+$/)).not.toBe(before)
-  expect((await ui.find({ key: (await keyMatching(ui, /^notes:field:\d+$/))! }))!.props.value).toBe('two')
 })
 
 test('poll: typing is not reloaded over, and the save misses', async ($, on) => {
   const toasts = toastsOf(on)
   recordWrites(on)
   const ui = await notesPane($, on)
+  await editField(ui)
   await clock.advance(4500)
   disk.set(NOTE, { text: 'two', mtimeMs: 2 })
   await send(ui, 'one mine', 'change')
@@ -452,10 +470,26 @@ test('poll: typing is not reloaded over, and the save misses', async ($, on) => 
   expect(await keyMatching(ui, /^notes:field:\d+$/)).not.toBe(before)
 })
 
+test('poll: a cleared field whose save misses keeps the field', async ($, on) => {
+  const toasts = toastsOf(on)
+  recordWrites(on)
+  const ui = await notesPane($, on)
+  await editField(ui)
+  await clock.advance(4500)
+  disk.set(NOTE, { text: 'two', mtimeMs: 2 })
+  await send(ui, '', 'change')
+  await clock.advance(1000)
+  await waitFor(() => toasts.length > 0)
+  expect(toasts).toEqual([CHANGED])
+  await ui.redraw()
+  expect(await keyMatching(ui, /^notes:field:\d+$/)).toBeDefined()
+})
+
 test("poll: the tab's own save is not a change", async ($, on) => {
   const toasts = toastsOf(on)
   recordWrites(on)
   const ui = await notesPane($, on)
+  await editField(ui)
   const before = await keyMatching(ui, /^notes:field:\d+$/)
   await send(ui, 'two', 'change')
   await clock.advance(1000)
@@ -481,12 +515,12 @@ test('ifVersion miss at tab level', async ($, on) => {
   await send(ui, 'one a', 'submit')
   await waitFor(() => writes === 1)
   await ui.redraw()
-  const before = await keyMatching(ui, /^notes:field:\d+$/)
+  await editField(ui)
   await send(ui, 'one ab', 'submit')
   await waitFor(() => toasts.length > 0)
   expect(toasts).toEqual([CHANGED])
   await ui.redraw()
-  expect(await keyMatching(ui, /^notes:field:\d+$/)).not.toBe(before)
+  expect(await rowOf(ui)).toBe('one a')
 })
 
 test('a save leads to a redraw', async ($, on) => {
@@ -494,6 +528,7 @@ test('a save leads to a redraw', async ($, on) => {
   let drawn = 0
   on('ui.invalidate', (() => (drawn++, { value: undefined })) as any)
   const ui = await notesPane($, on)
+  await editField(ui)
   drawn = 0
   await send(ui, 'one 2', 'change')
   expect(drawn).toBe(0)
@@ -507,6 +542,7 @@ test('poll: typing that starts during the poll read is kept', async ($, on) => {
   const toasts = toastsOf(on)
   const writes = recordWrites(on)
   const ui = await notesPane($, on)
+  await editField(ui)
   const before = await keyMatching(ui, /^notes:field:\d+$/)
   disk.set(NOTE, { text: 'two', mtimeMs: 2 })
   hold.reads = []
@@ -568,6 +604,7 @@ test('save: a write that throws toasts, and the text stays unsaved', async ($, o
   const toasts = toastsOf(on)
   on('fs.write', ((_, e: any) => (e.path.includes('/.claude/notes/') ? { deny: 'EIO' } : { value: undefined })) as any)
   const ui = await notesPane($, on)
+  await editField(ui)
   await send(ui, 'one x', 'change')
   await clock.advance(1000)
   await waitFor(() => toasts.length > 0)
@@ -636,8 +673,7 @@ test('deleted: typing while restore writes keeps the typed text', async ($, on) 
   await new Promise(done => setTimeout(done, 50))
   await ui.redraw()
   expect(writes[writes.length - 1].text).toBe('typed')
-  const field = await ui.find({ key: (await keyMatching(ui, /^notes:field:\d+$/))! })
-  expect(field!.props.value).toBe('typed')
+  expect(await rowOf(ui)).toBe('typed')
 })
 
 const mention = async (ui: Ui) => ui.press({ key: 'notes:mention' })
@@ -766,6 +802,7 @@ test('before Edit: unsaved typing saves first', async ($, on) => {
   hostOk(on)
   const writes = recordWrites(on)
   const ui = await notesPane($, on)
+  await editField(ui)
   await send(ui, 'one a', 'change')
   await $.tool.call({ tool: 'Edit', file_path: NOTE } as any)
   expect(notesOnly(writes)).toEqual([{ path: NOTE, text: 'one a' }])
@@ -775,6 +812,7 @@ test('before Edit: another file does not save', async ($, on) => {
   hostOk(on)
   const writes = recordWrites(on)
   const ui = await notesPane($, on)
+  await editField(ui)
   await send(ui, 'one a', 'change')
   await $.tool.call({ tool: 'Edit', file_path: '/repo/src/a.ts' } as any)
   await $.tool.call({ tool: 'Read', file_path: NOTE } as any)
@@ -790,6 +828,7 @@ test('Edit runs after the note save', async ($, on) => {
   }) as any)
   on('tool.call', () => (log.push('host'), { result: { stdout: '', stderr: '' } }) as any)
   const ui = await notesPane($, on)
+  await editField(ui)
   await send(ui, 'one a', 'change')
   await $.tool.call({ tool: 'Edit', file_path: NOTE } as any)
   expect(log).toEqual(['note', 'host'])
@@ -799,6 +838,7 @@ test('before Edit: a symlinked path matches by real path', async ($, on) => {
   hostOk(on)
   const writes = recordWrites(on)
   const ui = await notesPane($, on)
+  await editField(ui)
   realPaths.set('/link/note.txt', NOTE)
   await send(ui, 'one a', 'change')
   await $.tool.call({ tool: 'Write', file_path: '/link/note.txt' } as any)
@@ -815,6 +855,7 @@ test('Edit waits for a save already in flight and the typing after it', async ($
   }) as any)
   on('tool.call', () => (log.push('host'), { result: { stdout: '', stderr: '' } }) as any)
   const ui = await notesPane($, on)
+  await editField(ui)
   await send(ui, 'one a', 'change')
   await clock.advance(1000)
   await waitFor(() => release.length > 0)
@@ -828,6 +869,7 @@ test('Edit waits for a save already in flight and the typing after it', async ($
 test('save: a second Enter from the replaced field writes nothing', async ($, on) => {
   const writes = recordWrites(on)
   const ui = await notesPane($, on)
+  await editField(ui)
   const old = (await keyMatching(ui, /^notes:field:\d+$/))!
   await Promise.all([ui.input({ key: old, text: 'FFF', kind: 'submit' }), ui.input({ key: old, text: '', kind: 'submit' })])
   await ui.redraw()
@@ -839,6 +881,7 @@ test('save: a second Enter from the replaced field writes nothing', async ($, on
 test('save: an Enter from a field drawn before a poll reload writes nothing', async ($, on) => {
   const writes = recordWrites(on)
   const ui = await notesPane($, on)
+  await editField(ui)
   const old = (await keyMatching(ui, /^notes:field:\d+$/))!
   disk.set(NOTE, { text: 'two', mtimeMs: 2 })
   await Promise.all([clock.advance(5000), ui.input({ key: old, text: 'stale', kind: 'submit' })])
@@ -850,6 +893,7 @@ test('save: an Enter from a field drawn before a poll reload writes nothing', as
 test('after Edit: a change the call made reloads the tab at once', async ($, on) => {
   on('tool.call', () => (disk.set(NOTE, { text: 'two', mtimeMs: 2 }), { result: { stdout: '', stderr: '' } }) as any)
   const ui = await notesPane($, on)
+  await editField(ui)
   const before = await keyMatching(ui, /^notes:field:\d+$/)
   await $.tool.call({ tool: 'Edit', file_path: NOTE } as any)
   await until(async () => (await keyMatching(ui, /^notes:field:\d+$/)) !== before, ui)
@@ -876,12 +920,13 @@ test('cards: newest change first', async ($, on) => {
   expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('Notes')
 })
 
-test('cards: a click opens the note in the field', async ($, on) => {
+test('cards: a click opens the note as text', async ($, on) => {
   const ui = await notesFiles($, on, two)
   await toCards(ui)
   await ui.press({ key: 'notes:card:b' })
   await ui.redraw()
-  expect((await ui.find({ key: (await keyMatching(ui, /^notes:field:\d+$/))! }))!.props.value).toBe('second note\nmore')
+  expect(await rowOf(ui)).toBe('second note')
+  expect(await rowOf(ui, 1)).toBe('more')
   expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('b')
 })
 
@@ -917,6 +962,7 @@ test('cards: the tab reopens the view left in this session', async ($, on) => {
 test('leave: pending typing saves when another tab is pressed', async ($, on) => {
   const writes = recordWrites(on)
   const ui = await notesPane($, on)
+  await editField(ui)
   await send(ui, 'abc', 'change')
   await ui.press({ key: 'Explorer' })
   expect(notesOnly(writes)).toEqual([{ path: NOTE, text: 'abc' }])
@@ -1078,7 +1124,8 @@ test('search: Enter opens the top card', async ($, on) => {
   expect(textOf(await ui.find({ key: 'notes:empty' }))).toBe('No note matches "zzz".')
   await find(ui, 'beta')
   await find(ui, 'beta', 'submit')
-  expect((await ui.find({ key: (await keyMatching(ui, /^notes:field:\d+$/))! }))!.props.value).toBe('a line\nsecond needle here')
+  expect(await rowOf(ui)).toBe('a line')
+  expect(await rowOf(ui, 1)).toBe('second needle here')
 })
 
 test('search: an empty field shows every card', async ($, on) => {
@@ -1356,6 +1403,7 @@ test('delete: a pending typed text saves before the removal, and the removal use
   const writes = recordWrites(on)
   const { renames } = recordFs(on)
   const ui = await notesPane($, on, 'one', props, '/repo', { now: NOW })
+  await editField(ui)
   await send(ui, 'one more', 'change')
   await openDelete(ui)
   await ui.press({ key: 'm:notes:delete' })
@@ -1383,6 +1431,7 @@ test('delete: a miss from the note view keeps the note open, reloads it, and toa
   const toasts = toastsOf(on)
   const { renames } = recordFs(on)
   const ui = await notesPane($, on)
+  await editField(ui)
   const before = await keyMatching(ui, /^notes:field:\d+$/)
   disk.set(NOTE, { text: 'one', mtimeMs: 999 })
   await openDelete(ui)
@@ -1421,6 +1470,7 @@ test('delete: typing pending while the file changed elsewhere reloads and delete
   recordWrites(on)
   const { renames } = recordFs(on)
   const ui = await notesPane($, on)
+  await editField(ui)
   await send(ui, 'mine', 'change')
   disk.set(NOTE, { text: 'theirs and more', mtimeMs: 777 })
   await openDelete(ui)
@@ -1628,6 +1678,7 @@ test('rename: typed text saves before the rename and lands in the new file', asy
   const { renames } = recordFs(on)
   const writes = recordWrites(on)
   const ui = await notesFiles($, on, { a: { text: 'one', mtimeMs: 1 } })
+  await editField(ui)
   await send(ui, 'abc', 'change')
   await renameTo(ui, 'ideas')
   expect(notesOnly(writes)).toEqual([{ path: '/repo/.claude/notes/a.txt', text: 'abc' }])
@@ -1747,6 +1798,7 @@ test('emptied: an unnamed note emptied and left is deleted', async ($, on) => {
   const { removes } = recordFs(on)
   recordWrites(on)
   const ui = await notesPane($, on)
+  await editField(ui)
   await send(ui, '', 'change')
   await toCards(ui)
   expect(disk.has(NOTE)).toBe(false)
@@ -1762,6 +1814,7 @@ test('emptied: a named note emptied and left is kept', async ($, on) => {
   await toCards(ui)
   await ui.press({ key: 'notes:card:b' })
   await ui.redraw()
+  await editField(ui)
   await send(ui, '', 'change')
   await toCards(ui)
   expect(removes).toEqual([])
@@ -1779,6 +1832,7 @@ test('emptied: a renamed draft emptied and left is kept', async ($, on) => {
   await renameTo(ui, 'plan')
   await send(ui, 'abc', 'submit')
   await ui.redraw()
+  await editField(ui)
   await send(ui, '', 'submit')
   await ui.redraw()
   await toCards(ui)
@@ -1792,6 +1846,7 @@ test('emptied: a file changed elsewhere is kept and its card shows', async ($, o
   const { removes } = recordFs(on)
   const writes = recordWrites(on)
   const ui = await notesPane($, on)
+  await editField(ui)
   await send(ui, '', 'change')
   await clock.advance(1000)
   await waitFor(() => notesOnly(writes).length > 0)
@@ -1808,6 +1863,7 @@ test('emptied: a remove the engine answers with isDeleted false keeps the file a
   const { removes, stale } = recordFs(on)
   recordWrites(on)
   const ui = await notesPane($, on)
+  await editField(ui)
   stale.add(NOTE)
   await send(ui, '', 'change')
   await ui.redraw()
@@ -1823,6 +1879,7 @@ test('emptied: a rejected remove toasts, keeps the file and its card, and still 
   on('fs.remove', (() => ({ deny: 'EIO' })) as any)
   recordWrites(on)
   const ui = await notesPane($, on)
+  await editField(ui)
   await send(ui, '', 'change')
   await ui.redraw()
   await toCards(ui)
@@ -1848,6 +1905,7 @@ test('follow: a rename made elsewhere moves the session, with no deleted bar', a
   expect(await ui.find({ key: 'notes:bar' })).toBeUndefined()
   expect(toasts).toEqual([])
   expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('b')
+  await editField(ui)
   await send(ui, 'two', 'change')
   await clock.advance(1000)
   await waitFor(() => writes.length > 0)
@@ -1874,6 +1932,7 @@ test('follow: an empty text is never followed', async ($, on) => {
 test('follow: typing pending when the file is renamed elsewhere still reaches the renamed file', async ($, on) => {
   const writes = recordWrites(on)
   const ui = await notesFiles($, on, { a: { text: 'one', mtimeMs: 1 } })
+  await editField(ui)
   await send(ui, 'two', 'change')
   moveElsewhere()
   await clock.advance(1000)
@@ -1900,6 +1959,7 @@ test('follow: opening another card while the follow waits leaves that card alone
   await toCards(ui)
   await ui.press({ key: 'notes:card:c' })
   await ui.redraw()
+  await editField(ui)
   waiting.forEach(release => release())
   await tick
   await ui.redraw()
@@ -1909,4 +1969,181 @@ test('follow: opening another card while the follow waits leaves that card alone
   await waitFor(() => notesOnly(writes).length > 0)
   expect(notesOnly(writes).map(w => w.path)).toEqual([`${dir}/c.txt`])
   expect(disk.get(`${dir}/a2.txt`)!.text).toBe('one')
+})
+
+const fieldKey = (ui: Ui) => keyMatching(ui, /^notes:field:\d+$/)
+
+test('a note with text opens as text, with no field', async ($, on) => {
+  const ui = await notesPane($, on)
+  expect(await fieldKey(ui)).toBeUndefined()
+  expect(await rowOf(ui)).toBe('one')
+})
+
+test('an empty note opens in the field, and typing keeps it there', async ($, on) => {
+  const ui = await notesPane($, on, '')
+  expect(await ui.find({ key: 'notes:text' })).toBeUndefined()
+  await send(ui, 'a', 'change')
+  await ui.redraw()
+  expect(await fieldKey(ui)).toBeDefined()
+})
+
+test('Enter on empty text keeps the field', async ($, on) => {
+  recordWrites(on)
+  const ui = await notesPane($, on, '')
+  await send(ui, '', 'submit')
+  await ui.redraw()
+  expect(await fieldKey(ui)).toBeDefined()
+})
+
+test('another session empties the open note: the field opens', async ($, on) => {
+  const ui = await notesPane($, on)
+  disk.set(NOTE, { text: '', mtimeMs: 2 })
+  await clock.advance(5000)
+  await until(async () => (await fieldKey(ui)) !== undefined, ui)
+  expect(await fieldKey(ui)).toBeDefined()
+})
+
+test("the text rows keep the first row's spaces, inside the body less one column", async ($, on) => {
+  const ui = await notesPane($, on, '  alpha beta gamma', { ...props, bodyColumns: 8 + 2 * PAD + RAIL_COLUMNS })
+  expect([await rowOf(ui), await rowOf(ui, 1), await rowOf(ui, 2)]).toEqual(['  alpha', 'beta', 'gamma'])
+  expect(colourOf(await ui.find({ key: 'notes:row:0' }))).toBeUndefined()
+})
+
+test('a long line is never cut with … in the text view', async ($, on) => {
+  const ui = await notesPane($, on, 'x'.repeat(80), { ...props, bodyColumns: 30 })
+  const rows = (await ui.findAll({})).filter(n => /^notes:row:\d+$/.test(n.key ?? '')).map(textOf)
+  expect(rows.length).toBeGreaterThan(1)
+  for (const row of rows) {
+    expect(row).not.toContain('…')
+    expect(row.length).toBeLessThanOrEqual(30 - RAIL_COLUMNS - 2 * PAD - 1)
+  }
+})
+
+test('the text block is as tall as the room, and one row when the body is short', async ($, on) => {
+  const ui = await notesPane($, on, 'one', props)
+  // The tab body is one row shorter than the pane's bodyRows of 19.
+  expect((await ui.find({ key: 'notes:text-rows' }))!.props.height).toBe(14)
+  await ui.redraw({ ...props, scroll: { offset: 0, bodyRows: 4 } })
+  expect((await ui.find({ key: 'notes:text-rows' }))!.props.height).toBe(1)
+  await editField(ui)
+  expect(await fieldKey(ui)).toBeDefined()
+})
+
+test('a press on the text takes the keys without a forced closeOnEscape', async ($, on) => {
+  escapeSent.value = false
+  const takes: any[] = []
+  on('ui.open', (_: any, e: any) => (e.focus && takes.push(e), { value: {} }) as any)
+  on('ui.focus', () => ({ value: {} }) as any)
+  const ui = await notesPane($, on, 'one', props)
+  await ui.press({ key: 'notes:text' })
+  await waitFor(() => takes.length > 0)
+  expect(takes[0].closeOnEscape).toBeUndefined()
+})
+
+test('a press on the text draws the field with focus', async ($, on) => {
+  const ui = await notesPane($, on, 'one', props)
+  await editField(ui)
+  const field = (await ui.find({ key: (await fieldKey(ui))! }))!.props
+  expect(field.value).toBe('one')
+  expect(field.autoFocus).toBe(true)
+})
+
+test('an unfocused draw right after the press keeps the field', async ($, on) => {
+  const ui = await notesPane($, on, 'one', props)
+  await ui.press({ key: 'notes:text' })
+  await ui.redraw({ ...props, isFocused: false })
+  expect(await fieldKey(ui)).toBeDefined()
+})
+
+test('an unfocused draw after a focused one goes back to the text', async ($, on) => {
+  const ui = await notesPane($, on, 'one', props)
+  await ui.press({ key: 'notes:text' })
+  await ui.redraw({ ...props, isFocused: true })
+  await ui.redraw({ ...props, isFocused: false })
+  expect(await fieldKey(ui)).toBeUndefined()
+  expect(await rowOf(ui)).toBe('one')
+})
+
+test('Enter saves and goes back to the text', async ($, on) => {
+  const writes = recordWrites(on)
+  const ui = await notesPane($, on)
+  await editField(ui)
+  await send(ui, 'one!', 'submit')
+  await waitFor(() => notesOnly(writes).length > 0)
+  await ui.redraw()
+  expect(await fieldKey(ui)).toBeUndefined()
+  expect(await rowOf(ui)).toBe('one!')
+})
+
+test('typed text, then focus loss: the text shows it and the save lands', async ($, on) => {
+  const writes = recordWrites(on)
+  const ui = await notesPane($, on)
+  await editField(ui)
+  await send(ui, 'one typed', 'change')
+  await ui.redraw({ ...props, isFocused: false })
+  expect(await rowOf(ui)).toBe('one typed')
+  await clock.advance(1000)
+  await waitFor(() => notesOnly(writes).length > 0)
+  expect(notesOnly(writes).at(-1)).toEqual({ path: NOTE, text: 'one typed' })
+})
+
+test('another session writes the open note: the text view shows the new text', async ($, on) => {
+  const ui = await notesPane($, on)
+  disk.set(NOTE, { text: 'two', mtimeMs: 2 })
+  await clock.advance(5000)
+  await until(async () => (await rowOf(ui)) === 'two', ui)
+  expect(await rowOf(ui)).toBe('two')
+})
+
+test('another session writes an empty open note: the text view shows the new text', async ($, on) => {
+  const ui = await notesPane($, on, '', props)
+  expect(await fieldKey(ui)).toBeDefined()
+  disk.set(NOTE, { text: 'two', mtimeMs: 2 })
+  await clock.advance(5000)
+  await until(async () => (await rowOf(ui)) === 'two', ui)
+  expect(await fieldKey(ui)).toBeUndefined()
+  expect(await rowOf(ui)).toBe('two')
+})
+
+test('a draft opened after a focused field keeps its field through an unfocused draw', async ($, on) => {
+  const ui = await notesFiles($, on, two, props)
+  await editField(ui)
+  await ui.redraw({ ...props, isFocused: true })
+  await ui.press({ key: 'notes:back' })
+  await ui.redraw({ ...props, isFocused: false })
+  await ui.press({ key: 'notes:new' })
+  await ui.redraw({ ...props, isFocused: false })
+  await send(ui, 'abc', 'change')
+  await ui.redraw({ ...props, isFocused: false })
+  expect(await fieldKey(ui)).toBeDefined()
+})
+
+test('deleted: a restore that finds the note recreated elsewhere goes back to the text view', async ($, on) => {
+  recordWrites(on)
+  const ui = await notesPane($, on)
+  await gone(ui)
+  disk.set(NOTE, { text: lines(40), mtimeMs: 3 })
+  await ui.press({ key: 'notes:restore' })
+  await until(async () => (await rowOf(ui)) === 'line 1', ui)
+  expect(await rowOf(ui)).toBe('line 1')
+  expect(await fieldKey(ui)).toBeUndefined()
+})
+
+test('deleted: restore goes back to the text view', async ($, on) => {
+  recordWrites(on)
+  const ui = await notesPane($, on)
+  await gone(ui)
+  await ui.press({ key: 'notes:restore' })
+  await until(async () => (await ui.find({ key: 'notes:bar' })) === undefined, ui)
+  expect(await rowOf(ui)).toBe('one')
+  expect(await fieldKey(ui)).toBeUndefined()
+})
+
+test('the menu pins from the text view', async ($, on) => {
+  const ui = await notesPane($, on)
+  expect(await rowOf(ui)).toBe('one')
+  expect(await hoverOf(ui, 'notes:menu-card')).toEqual({ scope: 'notes:menu', display: 'flex' })
+  await ui.press({ key: 'notes:menu' })
+  await ui.redraw()
+  expect((await menuCard(ui))!.props.display).toBe('flex')
 })
