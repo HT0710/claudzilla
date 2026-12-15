@@ -1,8 +1,10 @@
 import type { EngineInterface } from 'claude-code'
-import { HUD, PAD, basicGlyphs, mdBody, redrawPane } from './kit'
+import { HUD, PAD, TABLE_FIT, basicGlyphs, mdView, redrawPane } from './kit'
 import type { TabCtx, TabDraw } from './kit'
 import { cardList, cue, cutLine, leaveSearch } from './card-list'
 import { cellsOf } from './explorer-layout'
+import { mdRows } from './markdown'
+import type { MdRow } from './markdown'
 import type { ListState } from './card-list'
 import { listMemories, memoryFolder } from './memory-files'
 import type { MemoryRow } from './memory-files'
@@ -10,7 +12,7 @@ import { noteRoot, readNote, statNote } from './notes-file'
 import type { Stamp } from './notes-file'
 import { fillPath } from './tab-notes'
 
-type State = ListState & { view: 'cards' | 'reader'; path?: string; text?: string; stamp?: Stamp; readTop: number; root?: string; folder?: string; cards?: MemoryRow[]; index?: Stamp; loading?: Promise<void> }
+type State = ListState & { view: 'cards' | 'reader'; path?: string; text?: string; stamp?: Stamp; laid?: { text: string; width: number; rows: MdRow[] }; readTop: number; root?: string; folder?: string; cards?: MemoryRow[]; index?: Stamp; loading?: Promise<void> }
 
 const fresh = (): State => ({ view: 'cards', readTop: 0, search: '', searchN: 0, searching: false, sortBy: 'time', sortDesc: true, top: 0, taking: false })
 // Module state outlives a mount; tests reset it through resetMemory.
@@ -101,7 +103,8 @@ async function reader($: EngineInterface, ctx: TabCtx, st: State): Promise<TabDr
   const basic = await basicGlyphs($)
   const W = ctx.props.bodyColumns - 2 * PAD
   const backGlyph = basic ? '‹' : String.fromCharCode(0xea9b)
-  const all = mdBody(ctx.el, st.text!, W, undefined, 'm', cellsOf)
+  if (st.laid?.text !== st.text || st.laid?.width !== W) st.laid = { text: st.text!, width: W, rows: mdRows(st.text!, W - 1, TABLE_FIT, cellsOf) }
+  const all = st.laid!.rows
   const room = Math.max(0, rows - 4)
   const top = Math.max(0, Math.min(st.readTop, all.length - room))
   st.readTop = top
@@ -133,7 +136,7 @@ async function reader($: EngineInterface, ctx: TabCtx, st: State): Promise<TabDr
     </Box>,
     top > 0 ? cue(ctx.el, W, 'memory:up', '↑', top, () => setTop(0)) : blank('memory:up'),
     <Box key="memory:read" height={room} flexShrink={0} flexDirection="column" overflow="hidden">
-      {all.slice(top, top + room)}
+      {mdView(ctx.el, all.slice(top, top + room))}
     </Box>,
     below > 0 ? cue(ctx.el, W, 'memory:down', '↓', below, () => setTop(top + Math.max(1, room))) : blank('memory:down'),
   ]
