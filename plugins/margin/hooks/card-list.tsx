@@ -7,7 +7,7 @@ import { ageText } from './explorer-recent'
 import { fnv1a } from './git-data'
 import { capWidth, escapeSent, fitField, paneBase, seedOf } from './tab-file'
 
-export type ListState = { search: string; searchN: number; searching: boolean; sortBy: 'time' | 'name'; sortDesc: boolean; top: number; taking: boolean }
+export type ListState = { search: string; searchN: number; searching: boolean; sortBy: 'time' | 'name'; sortDesc: boolean; top: number; taking: boolean; grouped?: boolean; open?: string[]; shut?: string[] }
 export type CardRow = NoteRow & { id?: string; hay?: string[]; desc?: string; tag?: string }
 export type CardListOptions = {
   prefix: 'notes' | 'memory'
@@ -46,12 +46,17 @@ export function leaveSearch(st: ListState, prefix: string, element: string | und
   return true
 }
 
-// `top`: the viewport's first row in the card list; `rows`: its height. `above` and `below` count cut cards too.
-export function cardWindow(total: number, top: number, rows: number): { top: number; full: number; above: number; below: number } {
-  const at = Math.max(0, Math.min(top, total * CARD - rows))
-  const first = Math.ceil(at / CARD)
-  const end = Math.max(first, Math.min(Math.floor((at + rows) / CARD), total))
-  return { top: at, full: end - first, above: first, below: total - end }
+// Each item's first row, then the row after the last one.
+const startsOf = (heights: readonly number[]): number[] => heights.reduce((at, h) => (at.push(at.at(-1)! + h), at), [0])
+
+// `heights`: the rows of each card or heading; `top`: the viewport's first row in the list; `rows`: its height.
+// `above` and `below` count cut items too.
+export function cardWindow(heights: readonly number[], top: number, rows: number): { top: number; full: number; above: number; below: number } {
+  const starts = startsOf(heights)
+  const at = Math.max(0, Math.min(top, starts.at(-1)! - rows))
+  const above = heights.filter((_, i) => starts[i]! < at).length
+  const below = Math.min(heights.length - above, heights.filter((_, i) => starts[i + 1]! > at + rows).length)
+  return { top: at, full: heights.length - above - below, above, below }
 }
 
 export function cutLine(text: string, width: number): string {
@@ -121,6 +126,24 @@ export async function cardList($: EngineInterface, ctx: TabCtx, st: ListState, o
   const q = st.search.toLowerCase()
   const order = (a: CardRow, b: CardRow) => (st.sortBy === 'time' ? a.stamp.mtimeMs - b.stamp.mtimeMs : a.name.localeCompare(b.name))
   const shown = cards.filter(c => (c.hay ?? [c.name, c.text]).some(h => h.toLowerCase().includes(q))).sort((a, b) => (st.sortDesc ? order(b, a) : order(a, b)))
+  const tagged = cards.some(c => c.tag)
+  const grouped = !!st.grouped && tagged
+  const groupOf = (c: CardRow) => c.tag ?? 'other'
+  // A search opens every group, apart from those folded during it; `open` keeps the folds it goes back to.
+  const folds = st.search ? 'shut' : 'open'
+  const isOpen = (group: string) => !!st[folds]?.includes(group) !== !!st.search
+  const groups = grouped ? [...new Set(shown.map(groupOf))].sort((a, b) => Number(a === 'other') - Number(b === 'other') || a.localeCompare(b)) : []
+  const items: Array<CardRow | { group: string; n: number }> = !grouped
+    ? shown
+    : groups.flatMap(group => {
+        const mine = shown.filter(c => groupOf(c) === group)
+        return [{ group, n: mine.length }, ...(isOpen(group) ? mine : [])]
+      })
+  // The first heading keeps a blank row under the sort row.
+  const gapOf = (group: string) => (group === groups[0] ? 1 : 0)
+  const heights = items.map(x => ('group' in x ? 1 + gapOf(x.group) : CARD))
+  const starts = startsOf(heights)
+  const firstCard = items.find((x): x is CardRow => !('group' in x))
   // The arrow flips the order; the key switches time and name, each starting in its natural order: newest first, A to Z.
   const sortBy = (key: 'time' | 'name', desc: boolean) => {
     Object.assign(st, { sortBy: key, sortDesc: desc, top: 0 })
@@ -129,10 +152,10 @@ export async function cardList($: EngineInterface, ctx: TabCtx, st: ListState, o
   // No notes to find: the search row hides and the list area takes its row.
   const bare = cards.length === 0
   const room = Math.max(0, rows - (bare ? 4 : 5))
-  const win = cardWindow(shown.length, st.top, room)
+  const win = cardWindow(heights, st.top, room)
   st.top = win.top
   const setTop = (to: number) => {
-    st.top = Math.max(0, Math.min(to, shown.length * CARD - room))
+    st.top = Math.max(0, Math.min(to, starts.at(-1)! - room))
     return redrawPane($)
   }
   const blank = (key: string) => (
@@ -154,6 +177,38 @@ export async function cardList($: EngineInterface, ctx: TabCtx, st: ListState, o
   const rest = Math.floor((W - cellsOf((head + st.search).trimEnd())) / 2)
   const typed = cellsOf(st.search)
   const anchored = Math.min(Math.floor(W / 2) - cellsOf(head) - Math.floor(Math.max(0, typed - 1) / 2), W - (cellsOf(head) + typed + 5 + 'open'.length))
+  // The items any row of which shows.
+  const from = heights.filter((_, i) => starts[i + 1]! <= win.top).length
+  const to = heights.filter((_, i) => starts[i]! < win.top + room).length
+  // The whole row presses, as the search row's does.
+  const heading = (group: string, n: number) => {
+    const name = ` ${isOpen(group) ? '▾' : '▸'} ${cutLine(group, Math.max(1, W - cellsOf(String(n)) - 5))}`
+    return (
+      <Box key={`${prefix}:group:${group}-item`} flexDirection="column" flexShrink={0}>
+        {/* Outside the heading's row, so it takes no hover or press. */}
+        {gapOf(group) > 0 && blank(`${prefix}:gap`)}
+        <Box key={`${prefix}:group:${group}-row`} flexShrink={0}>
+          <Button
+            plain
+            key={`${prefix}:group:${group}`}
+            onPress={() => {
+              const was = st[folds] ?? []
+              st[folds] = was.includes(group) ? was.filter(g => g !== group) : [...was, group]
+              void redrawPane($)
+            }}
+          >
+            <Box width={W}>
+              <Text hover={{ color: 'claude', bold: true }}>{name.padEnd(name.length + Math.max(1, W - 1 - cellsOf(name) - cellsOf(String(n))))}</Text>
+              <Text color="claude" hover={{ bold: true }}>{`${n} `}</Text>
+            </Box>
+          </Button>
+          <Box position="absolute" top={0} left={0} width={1}>
+            <Text> </Text>
+          </Box>
+        </Box>
+      </Box>
+    )
+  }
   const edge = (l: string, r: string) => <Text color="promptBorder">{`${l}${'─'.repeat(inner + 2)}${r}`}</Text>
   const body = [
     <Box key={`${prefix}:head`} height={1} flexShrink={0}>
@@ -189,7 +244,7 @@ export async function cardList($: EngineInterface, ctx: TabCtx, st: ListState, o
         {st.searching && <Text color={HUD.faint}>{label}</Text>}
         {st.searching && (
           <Box width={capWidth(st.search, 'open', across - (st.search ? cellsOf(label) : 0))} flexShrink={0}>
-            <Input key={searchKey} value={seedOf(searchKey, st.search)} submitLabel="open" autoFocus onInput={v => ((st.search = fitField($, v, across - 9, st.search, () => st.searchN++)), (st.top = 0), void redrawPane($))} onSubmit={() => (shown[0] ? void opts.onOpen(shown[0].path) : undefined)} />
+            <Input key={searchKey} value={seedOf(searchKey, st.search)} submitLabel="open" autoFocus onInput={v => ((st.search = fitField($, v, across - 9, st.search, () => st.searchN++)), (st.top = 0), (st.shut = []), void redrawPane($))} onSubmit={() => (firstCard ? void opts.onOpen(firstCard.path) : undefined)} />
           </Box>
         )}
         {!st.searching && (
@@ -226,6 +281,16 @@ export async function cardList($: EngineInterface, ctx: TabCtx, st: ListState, o
           <Button plain key={`${prefix}:sort-key`} hover={{ scope: `${prefix}:sort-key` }} onPress={() => (st.sortBy === 'time' ? sortBy('name', false) : sortBy('time', true))}>
             <Text color="claude" hover={{ scope: `${prefix}:sort-key`, bold: true }}>{st.sortBy}</Text>
           </Button>
+          {tagged && (
+            <Box marginX={1}>
+              <Text color={HUD.faint}>·</Text>
+            </Box>
+          )}
+          {tagged && (
+            <Button plain key={`${prefix}:group`} hover={{ scope: `${prefix}:group` }} onPress={() => (Object.assign(st, { grouped: !grouped, top: 0 }), void redrawPane($))}>
+              <Text color={grouped ? 'claude' : HUD.faint} hover={{ scope: `${prefix}:group`, color: 'claude', bold: true }}>group</Text>
+            </Button>
+          )}
         </Box>
         {/* A query lights the count: the number in claude, the word in the text colour. */}
         {st.search ? (
@@ -258,16 +323,17 @@ export async function cardList($: EngineInterface, ctx: TabCtx, st: ListState, o
         </Box>
       )}
       {/* Scrolled by rows: the list starts at the top card and moves up by the rows cut off it. */}
-      <Box key={`${prefix}:rows`} marginTop={-(win.top % CARD)} flexShrink={0} flexDirection="column">
-      {shown.slice(Math.floor(win.top / CARD), Math.ceil((win.top + room) / CARD)).map((card, i) => {
+      <Box key={`${prefix}:rows`} marginTop={(starts[from] ?? 0) - win.top} flexShrink={0} flexDirection="column">
+      {items.slice(from, to).map((card, i) => {
+        if ('group' in card) return heading(card.group, card.n)
         const id = card.id ?? card.name
         const age = ageText(card.stamp.mtimeMs, now)
-        const tag = card.tag ? `${card.tag} ` : ''
+        const tag = card.tag && !grouped ? `${card.tag}  ` : ''
         const name = cutLine(card.name, Math.max(1, inner - cellsOf(tag) - cellsOf(age) - 1))
         const first = matchPreview(card, st.search, inner)
         const scope = `${prefix}:hover:${fnv1a(id)}`
         return (
-          <Box key={`${prefix}:clip:${id}`} flexDirection="column" height={Math.min(CARD, room + (win.top % CARD) - i * CARD)} flexShrink={0} overflow="hidden" hover={{ scope }}>
+          <Box key={`${prefix}:clip:${id}`} flexDirection="column" height={Math.min(CARD, win.top + room - starts[from + i]!)} flexShrink={0} overflow="hidden" hover={{ scope }}>
             {/* A Box inside makes it a card Button: the pointer bars its left column, which the cover hides, instead of inverting it. */}
             <Button plain key={`${prefix}:card:${id}`} onPress={() => void opts.onOpen(card.path)}>
               <Box>
@@ -321,7 +387,7 @@ export async function cardList($: EngineInterface, ctx: TabCtx, st: ListState, o
       })}
       </Box>
     </Box>,
-    win.below > 0 ? cue(ctx.el, W, `${prefix}:down`, '↓', win.below, () => setTop(win.top + Math.max(1, win.full) * CARD)) : blank(`${prefix}:down`),
+    win.below > 0 ? cue(ctx.el, W, `${prefix}:down`, '↓', win.below, () => setTop(win.top + (starts[win.above + win.full]! - starts[win.above]! || heights[from]!))) : blank(`${prefix}:down`),
   ]
   return { body: body as JSX.Element[], room, wheel: by => setTop(st.top + by) }
 }
