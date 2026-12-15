@@ -13,6 +13,8 @@ const HEADER = /^(?:diff --git|index |new file mode|deleted file mode|old mode|n
 const KNOWN = /^(?: |\+|-|@@)/
 // Claude writes a bare ... or … for skipped lines; a real diff never has one, so it breaks hunks like @@.
 const ELIDED = /^(?:\.\.\.|…)$/
+// Claude writes a # line to name the file; a real diff never has one, so it starts a hunk labelled with its text.
+const LABEL = /^#+\s*(.*)$/
 
 export function wholeSpans(text: string): Span[] {
   const indent = /^\s*/.exec(text)![0]
@@ -83,7 +85,7 @@ export function parseDiff(lang: string, body: string): Hunk[] | undefined {
   if (lang !== 'diff') return undefined
   const lines = body.split('\n').map(l => l.replace(SGR, '').replace(CONTROLS, ''))
   while (lines.length && !lines[lines.length - 1]!.trim()) lines.pop()
-  if (lines.some(l => l.trim() && !KNOWN.test(l) && !HEADER.test(l) && !ELIDED.test(l))) return undefined
+  if (lines.some(l => l.trim() && !KNOWN.test(l) && !HEADER.test(l) && !ELIDED.test(l) && !LABEL.test(l))) return undefined
 
   const hunks: Hunk[] = []
   let hunk: Hunk = { label: '', rows: [] }
@@ -119,10 +121,11 @@ export function parseDiff(lang: string, body: string): Hunk[] | undefined {
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!
-    if (line.startsWith('@@') || ELIDED.test(line)) {
-      kept = true
+    if (line.startsWith('@@') || ELIDED.test(line) || LABEL.test(line)) {
+      // A # line names a new file, so a ---/+++ pair right after it is that file's header.
+      kept = !LABEL.test(line)
       close()
-      hunk = { label: /^@@.*?@@\s*(.*)$/.exec(line)?.[1]?.trim() ?? '', rows: [] }
+      hunk = { label: (/^@@.*?@@\s*(.*)$/.exec(line) ?? LABEL.exec(line))?.[1]?.trim() ?? '', rows: [] }
     } else if (HEADER.test(line)) {
       continue
     } else if (

@@ -44,6 +44,17 @@ test('a bare ... or … line starts its own hunk, and an indented one is context
   expect(parseDiff('diff', '-a\n+b\n…\n-c\n+d')).toHaveLength(2)
   expect(parseDiff('diff', '-a\n+b\n ...\n-c\n+d')![0]!.rows.map(r => text(r.left))).toEqual(['a', '...', 'c'])
 })
+test('a # line starts its own hunk, labelled with its text, and an indented one is context', () => {
+  const hunks = parseDiff('diff', '# CLAUDE.md\n+- a\n# rules.md (Overrides)\n+- b')!
+  expect(hunks.map(h => h.label)).toEqual(['CLAUDE.md', 'rules.md (Overrides)'])
+  expect(hunks.map(h => text(h.rows[0]!.right))).toEqual(['- a', '- b'])
+  expect(parseDiff('diff', '-a\n+b\n # c')![0]!.rows.map(r => text(r.left))).toEqual(['a', '# c'])
+})
+test('a ---/+++ pair after a # line is a file header', () => {
+  const rows = (s: string) => parseDiff('diff', s)!.map(h => h.rows.map(r => [text(r.left), text(r.right)]))
+  expect(rows('# f\n--- a/f\n+++ b/f\n-x\n+y')).toEqual([[['x', 'y']]])
+  expect(rows('# a\n-x\n+y\n# b\n--- a/b\n+++ b/b\n-p\n+q')).toEqual([[['x', 'y']], [['p', 'q']]])
+})
 test('a tab stays in the parsed text, so Copy keeps it', () => {
   expect(text(parseDiff('diff', '-\tfoo\n+x')![0]!.rows[0]!.left)).toBe('\tfoo')
 })
