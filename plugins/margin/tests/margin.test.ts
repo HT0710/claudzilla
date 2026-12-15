@@ -4880,6 +4880,13 @@ test('a step change 5 s after the wheel follows at once; the wheel alone never m
   expect(await shown(5)).toBe(true)
 })
 
+test('wheel steps faster than the redraw all move STEPS, the first from the row followed', async ($, on) => {
+  const { wheel, shown } = await stepsPane($, on, 9)
+  await Promise.all([wheel(-2), wheel(-2)])
+  expect(await shown(4)).toBe(true)
+  expect(await shown(9)).toBe(false)
+})
+
 test('the wheel over STEPS stops following until the step changes or the next prompt', async ($, on) => {
   const { ui, wheel, shown } = await stepsPane($, on, 9)
   await wheel(-4)

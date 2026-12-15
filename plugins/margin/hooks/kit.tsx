@@ -656,8 +656,9 @@ export function modalZone($: EngineInterface, tab: Tab, layers: { m?: Layer; s?:
   return {
     tab, kind: 'modal', from: frame.top, to: frame.top + frame.height, offset: 0, columns: [frame.left, frame.left + frame.width],
     wheel: by => {
-      const top = Math.max(0, Math.min(topLayer.top + by, topLayer.end))
-      return update($, modal, m => (!m ? m : sub ? (m.sub ? { ...m, sub: { ...m.sub, top } } : m) : { ...m, top }))
+      // From the row stored, as steps may beat the redraw; below 0 it is not stored yet, and the layer opened centred.
+      const step = (top: number) => Math.max(0, Math.min((top < 0 ? topLayer.top : Math.min(top, topLayer.end)) + by, topLayer.end))
+      return update($, modal, m => (!m ? m : sub ? (m.sub ? { ...m, sub: { ...m.sub, top: step(m.sub.top) } } : m) : { ...m, top: step(m.top) }))
     },
   }
 }
