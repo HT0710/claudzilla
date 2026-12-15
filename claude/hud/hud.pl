@@ -264,13 +264,13 @@ sub spend_figures {
     $f{mid} = $mid - $ws if defined $mid && $mid - $ws > 0 && $mid - $ws < 86400;
     return \%f;
 }
-# --- OpenRouter billed spend, shared per config dir, mode 0600; tab lines: at, tried, usage, monthly, base, bday, kid ---
+# --- OpenRouter billed spend, shared per config dir, mode 0600; tab lines: at, tried, usage, monthly, left, base, bday, kid ---
 sub or_load {
     my %c;
     open my $fh, '<', $_[0] or return \%c;
     for (split /\n/, do { local $/; <$fh> // '' }) {
         my ($k, $v) = split /\t/;
-        $c{$k} = $v + 0 if defined $v && $k =~ /^(?:at|tried|usage|monthly|base|bday|kid)\z/ && $v =~ /^\d+(?:\.\d+)?\z/;
+        $c{$k} = $v + 0 if defined $v && $k =~ /^(?:at|tried|usage|monthly|left|base|bday|kid)\z/ && $v =~ /^\d+(?:\.\d+)?\z/;
     }
     return \%c;
 }
@@ -278,10 +278,10 @@ sub or_save {
     my ($file, $c) = @_;
     my $tmp = "$file.$$.tmp";
     sysopen(my $fh, $tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600) or return;
-    print $fh map { "$_\t$c->{$_}\n" } grep { defined $c->{$_} } qw(at tried usage monthly base bday kid);
+    print $fh map { "$_\t$c->{$_}\n" } grep { defined $c->{$_} } qw(at tried usage monthly left base bday kid);
     close $fh and rename $tmp, $file or unlink $tmp;
 }
-# billed today and month for the key; a stale cache starts one detached fetch, so every session on the key shares one /key call a minute
+# billed today and month, and the budget left, for the key; a stale cache starts one detached fetch, so every session on the key shares one /key call a minute
 sub or_spend {
     my ($dir, $key, $T) = @_;
     my $file = "$dir/claudzilla-or-key.tsv";
@@ -309,6 +309,9 @@ sub or_spend {
             my ($us, $mo) = (dig($d, 'data', 'usage'), dig($d, 'data', 'usage_monthly'));
             if (is_num($us) && is_num($mo) && $us >= 0 && $mo >= 0) {
                 @$n{qw(at usage monthly)} = ($T, sprintf('%.6f', $us), sprintf('%.6f', $mo));
+                # effective_budget is the budget that blocks first; limit_remaining is null on an unlimited key
+                my $lf = dig($d, 'data', 'effective_budget', 'remaining_usd'); $lf = dig($d, 'data', 'limit_remaining') unless is_num($lf);
+                if (is_num($lf)) { $n->{left} = sprintf '%.6f', $lf < 0 ? 0 : $lf } else { delete $n->{left} }
                 # usage_daily runs on the UTC day, so the local day counts from the first all-time usage read after local midnight; kid tells keys apart without storing one
                 # without Digest::SHA only the day's base is skipped: the fetch still saves, so the 60 s back-off holds
                 if (eval { require Digest::SHA; 1 }) {
@@ -394,6 +397,7 @@ sub gather {
             $sf->{month} = $or->{monthly}; $sf->{day} = $or->{monthly} / (gmtime $T)[3];   # OpenRouter's month resets at UTC midnight (resets_at in /key)
             # no base for this local day yet: the ledger's today stays
             $sf->{today} = $or->{usage} - $or->{base} if defined $or->{base} && ($or->{bday} // 0) == spend_date($T) =~ tr/-//dr;
+            $out{key_left} = $or->{left} if defined $or->{left};
         }
         $out{spend_here} = sprintf '%.6f', $cost;
         $out{"spend_$_"} = sprintf '%.6f', $sf->{$_} for qw(today month rate day);
@@ -954,11 +958,14 @@ eval {
     my %was;
     if (open my $fh, '<:utf8', $sf) { %was = map { /^([^\t]+)\t(.*)$/ ? ($1, $2) : () } split /\n/, do { local $/; <$fh> // '' }; close $fh; }
     delete @was{qw(acct tier 5h_reset wk_reset)};
+    my $kw = delete $was{key_left};
     my @chg = grep { ($now{$_} // '') ne ($was{$_} // '') } keys %{{ %now, %was }};
-    my %book = map { defined $f{$_} && length $f{$_} ? ($_ => $f{$_}) : () } qw(acct tier 5h_reset wk_reset);
-    if (@chg) {
+    my %book = map { defined $f{$_} && length $f{$_} ? ($_ => $f{$_}) : () } qw(acct tier 5h_reset wk_reset key_left);
+    if (@chg || ($book{key_left} // '') ne ($kw // '')) {
         my $tmp = "$sf.$$.tmp";
         if (open my $fh, '>:utf8', $tmp) { my %w = (%now, %book); print $fh map { "$_\t$w{$_}\n" } sort keys %w; close $fh and rename $tmp, $sf or unlink $tmp }
+    }
+    if (@chg) {
         require(($0 =~ m{^(.*)/} ? $1 : '.') . '/../hooks/trace.pl');
         trace_write({ session => $sid, part => 'hud', event => 'hud.change', (exists $book{acct} ? (acct => $book{acct}) : ()),
                       data => { changed => { map { $_ => $now{$_} // '' } @chg }, prev => { map { $_ => $was{$_} } grep { exists $was{$_} } @chg } } });

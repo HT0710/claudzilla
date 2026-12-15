@@ -877,6 +877,12 @@ check_eq "usage: team tier, no ratio" 'Usage: ctx ~0k · cache cold, new session
 ust -; mkdir -p "$TMP/cfgacct"; printf '{"oauthAccount":{"accountUuid":"u"}}' > "$CLAUDE_CONFIG_DIR/.claude.json"
 check_eq "usage: no acct, .claude.json unread" 'Usage: ctx ~0k · cache cold, new session' "$(ul prompt=q)"
 rm -f "$CLAUDE_CONFIG_DIR/.claude.json"
+ust -; printf 'key_left\t73.6\n' >> "$STATE/hud-$SID"
+check_eq "usage: key budget, no acct" 'Usage: ctx ~0k · cache cold, new session · key ~$74 left' "$(ul prompt=q)"
+ust -; printf 'key_left\t-3\n' >> "$STATE/hud-$SID"
+check_eq "usage: overdrawn key reads ~\$0" 'Usage: ctx ~0k · cache cold, new session · key ~$0 left' "$(ul prompt=q)"
+ust -
+check_eq "usage: no key_left, line unchanged" 'Usage: ctx ~0k · cache cold, new session' "$(ul prompt=q)"
 ust 1a2b3c4d "5h\t62\n5h_reset\t$FUT\n$PRO"; printf '5h\t90\n5h_reset\t%s\n' "$FUT" > "$STATE/hud-acct-deadbeef"
 check "usage: idle session reads the account file" has "$(ul prompt=q)" '5h 62%'
 check_eq "usage: other account not read" 0 "$(ul prompt=q | grep -c 90)"

@@ -268,7 +268,7 @@ cat > "$FC/curl" <<'EOF'
 d=$(dirname "$0"); echo "$*" >> "$d/argv"; cat > "$d/stdin"
 sleep "${FAKE_SLEEP:-0}"
 [ -n "${FAKE_FAIL:-}" ] && exit 22
-echo "{\"data\":{\"usage\":${FAKE_USAGE:-90.5},\"usage_daily\":7.5,\"usage_monthly\":77.1}}"
+echo "{\"data\":{\"usage\":${FAKE_USAGE:-90.5},\"usage_daily\":7.5,\"usage_monthly\":77.1${FAKE_BUDGET:-}}}"
 EOF
 chmod +x "$FC/curl"
 or_kv() { printf '%s' "$apiful" | PATH="$FC:$PATH" FROZEN_TIME=${AT:-$T0} TZ=${ZONE:-UTC} PERL5LIB="$PL" ANTHROPIC_BASE_URL=https://openrouter.ai/api ANTHROPIC_AUTH_TOKEN=sk-or-test CLAUDE_CONFIG_DIR="$1" HUD_DUMP=1 perl -e 'alarm 5; exec @ARGV' perl -MFrozen "$HUD/hud.pl"; }
@@ -310,6 +310,30 @@ check_eq "or: cache past 10 min falls back to the ledger" "$(usd spend_today "$(
 check "or: failed fetch notes the try" or_wait "$d" "$(printf 'tried\t%s' $T0)"
 rm -f "$FC/argv"; AT=$((T0+30)) or_kv "$d" >/dev/null; sleep 0.2
 check "or: failed fetch waits a minute to retry" [ ! -e "$FC/argv" ]
+
+d=$(seedS); FAKE_BUDGET=',"limit_remaining":26.5,"effective_budget":{"remaining_usd":73.6}' or_kv "$d" >/dev/null; or_wait "$d" "$(printf 'at\t%s' $T0)"
+check_eq "or: effective budget saved as left" 73.600000 "$(key left "$(cat "$d/claudzilla-or-key.tsv")")"
+d=$(seedS); FAKE_BUDGET=',"limit_remaining":26.5,"effective_budget":null' or_kv "$d" >/dev/null; or_wait "$d" "$(printf 'at\t%s' $T0)"
+check_eq "or: limit_remaining is the fallback for left" 26.500000 "$(key left "$(cat "$d/claudzilla-or-key.tsv")")"
+d=$(seedS); FAKE_BUDGET=',"effective_budget":{"remaining_usd":-1.5}' or_kv "$d" >/dev/null; or_wait "$d" "$(printf 'at\t%s' $T0)"
+check_eq "or: a spent budget is saved as 0" 0.000000 "$(key left "$(cat "$d/claudzilla-or-key.tsv")")"
+d=$(seedS); orc $((T0-300)) "$d"; printf 'left\t12\n' >> "$d/claudzilla-or-key.tsv"; or_kv "$d" >/dev/null; or_wait "$d" "$(printf 'at\t%s' $T0)"
+check_eq "or: a fetch with no budget drops an old left" "" "$(key left "$(cat "$d/claudzilla-or-key.tsv")")"
+d=$(seedS); orc $((T0-30)) "$d"; printf 'left\t73.6\n' >> "$d/claudzilla-or-key.tsv"
+check_eq "or: key_left in the dump" 73.6 "$(key key_left "$(or_kv "$d")")"
+d=$(seedS); orc $((T0-30)) "$d"
+check_eq "or: no left, no key_left" "" "$(key key_left "$(or_kv "$d")")"
+KT="$TMP/kltmp"; mkdir -p "$KT"; d=$(seedS); orc $((T0-30)) "$d"; printf 'left\t73.6\n' >> "$d/claudzilla-or-key.tsv"
+printf '{"session_id":"kl1","model":{"display_name":"Opus"}}' | PATH="$FC:$PATH" FROZEN_TIME=$T0 PERL5LIB="$PL" ANTHROPIC_BASE_URL=https://openrouter.ai/api ANTHROPIC_AUTH_TOKEN=sk-or-test CLAUDE_CONFIG_DIR="$d" TMPDIR="$KT" COLUMNS=120 HUD_DUMP=1 perl -MFrozen "$HUD/hud.pl" | CLAUDE_CONFIG_DIR="$d" TMPDIR="$KT" COLUMNS=120 HUD_KV=1 perl "$HUD/hud.pl" >/dev/null
+check "or: hud-<sid> carries key_left" grep -qx "key_left	73.6" "$KT/claudzilla-rules-$(id -u)/hud-kl1"
+klr() { printf '{"session_id":"kl2","model":{"display_name":"Opus"}}' | PATH="$FC:$PATH" FROZEN_TIME=$T0 PERL5LIB="$PL" ANTHROPIC_BASE_URL=https://openrouter.ai/api ANTHROPIC_AUTH_TOKEN=sk-or-test CLAUDE_CONFIG_DIR="$d" TMPDIR="$KT" COLUMNS=120 HUD_DUMP=1 perl -MFrozen "$HUD/hud.pl" | CLAUDE_CONFIG_DIR="$d" TMPDIR="$KT" COLUMNS=120 HUD_KV=1 perl "$HUD/hud.pl" >/dev/null; }
+KS="$KT/claudzilla-rules-$(id -u)/hud-kl2"
+d=$(seedS); orc $((T0-30)) "$d"; printf 'left\t73.6\n' >> "$d/claudzilla-or-key.tsv"; klr
+orc $((T0-30)) "$d"; printf 'left\t60\n' >> "$d/claudzilla-or-key.tsv"; klr
+check "or: idle session picks up a new key_left" grep -qx "key_left	60" "$KS"
+check_eq "or: a key_left refresh adds no trace row" 1 "$(grep -c '"event":"hud.change"' "$d/claudzilla-trace/kl2.hud.jsonl")"
+orc $((T0-900)) "$d"; printf 'left\t60\n' >> "$d/claudzilla-or-key.tsv"; FAKE_FAIL=1 klr
+check "or: stale cache drops key_left from hud-<sid>" bash -c '! grep -q "^key_left" "$1"' _ "$KS"
 
 # 06:00 in Bangkok is Nov 28 there but Nov 27 in UTC, where OpenRouter's usage_daily runs
 d=$(seedS); orc $((T0-25200-30)) "$d"
