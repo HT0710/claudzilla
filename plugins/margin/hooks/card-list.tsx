@@ -19,6 +19,7 @@ export type CardListOptions = {
   onFill: (path: string) => unknown
   onDelete?: (row: CardRow) => unknown
   onNew?: () => unknown
+  onIndex?: () => unknown
 }
 
 const CARD = 4
@@ -167,6 +168,13 @@ export async function cardList($: EngineInterface, ctx: TabCtx, st: ListState, o
         <Box position="absolute" top={0} right={0}>
           <Button plain key={`${prefix}:new`} onPress={() => void opts.onNew!()}>
             <Text color={HUD.action}>+ new</Text>
+          </Button>
+        </Box>
+      )}
+      {opts.onIndex && (
+        <Box position="absolute" top={0} right={0}>
+          <Button plain key={`${prefix}:index`} onPress={() => void opts.onIndex!()}>
+            <Text color={HUD.action}>index</Text>
           </Button>
         </Box>
       )}

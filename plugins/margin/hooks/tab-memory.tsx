@@ -10,7 +10,7 @@ import { noteRoot, readNote, statNote } from './notes-file'
 import type { Stamp } from './notes-file'
 import { fillPath } from './tab-notes'
 
-type State = ListState & { view: 'cards' | 'reader'; path?: string; text?: string; stamp?: Stamp; readTop: number; root?: string; folder?: string; cards?: MemoryRow[]; loading?: Promise<void> }
+type State = ListState & { view: 'cards' | 'reader'; path?: string; text?: string; stamp?: Stamp; readTop: number; root?: string; folder?: string; cards?: MemoryRow[]; index?: Stamp; loading?: Promise<void> }
 
 const fresh = (): State => ({ view: 'cards', readTop: 0, search: '', searchN: 0, searching: false, sortBy: 'time', sortDesc: true, top: 0, taking: false })
 // Module state outlives a mount; tests reset it through resetMemory.
@@ -54,6 +54,7 @@ export async function memoryTick($: EngineInterface): Promise<void> {
     }
   }
   st.cards = await listMemories($, st.folder, st.cards ?? [])
+  st.index = await statNote($, `${st.folder}/MEMORY.md`)
   $.ui.invalidate('ui.render')
 }
 
@@ -64,6 +65,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     st.root = await noteRoot($)
     st.folder = await memoryFolder($, st.root)
     st.cards = await listMemories($, st.folder)
+    st.index = await statNote($, `${st.folder}/MEMORY.md`)
   })().catch(e => {
     st.loading = undefined
     throw e
@@ -79,6 +81,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     noMatch: query => `No memory matches "${query}".`,
     onOpen: path => openMemory($, path),
     onFill: path => fillPath($, path),
+    onIndex: st.index ? () => openMemory($, `${st.folder}/MEMORY.md`) : undefined,
   })
   return {
     body: (
@@ -112,7 +115,8 @@ async function reader($: EngineInterface, ctx: TabCtx, st: State): Promise<TabDr
       <Text> </Text>
     </Box>
   )
-  const name = (st.cards ?? []).find(c => c.path === st.path)?.name ?? st.path!.split('/').pop()!.replace(/\.md$/, '')
+  const file = st.path!.split('/').pop()!
+  const name = (st.cards ?? []).find(c => c.path === st.path)?.name ?? (file === 'MEMORY.md' ? 'Index' : file.replace(/\.md$/, ''))
   const body = [
     <Box key="memory:head" height={1} flexShrink={0}>
       <Box key="memory:title" width={W} justifyContent="center">
