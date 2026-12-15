@@ -416,9 +416,15 @@ export function mdView(el: Els, rows: MdRow[], copy?: CodeCopy, layer: 'm' | 's'
     ),
   )
 }
+// A row, or what draws it once it is in the window.
+export type LazyRow = JSX.Element | (() => JSX.Element)
+// The last body laid out per layer: a wheel step must not parse a long one again.
+const laid: { [layer in 'm' | 's']?: { body: string; width: number; rows: MdRow[] } } = {}
 // A Markdown body 1 column in.
-export function mdBody(el: Els, body: string, width: number, copy?: CodeCopy, layer: 'm' | 's' = 'm', cells?: (text: string) => number): JSX.Element[] {
-  return mdView(el, mdRows(body, width - 1, TABLE_FIT, cells), copy, layer)
+export function mdBody(el: Els, body: string, width: number, copy?: CodeCopy, layer: 'm' | 's' = 'm'): LazyRow[] {
+  let l = laid[layer]
+  if (l?.body !== body || l.width !== width) l = laid[layer] = { body, width, rows: mdRows(body, width - 1, TABLE_FIT) }
+  return l.rows.map(r => () => mdView(el, [r], copy, layer)[0]!)
 }
 // A tab with nothing to list: a framed note, centered in `rows`.
 export const emptyNote = (el: Els, rows: number, title: string, ...lines: JSX.Element[]): JSX.Element => {
@@ -613,7 +619,7 @@ const kvRow = (el: Els, label: string, info: JSX.Element | string, right?: JSX.E
 }
 // One modal layer: actions and ✕, a divider, pinned rows, the list's window with its cues.
 // A layer with no pinned rows merges its top cue into the divider. `centre`: the row to open on, when top < 0.
-export function drawLayer($: EngineInterface, lc: LayerCtx, layer: 'm' | 's', f: Frame, at: { top: number; left: number }, acts: JSX.Element[], pin: JSX.Element[], rows: JSX.Element[], top: number, centre = 0): JSX.Element {
+export function drawLayer($: EngineInterface, lc: LayerCtx, layer: 'm' | 's', f: Frame, at: { top: number; left: number }, acts: JSX.Element[], pin: JSX.Element[], rows: LazyRow[], top: number, centre = 0): JSX.Element {
   const { Box, Button, Text } = lc.el
   const inner = f.width - 4
   const room = f.height - 4 - pin.length
@@ -626,9 +632,9 @@ export function drawLayer($: EngineInterface, lc: LayerCtx, layer: 'm' | 's', f:
   const { up, down } = cues(lc.el, layer, inner, w, setTop)
   const close = () => lc.setModal(m => (layer === 's' && m ? { ...m, sub: undefined } : null))
   // Every row one row tall, as the window counts them: a row too wide is cut, never wrapped.
-  const one = (row: JSX.Element) => (
+  const one = (row: LazyRow) => (
     <Box flexDirection="column" height={1} overflow="hidden" flexShrink={0}>
-      {row}
+      {typeof row === 'function' ? row() : row}
     </Box>
   )
   return (
