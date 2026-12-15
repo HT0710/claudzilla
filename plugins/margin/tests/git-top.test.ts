@@ -3,8 +3,8 @@ import type { TestBody } from 'claude-code/testing'
 import Row from '../hooks/row'
 import Divider from '../hooks/divider'
 import { fileKey } from '../hooks/git-data'
-import { normal } from '../hooks/register'
-import { pathText } from './explorer-helpers'
+import { normal } from '../hooks/explorer-load'
+import { keyMatching, pathText } from './explorer-helpers'
 
 // A process.run result with `stdout`.
 const ran = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
@@ -1210,6 +1210,14 @@ test('description: code in a heading draws bold, code in link text keeps the cod
   expect(t?.props.bold).toBe(true)
   expect(t?.props.color).toBe('permission')
   expect((await ui.find({ type: 'Text', text: /^b\.ts$/ }))?.props.color).toBe('permission')
+})
+
+test('description: a link to a file draws as text, with no button', async ($, on) => {
+  quiet(on)
+  withPr(on, repoOn('a'), [prJson()], viewJson({ body: 'See [the note](docs/note.md) now.' }))
+  const ui = await openPr($)
+  expect(await ui.find({ type: 'Text', text: 'the note' })).toBeDefined()
+  expect(await keyMatching(ui, /:link:/)).toBeUndefined()
 })
 
 test('description: a fence draws as a framed card with a Copy that copies its body', async ($, on) => {

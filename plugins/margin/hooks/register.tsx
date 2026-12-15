@@ -8,6 +8,7 @@ import type { Prompt, Readers, TabCtx, TabDraw, UseEntry, UseKind, Used, Zone } 
 import { capped } from './modal'
 import { ESTIMATE_SCHEMA, keepEstimate, keepSpend, mapMinutes, mappedLine, readEstimate, readSpend } from './meters'
 import { readPalette } from './palette'
+import { normal } from './explorer-load'
 import { markEdited } from './explorer-recent'
 import { blankOnce, changedOnDisk, checkOpenFile, draw as drawFile, closeEmptyField, closeOnEscape, resetSeeds, explorerPost, escapeSent, fieldOpen, fieldTakesEscape, fieldText, menuPinned, paneBase, showPlace, stepName, stepRecent, unpinMenu } from './tab-file'
 import { autoFetch, draw as drawGit, resetGitReads } from './tab-git'
@@ -1200,20 +1201,6 @@ const rowTimes = async ($: EngineInterface, keys: string[]) => {
     }
   }
   return new Map(keys.flatMap(key => (stamps.has(key) ? [[key, stamps.get(key)!] as const] : [])))
-}
-
-
-// Collapses `.`, `..` and repeated slashes, so a joined `${cwd}/./x.ts` matches the path an Edit names.
-export const normal = (path: string): string => {
-  const abs = path.startsWith('/')
-  const out: string[] = []
-  for (const part of path.split('/')) {
-    if (part === '..') {
-      if (out.length && out[out.length - 1] !== '..') out.pop()
-      else if (!abs) out.push('..')
-    } else if (part && part !== '.') out.push(part)
-  }
-  return (abs ? '/' : '') + out.join('/')
 }
 
 export const register: Register = (on, options) => {

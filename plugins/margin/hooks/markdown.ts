@@ -3,7 +3,7 @@
 // code spans, links, autolinks, backslash escapes, fences and tables; anything else as text.
 // shortcut: widths count characters, not cells; CJK and emoji take two. Upgrade: string-width.
 
-type Style = { bold?: boolean; italic?: boolean; strike?: boolean; code?: boolean; href?: string }
+type Style = { bold?: boolean; italic?: boolean; strike?: boolean; code?: boolean; href?: string; file?: string }
 // `whole`: a code span drawn on several rows keeps its full text on each piece.
 export type MdSpan = Style & { text: string; whole?: string }
 export type MdRow = { indent: number; spans: MdSpan[]; line?: 'head' | 'row'; level?: number; quote?: number } | { code: string; language?: string; card?: 'top' | 'body' | 'bottom'; id?: number; copy?: string }
@@ -18,7 +18,7 @@ const closes = (open: string, line: string) => {
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/
 const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/
 const same = (a: Style, b: Style) =>
-  a.bold === b.bold && a.italic === b.italic && a.strike === b.strike && a.code === b.code && a.href === b.href
+  a.bold === b.bold && a.italic === b.italic && a.strike === b.strike && a.code === b.code && a.href === b.href && a.file === b.file
 
 // A body can link anywhere: only http(s), and within the engine's 2048 characters, as a longer link refuses the pane.
 const linkable = (href: string) => {
@@ -29,12 +29,15 @@ const linkable = (href: string) => {
   }
 }
 
+// A link target that names a file: no scheme, not an anchor, not `//host`.
+const fileTarget = (target: string) => !linkable(target) && !/^[a-z][a-z0-9+.-]*:/i.test(target) && !/^(#|\/\/)/.test(target)
+
 // A backslash before ASCII punctuation draws that character as text, as in CommonMark. A code span opens and
 // closes on backtick runs of one length, and keeps its backslashes.
 // shortcut: a closer inside a code span ends the mark early, upgrade: a delimiter scanner
 // shortcut: _ and __ marks over 1000 characters draw as text, so an unclosed opener scans at most that far; upgrade: a delimiter scanner
 const MARK =
-  /\\([!-/:-@[-`{-~])|(`+)([\s\S]+?)\2(?!`)|\*\*\*([\s\S]+?)\*\*\*|\*\*([\s\S]+?)\*\*|~~([\s\S]+?)~~|\[([^\]]+)\]\(([^)\s]+)\)|<(https?:\/\/[^\s<>]+)>|(?<![\p{L}\p{N}])__(?!\s)([\s\S]{1,1000}?)(?<!\s)__(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])_(?!\s)([\s\S]{1,1000}?)(?<!\s)_(?![\p{L}\p{N}])|(?<![\w*])\*(?!\s)((?:\*\*[^*]+?\*\*|[^*])+?)\*(?![\w*])|(?<![\p{L}\p{N}])(https?:\/\/(?:[^\s<>\\]|\\(?!\n))+)/gu
+  /\\([!-/:-@[-`{-~])|(`+)([\s\S]+?)\2(?!`)|\*\*\*([\s\S]+?)\*\*\*|\*\*([\s\S]+?)\*\*|~~([\s\S]+?)~~|\[([^\]]+)\]\((?:<([^<>]+)>|([^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\)|<(https?:\/\/[^\s<>]+)>|(?<![\p{L}\p{N}])__(?!\s)([\s\S]{1,1000}?)(?<!\s)__(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])_(?!\s)([\s\S]{1,1000}?)(?<!\s)_(?![\p{L}\p{N}])|(?<![\w*])\*(?!\s)((?:\*\*[^*]+?\*\*|[^*])+?)\*(?![\w*])|(?<![\p{L}\p{N}])(https?:\/\/(?:[^\s<>\\]|\\(?!\n))+)/gu
 
 // A bare URL stops before trailing punctuation, and before a closing bracket its text does not open.
 const trimUrl = (url: string) => {
@@ -80,13 +83,18 @@ const words = (text: string, base: Style, inLink = false) => {
       else if (m[4] !== undefined) inner(m[4], { bold: true, italic: true })
       else if (m[5] !== undefined) inner(m[5], { bold: true })
       else if (m[6] !== undefined) inner(m[6], { strike: true })
-      else if (m[7] !== undefined) walk(m[7], linkable(m[8]!) ? { ...base, href: m[8] } : base, true, linkable(m[8]!) ? ++ids : link)
-      else if (m[9] !== undefined || m[13] !== undefined) {
-        const url = m[9] ?? trimUrl(m[13]!)
+      else if (m[7] !== undefined) {
+        const target = (m[8] ?? m[9])!
+        // An image (`![`) keeps drawing as text.
+        const mark = linkable(target) ? { href: target } : fileTarget(target) && text[m.index! - 1] !== '!' ? { file: target } : undefined
+        walk(m[7], mark ? { ...base, ...mark } : base, true, mark ? ++ids : link)
+      }
+      else if (m[10] !== undefined || m[14] !== undefined) {
+        const url = m[10] ?? trimUrl(m[14]!)
         if (inLink || !linkable(url) || /^https?:\/\/$/.test(url)) push(m[0], {})
-        else push(url, { href: url }, { link: ++ids }), push(m[0].slice(m[9] !== undefined ? m[0].length : url.length), {})
-      } else if (m[10] !== undefined) inner(m[10], { bold: true })
-      else inner((m[11] ?? m[12])!, { italic: true })
+        else push(url, { href: url }, { link: ++ids }), push(m[0].slice(m[10] !== undefined ? m[0].length : url.length), {})
+      } else if (m[11] !== undefined) inner(m[11], { bold: true })
+      else inner((m[12] ?? m[13])!, { italic: true })
     }
     push(text.slice(at), {})
   }
@@ -129,7 +137,7 @@ const wrap = (text: string, base: Style, room: number): MdSpan[][] => {
       const cid = a.cid && a.cid === b.cid ? a.cid : undefined
       const link = a.link && a.link === b.link ? a.link : undefined
       if (cid) style.code = true
-      if (link) style.href = a.href
+      if (link) (style.href = a.href), (style.file = a.file)
       add(' ', style, link, cid, cid ? a.whole : undefined)
     }
     for (const w of unit)

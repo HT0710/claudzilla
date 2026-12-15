@@ -2,7 +2,7 @@ import type { Register } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
 import { remember, visit, navStart } from '../hooks/explorer-nav'
-import { clock, disk, explorer, lines, open, pathText, setup, mountPane, textOf } from './explorer-helpers'
+import { clock, disk, explorer, lines, open, pathText, setup, mountPane, textOf, tree } from './explorer-helpers'
 
 // Drawn as Markdown: the heading text without the source row.
 const md = async (ui: any) => !!(await ui.find({ type: 'Text', text: 'Title' })) && !(await ui.find({ key: 'row:1' }))
@@ -369,4 +369,75 @@ test('front matter stays unframed', async ($, on) => {
   expect(await sources(ui)).toEqual(['---', 'name: a', '---'])
   const texts = (await ui.findAll({ type: 'Text' })).map((t: any) => t.text)
   expect(texts.some((t: string) => /[╭╰]/.test(t))).toBe(false)
+})
+
+// The pressable link buttons of the drawn page, by key.
+const linkKeys = async (ui: any) => {
+  const keys: string[] = []
+  const walk = (n: any) => {
+    if (!n || typeof n !== 'object') return
+    if (Array.isArray(n)) return n.forEach(walk)
+    if (typeof n.props?.key === 'string' && n.props.key.includes(':link:')) keys.push(n.props.key)
+    walk([n.children, n.props?.children])
+  }
+  walk(await ui.drawn())
+  return keys
+}
+const pressLink = async (ui: any) => {
+  await ui.press({ key: (await linkKeys(ui))[0]! })
+  await ui.redraw()
+}
+
+test('pressing a relative file link opens that file in Explorer', async ($, on) => {
+  const ui = await explorer($, on, { path: '/repo/docs/a.md' }, '[up](../b.md)')
+  disk.set('/repo/b.md', { text: doc, mtimeMs: 1 })
+  await pressLink(ui)
+  expect(await pathText(ui)).toBe('repo/b.md')
+})
+
+test('a #L65 part opens the file at that line, lit', async ($, on) => {
+  const ui = await explorer($, on, { path: '/repo/docs/a.md' }, '[x](b.ts#L65)')
+  disk.set('/repo/docs/b.ts', { text: lines(200), mtimeMs: 1 })
+  await pressLink(ui)
+  expect(await pathText(ui)).toBe('repo/docs/b.ts')
+  expect((await ui.find({ key: 'row:65' }))?.props.backgroundColor).toBe('#0f1c28')
+})
+
+test('a percent-encoded link opens the file with that name', async ($, on) => {
+  const ui = await explorer($, on, { path: '/repo/docs/a.md' }, '[x](my%20file.md)')
+  disk.set('/repo/docs/my file.md', { text: doc, mtimeMs: 1 })
+  await pressLink(ui)
+  expect(await pathText(ui)).toMatch(/my file\.md$/)
+})
+
+test('a link to a folder opens the folder', async ($, on) => {
+  const ui = await explorer($, on, { path: '/repo/docs/a.md' }, '[d](sub)')
+  tree.set('/repo/docs/sub', [{ name: 'z.ts', kind: 'file' }])
+  await pressLink(ui)
+  expect(await pathText(ui)).toBe('repo/docs/sub')
+})
+
+test('a link to a missing file toasts and stays on the page', async ($, on) => {
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => (toasts.push(String((e as any).text)), { value: undefined }))
+  const ui = await explorer($, on, { path: '/repo/docs/a.md' }, '# Title\n\n[x](gone.md)')
+  await pressLink(ui)
+  expect(toasts).toEqual(['No such file: /repo/docs/gone.md'])
+  expect(await pathText(ui)).toMatch(/docs\/a\.md$/)
+})
+
+test('a link wrapped over two rows draws two buttons that both open it', async ($, on) => {
+  const ui = await explorer($, on, { path: '/repo/docs/a.md' }, '[alpha beta gamma delta epsilon zeta eta theta](c.md)')
+  disk.set('/repo/docs/c.md', { text: doc, mtimeMs: 1 })
+  expect((await linkKeys(ui)).length).toBe(2)
+  await ui.press({ key: (await linkKeys(ui))[1]! })
+  await ui.redraw()
+  expect(await pathText(ui)).toMatch(/docs\/c\.md$/)
+})
+
+test('a #L65-L70 range opens the file at its first line', async ($, on) => {
+  const ui = await explorer($, on, { path: '/repo/docs/a.md' }, '[x](b.ts#L65-L70)')
+  disk.set('/repo/docs/b.ts', { text: lines(200), mtimeMs: 1 })
+  await pressLink(ui)
+  expect((await ui.find({ key: 'row:65' }))?.props.backgroundColor).toBe('#0f1c28')
 })
