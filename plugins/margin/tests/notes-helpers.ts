@@ -5,15 +5,15 @@ import { clock, disk, props, ran, runOver, setup, store, tree } from './explorer
 
 type Body = Parameters<TestBody>
 
-export const NOTE = '/repo/.claude/notes/20261212-140455.md'
-const ID = '20261212-140455.md'
+export const NOTE = '/repo/.claude/notes/20261212-140455.txt'
+const ID = '20261212-140455.txt'
 
 type NotesOpts = { now?: number; trash?: Record<string, { text: string; mtimeMs: number }> }
 
 // The person works in the pane, so it holds the keys: the search field draws only then.
 const focusedPane = { ...props, isFocused: true }
 
-// A Notes tab on repo `/repo` whose folder holds `files` (name without .md to text and mtime).
+// A Notes tab on repo `/repo` whose folder holds `files` (name without .txt to text and mtime).
 export const notesFiles = async ($: Body[0], on: Body[1], files: Record<string, { text: string; mtimeMs: number }>, pane: typeof props = focusedPane, root = '/repo', opts: NotesOpts = {}) => {
   resetNotes()
   await setup($, on)
@@ -25,8 +25,8 @@ export const notesFiles = async ($: Body[0], on: Body[1], files: Record<string, 
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('tool.register', (_, e) => ({ value: { tool: `mcp__margin__${e.name}` } }) as any)
   store.set('tab', 'Notes')
-  tree.set(`${root}/.claude/notes`, Object.keys(files).map(name => ({ name: `${name}.md`, kind: 'file' })))
-  for (const [name, file] of Object.entries(files)) disk.set(`${root}/.claude/notes/${name}.md`, file)
+  tree.set(`${root}/.claude/notes`, Object.keys(files).map(name => ({ name: `${name}.txt`, kind: 'file' })))
+  for (const [name, file] of Object.entries(files)) disk.set(`${root}/.claude/notes/${name}.txt`, file)
   const trash = Object.entries(opts.trash ?? {})
   if (trash.length) tree.set(`${root}/.claude/notes/.trash`, trash.map(([name]) => ({ name, kind: 'file' }) as never))
   for (const [name, file] of trash) disk.set(`${root}/.claude/notes/.trash/${name}`, file)
@@ -37,7 +37,7 @@ export const notesFiles = async ($: Body[0], on: Body[1], files: Record<string, 
 
 // A Notes tab on repo `/repo`, with `text` as its newest note; null leaves the folder empty (undefined would take the default).
 export const notesPane = ($: Body[0], on: Body[1], text: string | null = 'one', pane: typeof props = focusedPane, root = '/repo', opts: NotesOpts = {}) =>
-  notesFiles($, on, text === null ? {} : { [ID.slice(0, -3)]: { text, mtimeMs: Date.UTC(2026, 11, 12, 14, 4, 55) } }, pane, root, opts)
+  notesFiles($, on, text === null ? {} : { [ID.slice(0, -4)]: { text, mtimeMs: Date.UTC(2026, 11, 12, 14, 4, 55) } }, pane, root, opts)
 
 // Records every fs.write and keeps its text on the disk. It answers the create condition as 2.1.346 does.
 export const recordWrites = (on: Body[1]) => {
