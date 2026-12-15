@@ -120,14 +120,21 @@ async function reader($: EngineInterface, ctx: TabCtx, st: State): Promise<TabDr
   )
   const file = st.path!.split('/').pop()!
   const name = (st.cards ?? []).find(c => c.path === st.path)?.name ?? (file === 'MEMORY.md' ? 'Index' : file.replace(/\.md$/, ''))
+  // Room beside the wider edge button and a 2-cell gap, on both sides, so the title stays centred.
+  const edge = cellsOf('@ mention') + 2
   const body = [
     <Box key="memory:head" height={1} flexShrink={0}>
       <Box key="memory:title" width={W} justifyContent="center">
-        <Text bold color={HUD.label}>{cutLine(name, Math.max(1, W - 2 * cellsOf(` ${backGlyph} `)))}</Text>
+        <Text bold color={HUD.label}>{cutLine(name, Math.max(1, W - 2 * edge))}</Text>
       </Box>
       <Box position="absolute" top={0} left={0}>
         <Button plain key="memory:back" onPress={() => goCards($)}>
           <Text color="claude">{` ${backGlyph} `}</Text>
+        </Button>
+      </Box>
+      <Box position="absolute" top={0} right={0}>
+        <Button plain key="memory:mention" onPress={() => void fillPath($, st.path!)}>
+          <Text color={HUD.action}>@ mention</Text>
         </Button>
       </Box>
     </Box>,

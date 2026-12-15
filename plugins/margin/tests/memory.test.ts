@@ -301,12 +301,24 @@ test('switching to another tab and back shows the cards', async ($, on) => {
   expect((await cardKeys(ui)).length).toBe(3)
 })
 
-test('the reader header has no menu and no @', async ($, on) => {
+test("the reader's @ mention fills the open memory's path into the prompt", async ($, on) => {
+  const filled: Array<{ text: string; mode: string }> = []
+  on('prompt.fill', (_, e) => (filled.push(e as any), { isFilled: true }) as any)
   const ui = await memoryPane($, on, three, undefined, at)
+  expect(await ui.find({ key: 'memory:mention' })).toBeUndefined()
   await press(ui, 'memory:card:new-tip')
   expect(await ui.find({ key: 'memory:menu' })).toBeUndefined()
-  expect(await ui.find({ key: 'memory:mention' })).toBeUndefined()
-  expect((await ui.findAll({})).filter(n => textOf(n).trim() === '@')).toEqual([])
+  await ui.press({ key: 'memory:mention' })
+  await until(async () => filled.length > 0, ui)
+  expect(filled[0]).toMatchObject({ text: `@${FOLDER}/new-tip.md`, mode: 'append' })
+})
+
+test('a long name is cut before the @ mention', async ($, on) => {
+  const ui = await memoryPane($, on, { long: mem('x'.repeat(200), 'd', 'user', 'b', NOW) }, wide, at)
+  await press(ui, 'memory:card:long')
+  const title = textOf(await ui.find({ key: 'memory:title' })).trim()
+  expect(title.endsWith('…')).toBe(true)
+  expect(cellsOf(title)).toBeLessThanOrEqual(wide.bodyColumns - 2 - 2 * (cellsOf('@ mention') + 2))
 })
 test('the tick re-reads a changed memory and keeps the scroll place', async ($, on) => {
   const ui = await memoryPane($, on, { long: mem('long', 'd', 'user', longBody, NOW) }, undefined, at)
