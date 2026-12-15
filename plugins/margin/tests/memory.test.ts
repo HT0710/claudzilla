@@ -334,3 +334,30 @@ test('a removed memory takes the reader back to the cards', async ($, on) => {
   expect(await inReader(ui)).toBe(false)
   expect(await cardKeys(ui)).toEqual(['memory:card:mid-fact', 'memory:card:old-rule'])
 })
+
+// Timed against its own open, which must parse the file, so the machine's speed cancels out.
+test('a wheel step in a long memory does not parse or draw the whole file again', async ($, on) => {
+  const body = Array.from({ length: 3000 }, (_, i) => `- **item ${i + 1}** with \`code\`, a [link](x.md) and enough words to wrap`).join('\n')
+  const ui = await memoryPane($, on, { long: mem('long', 'd', 'user', body, NOW) }, wide, at)
+  let start = performance.now()
+  await press(ui, 'memory:card:long')
+  const open = performance.now() - start
+  start = performance.now()
+  for (let i = 0; i < 4; i++) {
+    await wheelOn($, 3)
+    await ui.redraw()
+  }
+  const steps = performance.now() - start
+  expect(textOf(await ui.find({ key: 'memory:up-row' }))).toMatch(/↑ 12 more/)
+  expect(steps).toBeLessThan(open)
+})
+
+test('a resized pane wraps the open memory again', async ($, on) => {
+  const ui = await memoryPane($, on, { long: mem('long', 'd', 'user', 'word '.repeat(60), NOW) }, wide, at)
+  await press(ui, 'memory:card:long')
+  await ui.unmount()
+  const narrow = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...wide, bodyColumns: 40 }, requestId: 'margin' })
+  const rows = (await narrow.find({ key: 'memory:read' }))!.children.map((c: any) => textOf(c).trimEnd())
+  expect(rows.some((r: string) => r.includes('word'))).toBe(true)
+  for (const r of rows) expect(cellsOf(r)).toBeLessThanOrEqual(37)
+})
