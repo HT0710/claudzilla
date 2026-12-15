@@ -440,7 +440,7 @@ A note saves as you type, 1 second after you stop, and when you press Enter. Ent
 
 `‹` shows every note as a card with its name, age and first line, newest first. Press the search row and type to filter the cards by name or text; Enter opens the top match. Over the cards, `time` switches the order to names A to Z and back, and the arrow beside it flips it. `+ new` starts a note that saves as `Untitled.txt` once you type, and an `Untitled` note you empty is removed when you leave it. Hover a card for its `@` and trash icons. Delete asks first, then moves the note to `.claude/notes/.trash/`, which drops files older than 30 days.
 
-**Memory** shows this project's memory as cards, newest first, and you cannot edit it there. Press the search row and type to filter the cards. Click a card to read it as Markdown. Hover a card and click its `@` to put its file path into the prompt.
+**Memory** shows this project's memory as cards, newest first, and you cannot edit it there. Press the search row and type to filter the cards. Click a card to read it as Markdown. Hover a card and click its `@` to put its file path into the prompt. Click `index` at the top right to read `MEMORY.md`, the list of memories Claude loads at each session start.
 
 ### The ballot card
 <!-- topic: ballot -->
