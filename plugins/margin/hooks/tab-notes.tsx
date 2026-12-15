@@ -7,7 +7,7 @@ import type { TabCtx, TabDraw } from './kit'
 import { NOTE_DIR, cleanName, createDraft, createNamed, ensureExclude, isUnnamed, listNotes, noteRoot, readNote, removeNote, renameNote, resetFallback, saveNote, statNote, sweepTrash, trashNote, trashText } from './notes-file'
 import type { NoteRow, Stamp } from './notes-file'
 import { cellsOf, expandTabs } from './explorer-layout'
-import { cardList, cardWindow, cutLine, leaveSearch } from './card-list'
+import { cardList, cardWindow, cue, cutLine, leaveSearch } from './card-list'
 import { wrapLines } from './tab-overview'
 import { OPEN_EDITOR_SH, SHOW_IN_FOLDER_SH } from './explorer-load'
 import { capWidth, copyText, escapeSent, fitField, paneBase, seedOf } from './tab-file'
@@ -33,6 +33,8 @@ type State = {
   text: string
   editing: boolean
   focusSeen: boolean
+  textTop: number
+  laid?: { text: string; width: number; rows: string[] }
   // The text as last read or saved; a rename elsewhere is followed by matching it.
   saved?: string
   stamp?: Stamp
@@ -51,7 +53,7 @@ type State = {
   loading?: Promise<void>
 }
 
-const fresh = (): State => ({ view: 'note', menuPinned: false, nameN: 0, search: '', searchN: 0, searching: false, sortBy: 'time', sortDesc: true, top: 0, taking: false, text: '', editing: false, focusSeen: false, remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
+const fresh = (): State => ({ view: 'note', menuPinned: false, nameN: 0, search: '', searchN: 0, searching: false, sortBy: 'time', sortDesc: true, top: 0, taking: false, text: '', editing: false, focusSeen: false, textTop: 0, remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
 // Module state outlives a mount; tests reset it through resetNotes.
 let state = fresh()
 
@@ -250,14 +252,14 @@ export async function openNote($: EngineInterface, path: string): Promise<void> 
   const st = state
   const read = await readNote($, path)
   if (!read) return void (st.cards = undefined, $.ui.invalidate('ui.render'))
-  Object.assign(st, { view: 'note', path, text: read.text, editing: read.text === '', focusSeen: false, saved: read.text, stamp: read.stamp, typed: undefined, deleted: false, naming: undefined })
+  Object.assign(st, { view: 'note', path, text: read.text, editing: read.text === '', focusSeen: false, textTop: 0, saved: read.text, stamp: read.stamp, typed: undefined, deleted: false, naming: undefined })
   st.remount++
   $.ui.invalidate('ui.render')
 }
 
 export async function newDraft($: EngineInterface): Promise<void> {
   const st = state
-  Object.assign(st, { view: 'note', path: undefined, stamp: undefined, text: '', editing: true, focusSeen: false, typed: undefined, deleted: false, naming: undefined })
+  Object.assign(st, { view: 'note', path: undefined, stamp: undefined, text: '', editing: true, focusSeen: false, textTop: 0, typed: undefined, deleted: false, naming: undefined })
   st.remount++
   $.ui.invalidate('ui.render')
 }
@@ -588,6 +590,15 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const live = !!st.path
   // One text row always stays, so there is a row to click.
   const room = Math.max(1, rows - 4 - (st.deleted ? 1 : 0))
+  if (st.laid?.text !== st.text || st.laid?.width !== W) st.laid = { text: st.text, width: W, rows: wrapCells(st.text, W - 1) }
+  const all = st.laid.rows
+  const top = Math.max(0, Math.min(st.textTop, all.length - room))
+  st.textTop = top
+  const below = Math.max(0, all.length - top - room)
+  const setTop = (to: number) => {
+    st.textTop = Math.max(0, Math.min(to, all.length - room))
+    return redrawPane($)
+  }
   const blank = (k: string) => (
     <Box key={`${k}-row`} flexShrink={0}>
       <Text> </Text>
@@ -715,7 +726,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
         <Input key={key} value={seedOf(key, st.text)} placeholder={ctx.props.isFocused ? undefined : PLACEHOLDER} submitLabel="save" autoFocus onInput={v => typeIn($, v, mount)} onSubmit={v => void submit($, v, mount)} rows={Math.max(2, rows - 2 - (st.deleted ? 1 : 0))} />
       ) : (
         [
-          blank('notes:up'),
+          top > 0 ? cue(ctx.el, W, 'notes:up', '↑', top, () => setTop(0)) : blank('notes:up'),
           <Button
             plain
             key="notes:text"
@@ -730,16 +741,14 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
             }}
           >
             <Box key="notes:text-rows" height={room} flexShrink={0} flexDirection="column" overflow="hidden">
-              {wrapCells(st.text, W - 1)
-                .slice(0, room)
-                .map((row, i) => (
-                  <Box key={`notes:row:${i}`} flexShrink={0}>
-                    <Text>{row || ' '}</Text>
-                  </Box>
-                ))}
+              {all.slice(top, top + room).map((row, i) => (
+                <Box key={`notes:row:${i}`} flexShrink={0}>
+                  <Text>{row || ' '}</Text>
+                </Box>
+              ))}
             </Box>
           </Button>,
-          blank('notes:down'),
+          below > 0 ? cue(ctx.el, W, 'notes:down', '↓', below, () => setTop(top + Math.max(1, room))) : blank('notes:down'),
         ]
       )}
       {st.deleted && (
@@ -756,7 +765,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   )
   return {
     body,
-    zones: sheet ? [sheet.zone] : [],
+    zones: sheet ? [sheet.zone] : open || st.editing ? [] : [{ tab: 'Notes', kind: 'list', from: 3, to: 3 + room, offset: ctx.props.scroll.offset, wheel: by => setTop(st.textTop + by) }],
     ...fade,
     trace: { tab: 'Notes' },
     rules: [1, ...(!short && st.menuPinned ? [MENU_ROWS + 2] : [])],
