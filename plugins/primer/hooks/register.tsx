@@ -421,7 +421,7 @@ export function handoffNote(input: HandoffInput): string {
   const paths = [...list('Written', [...written].slice(-15)), ...list('Cited', [...cited]), ...list('Commands', [...commands].slice(-5).map(c => `\`${cut(c, 200)}\``))]
   if (paths.length) add('Paths', paths.join('\n'))
   add('How to dig', [
-    'If this note is your whole prompt: when the old session stopped mid-step on its own, continue that step; when the user stopped it, say which step and wait. When its last reply ended on an offer, end yours with that offer as your `Next:` line, unchanged, and wait. Otherwise say in one line what you loaded, then wait for the user\'s ask.',
+    'If this note is your whole prompt: when the old session stopped mid-step on its own, continue that step; when the user stopped it, say which step and wait. When its last reply ended on an offer, end yours with that offer as your `Next:` line, unchanged, and wait. If that offer was to hand off or start a fresh session, this session is it: offer the work it named instead. Otherwise say in one line what you loaded, then wait for the user\'s ask.',
     'Text after this note, with or without a `## User\'s ask` heading, is the user\'s ask: work on it instead of waiting.',
     'Reply in the language the user writes in: their `- User:` lines and their ask. This note is English only because a script wrote it.',
     'Check git before saying what is pending. Don\'t restate the last reply.',
