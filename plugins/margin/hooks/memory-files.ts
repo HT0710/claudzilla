@@ -1,5 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 
+import { normal } from './explorer-load'
 import { configDir } from './kit'
 import { readNote, statNote, type NoteRow } from './notes-file'
 
@@ -17,8 +18,8 @@ export async function memoryFolder($: EngineInterface, root: string): Promise<st
     if (!read) break
     const value = (read as { autoMemoryDirectory?: unknown }).autoMemoryDirectory
     if (typeof value !== 'string') continue
-    if (value.startsWith('/')) return value
-    if (value.startsWith('~/')) return `${await $.env.get('HOME')}/${value.slice(2)}`
+    if (value.startsWith('/')) return normal(value)
+    if (value.startsWith('~/')) return normal(`${await $.env.get('HOME')}/${value.slice(2)}`)
   }
   return `${await configDir($)}/projects/${projectFolderName(root)}/memory`
 }

@@ -1,5 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, RenderSurface } from 'claude-code'
+import type { Tab } from '../types'
 
 import { FIND_WAIT, filterNames, findIn, leavesField, markCells } from './explorer-find'
 import type { FindResult, NameEntry } from './explorer-find'
@@ -25,6 +26,10 @@ import { mdLayout, mdTopFor } from './markdown'
 import type { MdRow } from './markdown'
 import { CARD, DIMMED, FLASH, HUD, LIT, PAD, PILL_BG, STATUS, TABLE_FIT, TYPES, basicGlyphs, clock, emptyNote, flashCopied, mdView, mixHex, readTheme, redrawPane, rowHovers, themeHex, toPieces } from './kit'
 import type { TabCtx, TabDraw } from './kit'
+import { isWanted, ownTab, takeWanted, want } from './own-tabs'
+import type { OwnTab } from './own-tabs'
+
+const tab = atom({ plugin: 'margin', key: 'tab' } as const, 'Overview' as Tab)
 
 // The open place, so a change redraws the pane; the draw applies a place whose rev it has not seen.
 const file = atom({ plugin: 'margin', key: 'file' } as const, undefined as { rev: number; path: string; line?: number; kind?: 'file' | 'folder' } | undefined)
@@ -293,7 +298,7 @@ export function openPlace($: EngineInterface, place: { path: string; line?: numb
   return update($, file, () => ({ rev: showPlace(place), path: place.path, line: place.line }))
 }
 
-// Opens a Markdown link's target, taken from `folder`, in the Explorer tab: a folder page, or the file at the line `#L<n>` names.
+// Opens a Markdown link's target, taken from `folder`: a note or memory in its own tab, else in Explorer a folder page, or the file at the line `#L<n>` names.
 export async function openLink($: EngineInterface, ctx: TabCtx, folder: string, target: string): Promise<void> {
   const [raw, part = ''] = target.split(/#(.*)/s)
   let name = raw!
@@ -308,9 +313,27 @@ export async function openLink($: EngineInterface, ctx: TabCtx, folder: string, 
   if (st.kind === 'dir') await openPlace($, { path, kind: 'folder' })
   else {
     const line = /^L(\d+)/.exec(part)?.[1]
+    const own = ownTab(path, line ? Number(line) : undefined)
+    if (own) {
+      want(own, path)
+      // One write: a second would start a draw that cancels the first one's reads.
+      return void ((await read($, tab)) === own ? await redrawPane($) : await ctx.pick(own))
+    }
     await openPlace($, line ? { path, line: Number(line) } : { path })
   }
   await ctx.pick('Explorer')
+}
+
+// Opens the path a press left for this tab, after the draw, because a newer draw cancels what an older one still awaits.
+// `open` answers false for a file it cannot read; Explorer then says why.
+export function openWanted($: EngineInterface, ctx: TabCtx, own: OwnTab, open: (path: string) => Promise<boolean>): void {
+  if (!isWanted(own)) return
+  $.clock.after(0, async () => {
+    const path = takeWanted(own)
+    if (path === undefined || (await open(path))) return
+    await openPlace($, { path })
+    await ctx.pick('Explorer')
+  })
 }
 
 // Lists every folder again at the next draw, which reads only those on screen.

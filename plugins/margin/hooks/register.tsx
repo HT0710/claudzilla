@@ -16,6 +16,7 @@ import { draw as drawHistory } from './tab-history'
 import { draw as drawUsage, readUsage } from './tab-usage'
 import { beforeEdit, draw as drawNotes, leaveNotesSearch, notesEscape, notesTick, notesWantsEscape, noteRing, saveNow, stepNote, unpinNoteMenu } from './tab-notes'
 import { draw as drawMemory, leaveMemory, leaveMemorySearch, memoryTick } from './tab-memory'
+import { ownTab, readFolders, want } from './own-tabs'
 import { draw as drawOverview, resetStepsHeld, same } from './tab-overview'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
@@ -1213,14 +1214,21 @@ export const register: Register = (on, options) => {
     // ("command.run skipped: re-entry"). The open overlaps /margin's on purpose.
     const show = async ({ path: given, line, diff }: { path: string; line?: number; diff?: string }) => {
       const path = normal(given)
-      await built.state.set({ plugin: 'margin', key: 'file' } as const, { rev: showPlace({ path, line, diff }), path, line })
+      const own = diff === undefined ? ownTab(path, line) : undefined
+      if (own) want(own, path)
+      else await built.state.set({ plugin: 'margin', key: 'file' } as const, { rev: showPlace({ path, line, diff }), path, line })
       const placed = (await built.ui.panes()).some(pane => pane.id === PANE && pane.isPlaced)
       // As setModal: the open pane drops closeOnEscape.
       if ((await built.state.get({ plugin: 'margin', key: 'modal' } as const)).value) {
         await built.state.set({ plugin: 'margin', key: 'modal' } as const, null)
         if (placed) await built.ui.open({ id: PANE, title: 'Margin', columns: 40 }).catch(() => undefined)
       }
-      await built.state.set({ plugin: 'margin', key: 'tab' } as const, 'Explorer')
+      // One write when its own tab opens: a second would start a draw that cancels the first one's reads. As redrawPane when the tab already shows.
+      if (!own || (await built.state.get({ plugin: 'margin', key: 'tab' } as const)).value !== own) {
+        // As pick; never while its own tab shows, where it would replace keys still on their way to a note's field.
+        if (own) resetSeeds()
+        await built.state.set({ plugin: 'margin', key: 'tab' } as const, own ?? 'Explorer')
+      } else await built.state.set({ plugin: 'margin', key: 'paneTick' } as const, ((await built.state.get({ plugin: 'margin', key: 'paneTick' } as const)).value ?? 0) + 1)
       if (!placed) {
         await built.store.set('open', true).catch(() => undefined)
         const opened = await built.ui.open({ id: PANE, title: 'Margin', columns: 40 })
@@ -1241,6 +1249,8 @@ export const register: Register = (on, options) => {
     await t.start(traceIo($))
     const bursarNow = await readBursar($)
     await update($, bursar, () => bursarNow)
+    // Until it is read, or when it cannot be, a note or memory opens in Explorer.
+    void readFolders($).catch(() => undefined)
     $.clock.every(30_000, () => {
       void (async () => {
         const now = await read($, intent)

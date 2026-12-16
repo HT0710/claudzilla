@@ -72,6 +72,10 @@ test('memoryFolder honours a user autoMemoryDirectory with ~/ expanded', async (
   expect(await memoryFolder(engine({ settings: { user: { autoMemoryDirectory: '~/mem' } } }), '/repo')).toBe('/home/me/mem')
 })
 
+test('memoryFolder drops a trailing slash', async () => {
+  expect(await memoryFolder(engine({ settings: { user: { autoMemoryDirectory: '~/mem/' } } }), '/repo')).toBe('/home/me/mem')
+})
+
 test('memoryFolder ignores project and local settings and relative paths', async () => {
   const $ = engine({ settings: { project: { autoMemoryDirectory: '/x' }, local: { autoMemoryDirectory: '/y' }, policy: { autoMemoryDirectory: 'mem' } } })
   expect(await memoryFolder($, '/repo')).toBe('/cfg/projects/-repo/memory')
