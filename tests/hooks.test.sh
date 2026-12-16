@@ -2513,4 +2513,13 @@ out=$(vlp)
 check "link: a commit by another actor still gives the link note" has "$out" "link vlink1 changed"
 rm -f "$CLAUDE_CONFIG_DIR/vlink1" "$CLAUDE_CONFIG_DIR/vlink2" "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
+# --- vigil: sign-in fingerprint ignores token refreshes ---
+VCR=$(repo); VCD="$TMP/vcred"; mkdir -p "$VCD"
+vcreds() { printf '{"claudeAiOauth":{"accessToken":"%s","accountUuid":"%s","organizationUuid":"o1"}}' "$1" "$2" > "$VCD/.credentials.json"; vk "$(vfp fp "$VCR" "$VCD")" creds; }
+c1=$(vcreds tokA acct1); c2=$(vcreds tokB acct1); c3=$(vcreds tokA acct2)
+check_eq "creds: same ids with a different token give the same fingerprint" "$c1" "$c2"
+check "creds: a different accountUuid gives a different fingerprint" [ "$c1" != "$c3" ]
+printf '{"claudeAiOauth":{"accessToken":"x"}}' > "$VCD/.credentials.json"
+check "creds: a file with no ids still gives a stable digest" [ "$(vk "$(vfp fp "$VCR" "$VCD")" creds)" = "$(vk "$(vfp fp "$VCR" "$VCD")" creds)" ] && [ "$(vk "$(vfp fp "$VCR" "$VCD")" creds)" != absent ]
+
 summary hooks
