@@ -13,11 +13,11 @@ Each plugin installs as its own part, except `primer`, which always installs. Pi
 | `ballot` | After a reply with a Decision, shows a card above the prompt with numbered options, so you pick by key instead of typing. |
 | `byline` | Strips Claude session links and the "Generated with Claude Code" line from the commit and PR text Claude writes. |
 | `chamberlain` | Opens a settings pane in the side panel that lists every claudzilla setting with all its choices and saves one value per key press. A chamberlain is the court officer who keeps the household's arrangements. |
-| `folio` | Draws the reply's frame and divider lines at the chat's live width, so they never wrap, and links file paths to the margin. |
+| `folio` | Draws the reply's frame and divider lines at the chat's live width, so they never wrap, and links file paths to the margin. Draws code, diffs and tables with a Copy of their own, and the card a new chat starts with. |
 | `herald` | Toasts claudzilla update progress, usage limits passing 50, 75 and 90%, when to compact, and when another open session finishes or waits on you. Names each session after its first task. |
 | `ledger` | Pauses Claude's first edit of a file that another live session edited in the last 30 minutes, and tells that session. |
-| `margin` | Shows a side pane with what Claude plans and does, this chat's prompts, a file view, git, and where the context and money went. |
-| `primer` | Serves the guide in [GUIDE.md](GUIDE.md) one section at a time with `/claudzilla [topic]`, plus `/claudzilla report`, `/claudzilla compact` and `/claudzilla handoff`. |
+| `margin` | Shows a side pane with what Claude plans and does, this chat's prompts, a file view, git, your notes, Claude's memory of the project, and where the context and money went. |
+| `primer` | Serves the guide in [GUIDE.md](GUIDE.md) one section at a time with `/claudzilla [topic]`, plus `/claudzilla report`, `/claudzilla compact`, `/claudzilla handoff` and `/claudzilla cost`. |
 
 ## Scouts (agents)
 
@@ -33,7 +33,7 @@ Experiments are off by default unless the row says otherwise. Switch one with `/
 | name | what it does |
 |---|---|
 | Baton (`baton`) | Off by default. Past the `compactNudge` threshold, Claude can offer to continue the job in a fresh session after `/claudzilla handoff`. ballot suggests the command. A runner hands a baton to the next one in a relay. |
-| Bursar (`bursar`) | Off by default. Claude estimates a job's cost before it starts, gives a one-line notice for a costly job, and asks with a Decision for a very costly one. Each prompt gets a `Usage:` line, and subagents get the rule at their start. A bursar keeps the purse and signs off on large spending. |
+| Bursar (`bursar`) | Off by default. Claude estimates a job's cost before it starts, gives a one-line notice for a costly job, and asks with a Decision for a very costly one. Each prompt gets a `Usage:` line, and subagents get the rule at their start. Warns Claude once when a usage window is nearly spent. A bursar keeps the purse and signs off on large spending. |
 | Chancery (`chancery`) | On by default from v1.11. Claude designs features with the `blueprint` skill instead of `superpowers:brainstorming`. Its summons entry is below. |
 | Steward (`steward`) | On by default. Picks, per task, whether Claude hands work to a subagent, and at which model and effort, for the best work per token spent. A steward manages the budget and assigns the work. |
 | Vigil (`vigil`) | Off by default. Claude is warned when a git, memory or session fact it relied on may have changed, and a git write or memory write is held when the change is proven. A vigil is a night watch over what others might alter. |
