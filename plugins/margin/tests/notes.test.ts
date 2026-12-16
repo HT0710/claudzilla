@@ -2110,6 +2110,64 @@ test('the ring on another button narrows the field, and typing widens it again',
   expect(await wideOf(ui)).toBe(W60 - 1 + 18)
 })
 
+for (const way of ['up', 'down'])
+  test(`an arrow past the ${way === 'up' ? 'first' : 'last'} line keeps the ring in the field`, async ($, on) => {
+    const landed = ringMoves(on)
+    const ui = await notesPane($, on, 'one', { ...props, isFocused: true })
+    await editField(ui)
+    expect(await ui.find({ key: `notes:step-${way}` })).toBeDefined()
+    landed.length = 0
+    await moveRing($, `notes:step-${way}`)
+    expect(landed).toEqual([])
+    await ui.redraw({ ...props, isFocused: true })
+    expect(await fieldKey(ui)).toBeDefined()
+  })
+
+test('a ring coming from another button through a stand-in lands in the field', async ($, on) => {
+  const landed = ringMoves(on)
+  const ui = await notesPane($, on, 'one', { ...props, isFocused: true })
+  await editField(ui)
+  await moveRing($, 'notes:menu')
+  await moveRing($, 'notes:step-up')
+  expect(landed.slice(-2)).toEqual(['notes:menu', await fieldKey(ui)])
+})
+
+test('a reload with the ring on another button keeps the field narrow, and Down goes back into it', async ($, on) => {
+  const landed = ringMoves(on)
+  const focused = { ...props, bodyColumns: 60, isFocused: true }
+  const ui = await notesPane($, on, 'one', focused)
+  await editField(ui)
+  const before = await fieldKey(ui)
+  await moveRing($, 'notes:menu')
+  disk.set(NOTE, { text: 'two', mtimeMs: 2 })
+  await clock.advance(5000)
+  await until(async () => (await fieldKey(ui)) !== before, ui)
+  await ui.redraw(focused)
+  expect(await wideOf(ui)).toBe(W60)
+  await moveRing($, 'notes:step-up')
+  expect(landed.at(-1)).toBe(await fieldKey(ui))
+})
+
+test('a note deleted while the ring is on the menu: Down still reaches the field', async ($, on) => {
+  const landed = ringMoves(on)
+  const ui = await notesPane($, on, 'one', { ...props, isFocused: true })
+  await moveRing($, 'notes:menu')
+  disk.delete(NOTE)
+  await clock.advance(5000)
+  await until(async () => (await ui.find({ key: 'notes:restore' })) !== undefined, ui)
+  await moveRing($, 'notes:step-up')
+  expect(landed.at(-1)).toBe(await fieldKey(ui))
+})
+
+test('a deleted note lets Down reach [restore]', async ($, on) => {
+  const ui = await notesPane($, on, 'one', { ...props, isFocused: true })
+  disk.delete(NOTE)
+  await clock.advance(5000)
+  await until(async () => (await ui.find({ key: 'notes:restore' })) !== undefined, ui)
+  expect(await ui.find({ key: 'notes:step-up' })).toBeDefined()
+  expect(await ui.find({ key: 'notes:step-down' })).toBeUndefined()
+})
+
 test('a short note is blank-filled to the edge and the bottom, so a click anywhere opens the field', async ($, on) => {
   const ui = await notesPane($, on, 'one', { ...props, bodyColumns: 60 })
   const block = (await ui.find({ key: 'notes:text-rows' }))!

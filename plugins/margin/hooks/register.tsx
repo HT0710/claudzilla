@@ -14,7 +14,7 @@ import { blankOnce, changedOnDisk, checkOpenFile, draw as drawFile, closeEmptyFi
 import { autoFetch, draw as drawGit, resetGitReads } from './tab-git'
 import { draw as drawHistory } from './tab-history'
 import { draw as drawUsage, readUsage } from './tab-usage'
-import { beforeEdit, draw as drawNotes, leaveNotesSearch, notesEscape, notesTick, notesWantsEscape, noteRing, saveNow, unpinNoteMenu } from './tab-notes'
+import { beforeEdit, draw as drawNotes, leaveNotesSearch, notesEscape, notesTick, notesWantsEscape, noteRing, saveNow, stepNote, unpinNoteMenu } from './tab-notes'
 import { draw as drawMemory, leaveMemory, leaveMemorySearch, memoryTick } from './tab-memory'
 import { draw as drawOverview, resetStepsHeld, same } from './tab-overview'
 import { tracer } from './trace'
@@ -1513,6 +1513,9 @@ export const register: Register = (on, options) => {
   on('ui.focus', { requestId: PANE }, async ($, e, next) => {
     // Down or Up from the name field: steps the lit result, and the ring stays in the field.
     if ((await stepName($, e.element).catch(() => false)) || (await stepRecent($, e.element).catch(() => false))) return {}
+    const field = stepNote(e.element)
+    if (field === null) return {}
+    if (field) e = { ...e, element: field }
     await closeEmptyField($, e).catch(() => undefined)
     if (noteRing(e.element)) void redrawPane($)
     if (e.element?.startsWith('notes:field:') && unpinNoteMenu()) $.ui.invalidate('ui.render')

@@ -421,6 +421,13 @@ export function noteRing(element: string | undefined): boolean {
   return state.editing
 }
 
+// An arrow past the first or last line moves the ring to a stand-in beside the field: null keeps it in the field.
+// Coming from another button, it goes on into the field, whose key is returned.
+export function stepNote(element: string | undefined): string | null | undefined {
+  if (!element?.startsWith('notes:step-')) return undefined
+  return state.off ? `notes:field:${state.remount}` : null
+}
+
 export function leaveNotesSearch(element: string | undefined): boolean {
   return state.view === 'cards' && leaveSearch(state, 'notes', element)
 }
@@ -620,6 +627,11 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       <Text> </Text>
     </Box>
   )
+  const stand = (way: 'up' | 'down') => (
+    <Button plain key={`notes:step-${way}`} onPress={() => undefined}>
+      <Text>{''}</Text>
+    </Button>
+  )
   // The card is 8 rows at top 1; a shorter body lifts it beside the menu button and drops the divider.
   const short = rows < 10
   const unpin = () => {
@@ -743,7 +755,10 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
         // With the ring it also keeps HINT cells free on every row, so it is drawn that much wider and clipped.
         <Box key="notes:edit" width={W} overflow="hidden">
           <Box key="notes:edit-wide" width={ctx.props.isFocused && !st.off ? W - 1 + HINT : W} flexShrink={0}>
+            {stand('up')}
             <Input key={key} value={seedOf(key, st.text)} placeholder={ctx.props.isFocused ? undefined : PLACEHOLDER} submitLabel="" autoFocus onInput={v => typeIn($, v, mount)} onSubmit={v => void submit($, v, mount)} rows={Math.max(2, rows - 2 - (st.deleted ? 1 : 0))} />
+            {/* A deleted note leaves Down its way to [restore]. */}
+            {!st.deleted && stand('down')}
           </Box>
         </Box>
       ) : (
