@@ -579,7 +579,10 @@ export function vigilPostTool(d, dir, failed = false) {
     fillNewRepos(s, fp, now);
     // A "?" key is refreshed only when new to the snapshot: switching to a branch must not accept a foreign move of it.
     const keep = (k) => !k.startsWith("?") || !s.snap[k.slice(1)] || s.snap[k.slice(1)].v === ABSENT;
-    refresh(s, fp, plan.flatMap((e) => e.keys).filter(keep).map((k) => k.replace(/^\?/, "")), now);
+    // A link's value holds its repo's HEAD, so our own git command there moves every link into that repo.
+    const intoRepo = (r) => Object.keys(fp).filter((k) => k.startsWith("link:") && (fp[k].startsWith(`${r.top}/`) || fp[k].startsWith(`${r.top}|`)));
+    const links = plan.flatMap((e) => (e.repo ? intoRepo(e.repo) : []));
+    refresh(s, fp, [...plan.flatMap((e) => e.keys).filter(keep).map((k) => k.replace(/^\?/, "")), ...links], now);
     acceptPending(s, fp, now);
     return s;
   });
