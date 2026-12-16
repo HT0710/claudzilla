@@ -237,7 +237,7 @@ export function changes(s, fp, now, room = NOTE_CAP) {
     else if (k === "engine") { if (d.was !== ABSENT && d.cur !== ABSENT) fact = `the engine version changed from ${d.was} to ${d.cur}`; }
     else if (kind === "file") fact = `${id} changed`;
     else if (kind === "peer") fact = `peer ${id} changed its session`;
-    else if (kind === "tmp") fact = `${id} no longer exists`;
+    else if (kind === "tmp") fact = differ.has(`file:${id}`) ? null : `${id} no longer exists`;
     else if (kind === "pid") fact = `process ${id} is gone`;
     noted[k] = d.cur;
     if (fact) add(d.seen ?? firstSeen, fact);
@@ -391,6 +391,13 @@ function recordBash(s, cmd, cwd, memDir, now) {
   const { gitParse, home } = deps;
   for (const { t, cwd: cur } of segments(cmd, cwd)) {
     const a = t.slice(1), words = a.filter((w) => !w.startsWith("-"));
+    // Our own delete is not a change: drop the reads of the path and of anything under it.
+    const g = t[0] === "git" ? gitParse(t, cur) : null;
+    const gone = t[0] === "rm" ? words : g?.sub === "worktree" && g.a[0] === "remove" ? g.a.slice(1).filter((w) => !w.startsWith("-")) : [];
+    for (const w of gone) {
+      const p = resolve(cur, home(w));
+      s.reads = (s.reads ?? []).filter((r) => !/^(file|tmp):/.test(r.key) || (r.key.slice(r.key.indexOf(":") + 1) !== p && !r.key.slice(r.key.indexOf(":") + 1).startsWith(`${p}/`)));
+    }
     if (FILE_READERS.has(t[0])) for (const w of words) {
       const p = resolve(cur, home(w));
       try {
