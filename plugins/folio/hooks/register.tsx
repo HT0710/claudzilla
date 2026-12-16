@@ -56,7 +56,7 @@ const newFileLines = (output: { content?: string }) => (output.content ? output.
 
 // What an Edit or Write row shows in place of its result block; undefined where the engine's own rows should draw.
 function editSummary(tool: string, output: any, isErrored: boolean) {
-  // An errored edit keeps the engine's row: a denial's reason shows only there.
+  // An errored edit has no counts.
   if (!(tool in EDIT) || isErrored) return undefined
   if (!output || typeof output !== 'object' || output.staged) return undefined
   if (output.type === 'create') return { add: newFileLines(output).length, del: 0, isNew: true }
@@ -549,12 +549,12 @@ const cutSpans = (spans: Span[], width: number, max = Infinity): Span[][] => {
 
 const text = (spans: Span[]) => spans.map(s => s.text).join('')
 const plain = (s: string) => s.split('\n').map(l => text(paintLine(l, {})[0])).join('\n')
-// A failed call's error for its own row: up to 3 lines and a count of the rest; undefined keeps the native row.
+// A failed call's error, cut to its reason: up to 3 lines and a count of the rest; undefined keeps the native row.
 function failure(output: unknown): { shown: string[]; more: number } | undefined {
   const { stderr } = (output ?? {}) as { stderr?: unknown }
   const raw = typeof stderr === 'string' ? stderr : typeof output === 'string' ? output : undefined
   if (raw === undefined) return undefined
-  const all = plain(raw).replace(/<\/?tool_use_error>/g, '').replace(/^Error: /, '').trim()
+  const all = plain(raw).replace(/<\/?tool_use_error>/g, '').replace(/^Error: /, '').replace(/^\w+:\S+ hook error: /, '').trim()
   // A refusal draws as usual.
   if (!all || all.startsWith("The user doesn't want to proceed")) return undefined
   // A denial's first sentence is its reason; the rest is a note to Claude.
@@ -562,6 +562,12 @@ function failure(output: unknown): { shown: string[]; more: number } | undefined
   if (reason) {
     const rest = all.slice(reason.length).trim()
     return { shown: [reason], more: rest ? rest.split('\n').length : 0 }
+  }
+  // A text error's first sentence is its reason; the rest is a note to Claude.
+  const sentence = typeof stderr !== 'string' ? /^.*?\.(?=\s|$)/.exec(all)?.[0] : undefined
+  if (sentence) {
+    const rest = all.slice(sentence.length).trim()
+    return { shown: [sentence], more: rest ? rest.split('\n').length : 0 }
   }
   const lines = all.split('\n')
   return { shown: lines.slice(0, 3), more: Math.max(lines.length - 3, 0) }
@@ -686,9 +692,10 @@ let hideEditDiff = true
 // Tools whose rows fold into a run; any mcp__ tool too.
 const FOLDED = new Set(['Read', 'Grep', 'Glob', 'Bash', 'Edit', 'Write', 'WebFetch', 'WebSearch', 'TaskStop', 'SendMessage'])
 const isFolded = (tool: string) => FOLDED.has(tool) || (tool.startsWith('mcp__') && !HIDDEN_TOOLS.has(tool))
-// A lone call that folds as a 1-call group does; a failed or interrupted one keeps its own row.
-const isLoneFold = (tool: string, isErrored?: boolean, isInterrupted?: boolean) =>
-  isFolded(tool) && tool !== INTENT_TOOL && !isErrored && !isInterrupted
+// A lone call that folds as a 1-call group does; an interrupted one, or a failed one with no reason to show, keeps its own row.
+// A failed call that wrote files folds anyway: its writes happened.
+const isLoneFold = (tool: string, isErrored?: boolean, isInterrupted?: boolean, output?: unknown, wrote?: boolean) =>
+  isFolded(tool) && tool !== INTENT_TOOL && !isInterrupted && (!isErrored || !!wrote || (FOLDED.has(tool) && !!failure(output)))
 // A failed call outside a fold keeps the engine's call row and result row; folio only puts them on the rail.
 const isBareFail = (tool: string, isErrored?: boolean) => !!isErrored && !isFolded(tool) && !HIDDEN_TOOLS.has(tool)
 // Monitor's rows too, failed or not.
@@ -1327,16 +1334,13 @@ export const register: Register = on => {
   }
   const kindOf = (tool: string) => GROUP_KINDS[tool] ?? (tool.startsWith('mcp__') ? ['Called', 'Calling', 'tool'] as const : [tool, tool, ''] as const)
   const isGoing = (c: ToolGroupCall) => c.isRunning && !c.isInterrupted && !c.isErrored
-  const isEditCall = (c: ToolGroupCall) => c.tool in EDIT
-  // The run a row sits in, cut at each errored Edit or Write; undefined for a cut row. Its owner draws the fold.
+  // The run a row sits in, cut at each refused Edit or Write, whose native row keeps the user's own words; undefined for a cut row. Its owner draws the fold.
   const segmentOf = (id: string) => {
-    const order = runs.get(id)?.order
-    if (!order) return undefined
     let ids: string[] = []
-    for (const x of order) {
+    for (const x of runs.get(id)?.order ?? []) {
       const call = members.get(x)?.call
       if (!call) continue
-      if (call.isErrored && isEditCall(call)) {
+      if (call.isErrored && call.tool in EDIT && !failure(call.output)) {
         if (ids.includes(id)) break
         ids = []
       } else ids.push(x)
@@ -1403,9 +1407,6 @@ export const register: Register = on => {
       const seg = segmentOf(known[0]!.tool_use_id!)
       if (seg) {
         if (seg.owner !== known[0]!.tool_use_id) return <elements.Box />
-        const lone = shownCalls(seg.calls)
-        const one = lone.length === 1 && !lone[0]!.isRunning ? lone[0]! : undefined
-        if (one && failedOf(one.tool_use_id!, one.tool, one.output, one.isErrored, one.isInterrupted)) return failedRow(elements, e.requestId, one, columns, root)
         const isLive = isActive || seg.calls.some(isGoing)
         if (isLive) {
           blinking.add(e.requestId)
@@ -1414,9 +1415,6 @@ export const register: Register = on => {
         return foldCalls(elements, e.requestId, columns, root, seg.calls, isLive) ?? native
       }
     }
-    const shown = shownCalls(calls)
-    const one = shown.length === 1 && !shown[0]!.isRunning ? shown[0]! : undefined
-    if (one && failedOf(one.tool_use_id!, one.tool, one.output, one.isErrored, one.isInterrupted)) return failedRow(elements, e.requestId, one, columns, root)
     const isLive = isActive || calls.some(isGoing)
     if (isLive) {
       blinking.add(e.requestId)
@@ -1427,14 +1425,14 @@ export const register: Register = on => {
 
   // Calls as one row whose press opens a tree of them. `title` stands in for the per-kind counts; `state` for the calls' worst.
   const foldCalls = (elements: Elements['terminal'], requestId: string, columns: number, root: string,
-    all: readonly ToolGroupCall[], isLive: boolean, title?: Piece[], legacy = false, state?: State) => {
+    all: readonly ToolGroupCall[], isLive: boolean, title?: Piece[], state?: State) => {
     // Margin's intent call draws nothing, so it counts for nothing; after a reload the engine groups it with the next call.
     const calls = shownCalls(all)
     const { Box, Text } = elements
     const Client = 'Client' in elements ? elements.Client : undefined
     if (!Client) return undefined
     const name = namer(root, columns)
-    const changed = calls.flatMap(c => (c.tool_use_id && !c.isErrored && (bashEdits.get(c.tool_use_id) ?? editOf.get(c.tool_use_id) ?? [])) || [])
+    const changed = calls.flatMap(c => (c.tool_use_id && (bashEdits.get(c.tool_use_id) ?? editOf.get(c.tool_use_id) ?? [])) || [])
     const add = changed.reduce((sum, c) => sum + c.add, 0)
     const del = changed.reduce((sum, c) => sum + c.del, 0)
     const isOpen = openGroups.has(requestId)
@@ -1446,35 +1444,42 @@ export const register: Register = on => {
       kind.n++
       kind.going ||= going(c)
       // A Bash call's written files count beside its command.
-      if (c.tool === 'Bash' && c.tool_use_id && !c.isErrored && bashEdits.get(c.tool_use_id)?.length && !kinds.has('Edited/file')) kinds.set('Edited/file', { live: 'Editing', noun: 'file', n: 0, going: false })
+      if (c.tool === 'Bash' && c.tool_use_id && bashEdits.get(c.tool_use_id)?.length && !kinds.has('Edited/file')) kinds.set('Edited/file', { live: 'Editing', noun: 'file', n: 0, going: false })
     }
     // Edited counts files: one file edited twice, or by Edit and a command, is one.
     const edited = kinds.get('Edited/file')
     if (edited) edited.n = new Set(calls.flatMap(c => c.tool === 'Edit' ? [String((c.input as { file_path?: unknown } | undefined)?.file_path)]
-      : c.tool === 'Bash' && c.tool_use_id && !c.isErrored ? (bashEdits.get(c.tool_use_id) ?? []).map(f => f.file) : [])).size
+      : c.tool === 'Bash' && c.tool_use_id ? (bashEdits.get(c.tool_use_id) ?? []).map(f => f.file) : [])).size
     const failed = calls.filter(c => c.isErrored).length
     const stopped = calls.filter(c => (c as Partial<FinishCall>).finished === 'stopped').length
     const interrupted = calls.some(c => c.isInterrupted)
     const parts = [...kinds].flatMap(([key, { live, noun, n, going }], i): Piece[] => [...(i ? [{ text: ' · ' }] : []),
-      { text: legacy ? (isLive ? live : key.split('/')[0]!) : going ? live : key.split('/')[0]!, bold: true }, { text: ' (', color: 'promptBorder' }, { text: String(n), color: 'claude' },
+      { text: going ? live : key.split('/')[0]!, bold: true }, { text: ' (', color: 'promptBorder' }, { text: String(n), color: 'claude' },
       ...(noun ? [{ text: ` ${noun}${n === 1 ? '' : 's'}` }] : []), { text: ')', color: 'promptBorder' }])
     const worst = state ?? (calls.some(going) ? 'running' : failed ? 'failed' : stopped ? 'stopped' : interrupted ? 'interrupted' : 'done')
-    const tail: Piece[] = legacy ? [] : [...(failed ? [{ text: ' · ' }, { text: `${failed} failed`, color: 'error' }] : []), ...(stopped ? [{ text: ' · ' }, { text: `${stopped} stopped`, color: 'inactive' }] : []),
+    const tail: Piece[] = [...(failed ? [{ text: ' · ' }, { text: `${failed} failed`, color: 'error' }] : []), ...(stopped ? [{ text: ' · ' }, { text: `${stopped} stopped`, color: 'inactive' }] : []),
       ...(interrupted && !failed && !stopped ? [{ text: ' · ' }, { text: 'interrupted', color: 'inactive' }] : [])]
-    const [mark, color] = legacy ? isLive ? [isLit ? '●' : ' ', 'inactive'] : [isOpen ? '○' : '●', 'success']
-      : [isLive && !isLit ? ' ' : isOpen ? '◻' : '◼', stateColour(worst)]
+    const [mark, color] = [isLive && !isLit ? ' ' : isOpen ? '◻' : '◼', stateColour(worst)]
     const header: Piece[] = [{ text: mark, color }, { text: ' ' }, ...(title ?? [...parts, ...tail])]
     const counts = add + del ? countPieces(add, del) : []
     const TREE_INDENT = 4
     // A file row with a diff is the fold's Client, keyed by call and file, so a press shows the diff in margin.
     type Row = { pieces: Piece[]; key?: string; out?: 'first' | 'more' }
     const rows = isOpen ? calls.flatMap((c): Row[] => {
-      const edits = (c.tool_use_id && !c.isErrored && (bashEdits.get(c.tool_use_id) ?? editOf.get(c.tool_use_id))) || []
+      const edits = (c.tool_use_id && (bashEdits.get(c.tool_use_id) ?? editOf.get(c.tool_use_id))) || []
+      // A failed call's reason follows its row: up to three lines, then a count of the rest.
+      const err = (): Row[] => {
+        const fail = c.isErrored ? failure(c.output) : undefined
+        if (!fail) return []
+        const shown: Piece[][] = fail.shown.map(l => [{ text: l, color: 'error' }])
+        if (fail.more) shown.push([{ text: `… +${fail.more} lines`, color: 'error' }])
+        return shown.map((pieces): Row => ({ pieces, out: 'more' }))
+      }
       if (edits.length) {
         const files = edits.map((f, i): Row => ({ key: f.diff && `file:${c.tool_use_id}:${i}`, pieces: [{ text: f.isNew ? 'Created' : EDIT.Edit!, bold: true },
           { text: ' (', color: 'promptBorder' }, ...namePieces(name(f.file)), { text: ')', color: 'promptBorder' }, ...countPieces(f.add, f.del, f.isNew)] }))
         // A script's output follows its file rows: three lines, then a count of the rest.
-        if (!scripts.has(c.tool_use_id!)) return files
+        if (!scripts.has(c.tool_use_id!)) return [...files, ...err()]
         const { stdout, stderr } = (c.output ?? {}) as { stdout?: unknown; stderr?: unknown }
         const lines = ([[stdout, undefined], [stderr, 'error']] as const).flatMap(([s, color]) => typeof s === 'string' ? plain(s).split('\n').map(l => ({ text: l, color })) : [])
         while (lines.length && !lines.at(-1)!.text) lines.pop()
@@ -1486,17 +1491,6 @@ export const register: Register = on => {
       const tail: Piece[] = fin.finished ? [{ text: '  ' }, { text: fin.durationMs === undefined ? fin.finished : `${fin.finished} · ${durationText(fin.durationMs)}`, color: stateColour(fin.finished) }]
         : c.isErrored ? [{ text: '  ' }, { text: 'failed', color: 'error' }] : c.isInterrupted ? [{ text: '  ' }, { text: 'interrupted', color: 'inactive' }] : []
       const room = (frameOf(requestId) ? columns - 2 : columns) - TREE_INDENT - tail.reduce((sum, p) => sum + p.text.length, 0)
-      // A failed call's stderr follows its row: three lines, then a count of the rest.
-      const err = (): Row[] => {
-        const { stderr } = (c.output ?? {}) as { stderr?: unknown }
-        const text = typeof stderr === 'string' ? stderr : typeof c.output === 'string' ? c.output : undefined
-        if (!c.isErrored || text === undefined) return []
-        const lines = plain(text).split('\n')
-        while (lines.length && !lines.at(-1)) lines.pop()
-        const shown: Piece[][] = lines.slice(0, 3).map(l => [{ text: l, color: 'error' }])
-        if (lines.length > 3) shown.push([{ text: `… +${lines.length - 3} lines`, color: 'error' }])
-        return shown.map((pieces): Row => ({ pieces, out: 'more' }))
-      }
       // The call's main argument: its path, pattern, command or address.
       const args = (c.input ?? {}) as Record<string, unknown>
       if (c.tool === 'Bash') return [{ pieces: [{ text: clip(String(args.command ?? '').split('\n')[0]!, room) }, ...tail] }, ...(fin.finished ? [] : err())]
@@ -1639,7 +1633,7 @@ export const register: Register = on => {
       const under = first && [...rowBefore].find(([id, before]) => breaks.has(before) && callIds.get(id)?.includes(first))?.[1]
       if (under) rowBefore.set(e.requestId, under)
       // Only the row this group grew from hands its join over: another row in the run keeps it, even while this group's
-      // live row has not recorded its calls yet or a failed edit cuts the run.
+      // live row has not recorded its calls yet or a refused edit cuts the run.
       const grewFrom = (id: string) => !first || (callIds.get(id)?.includes(first) ?? true)
       for (const [id, prompt] of [...promptBefore]) {
         if (frameOf(id) !== old) continue
@@ -2235,7 +2229,7 @@ export const register: Register = on => {
     const native = await next(isStripped && edits?.length && bashEditDiff && typeof e.props.output === 'object' ? { ...e, props: { ...e.props, output: rest } } : e)
     const seg = runs.has(e.requestId) ? segmentOf(e.requestId) : undefined
     // A lone edit's block goes through isEdit below; a running call's stays.
-    const isLoneRow = !!e.viewport?.isFullscreen && !(e.props.tool in EDIT) && !members.get(e.requestId)?.call.isRunning && isLoneFold(e.props.tool, e.props.isErrored, members.get(e.requestId)?.call.isInterrupted ?? (e.props as { isInterrupted?: boolean }).isInterrupted)
+    const isLoneRow = !!e.viewport?.isFullscreen && !(e.props.tool in EDIT) && !members.get(e.requestId)?.call.isRunning && isLoneFold(e.props.tool, e.props.isErrored, members.get(e.requestId)?.call.isInterrupted ?? (e.props as { isInterrupted?: boolean }).isInterrupted, e.props.output, !!bashEdits.get(e.requestId)?.length)
     const isFoldRow = !!seg && (seg.ids.length > 1 || isLoneRow)
     const isEdit = isFoldRow || (runs.has(e.requestId) && editSummary(e.props.tool, e.props.output, e.props.isErrored)) || (!!bashEdits.get(e.requestId)?.length && !e.props.isErrored && !scripts.has(e.requestId)) || lostWrites.has(e.requestId)
     const isScriptRow = scripts.has(e.requestId) && !e.props.isErrored && !!e.viewport?.isFullscreen
@@ -2266,14 +2260,6 @@ export const register: Register = on => {
     const call: ToolGroupCall = { tool_use_id: e.requestId, tool, input, isRunning, isErrored, isInterrupted, output }
     if (runs.has(e.requestId) && remember(e.requestId, call)) $.ui.invalidate('ui.render')
     const seg = runs.has(e.requestId) ? segmentOf(e.requestId) : undefined
-    if (!isRunning && (!seg || shownCalls(seg.calls).length === 1) && failedOf(e.requestId, tool, output, isErrored, isInterrupted)) {
-      const elements = $.ui.resolve(e)
-      // The run's owner draws it, as the intent row before it draws nothing.
-      if (seg && seg.owner !== e.requestId) return <elements.Box />
-      return failedRow(elements, e.requestId, call, columns, await $.session.root().catch(() => ''))
-    }
-    // A cut row keeps its native row.
-    if (runs.has(e.requestId) && !seg) return native
     // A result drawn first has no record yet; a run's owner draws every member's count.
     const summary = seg && tool in EDIT && !isRunning && !isInterrupted ? editSummary(tool, output, isErrored) : undefined
     if (seg && summary && !done.has(e.requestId)) {
@@ -2285,8 +2271,8 @@ export const register: Register = on => {
       if (seg.ids.length > 1) $.ui.invalidate('ui.render')
     }
     // Before the Bash, lost-write and running branches: a live Edit in a mixed run draws inside the fold.
-    // A lone Edit or Write folds only with counts: a held edit or one with no diff keeps its native row.
-    if (seg && (seg.ids.length > 1 || (e.viewport?.isFullscreen && !isRunning && isLoneFold(tool, isErrored, isInterrupted) && (!(tool in EDIT) || summary)))) {
+    // A lone Edit or Write folds only with counts or a failure: a held edit or one with no diff keeps its native row.
+    if (seg && (seg.ids.length > 1 || (e.viewport?.isFullscreen && !isRunning && isLoneFold(tool, isErrored, isInterrupted, output, !!bashEdits.get(e.requestId)?.length) && (!(tool in EDIT) || summary || isErrored)))) {
       const elements = $.ui.resolve(e)
       if (!('Client' in elements)) return native
       if (seg.owner !== e.requestId) return <elements.Box />
@@ -2297,29 +2283,18 @@ export const register: Register = on => {
       }
       return foldCalls(elements, e.requestId, columns, await $.session.root().catch(() => ''), seg.calls, isLive) ?? native
     }
+    // Where no fold is possible, as off the fullscreen layout, a failed call draws its own row.
+    if (!isRunning && failedOf(e.requestId, tool, output, isErrored, isInterrupted)) {
+      return failedRow($.ui.resolve(e), e.requestId, call, columns, await $.session.root().catch(() => ''))
+    }
     const bashEdit = bashEdits.get(e.requestId)?.length ? bashEdits.get(e.requestId) : undefined
     // The root, not cwd(): a shell `cd` moves cwd(), and every row would shift with it.
     const name = namer(tool in EDIT || bashEdit ? await $.session.root().catch(() => '') : '', e.viewport?.columns)
     if (bashEdit) {
-      // Off the fullscreen layout a failed write keeps the native row, as a plain file row would read as a success.
-      if (isRunning || isInterrupted || (isErrored && !e.viewport?.isFullscreen)) return native
-      // A script's title names its command even for one file; off the fullscreen layout it keeps the engine row.
-      const isScript = scripts.has(e.requestId)
-      if (isScript && !e.viewport?.isFullscreen) return native
-      // On the fullscreen layout only a failed write gets here: every other finished call folds above.
-      if (e.viewport?.isFullscreen && isErrored) {
-        const command = String((input as { command?: unknown } | undefined)?.command ?? '').split('\n')[0]!
-        const add = bashEdit.reduce((sum, c) => sum + c.add, 0)
-        const del = bashEdit.reduce((sum, c) => sum + c.del, 0)
-        const failed: Piece[] = isErrored ? [{ text: '  ' }, { text: 'failed', color: 'error' }] : []
-        const room = columns - 8 - failed.reduce((sum, p) => sum + p.text.length, 0) - countPieces(add, del).reduce((sum, p) => sum + p.text.length, 0)
-        const title: Piece[] = [{ text: 'Ran', bold: true }, { text: ' (', color: 'promptBorder' }, { text: clip(command, room) }, { text: ')', color: 'promptBorder' }, ...failed]
-        // Not errored to foldCalls, which leaves a failed group call's writes out; the title says `failed`.
-        const call = { tool_use_id: e.requestId, tool, input, isRunning, isErrored: false, isInterrupted, output }
-        const folded = foldCalls($.ui.resolve(e), e.requestId, columns, await $.session.root().catch(() => ''), [call], false, title, true)
-        if (folded) return folded
-      }
-      if (isScript) return native
+      // A failed write folds above; elsewhere it keeps the native row, as a plain file row would read as a success.
+      if (isRunning || isInterrupted || isErrored) return native
+      // A script folds above on the fullscreen layout; off it, it keeps the engine row.
+      if (scripts.has(e.requestId)) return native
       const elements = $.ui.resolve(e)
       const { Box, Text } = elements
       const dot = <Text color="success">●</Text>
@@ -2447,7 +2422,7 @@ export const register: Register = on => {
       { text: '  ' }, { text: tag, color: stateColour(ended) }]
     // No id: the launch row already draws the files the command wrote.
     const call: ToolGroupCall = { tool: 'Bash', input: { command: arg }, isRunning: false, isErrored: false, isInterrupted: false }
-    return foldCalls(elements, e.requestId, columns, '', [call], false, title, false, ended) ?? native
+    return foldCalls(elements, e.requestId, columns, '', [call], false, title, ended) ?? native
   })
 
   // A reply still streaming skips the hook below, so md-display.pl draws its lines from this width.
