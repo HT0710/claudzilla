@@ -730,27 +730,33 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       ) : (
         [
           top > 0 ? cue(ctx.el, W, 'notes:up', '↑', top, () => setTop(0)) : blank('notes:up'),
-          <Button
-            plain
-            key="notes:text"
-            onPress={async () => {
-              st.editing = true
-              st.focusSeen = false
-              st.remount++
-              $.ui.invalidate('ui.render')
-              if (ctx.props.isFocused) return
-              await $.ui.open({ ...paneBase, ...(escapeSent.value && { closeOnEscape: true as const }), focus: true }).catch(() => undefined)
-              await $.ui.focus({ requestId: 'margin', key: `notes:field:${st.remount}` }).catch(() => undefined)
-            }}
-          >
-            <Box key="notes:text-rows" height={room} flexShrink={0} flexDirection="column" overflow="hidden">
-              {all.slice(top, top + room).map((row, i) => (
-                <Box key={`notes:row:${i}`} flexShrink={0}>
-                  <Text>{row || ' '}</Text>
-                </Box>
-              ))}
+          // Out into the left pad, as a card: the card Button keeps the pad's column for its pointer bar; the cover hides the bar.
+          <Box key="notes:text-box" marginLeft={-PAD} flexDirection="column">
+            <Button
+              plain
+              key="notes:text"
+              onPress={async () => {
+                st.editing = true
+                st.focusSeen = false
+                st.remount++
+                $.ui.invalidate('ui.render')
+                if (ctx.props.isFocused) return
+                await $.ui.open({ ...paneBase, ...(escapeSent.value && { closeOnEscape: true as const }), focus: true }).catch(() => undefined)
+                await $.ui.focus({ requestId: 'margin', key: `notes:field:${st.remount}` }).catch(() => undefined)
+              }}
+            >
+              <Box key="notes:text-rows" height={room} flexShrink={0} flexDirection="column" overflow="hidden">
+                {all.slice(top, top + room).map((row, i) => (
+                  <Box key={`notes:row:${i}`} flexShrink={0}>
+                    <Text>{row || ' '}</Text>
+                  </Box>
+                ))}
+              </Box>
+            </Button>
+            <Box key="notes:text-cover" position="absolute" top={0} left={0} width={1}>
+              <Text>{Array(room).fill(' ').join('\n')}</Text>
             </Box>
-          </Button>,
+          </Box>,
           below > 0 ? cue(ctx.el, W, 'notes:down', '↓', below, () => setTop(top + Math.max(1, room))) : blank('notes:down'),
         ]
       )}

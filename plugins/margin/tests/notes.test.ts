@@ -2056,6 +2056,18 @@ test('the field knows its width inside the pane padding, so a long line wraps be
   expect(JSON.stringify(box)).toContain((await fieldKey(ui))!)
 })
 
+test("hovering the text shows no bar: a cover as tall as the text hides the Button's column in the pad", async ($, on) => {
+  const ui = await notesPane($, on, 'one', props)
+  const box = (await ui.find({ key: 'notes:text-box' }))!
+  expect(box.props.marginLeft).toBe(-PAD)
+  // Drawn after the Button, or the bar would paint over it.
+  const drawn = JSON.stringify(box)
+  expect(drawn.indexOf('notes:text-cover')).toBeGreaterThan(drawn.indexOf('notes:text-rows'))
+  const cover = (await ui.find({ key: 'notes:text-cover' }))!
+  expect(cover.props).toMatchObject({ position: 'absolute', top: 0, left: 0, width: 1 })
+  expect(textOf(cover).split('\n')).toEqual(Array((await ui.find({ key: 'notes:text-rows' }))!.props.height).fill(' '))
+})
+
 test('an unfocused draw right after the press keeps the field', async ($, on) => {
   const ui = await notesPane($, on, 'one', props)
   await ui.press({ key: 'notes:text' })
