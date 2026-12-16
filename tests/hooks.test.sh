@@ -2553,4 +2553,24 @@ check_eq "delete: another actor's delete of a read /tmp file gives exactly one l
 check "delete: that one line says the file no longer exists" has "$out" "$VDT/z no longer exists"
 rm -rf "$VDT" "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
+# --- vigil: link refresh follows HEAD of the repo the link points into ---
+printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+VL2=$(repo); ln -sfn "$VL2" "$CLAUDE_CONFIG_DIR/vlk1"
+vlq() { (cd "$VL2" && hook PreToolUse tool_name=Bash "tool_input.command=echo hi"); }
+new_session; (cd "$VL2" && hook UserPromptSubmit prompt=hi >/dev/null)
+vgit "$VL2" commit -q --allow-empty -m foreign
+(cd "$VL2" && hook PostToolUse tool_name=Bash "tool_input.command=git add x" >/dev/null)
+check "link: own git add does not hide another actor's commit" has "$(vlq)" "link vlk1 changed"
+VO=$(repo); VN2="$VO/vendor/x"; mkdir -p "$VN2"; git -C "$VN2" init -q -b main; vgit "$VN2" commit -q --allow-empty -m i
+ln -sfn "$VO" "$CLAUDE_CONFIG_DIR/vlk2"; ln -sfn "$VN2" "$CLAUDE_CONFIG_DIR/vlk3"
+vlo() { (cd "$VO" && hook PreToolUse tool_name=Bash "tool_input.command=echo hi"); }
+new_session; (cd "$VO" && hook UserPromptSubmit prompt=hi >/dev/null)
+vgit "$VN2" commit -q --allow-empty -m foreign
+vgit "$VO" commit -q --allow-empty -m own
+(cd "$VO" && hook PostToolUse tool_name=Bash "tool_input.command=git commit -m own" >/dev/null)
+out=$(vlo)
+check "link: own commit in the outer repo keeps a nested repo's link change" has "$out" "link vlk3 changed"
+check_eq "link: own commit in the outer repo refreshes its own link" 0 "$(grep -c 'link vlk2' <<<"$out")"
+rm -f "$CLAUDE_CONFIG_DIR/vlk1" "$CLAUDE_CONFIG_DIR/vlk2" "$CLAUDE_CONFIG_DIR/vlk3" "$CLAUDE_CONFIG_DIR/claudzilla.json"
+
 summary hooks
