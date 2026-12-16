@@ -220,7 +220,8 @@ test('draws that overlap the first load all show the note in the text view', asy
 type Ui = Awaited<ReturnType<typeof notesPane>>
 const send = async (ui: Ui, text: string, kind: 'change' | 'submit') => ui.input({ key: (await keyMatching(ui, /^notes:field:\d+$/))!, text, kind })
 const editField = async (ui: Ui) => (await ui.press({ key: 'notes:text' }), await ui.redraw())
-const rowOf = async (ui: Ui, i = 0) => textOf(await ui.find({ key: `notes:row:${i}` }))
+// Rows are blank-filled to the edge, so the text is compared without its tail.
+const rowOf = async (ui: Ui, i = 0) => textOf(await ui.find({ key: `notes:row:${i}` })).trimEnd()
 const hostOk = (on: any) => on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
 const notesOnly = (writes: { path: string; text: string }[]) => writes.filter(w => w.path.includes('/.claude/notes/'))
 
@@ -2011,7 +2012,7 @@ test("the text rows keep the first row's spaces, inside the body less one column
 
 test('a long line is never cut with … in the text view', async ($, on) => {
   const ui = await notesPane($, on, 'x'.repeat(80), { ...props, bodyColumns: 30 })
-  const rows = (await ui.findAll({})).filter(n => /^notes:row:\d+$/.test(n.key ?? '')).map(textOf)
+  const rows = (await ui.findAll({})).filter(n => /^notes:row:\d+$/.test(n.key ?? '')).map(n => textOf(n).trimEnd())
   expect(rows.length).toBeGreaterThan(1)
   for (const row of rows) {
     expect(row).not.toContain('…')
@@ -2066,6 +2067,16 @@ test("hovering the text shows no bar: a cover as tall as the text hides the Butt
   const cover = (await ui.find({ key: 'notes:text-cover' }))!
   expect(cover.props).toMatchObject({ position: 'absolute', top: 0, left: 0, width: 1 })
   expect(textOf(cover).split('\n')).toEqual(Array((await ui.find({ key: 'notes:text-rows' }))!.props.height).fill(' '))
+})
+
+const W60 = 60 - RAIL_COLUMNS - 2 * PAD
+
+test('a short note is blank-filled to the edge and the bottom, so a click anywhere opens the field', async ($, on) => {
+  const ui = await notesPane($, on, 'one', { ...props, bodyColumns: 60 })
+  const block = (await ui.find({ key: 'notes:text-rows' }))!
+  const drawn = (await ui.findAll({})).filter(n => /^notes:(row|fill):\d+$/.test(n.key ?? '')).map(textOf)
+  expect(drawn.length).toBe(block.props.height)
+  for (const row of drawn) expect(row.length).toBe(W60)
 })
 
 test('an unfocused draw right after the press keeps the field', async ($, on) => {
