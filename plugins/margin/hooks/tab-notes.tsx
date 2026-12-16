@@ -356,9 +356,10 @@ export async function deleteNow($: EngineInterface, ctx: TabCtx): Promise<void> 
   await refreshCards($)
 }
 
-export async function notesTick($: EngineInterface): Promise<string[]> {
+// `shown`: the Notes tab is the shown tab and the pane is placed; the card list is only read then.
+export async function notesTick($: EngineInterface, shown = true): Promise<string[]> {
   const st = state
-  if (st.view === 'cards' && st.root && !st.saving) {
+  if (shown && st.view === 'cards' && st.root && !st.saving) {
     st.cards = await listNotes($, st.root, st.cards)
     await redrawPane($)
   }
@@ -369,6 +370,12 @@ export async function notesTick($: EngineInterface): Promise<string[]> {
     if (!same && st.typed === undefined) await reloadFromDisk($, false)
   }
   return st.trace.splice(0)
+}
+
+// The list kept while another tab showed is old; read before Notes draws.
+export async function rereadCards($: EngineInterface): Promise<void> {
+  const st = state
+  if (st.view === 'cards' && st.root && !st.saving) st.cards = await listNotes($, st.root, st.cards)
 }
 
 export async function fillPath($: EngineInterface, path: string): Promise<void> {

@@ -14,7 +14,7 @@ import { blankOnce, changedOnDisk, checkOpenFile, draw as drawFile, closeEmptyFi
 import { autoFetch, draw as drawGit, resetGitReads } from './tab-git'
 import { draw as drawHistory } from './tab-history'
 import { draw as drawUsage, readUsage } from './tab-usage'
-import { beforeEdit, draw as drawNotes, leaveNotesSearch, notesEscape, notesTick, notesWantsEscape, noteRing, saveNow, stepNote, unpinNoteMenu } from './tab-notes'
+import { beforeEdit, draw as drawNotes, leaveNotesSearch, notesEscape, notesTick, notesWantsEscape, noteRing, rereadCards, saveNow, stepNote, unpinNoteMenu } from './tab-notes'
 import { draw as drawMemory, leaveMemory, leaveMemorySearch, memoryTick } from './tab-memory'
 import { ownTab, readFolders, want } from './own-tabs'
 import { draw as drawOverview, resetStepsHeld, same } from './tab-overview'
@@ -1029,6 +1029,7 @@ const pick = async ($: EngineInterface, next: Tab) => {
   // Picking Git reads the repo afresh: it may have changed outside this chat.
   if (next === 'Git') resetGitReads()
   if (next !== 'Explorer') resetSeeds()
+  if (next === 'Notes' && (await read($, tab)) !== 'Notes') await rereadCards($).catch(() => undefined)
   await update($, tab, () => next)
   if (next === 'Overview' && overviewStale && (await isPlaced($))) $.clock.after(0, () => readOverview($))
   // Each write draws the pane; a second draw could land before the first, and the terminal
@@ -1688,7 +1689,10 @@ export const register: Register = (on, options) => {
   on('tool.call', async ($, e, next) => {
     await beforeEdit($, e as { tool: string } & Record<string, unknown>).catch(() => undefined)
     const result = await next(e)
-    if (['Bash', 'Edit', 'Write'].includes(e.tool)) for (const line of await notesTick($).catch(() => [])) t.event(line)
+    if (['Bash', 'Edit', 'Write'].includes(e.tool)) {
+      const shown = (await read($, tab)) === 'Notes' && (await isPlaced($))
+      for (const line of await notesTick($, shown).catch(() => [])) t.event(line)
+    }
     if (EDITS.has(e.tool) && !('deny' in result) && !result.isError) {
       const at = e as { file_path?: unknown; notebook_path?: unknown }
       const path = at.file_path ?? at.notebook_path
