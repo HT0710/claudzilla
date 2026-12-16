@@ -56,7 +56,8 @@ export function stateDir(env, uid) {
 export function readHookInput(stdin) {
   return new Promise((resolve) => {
     let buf = "";
-    const done = () => { clearTimeout(t); stdin.destroy(); let j; try { j = JSON.parse(buf); } catch { j = {}; } resolve({ sid: typeof j?.session_id === "string" ? j.session_id : undefined, cwd: typeof j?.cwd === "string" ? j.cwd : undefined, source: typeof j?.source === "string" ? j.source : undefined }); };
+    // pause, not destroy: Node 24.23+ then closes fd 0, and libuv aborts when a later spawnSync pipe reuses it.
+    const done = () => { clearTimeout(t); stdin.pause(); let j; try { j = JSON.parse(buf); } catch { j = {}; } resolve({ sid: typeof j?.session_id === "string" ? j.session_id : undefined, cwd: typeof j?.cwd === "string" ? j.cwd : undefined, source: typeof j?.source === "string" ? j.source : undefined }); };
     const t = setTimeout(done, 1000);
     stdin.setEncoding("utf8");
     stdin.on("data", (d) => { buf += d; });
