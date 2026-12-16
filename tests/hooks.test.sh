@@ -2522,4 +2522,26 @@ check "creds: a different accountUuid gives a different fingerprint" [ "$c1" != 
 printf '{"claudeAiOauth":{"accessToken":"x"}}' > "$VCD/.credentials.json"
 check "creds: a file with no ids still gives a stable digest" [ "$(vk "$(vfp fp "$VCR" "$VCD")" creds)" = "$(vk "$(vfp fp "$VCR" "$VCD")" creds)" ] && [ "$(vk "$(vfp fp "$VCR" "$VCD")" creds)" != absent ]
 
+# --- vigil: Claude's own deletes give no note; another actor's delete gives one line ---
+printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+VD2=$(repo); VDT="/tmp/vdel-$$"; mkdir -p "$VDT/sub"
+vdp() { (cd "$VD2" && hook PreToolUse tool_name=Bash "tool_input.command=${1:-echo hi}"); }
+vdpost() { (cd "$VD2" && hook PostToolUse tool_name=Bash "tool_input.command=$1" >/dev/null); }
+vdlines() { grep -c 'Changed since' <<<"$1"; }
+new_session; (cd "$VD2" && hook UserPromptSubmit prompt=hi >/dev/null)
+echo x > "$VDT/x"; vdpost "cat $VDT/x"
+rm -f "$VDT/x"; vdpost "rm $VDT/x"
+check_eq "delete: read /tmp/x then own rm gives no note" 0 "$(vdlines "$(vdp)")"
+echo y > "$VDT/sub/y"; vdpost "cat $VDT/sub/y"
+rm -rf "$VDT/sub"; vdpost "rm -rf $VDT/sub"
+check_eq "delete: read a file under a dir then own rm -rf of the dir gives no note" 0 "$(vdlines "$(vdp)")"
+git -C "$VD2" worktree add -q -b vdw "$VDT/wt"; vdpost "ls $VDT/wt"
+git -C "$VD2" worktree remove --force "$VDT/wt"; vdpost "git worktree remove --force $VDT/wt"
+check_eq "delete: own git worktree remove gives no note about the path" 0 "$(grep -c "$VDT/wt" <<<"$(vdp)")"
+echo z > "$VDT/z"; vdpost "cat $VDT/z"
+rm -f "$VDT/z"
+out=$(vdp)
+check_eq "delete: another actor's delete of a read /tmp file gives exactly one line" 1 "$(grep -o "$VDT/z" <<<"$out" | wc -l | tr -d " ")"
+rm -rf "$VDT" "$CLAUDE_CONFIG_DIR/claudzilla.json"
+
 summary hooks
