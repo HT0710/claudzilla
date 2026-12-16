@@ -4,7 +4,7 @@ import { HUD, ICON, PAD, TABLE_LINE } from '../hooks/kit'
 import { RAIL_COLUMNS } from '../hooks/register'
 import { cardWindow, cutLine, resetNotes, wrapCells } from '../hooks/tab-notes'
 import { escapeSent, resetSeeds } from '../hooks/tab-file'
-import { clock, disk, hold, keyMatching, lines, props, realPaths, runs, store, textOf, tree, waitFor } from './explorer-helpers'
+import { clock, disk, hold, keyMatching, lines, lists, props, realPaths, runs, store, textOf, tree, waitFor } from './explorer-helpers'
 import { NOTE, notesFiles, notesPane, recordFs, recordWrites } from './notes-helpers'
 import { fnv1a } from '../hooks/git-data'
 
@@ -2385,4 +2385,41 @@ test('a narrower body re-wraps the open note', async ($, on) => {
   expect(await rowOf(ui)).toBe('  alpha beta gamma')
   await ui.redraw({ ...props, bodyColumns: 8 + 2 * PAD + RAIL_COLUMNS })
   expect(await rowOf(ui)).toBe('  alpha')
+})
+
+const notesLists = () => lists.filter(p => p === '/repo/.claude/notes').length
+
+test('tool call: the card list is not re-read while another tab shows', async ($, on) => {
+  hostOk(on)
+  await notesPane($, on, null)
+  store.set('tab', 'Git')
+  const before = notesLists()
+  await $.tool.call({ tool: 'Bash' } as any)
+  expect(notesLists()).toBe(before)
+})
+
+test('tool call: the card list is not re-read with the pane closed', async ($, on) => {
+  hostOk(on)
+  await notesPane($, on, null, undefined, '/repo', { unplaced: true })
+  const before = notesLists()
+  await $.tool.call({ tool: 'Bash' } as any)
+  expect(notesLists()).toBe(before)
+})
+
+test('tool call: the card list is re-read while Notes shows', async ($, on) => {
+  hostOk(on)
+  await notesPane($, on, null)
+  const before = notesLists()
+  await $.tool.call({ tool: 'Bash' } as any)
+  expect(notesLists()).toBe(before + 1)
+})
+
+test('picking Notes again re-reads the card list', async ($, on) => {
+  hostOk(on)
+  const ui = await notesPane($, on, null)
+  store.set('tab', 'Git')
+  await ui.redraw()
+  const before = notesLists()
+  await ui.press({ key: 'wide:Notes' })
+  expect(notesLists()).toBeGreaterThan(before)
 })

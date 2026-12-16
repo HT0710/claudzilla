@@ -8,7 +8,7 @@ type Body = Parameters<TestBody>
 export const NOTE = '/repo/.claude/notes/20261212-140455.txt'
 const ID = '20261212-140455.txt'
 
-type NotesOpts = { now?: number; trash?: Record<string, { text: string; mtimeMs: number }> }
+type NotesOpts = { now?: number; unplaced?: boolean; trash?: Record<string, { text: string; mtimeMs: number }> }
 
 // The person works in the pane, so it holds the keys: the search field draws only then.
 const focusedPane = { ...props, isFocused: true }
@@ -20,7 +20,7 @@ export const notesFiles = async ($: Body[0], on: Body[1], files: Record<string, 
   if (opts.now !== undefined) await clock.set(opts.now)
   runOver.fn = a => (a.includes('--git-common-dir') ? ran(0, `${root}/.git\n`) : a.includes('info/exclude') ? ran(0, '.git/info/exclude\n') : a.includes('check-ignore') ? ran(1) : undefined)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('ui.panes', () => ({ value: [{ id: 'margin', isPlaced: true }] }) as any)
+  on('ui.panes', () => ({ value: [{ id: 'margin', isPlaced: !opts.unplaced }] }) as any)
   on('store.keys', () => ({ value: [] }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('tool.register', (_, e) => ({ value: { tool: `mcp__margin__${e.name}` } }) as any)
