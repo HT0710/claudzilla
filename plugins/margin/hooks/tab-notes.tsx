@@ -746,9 +746,10 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
               }}
             >
               <Box key="notes:text-rows" height={room} flexShrink={0} flexDirection="column" overflow="hidden">
-                {all.slice(top, top + room).map((row, i) => (
-                  <Box key={`notes:row:${i}`} flexShrink={0}>
-                    <Text>{row || ' '}</Text>
+                {/* A press lands only on drawn cells, so blanks fill the rest of the block. */}
+                {Array.from({ length: room }, (_, i) => all[top + i]).map((row, i) => (
+                  <Box key={`notes:${row === undefined ? 'fill' : 'row'}:${i}`} flexShrink={0}>
+                    <Text>{(row ?? '') + ' '.repeat(Math.max(0, W - cellsOf(row ?? '')))}</Text>
                   </Box>
                 ))}
               </Box>
