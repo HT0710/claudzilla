@@ -930,10 +930,12 @@ function gitParse(t, cwd) {
   return { dir, sub, a };
 }
 const forceFlag = (a) => a.some((x) => x === "--force" || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(x) || /^\+./.test(x));
+const LONG_VALUE = new Set(["--message", "--author", "--trailer", "--file", "--template", "--date", "--fixup", "--squash", "--reuse-message", "--reedit-message"]);
 // Commit's -n is --no-verify; in a short-flag cluster a value flag takes the rest of the word, or the next word.
 function skipsHooks(a) {
   for (let i = 0; i < a.length && a[i] !== "--"; i++) {
     if (a[i] === "--no-verify") return true;
+    if (LONG_VALUE.has(a[i])) { i++; continue; }
     if (!/^-[a-zA-Z]/.test(a[i])) continue;
     for (const [k, c] of [...a[i].slice(1)].entries()) {
       if (c === "n") return true;
