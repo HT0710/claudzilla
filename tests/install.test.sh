@@ -733,6 +733,7 @@ K=$(new_home); mkdir -p "$K/dots"; inst "$K"; echo '{"bindings":[{"context":"Cha
 rm -f "$K/.claude/keybindings.json"; ln -s "$K/dots/kb.json" "$K/.claude/keybindings.json"; inst "$K" --remove margin
 check "keys: symlink on removal says remove" grep -q 'symlink - remove' "$K/install.log"
 check "keys: symlink warning lists alt+s" grep -q 'alt+s (/claudzilla-settings)' "$K/install.log"
+check "keys: symlink warning lists alt+m" grep -q 'alt+o/h/e/g/u/n/m (margin tabs)' "$K/install.log"
 # bad flag with no terminal: the flag error, not the ask-the-user stop
 K=$(new_home); notty env -u CLAUDE_CONFIG_DIR -u WSL_DISTRO_NAME -u CLAUDZILLA_TTY HOME="$K" CLAUDZILLA_OFFLINE=1 bash "$REPO/install.sh" --bogus >"$K/install.log" 2>&1 </dev/null; rc=$?
 check "bad flag no tty: exit 1, flag error, no change" bash -c "[ $rc -eq 1 ] && grep -q \"unknown flag '--bogus'\" '$K/install.log' && ! grep -q AskUserQuestion '$K/install.log' && [ ! -e '$K/.claude' ]"

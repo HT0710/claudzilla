@@ -277,7 +277,7 @@ menu() {
 
 picked() { case " $PICKED " in *" $1 "*) ;; *) return 1 ;; esac; }
 
-# alt+o/h/e/g/u/n open the margin tabs, alt+k focuses the band (the ballot card),
+# alt+o/h/e/g/u/n/m open the margin tabs, alt+k focuses the band (the ballot card),
 # alt+i toggles the guide, alt+w opens it on Worlds, alt+s opens the settings pane. Each is left alone if the user chose: the key under
 # any alias in Chat or Global (null unbinds), the action on another key, or a
 # symlink (a dotfiles tool owns it).
@@ -313,11 +313,11 @@ console.log(msg.join(", "))' "$dst" "$tmp" "$PICKED") || rc=$?
     0) if [ -L "$dst" ]; then rm -f "$tmp"; verb=add; case "$added" in *"->"*) ;; *) verb=remove ;; esac
          if grep -q 'command:margin-file' "$dst"; then echo "claudzilla: $dst is a symlink - rename command:margin-file to command:margin-explorer and move it from alt+l to alt+e yourself (see CONFIGURATION.md)" >&2
          elif grep -qE 'command:panel|"command:margin"|"alt\+[gq]": *"command:claudzilla"' "$dst"; then echo "claudzilla: $dst is a symlink - move alt+h to command:margin-history and /claudzilla to alt+i yourself (see CONFIGURATION.md)" >&2
-         else echo "claudzilla: $dst is a symlink - $verb alt+o/h/e/g/u/n (margin tabs), alt+k (card focus), alt+i (/claudzilla), alt+w (/claudzilla-worlds) and alt+s (/claudzilla-settings) yourself (see CONFIGURATION.md)" >&2; fi
+         else echo "claudzilla: $dst is a symlink - $verb alt+o/h/e/g/u/n/m (margin tabs), alt+k (card focus), alt+i (/claudzilla), alt+w (/claudzilla-worlds) and alt+s (/claudzilla-settings) yourself (see CONFIGURATION.md)" >&2; fi
        else [ -f "$dst" ] && save keybindings.json
          mv "$tmp" "$dst"; echo "keybindings: $added"; fi ;;
     3) ;;
-    *) rm -f "$tmp"; echo "claudzilla: $dst unreadable - add alt+o/h/e/g/u/n (margin tabs), alt+k (card focus), alt+i (/claudzilla), alt+w (/claudzilla-worlds) and alt+s (/claudzilla-settings) yourself (see CONFIGURATION.md)" >&2 ;;
+    *) rm -f "$tmp"; echo "claudzilla: $dst unreadable - add alt+o/h/e/g/u/n/m (margin tabs), alt+k (card focus), alt+i (/claudzilla), alt+w (/claudzilla-worlds) and alt+s (/claudzilla-settings) yourself (see CONFIGURATION.md)" >&2 ;;
   esac
 }
 
