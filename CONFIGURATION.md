@@ -114,13 +114,19 @@ With either value, Claude gets one warning per window and reset once about $2 or
 
 A bad file or value is skipped and named on your next prompt; unknown keys are ignored.
 
-The same three files hold one folio option, under its own key and read when a session starts:
+The same three files hold two folio options, under their own key. `hideEditDiff` is read when a session starts:
 
 ```json
 {"folio": {"hideEditDiff": false}}
 ```
 
 `hideEditDiff` (default `true`): folio folds tool calls into one row with counts, such as `◼ Edited (1 file)  +12 −3`, and ctrl+o shows the full diffs. `false` keeps the diffs in the chat. A bad value is ignored without a message.
+
+```json
+{"folio": {"hideLastAsk": true}}
+```
+
+`hideLastAsk` (default `false`): `true` makes folio's start card show the folder in place of the last ask you typed there, and folio does not read your prompt history. It is read when a new chat's start card first draws, so it takes effect in the next new chat or after `/clear`. A bad value is ignored without a message.
 
 And herald's toast times, under its own key:
 
