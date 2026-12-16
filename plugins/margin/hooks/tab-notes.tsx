@@ -10,7 +10,7 @@ import { cellsOf, expandTabs } from './explorer-layout'
 import { cardList, cardWindow, cue, cutLine, leaveSearch } from './card-list'
 import { wrapLines } from './tab-overview'
 import { OPEN_EDITOR_SH, SHOW_IN_FOLDER_SH } from './explorer-load'
-import { capWidth, copyText, escapeSent, fitField, paneBase, seedOf } from './tab-file'
+import { capWidth, copyText, escapeSent, fitField, openWanted, paneBase, seedOf } from './tab-file'
 
 const modal = atom({ plugin: 'margin', key: 'modal' } as const, null as Modal | null)
 
@@ -227,8 +227,8 @@ export async function beforeEdit($: EngineInterface, call: { tool: string } & Re
   if ((await real(at)) === (await real(state.path))) await saveNow($)
 }
 
-export async function goCards($: EngineInterface): Promise<void> {
-  const st = state
+// Saves the open note, removes an emptied Untitled one, and keeps a deleted one's text in the trash. False when that text could not be kept.
+async function settleNote($: EngineInterface, st: State): Promise<boolean> {
   await saveNow($)
   if (st.path && st.stamp && !st.deleted && st.typed === undefined && st.text.trim() === '' && isUnnamed(nameOf(st))) {
     const gone = await removeNote($, st.path, st.stamp).catch(() => ($.ui.toast('Could not delete the note.'), 'miss'))
@@ -237,10 +237,19 @@ export async function goCards($: EngineInterface): Promise<void> {
   st.root ??= await noteRoot($)
   if (st.path && st.deleted && st.lost.trim() !== '') {
     const kept = await trashText($, st.root, nameOf(st), st.lost, await $.clock.now()).catch(() => false)
-    if (!kept) return $.ui.toast('Could not save the note.')
+    if (!kept) {
+      $.ui.toast('Could not save the note.')
+      return false
+    }
     Object.assign(st, { path: undefined, text: '', stamp: undefined, lost: '', deleted: false })
   }
-  st.cards = await listNotes($, st.root, st.cards)
+  return true
+}
+
+export async function goCards($: EngineInterface): Promise<void> {
+  const st = state
+  if (!(await settleNote($, st))) return
+  st.cards = await listNotes($, st.root!, st.cards)
   st.view = 'cards'
   st.menuPinned = false
   st.naming = undefined
@@ -255,9 +264,34 @@ export async function openNote($: EngineInterface, path: string): Promise<void> 
   const st = state
   const read = await readNote($, path)
   if (!read) return void (st.cards = undefined, $.ui.invalidate('ui.render'))
-  Object.assign(st, { view: 'note', path, text: read.text, editing: read.text === '', focusSeen: false, off: false, textTop: 0, saved: read.text, stamp: read.stamp, typed: undefined, deleted: false, naming: undefined })
+  showNote($, st, path, read)
+}
+
+function showNote($: EngineInterface, st: State, path: string, read: { text: string; stamp: Stamp }): void {
+  Object.assign(st, { view: 'note', path, text: read.text, editing: read.text === '', focusSeen: false, off: false, textTop: 0, saved: read.text, stamp: read.stamp, typed: undefined, deleted: false, naming: undefined, menuPinned: false })
   st.remount++
   $.ui.invalidate('ui.render')
+}
+
+// Opens a pressed note over the one shown, once all typed text is saved; text that cannot be saved stays on screen. False when the note cannot be read.
+async function openAsked($: EngineInterface, path: string): Promise<boolean> {
+  const st = state
+  // A rename still running sets the path when it ends, which would point this note's text at the renamed file.
+  if (st.renaming || (st.view === 'note' && st.path === path && !st.deleted)) return true
+  let read: Awaited<ReturnType<typeof readNote>>
+  // Again while keys arrive during the awaits.
+  do {
+    const text = st.text
+    await saveNow($)
+    if (st.typed !== undefined && st.text === text) return true
+    if (st.view === 'note' && !(await settleNote($, st))) return true
+    read = await readNote($, path)
+  } while (st.typed !== undefined)
+  // One may have started during the awaits.
+  if (st.renaming) return true
+  if (!read) return false
+  showNote($, st, path, read)
+  return true
 }
 
 export async function newDraft($: EngineInterface): Promise<void> {
@@ -520,6 +554,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     throw e
   })
   await st.loading
+  openWanted($, ctx, 'Notes', path => openAsked($, path))
   const rows = Math.max(0, ctx.props.scroll.bodyRows)
   const open = await read($, modal)
   const confirm = st.confirm && open?.key === 'notes-delete' ? st.confirm : undefined

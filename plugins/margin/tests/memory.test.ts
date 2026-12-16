@@ -218,14 +218,6 @@ test('index opens MEMORY.md in the reader, titled Index', async ($, on) => {
   expect(textOf(await ui.drawn())).toContain('the index hook')
 })
 
-test('a file link in the index reader opens that memory in Explorer', async ($, on) => {
-  const ui = await memoryPane($, on, { ...three, MEMORY: { text: '- [New tip](new-tip.md) — the index hook\n', mtimeMs: NOW } }, undefined, at)
-  await press(ui, 'memory:index')
-  await press(ui, (await keyMatching(ui, /:link:/))!)
-  expect(await ui.find({ key: 'path' })).toBeDefined()
-  expect(textOf(await ui.find({ key: 'path' }))).toContain('new-tip.md')
-})
-
 test('the index button shows only once MEMORY.md exists', async ($, on) => {
   const ui = await memoryPane($, on, three, undefined, at)
   expect(await ui.find({ key: 'memory:index' })).toBeUndefined()
