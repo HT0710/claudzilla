@@ -33,7 +33,7 @@ test('an age counts in its largest unit', () => {
 const props = { version: '2.1.347', model: 'Opus 5.5 with xhigh effort', plan: 'Claude Pro', cwd: '~/p', agent: null, isLive: true }
 const start = { cwd: '/p', surface: 'terminal' as const, isInteractive: true }
 function machine(on: any, history: string, version = 'v1.12.0\n') {
-  const w = { id: 'own', files: { '/cfg/history.jsonl': history, '/cfg/sessions/7.json': JSON.stringify({ sessionId: 'live' }) } as Record<string, string> }
+  const w = { id: 'own', reads: [] as string[], files: { '/cfg/history.jsonl': history, '/cfg/sessions/7.json': JSON.stringify({ sessionId: 'live' }) } as Record<string, string> }
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
   on('classic.SessionStart', () => ({}))
   on('session.id', () => ({ value: w.id }))
@@ -41,7 +41,7 @@ function machine(on: any, history: string, version = 'v1.12.0\n') {
   on('env.get', (_: unknown, e: any) => ({ value: e.name === 'CLAUDE_CONFIG_DIR' ? '/cfg' : undefined }))
   on('fs.list', () => ({ value: [{ name: '7.json', kind: 'file' }, { name: '7.key', kind: 'file' }] }))
   on('fs.stat', () => ({ value: { kind: 'file', size: history.length, mtimeMs: 0, isLink: false } }))
-  on('fs.read', (_: unknown, e: any) => (w.files[e.path] ? { value: w.files[e.path] } : { deny: 'ENOENT' }))
+  on('fs.read', (_: unknown, e: any) => (w.reads.push(e.path), w.files[e.path] ? { value: w.files[e.path] } : { deny: 'ENOENT' }))
   on('process.run', () => ({ value: { exitCode: version ? 0 : 1, stdout: version, stderr: '' } }))
   return w
 }
@@ -93,4 +93,30 @@ test('/clear under a drawn card shows the ask it cleared', async ($, on) => {
   await $.classic.SessionStart({ source: 'clear' })
   await new Promise(r => setTimeout(r, 50))
   expect(await ui.find({ type: 'Text', text: /"remove the worktree"$/ })).toBeDefined()
+})
+
+test('hideLastAsk true shows the folder and never reads the history', async ($, on) => {
+  const w = machine(on, row('fix the expiry check'))
+  w.files['/cfg/claudzilla.json'] = JSON.stringify({ folio: { hideLastAsk: true } })
+  const ui = await card($)
+  expect(await ui.find({ type: 'Text', text: /last here/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: '~/p' })).toBeDefined()
+  expect(w.reads).not.toContain('/cfg/history.jsonl')
+})
+
+test('hideLastAsk false keeps the last ask', async ($, on) => {
+  const w = machine(on, row('fix the expiry check'))
+  w.files['/cfg/claudzilla.json'] = JSON.stringify({ folio: { hideLastAsk: false } })
+  const ui = await card($)
+  expect(await ui.find({ type: 'Text', text: /"fix the expiry check"$/ })).toBeDefined()
+  expect(w.reads).toContain('/cfg/history.jsonl')
+})
+
+test('hideLastAsk true holds when the card draws before session.start', async ($, on) => {
+  const w = machine(on, row('fix the expiry check'))
+  w.files['/cfg/claudzilla.json'] = JSON.stringify({ folio: { hideLastAsk: true } })
+  const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'Welcome', requestId: 'site:welcome', props, viewport: { columns: 100, rows: 20 } })
+  await new Promise(r => setTimeout(r, 50))
+  expect(await ui.find({ type: 'Text', text: /last here/ })).toBeUndefined()
+  expect(w.reads).not.toContain('/cfg/history.jsonl')
 })

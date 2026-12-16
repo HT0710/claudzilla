@@ -36,9 +36,10 @@ export const ago = (ms: number) => {
   return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`
 }
 
-export async function readStart($: EngineInterface): Promise<Start> {
+export async function readStart($: EngineInterface, hideAsk = false): Promise<Start> {
   const dir = (await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)) || `${(await $.env.get('HOME').catch(() => undefined)) ?? ''}/.claude`
   const version = $.process.run(['sh', '-c', VERSION], { timeoutMs: 5000 }).then(r => (r.exitCode === 0 ? r.stdout.trim().replace(/^v/, '') : ''), () => '')
+  if (hideAsk) return { version: await version }
   // Sessions still running, this one included: their asks are not where you left off.
   const running = new Set<string>([await $.session.id()])
   const files = (await $.fs.list(`${dir}/sessions`).catch(() => [])).filter(f => f.name.endsWith('.json'))
