@@ -2498,4 +2498,19 @@ warn_rep 1 12; warn_rep 12 12; tool >> "$WARN_T"
 hook Stop last_assistant_message=hi "transcript_path=$WARN_T" > /dev/null
 check "bursar end: previous last estimate past the head window covers the ask check" lacks "$(state .flags)" "went on with"
 
+# --- vigil: Claude's own git commands do not change links ---
+printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+VL=$(repo); mkdir "$VL/sub"; ln -sfn "$VL" "$CLAUDE_CONFIG_DIR/vlink1"; ln -sfn "$VL/sub" "$CLAUDE_CONFIG_DIR/vlink2"
+vlp() { (cd "$VL" && hook PreToolUse tool_name=Bash "tool_input.command=${1:-echo hi}"); }
+new_session; (cd "$VL" && hook UserPromptSubmit prompt=hi >/dev/null)
+vlp "git commit -m own" >/dev/null
+vgit "$VL" commit -q --allow-empty -m own
+(cd "$VL" && hook PostToolUse tool_name=Bash "tool_input.command=git commit -m own" >/dev/null)
+out=$(vlp)
+check_eq "link: own commit in the linked repo gives no link note" 0 "$(grep -c 'link vlink' <<<"$out")"
+vgit "$VL" commit -q --allow-empty -m foreign
+out=$(vlp)
+check "link: a commit by another actor still gives the link note" has "$out" "link vlink1 changed"
+rm -f "$CLAUDE_CONFIG_DIR/vlink1" "$CLAUDE_CONFIG_DIR/vlink2" "$CLAUDE_CONFIG_DIR/claudzilla.json"
+
 summary hooks
