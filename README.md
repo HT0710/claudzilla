@@ -84,7 +84,7 @@ Answer first, evidence cited, one fix proposed, nothing edited until you say go,
 
   *Real speed. Press 1: the option's id and text go into the prompt box; Enter sends it. Needs the `ballot` part.*
 
-- **Dividers and file links:** lines frame the TL;DR, `Next:` and each `---`, fitted to the chat width. A file path in a reply is a link: click it to see those lines in the margin. Each code block sits in a card with a Copy button. Two clicks on Run run a shell block, and its output streams into the card. An Edit or Write draws one row with its line counts in place of its diff, and a run of edits folds into one row; click it for the edited files, and click a file to open it in the margin's Explorer at the edit ([details](plugins/folio/README.md)).
+- **Dividers and file links:** lines frame the TL;DR, `Next:` and each `---`, fitted to the chat width. A file path in a reply is a link: click it to see those lines in the margin. Each code block sits in a card with a Copy button. Two clicks on Run run a shell block, and its output streams into the card. A `diff` block shows as Before and After cards with the changed words shaded, and a table draws with a bold header and faint lines. An Edit or Write draws one row with its line counts in place of its diff, and a run of edits folds into one row; click it for the edited files, and click a file to open it in the margin's Explorer at the edit ([details](plugins/folio/README.md)).
 
   <img src=".github/assets/filelink.gif" alt="Clicking auth/token.js:3 in a reply opens the margin's Explorer tab with line 3 lit" width="720">
 
@@ -127,7 +127,7 @@ Answer first, evidence cited, one fix proposed, nothing edited until you say go,
 
   *With `{"hud":{"layout":"minimal"}}`: one row, the folder, branch, model and effort on the left and the meters on the right.*
 
-- **Margin:** `/margin` shows what Claude plans and does, lists this chat's prompts, previews files and shows git; click to jump, reuse or rewind ([details](plugins/margin/README.md)).
+- **Margin:** `/margin` shows what Claude plans and does, lists this chat's prompts, previews files and shows git; click to jump, reuse or rewind. Its Notes tab keeps your own notes for the project, and its Memory tab shows what Claude remembers about it ([details](plugins/margin/README.md)).
 - **Git tab:** the branch with a mark only when it needs you, a rebase or merge in progress with continue, skip and abort, the branch's pull request with its CI checks and description, a tree of every branch with its worktrees, then changed files and recent commits. Hover a row for a card, click it for details.
 
   <img src=".github/assets/overview.gif" alt="The margin's Overview tab during a fix: sketching a route, then ASK, TAKE and steps that tick off one by one, a named subagent under one of them, until done" width="720">
@@ -179,7 +179,7 @@ Worlds: `/claudzilla-worlds` or alt+w, the guide's story part.
 | `/claudzilla doctor [fix]` | checks every part runs the clone's version; `fix` has Claude apply the fixes on your yes |
 | `/claudzilla compact` | drafts a `/compact` line into the prompt box |
 | `/claudzilla-worlds` | opens the guide on *Worlds* |
-| `/margin` | side panel: Claude's plan and steps, this chat's prompts, files, git |
+| `/margin` | side panel: Claude's plan and steps, this chat's prompts, files, git, usage, your notes and Claude's memory |
 | `/rule-review` | how often each rule slipped; weekly summary at startup; on your yes, shares the counts (no text) as a claudzilla issue |
 | `pr` skill | pre-PR checks + description template, runs before every PR |
 
