@@ -19,7 +19,8 @@ test("the note view's header reads the note name, and the field has its placehol
   expect(field.placeholder).toBe('Write a note. Alt+Enter types a new line. It saves as you type and stays across sessions.')
   const buttons = (await ui.findAll({ type: 'Button' })).map((b: any) => b.props.key ?? b.key)
   expect(buttons.indexOf('notes:mention')).toBe(buttons.indexOf('notes:menu') - 1)
-  expect(field.submitLabel).toBe('save')
+  // An empty label leaves the text the room that the word would take.
+  expect(field.submitLabel).toBe('')
 })
 
 test('one press on the title opens the name field and moves the ring onto it', async ($, on) => {
@@ -2070,6 +2071,44 @@ test("hovering the text shows no bar: a cover as tall as the text hides the Butt
 })
 
 const W60 = 60 - RAIL_COLUMNS - 2 * PAD
+const wideOf = async (ui: Ui) => (await ui.find({ key: 'notes:edit-wide' }))!.props.width
+// Moves the ring as the person does, and gives back the elements that reached the engine.
+const ringMoves = (on: any) => {
+  const landed: (string | undefined)[] = []
+  on('ui.focus', (_: any, e: any) => (landed.push(e.element), { value: {} }) as any)
+  return landed
+}
+const moveRing = ($: any, element?: string) => $.ui.focus({ component: 'Pane', requestId: 'margin', element, origin: { kind: 'person' } } as any)
+
+test("the focused field is drawn wider than the pane, and its hint's room is clipped", async ($, on) => {
+  ringMoves(on)
+  const ui = await notesPane($, on, 'one', { ...props, bodyColumns: 60, isFocused: true })
+  // A click moves the ring onto the text before it presses.
+  await moveRing($, 'notes:text')
+  await editField(ui)
+  expect((await ui.find({ key: 'notes:edit' }))!.props).toMatchObject({ width: W60, overflow: 'hidden' })
+  // The hint and its gap take 18 cells, so the text wraps at the text view's width.
+  expect(await wideOf(ui)).toBe(W60 - 1 + 18)
+})
+
+test('an unfocused field draws no hint, so it keeps the width of the pane', async ($, on) => {
+  const ui = await notesPane($, on, '', { ...props, bodyColumns: 60, isFocused: false })
+  expect(await wideOf(ui)).toBe(W60)
+})
+
+test('the ring on another button narrows the field, and typing widens it again', async ($, on) => {
+  ringMoves(on)
+  recordWrites(on)
+  const focused = { ...props, bodyColumns: 60, isFocused: true }
+  const ui = await notesPane($, on, 'one', focused)
+  await editField(ui)
+  await moveRing($, 'notes:menu')
+  await ui.redraw(focused)
+  expect(await wideOf(ui)).toBe(W60)
+  await send(ui, 'one more', 'change')
+  await ui.redraw(focused)
+  expect(await wideOf(ui)).toBe(W60 - 1 + 18)
+})
 
 test('a short note is blank-filled to the edge and the bottom, so a click anywhere opens the field', async ($, on) => {
   const ui = await notesPane($, on, 'one', { ...props, bodyColumns: 60 })

@@ -14,7 +14,7 @@ import { blankOnce, changedOnDisk, checkOpenFile, draw as drawFile, closeEmptyFi
 import { autoFetch, draw as drawGit, resetGitReads } from './tab-git'
 import { draw as drawHistory } from './tab-history'
 import { draw as drawUsage, readUsage } from './tab-usage'
-import { beforeEdit, draw as drawNotes, leaveNotesSearch, notesEscape, notesTick, notesWantsEscape, saveNow, unpinNoteMenu } from './tab-notes'
+import { beforeEdit, draw as drawNotes, leaveNotesSearch, notesEscape, notesTick, notesWantsEscape, noteRing, saveNow, unpinNoteMenu } from './tab-notes'
 import { draw as drawMemory, leaveMemory, leaveMemorySearch, memoryTick } from './tab-memory'
 import { draw as drawOverview, resetStepsHeld, same } from './tab-overview'
 import { tracer } from './trace'
@@ -1514,6 +1514,7 @@ export const register: Register = (on, options) => {
     // Down or Up from the name field: steps the lit result, and the ring stays in the field.
     if ((await stepName($, e.element).catch(() => false)) || (await stepRecent($, e.element).catch(() => false))) return {}
     await closeEmptyField($, e).catch(() => undefined)
+    if (noteRing(e.element)) void redrawPane($)
     if (e.element?.startsWith('notes:field:') && unpinNoteMenu()) $.ui.invalidate('ui.render')
     if (leaveNotesSearch(e.element) || leaveMemorySearch(e.element)) void redrawPane($)
     return next(e)
