@@ -11,6 +11,7 @@
     { "name": "herald", "source": "./plugins/herald" },
     { "name": "primer", "source": "./plugins/primer" },
     { "name": "ledger", "source": "./plugins/ledger" },
+    { "name": "gloss", "source": "./plugins/gloss" },
     { "name": "chamberlain", "source": "./plugins/chamberlain" }
   ]
 }

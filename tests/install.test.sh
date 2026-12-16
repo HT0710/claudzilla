@@ -789,7 +789,7 @@ check "plugins: re-run with all picked: no uninstall call" bash -c "! grep -q 'p
 S=$(new_stub); H=$(new_home); seedbase "$H"; pinst "$H" "$S" --remove margin
 check "plugins: kept part still installed" grep -q 'plugin install ballot@claudzilla' "$S/log"
 check "plugins: removed panel not installed" bash -c "! grep -q 'plugin install margin@claudzilla' '$S/log'"
-S=$(new_stub); H=$(new_home); pinst "$H" "$S" --remove rtk,caveman,ponytail,folio,margin,ballot,chamberlain,herald,byline,ledger
+S=$(new_stub); H=$(new_home); pinst "$H" "$S" --remove rtk,caveman,ponytail,folio,margin,ballot,chamberlain,herald,byline,ledger,gloss
 check "plugins: only core+hud installs just superpowers and primer" [ "$(grep 'plugin install' "$S/log")" = $'plugin install superpowers@claude-plugins-official\nplugin install primer@claudzilla' ]
 check "plugins: unpicked third-party not recorded-uninstalled" bash -c "! grep -q 'plugin uninstall caveman' '$S/log'"
 check "plugins: primer keeps the claudzilla marketplace added" grep -q "marketplace add $REPO" "$S/log"
