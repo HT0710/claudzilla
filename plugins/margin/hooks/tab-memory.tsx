@@ -10,7 +10,7 @@ import { listMemories, memoryFolder } from './memory-files'
 import type { MemoryRow } from './memory-files'
 import { noteRoot, readNote, statNote } from './notes-file'
 import type { Stamp } from './notes-file'
-import { openLink } from './tab-file'
+import { openLink, openWanted } from './tab-file'
 import { fillPath } from './tab-notes'
 
 type State = ListState & { view: 'cards' | 'reader'; path?: string; text?: string; stamp?: Stamp; laid?: { text: string; width: number; rows: MdRow[] }; readTop: number; root?: string; folder?: string; cards?: MemoryRow[]; index?: Stamp; loading?: Promise<void> }
@@ -32,12 +32,13 @@ export function leaveMemory(): void {
   state.readTop = 0
 }
 
-async function openMemory($: EngineInterface, path: string): Promise<void> {
+async function openMemory($: EngineInterface, path: string): Promise<boolean> {
   const st = state
   const read = await readNote($, path)
-  if (!read) return
+  if (!read) return false
   Object.assign(st, { view: 'reader', path, text: read.text, stamp: read.stamp, readTop: 0 })
   $.ui.invalidate('ui.render')
+  return true
 }
 
 function goCards($: EngineInterface): void {
@@ -74,6 +75,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     throw e
   })
   await st.loading
+  openWanted($, ctx, 'Memory', path => openMemory($, path))
   const rows = Math.max(0, ctx.props.scroll.bodyRows)
   if (st.view === 'reader' && st.text !== undefined) return reader($, ctx, st)
   const list = await cardList($, ctx, st, {
