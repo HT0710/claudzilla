@@ -805,6 +805,7 @@ Type a word or command at the prompt and press **Enter**. Items marked "if insta
 | `/claudzilla [topic]` | open or close this guide, or open one section |
 | `/claudzilla-guide [topic]` | open this guide, or one section; never closes it |
 | `/claudzilla-worlds` | open this guide on *Worlds* |
+| `/claudzilla-settings` | open or close the settings pane, if installed |
 | `/claudzilla report [what happened]` | draft a problem report from the local trace |
 | `/claudzilla compact` | draft a `/compact` line into the prompt box |
 | `/claudzilla handoff [ask]` or `/claudzilla-handoff [ask]` | start fresh with a note from this session; text after it is the new session's first ask |
@@ -845,7 +846,7 @@ cd ~/claudzilla && git pull && ./install.sh
 
 #### Add or remove parts
 
-Run `~/claudzilla/install.sh --add margin` to add a part, or `--remove margin` to take it out. The [README](https://github.com/HT0710/claudzilla/blob/main/README.md#install) lists the other flags, such as `--full`, `--custom` and `--yes`. The parts are `hud` (the status line), `rtk`, `caveman`, `ponytail`, `folio`, `margin`, `ballot`, `herald`, `byline` and `ledger`.
+Run `~/claudzilla/install.sh --add margin` to add a part, or `--remove margin` to take it out. The [README](https://github.com/HT0710/claudzilla/blob/main/README.md#install) lists the other flags, such as `--full`, `--custom` and `--yes`. The parts are `hud` (the status line), `rtk`, `caveman`, `ponytail`, `folio`, `margin`, `ballot`, `chamberlain` (the settings pane), `herald`, `byline` and `ledger`.
 
 #### Uninstall
 
@@ -862,7 +863,7 @@ It asks first, then removes claudzilla's links, settings entries, keys and plugi
 - Run `/help` to list Claude Code's commands, or `/doctor` to check your Claude Code setup.
 - Report a claudzilla problem or ask a question in [claudzilla's GitHub issues](https://github.com/HT0710/claudzilla/issues).
 - Read every claudzilla setting in [CONFIGURATION.md](https://github.com/HT0710/claudzilla/blob/main/CONFIGURATION.md).
-- Read each plugin's README: [margin](https://github.com/HT0710/claudzilla/blob/main/plugins/margin/README.md), [ballot](https://github.com/HT0710/claudzilla/blob/main/plugins/ballot/README.md), [folio](https://github.com/HT0710/claudzilla/blob/main/plugins/folio/README.md), [byline](https://github.com/HT0710/claudzilla/blob/main/plugins/byline/README.md), [primer](https://github.com/HT0710/claudzilla/blob/main/plugins/primer/README.md), [herald](https://github.com/HT0710/claudzilla/blob/main/plugins/herald/README.md), [ledger](https://github.com/HT0710/claudzilla/blob/main/plugins/ledger/README.md).
+- Read each plugin's README: [margin](https://github.com/HT0710/claudzilla/blob/main/plugins/margin/README.md), [ballot](https://github.com/HT0710/claudzilla/blob/main/plugins/ballot/README.md), [chamberlain](https://github.com/HT0710/claudzilla/blob/main/plugins/chamberlain/README.md), [folio](https://github.com/HT0710/claudzilla/blob/main/plugins/folio/README.md), [byline](https://github.com/HT0710/claudzilla/blob/main/plugins/byline/README.md), [primer](https://github.com/HT0710/claudzilla/blob/main/plugins/primer/README.md), [herald](https://github.com/HT0710/claudzilla/blob/main/plugins/herald/README.md), [ledger](https://github.com/HT0710/claudzilla/blob/main/plugins/ledger/README.md).
 - Learn Claude Code itself in [Claude Code's docs](https://code.claude.com/docs/en/overview).
 - claudzilla is built on [caveman](https://github.com/JuliusBrussee/caveman), [ponytail](https://github.com/DietrichGebert/ponytail), [superpowers](https://github.com/obra/superpowers) and [rtk](https://github.com/rtk-ai/rtk).
 
@@ -870,6 +871,17 @@ It asks first, then removes claudzilla's links, settings entries, keys and plugi
 <!-- topic: news -->
 
 Headline features of recent versions. Restart Claude after an update to use them.
+
+#### v1.12.0
+
+- **Notes tab:** keep your own notes beside the chat. They save as you type, every session and worktree of the project shares them, and a deleted note waits 30 days in the trash (alt+n, `/claudzilla margin`).
+- **Memory tab:** read what Claude remembers about this project as cards you can search, sort and group by type (alt+m, `/claudzilla margin`).
+- **Diff cards and tables:** a change shows as Before and After cards with the changed words shaded, and a table draws with a bold header and faint lines. Hover either one to copy it (`/claudzilla replies`).
+- **Copy a reply:** in the fullscreen terminal, hover a turn's last line and click Copy to take its reply as Markdown (`/claudzilla replies`).
+- **Start card:** a new chat opens with claudzilla's own card, which shows the last thing you asked in that folder and when (`/claudzilla plugins`).
+- **Vigil:** a new experiment, off by default; run `/claudzilla experimental vigil on`. Claude is warned when git state or a memory file changed since it last looked. A git write, or a shell write to a memory file, is held until Claude looks again (`/claudzilla labs`).
+- **Bursar near the limit:** with Bursar on, Claude is warned once when a usage window is nearly spent, so it finishes its step and leaves the work ready to resume. The `Usage:` line also counts what your other sessions spend (`/claudzilla labs`).
+- **Stricter guard:** a commit or push that skips git's checks with `--no-verify` now waits for your Yes, and commit or PR text that breaks the writing rules gets a reminder (`/claudzilla guard`).
 
 #### v1.11.0
 
@@ -893,23 +905,6 @@ Headline features of recent versions. Restart Claude after an update to use them
 - **API spend:** with an API key, the `5h` and `wk` meters give way to your spend this session, today and this month, with a 24-hour chart. On OpenRouter, today and month come from its bill (`/claudzilla hud`).
 - **Doctor:** `/claudzilla doctor` checks that every part runs your clone's version and prints the fix for each problem. `/claudzilla doctor fix` lets Claude apply the fixes once you say yes (`/claudzilla doctor`).
 - **Two new experiments, both off by default:** Chancery designs features with the `blueprint` skill and keeps each job's papers in one folder. Baton offers to continue a long job in a fresh session after `/claudzilla handoff` (`/claudzilla labs`).
-
-#### v1.9.0
-
-- **Steward on by default:** Claude now decides for each task whether to hand it to a subagent, and at which model and effort. Run `/claudzilla experimental steward off` to turn it off; an old `agentRouting: false` carries over. Scripts that run without the Agent tool should set `EVAL_ROUTING=off` (`/claudzilla labs`).
-- **Explorer:** the margin's File tab is now Explorer, a read-only file browser with folder pages, find, back and forward, and line references you copy from the gutter (alt+e, `/claudzilla margin`).
-- **Side rail:** the margin's tabs sit on a narrow rail down its edge, which widens when you hover it (`/claudzilla margin`).
-- **Tool rows fold:** every finished tool call folds into one short row on a section rail, and a click opens it (`/claudzilla replies`).
-- **One-row status line:** `{"hud":{"layout":"minimal"}}` draws the status line in one row (`/claudzilla hud`).
-- **Subagent names:** each subagent gets a character name, and `atlas` scouts the code for Claude's lookups (`/claudzilla bestiary`).
-- **Worlds:** meet claudzilla's parts and their stories with alt+w or `/claudzilla-worlds`.
-- **Changed keys:** the guide moved from alt+q to alt+i (`/claudzilla keys`).
-- **Fewer side requests:** prompt suggestions and the away recap are off by default (`/claudzilla background`).
-- **Preview channel:** set `{"rulesGuard":{"autoUpdate":"preview"}}` to follow the release in progress before it is tagged. It brings unreviewed work; set `true` to return to the newest release (`/claudzilla background`).
-- **Turn timer:** the Overview footer counts a turn's time while it runs and says how long it took when it ends (`/claudzilla margin`). With Bursar on, the time bar counts the turn against its estimate.
-- **Handoff in the Compact line:** when context runs long, the Compact line names `/claudzilla handoff` if the next step needs only the last few turns (`/claudzilla context`).
-- **Run before done:** after changing an app, CLI, server, UI or plugin, Claude launches it and checks the change before it says done (`/claudzilla skills`).
-- **Usage in cost warnings:** with a usage ratio set in `~/.claude/CLAUDE.local.md`, Claude's cost warning adds the share of your 5-hour and weekly limits, such as `≈ 3% of 5h, 1% of week`.
 
 ## Worlds
 
@@ -957,11 +952,12 @@ Every part of claudzilla is a creature with a name. Most come from the print sho
 - **folio:** a typesetter who lives in the chat. Before every reply it measures the page and sets the frame to fit, so not one line wraps, and it turns file paths into doors to the margin.
   - **Habit:** it draws every code block as a card with Copy, and a shell block also gets Run. The first click arms Run, the second runs it, and the output streams into the card.
   - **Habit:** in the fullscreen layout, finished tool calls fold into rows such as `◼ Ran (1 command)`, strung along a `│` rail.
+  - **Habit:** it lays a change out as two cards, Before and After, and greets each new chat with a card that recalls the last thing you asked in that folder.
   - **First seen:** v1.0, then called response-dividers.
 - **herald:** a messenger who rides through the toasts. It cries the news: an update on its way, usage limits passing 50, 75 and 90%, and the moment to compact.
   - **Habit:** every 15 minutes it rides out to check for a new release, so a session left open still hears the news.
   - **Habit:** on a long chat with an hour-long prompt cache, when you step away and the cache is about to go cold, it puts `/claudzilla compact` in the empty prompt.
-  - **Habit:** once the cache has gone cold, it offers `/claudzilla handoff` instead.
+  - **Habit:** once the cache has gone cold, it offers `/claudzilla handoff` instead, with the next step from the last reply in its saddlebag.
   - **Habit:** after a session's first task, it names the session after it, such as `claudzilla-debug-flaky-test`.
   - **First seen:** v1.0, then called update-toast.
 - **ledger:** a record keeper who watches every live session. When another one touched a file in the last 30 minutes, it stops Claude's first edit there and sends word to that session.
@@ -971,10 +967,11 @@ Every part of claudzilla is a creature with a name. Most come from the print sho
 - **margin:** a chronicler who lives in the side pane. It writes down Claude's plan and your prompts, and keeps a file view and git close at hand.
   - **Lair:** it keeps seven tabs on a narrow rail down its edge: Usage, Overview, History, Explorer, Git, Notes and Memory.
   - **Habit:** click a prompt in History, and the chat scrolls to it. `⟲ rewind` opens the `/rewind` picker.
+  - **Habit:** it pins your notes and Claude's memories up as cards. You write the first kind, and you can only read the second.
   - **First seen:** v1.0, then called panel.
 - **primer:** the keeper of this guide, who lives in the Primer tab beside the margin. Call it with `/claudzilla [topic]`, and it opens one page at a time.
   - **Habit:** `/claudzilla` with no topic opens or closes its pane, and alt+i calls it too, unless you gave that key another job.
-  - **Habit:** it also runs `/claudzilla report`, `/claudzilla compact` and `/claudzilla cost`.
+  - **Habit:** it also runs `/claudzilla report`, `/claudzilla compact`, `/claudzilla handoff` and `/claudzilla cost`.
   - **First seen:** v1.4, then called guide.
 
 #### Scouts (agents)
@@ -994,6 +991,7 @@ Every part of claudzilla is a creature with a name. Most come from the print sho
   - **First seen:** v1.10.
 - **bursar:** asleep by default. Awake, it guards the purse: before a costly job, Claude estimates the cost, gives a notice, or asks you first when the job is very costly.
   - **Habit:** it gives each prompt a `Usage:` line and hands every subagent the same cost rule at its start.
+  - **Habit:** when a usage window is nearly spent, it taps Claude once, so the work stops at a clean step.
   - **Taming:** `/claudzilla experimental bursar on` wakes it.
   - **First seen:** v1.11.
 - **chancery:** awake by default from v1.11. It designs every job with `blueprint` instead of `brainstorming`. Its full entry is under Summons.
@@ -1273,3 +1271,53 @@ Last came chancery, asleep since v1.10. A trace of 22 blueprint sessions and 48 
 Then the gate came, as it always does. Small fixes filled the last days: the status line learned to draw without `Digest::SHA`, and chamberlain learned to keep `allowMain` in the one repo it was meant for.
 
 Rumours already ride ahead of the next chapters: a notebook that holds the tamer's notes between sessions, replies so long they need a map, and a ride where one session speaks to another on a different machine. Some of these tracks may lead nowhere.
+
+#### v1.12, Ravens at Dusk
+
+Two ravens came at dusk and would not leave the rail. One carried the tamer's words. The other carried the beast's.
+
+An old tale from the north tells of a pair like them, named Thought and Memory. Each morning they flew out over the world, and each evening they came home and told what they had seen.
+
+The tamer had need of such birds. When a session ends, its context goes, and whatever nobody wrote down goes with it.
+
+"Where do I put a thought I am not ready to say to Claude?" the tamer asked.
+
+margin built the first raven a perch and called it Notes. A note saves itself one second after the typing stops. Every session of a project shares the same notes, so a line written in one shows up in the others.
+
+"Shall I dress them in Markdown?" margin asked.
+
+The tamer turned that down, because a note is plain text and reads fine as typed. Later the notes gave up the `.md` ending too. It tempted Claude to write headings and tables, and those showed as raw marks.
+
+One note became many, so they turned into cards with a search row over them. Then came the question every keeper of papers meets: what becomes of a note thrown away by mistake?
+
+"It waits 30 days in the trash," said margin. "Then I forget it for you."
+
+The second raven was shyer. Claude had long kept memories of each project, in a folder far from the project itself. Now a tab shows them as cards, and a click opens one. The tamer may read them there, but not change them.
+
+But a raven can bring home old news.
+
+A search through past sessions turned up 125 turns where Claude held a fact gone stale. Another session had changed some of them, and Claude's own paw had changed others.
+
+So vigil came to stand the night watch. It compares what Claude read with what is true now, and speaks when the two part ways. If Claude reaches for a git write on an old view, vigil holds its paw until it looks again.
+
+"Will you watch over every claudzilla?" the tamer asked.
+
+"Only the ones that wake me," said vigil. It sleeps by default, as new wild ones do.
+
+While the ravens settled in, folio was busy at the press. A change used to arrive as plain code. Now it comes as two cards, Before and After, with only the changed words shaded. Tables lost their boxes and kept a bold header and faint lines.
+
+Then folio looked at the first thing a tamer sees. Claude Code's opening block named the model and the folder, which the status line already shows, and said nothing of where the work had stopped. folio's own card keeps the logo and adds the last thing you asked there.
+
+bursar learned that a purse can run dry in the middle of a job. Now it taps Claude once as a usage window runs low, so the step is finished and the work can be picked up later. It also counts the other sessions that drink from the same well.
+
+Its guesses found a memory of their own. Each time guess is now matched with how long past turns with the same guess really took.
+
+herald changed what it carries. When a cache went cold, it used to offer a handoff with an empty saddlebag. Now the next step from the last reply rides along, so the fresh session knows where the road goes.
+
+The guard closed a small door. With `--no-verify`, Claude could slip a commit past a failing check, and nothing stopped it. Now that command waits for the tamer's yes.
+
+Not every idea earned a perch. A paragraph meant to keep atlas working longer was put to a test of 300 replays, with and without it, and it did not help. Smaller errands did. Briefs of 1 to 3 items came back complete 92% of the time, and briefs of 7 or more only 35%.
+
+At dusk the ravens still come home to the rail. The beast forgets, as it always has. But now it knows where to look.
+
+Two rumours from the last chapter still ride ahead: a map for replies too long to hold in one look, and a voice that carries from one machine to another.
