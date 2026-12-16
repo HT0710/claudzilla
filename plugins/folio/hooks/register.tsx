@@ -260,16 +260,18 @@ export function cutPath(path: string, max: number) {
   return (parts[0] && fits(`${parts[0]}/…`)) || fits('…') || `…${file.slice(1 - max)}`
 }
 
-// Same files in the same order as loadConfig in claude/hooks/rules-guard.mjs.
-async function readHideEditDiff($: EngineInterface, cwd: string): Promise<{ hide: boolean; top: string }> {
+// folio.hideEditDiff and folio.hideLastAsk; same files in the same order as loadConfig in claude/hooks/rules-guard.mjs.
+async function readFolioConfig($: EngineInterface, cwd: string): Promise<{ hide: boolean; hideAsk: boolean; top: string }> {
   const dir = (await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)) || `${(await $.env.get('HOME').catch(() => undefined)) ?? ''}/.claude`
   const top = await $.process.run(['git', '-C', cwd, 'rev-parse', '--show-toplevel']).then(r => (r.exitCode === 0 ? r.stdout.trim() : ''), () => '')
   let hide = true
+  let hideAsk = false
   for (const f of [`${dir}/claudzilla.json`, ...(top ? [`${top}/.claude/claudzilla.json`, `${top}/.claude/claudzilla.local.json`] : [])]) {
-    const value = await $.fs.read(f).then(text => JSON.parse(text)?.folio?.hideEditDiff).catch(() => undefined)
-    if (typeof value === 'boolean') hide = value
+    const folio = await $.fs.read(f).then(text => JSON.parse(text)?.folio).catch(() => undefined)
+    if (typeof folio?.hideEditDiff === 'boolean') hide = folio.hideEditDiff
+    if (typeof folio?.hideLastAsk === 'boolean') hideAsk = folio.hideLastAsk
   }
-  return { hide, top }
+  return { hide, hideAsk, top }
 }
 
 type Part = { text: string } | { rule: string } | { code: { lang: string; body: string } } | { table: string }
@@ -750,7 +752,7 @@ export const register: Register = on => {
     CARD = shared.prompt
     SKILL = hud.skill
     DIVIDER = shared.tableLine
-    const read = await readHideEditDiff($, e.cwd)
+    const read = await readFolioConfig($, e.cwd)
     hideEditDiff = read.hide
     root = read.top || e.cwd
     linksOf.clear()
@@ -771,7 +773,8 @@ export const register: Register = on => {
     const id = await $.session.id()
     if (readFor !== id) {
       readFor = id
-      void readStart($).then(read => {
+      // Read here, not at session.start: the card can draw before that hook ends, and after /reload-plugins none runs.
+      void $.session.root().then(root => readFolioConfig($, root)).then(c => readStart($, c.hideAsk)).then(read => {
         if (readFor !== id) return
         started = read
         t.event('folio.start', { version: read.version, ask: !!read.ask })
