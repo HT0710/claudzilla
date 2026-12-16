@@ -2434,3 +2434,15 @@ test('session end: typing in the last second is saved', async ($, on) => {
   await $.session.end({ reason: 'other', sessionId: 's1' } as any)
   expect(notesOnly(writes)).toEqual([{ path: NOTE, text: 'one a' }])
 })
+
+test('reopening the pane on Notes shows a note written while it was closed', async ($, on) => {
+  hostOk(on)
+  on('ui.open', () => ({ value: { isPlaced: true } }) as any)
+  const ui = await notesPane($, on, null, undefined, '/repo', { unplaced: true })
+  const name = '20261212-150000.txt'
+  tree.set('/repo/.claude/notes', [{ name, kind: 'file' } as never])
+  disk.set(`/repo/.claude/notes/${name}`, { text: 'fresh note', mtimeMs: 5 })
+  await $.command.run({ command: 'margin', args: '', origin: { kind: 'composer' } } as any)
+  await ui.redraw()
+  expect(textOf(await ui.drawn())).toContain('fresh note')
+})

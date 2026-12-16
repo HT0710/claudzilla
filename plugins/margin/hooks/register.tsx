@@ -1072,6 +1072,8 @@ const setModal = async ($: EngineInterface, change: (m: Modal | null) => Modal |
 }
 const openPane = async ($: EngineInterface) => {
   await $.store.set('open', true).catch(() => undefined)
+  // The closed pane's card list is old: notes change while no tool call re-reads it.
+  if ((await read($, tab)) === 'Notes') await rereadCards($).catch(() => undefined)
   const opened = await $.ui.open(await paneArgs($))
   // No output text: a key toggles often, and a chat row per toggle is noise.
   if (!opened.isPlaced) $.ui.toast('Margin waits: terminal too narrow.')
