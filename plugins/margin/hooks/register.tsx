@@ -1656,6 +1656,7 @@ export const register: Register = (on, options) => {
   on('session.end', async ($, e, next) => {
     t.event('margin.end', { reason: e.reason })
     await t.flush(traceIo($))
+    await saveNow($).catch(() => undefined)
     if (e.reason === 'clear') {
       // A read still running answers for the old chat.
       overviewSeq++

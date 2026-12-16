@@ -2423,3 +2423,14 @@ test('picking Notes again re-reads the card list', async ($, on) => {
   await ui.press({ key: 'wide:Notes' })
   expect(notesLists()).toBeGreaterThan(before)
 })
+
+test('session end: typing in the last second is saved', async ($, on) => {
+  hostOk(on)
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }) as any)
+  const writes = recordWrites(on)
+  const ui = await notesPane($, on)
+  await editField(ui)
+  await send(ui, 'one a', 'change')
+  await $.session.end({ reason: 'other', sessionId: 's1' } as any)
+  expect(notesOnly(writes)).toEqual([{ path: NOTE, text: 'one a' }])
+})
