@@ -151,7 +151,13 @@ export function fingerprints(repos, { cfgDir, memDir, transcript } = {}) {
     }
     for (const f of ["claudzilla.json", "settings.json", "settings.overrides.json"]) fp[`config:${f}`] = stamp(join(cfgDir, f));
     fp["config:plugins"] = stamp(join(cfgDir, "plugins", "cache"));
-    try { fp.creds = createHash("sha256").update(readFileSync(join(cfgDir, ".credentials.json"))).digest("hex"); } catch { fp.creds = ABSENT; }
+    // Token refreshes rewrite the file, so only the account identity counts; unparseable content hashes whole.
+    try {
+      const raw = readFileSync(join(cfgDir, ".credentials.json"));
+      let id = raw;
+      try { const o = JSON.parse(raw)?.claudeAiOauth; id = `${o?.accountUuid}|${o?.organizationUuid}`; } catch { /* hash the raw bytes */ }
+      fp.creds = createHash("sha256").update(id).digest("hex");
+    } catch { fp.creds = ABSENT; }
   });
   fp.engine = transcript ? engineOf(transcript) : ABSENT;
   return fp;
