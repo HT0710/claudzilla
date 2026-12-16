@@ -723,7 +723,10 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       </Box>
       {rule}
       {st.editing ? (
-        <Input key={key} value={seedOf(key, st.text)} placeholder={ctx.props.isFocused ? undefined : PLACEHOLDER} submitLabel="save" autoFocus onInput={v => typeIn($, v, mount)} onSubmit={v => void submit($, v, mount)} rows={Math.max(2, rows - 2 - (st.deleted ? 1 : 0))} />
+        // Without a width the field wraps at the pane's, which ignores the side padding, and a long line then blanks the rows below it.
+        <Box key="notes:edit" width={W}>
+          <Input key={key} value={seedOf(key, st.text)} placeholder={ctx.props.isFocused ? undefined : PLACEHOLDER} submitLabel="save" autoFocus onInput={v => typeIn($, v, mount)} onSubmit={v => void submit($, v, mount)} rows={Math.max(2, rows - 2 - (st.deleted ? 1 : 0))} />
+        </Box>
       ) : (
         [
           top > 0 ? cue(ctx.el, W, 'notes:up', '↑', top, () => setTop(0)) : blank('notes:up'),

@@ -2048,6 +2048,14 @@ test('a press on the text draws the field with focus', async ($, on) => {
   expect(field.autoFocus).toBe(true)
 })
 
+test('the field knows its width inside the pane padding, so a long line wraps beside its hint', async ($, on) => {
+  const ui = await notesPane($, on, 'x'.repeat(80), { ...props, bodyColumns: 60 })
+  await editField(ui)
+  const box = (await ui.find({ key: 'notes:edit' }))!
+  expect(box.props.width).toBe(60 - RAIL_COLUMNS - 2 * PAD)
+  expect(JSON.stringify(box)).toContain((await fieldKey(ui))!)
+})
+
 test('an unfocused draw right after the press keeps the field', async ($, on) => {
   const ui = await notesPane($, on, 'one', props)
   await ui.press({ key: 'notes:text' })
