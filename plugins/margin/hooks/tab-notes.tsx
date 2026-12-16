@@ -73,10 +73,25 @@ function startOver(st: State): boolean {
   return true
 }
 
+// ctrl+c clears the engine's field in one event; a deliberate edit never drops 2 or more characters at once to empty.
+function wasCleared(st: State, v: string): boolean {
+  if (v !== '') return false
+  // Characters as drawn: an emoji or a family emoji is one, so backspacing it still empties the note.
+  const chars = typeof Intl.Segmenter === 'function' ? [...new Intl.Segmenter().segment(st.text)] : [...st.text]
+  return chars.length > 1
+}
+
+function putBack($: EngineInterface, st: State): void {
+  st.remount++
+  $.ui.invalidate('ui.render')
+  $.ui.toast('ctrl+c clears the field; the note is unchanged.')
+}
+
 function typeIn($: EngineInterface, v: string, from: number): void {
   const st = state
   // shortcut: keys typed in the few ms before a new field mounts (after Enter, reload, delete or restore) are dropped; upgrade if the engine keeps a field's text.
   if (from !== st.remount) return
+  if (wasCleared(st, v)) return putBack($, st)
   if (startOver(st)) $.ui.invalidate('ui.render')
   if (noteRing(`notes:field:${from}`)) void redrawPane($)
   st.text = v
@@ -93,6 +108,7 @@ export async function saveNow($: EngineInterface, typed?: string): Promise<void>
 async function submit($: EngineInterface, v: string, from: number): Promise<void> {
   const st = state
   if (from !== st.remount) return
+  if (wasCleared(st, v)) return putBack($, st)
   startOver(st)
   st.text = v
   if (v !== '') (st.editing = false, st.focusSeen = false)
