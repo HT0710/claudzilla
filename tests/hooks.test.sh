@@ -2541,10 +2541,16 @@ check_eq "delete: read a file under a dir then own rm -rf of the dir gives no no
 git -C "$VD2" worktree add -q -b vdw "$VDT/wt"; vdpost "ls $VDT/wt"
 git -C "$VD2" worktree remove --force "$VDT/wt"; vdpost "git worktree remove --force $VDT/wt"
 check_eq "delete: own git worktree remove gives no note about the path" 0 "$(grep -c "$VDT/wt" <<<"$(vdp)")"
+mkdir -p "$VD2/sub"; echo q > "$VD2/sub/q"; vdpost "cat $VD2/sub/q"
+vdpost "git -C $REPOS worktree remove sub"
+check_eq "delete: git -C <other> worktree remove <rel> keeps reads under ./<rel>" 1 "$(vs "x.reads.filter(r=>r.key==='file:$VD2/sub/q').length")"
+vdpost "git worktree remove sub"
+check_eq "delete: git worktree remove <rel> from the cwd drops reads under it" 0 "$(vs "x.reads.filter(r=>r.key==='file:$VD2/sub/q').length")"
 echo z > "$VDT/z"; vdpost "cat $VDT/z"
 rm -f "$VDT/z"
 out=$(vdp)
 check_eq "delete: another actor's delete of a read /tmp file gives exactly one line" 1 "$(grep -o "$VDT/z" <<<"$out" | wc -l | tr -d " ")"
+check "delete: that one line says the file no longer exists" has "$out" "$VDT/z no longer exists"
 rm -rf "$VDT" "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
 summary hooks

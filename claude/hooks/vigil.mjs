@@ -235,7 +235,7 @@ export function changes(s, fp, now, room = NOTE_CAP) {
     else if (kind === "config") fact = `${id} changed`;
     else if (k === "creds") fact = "the sign-in changed";
     else if (k === "engine") { if (d.was !== ABSENT && d.cur !== ABSENT) fact = `the engine version changed from ${d.was} to ${d.cur}`; }
-    else if (kind === "file") fact = `${id} changed`;
+    else if (kind === "file") fact = differ.get(`tmp:${id}`)?.cur === ABSENT ? `${id} no longer exists` : `${id} changed`;
     else if (kind === "peer") fact = `peer ${id} changed its session`;
     else if (kind === "tmp") fact = differ.has(`file:${id}`) ? null : `${id} no longer exists`;
     else if (kind === "pid") fact = `process ${id} is gone`;
@@ -395,8 +395,11 @@ function recordBash(s, cmd, cwd, memDir, now) {
     const g = t[0] === "git" ? gitParse(t, cur) : null;
     const gone = t[0] === "rm" ? words : g?.sub === "worktree" && g.a[0] === "remove" ? g.a.slice(1).filter((w) => !w.startsWith("-")) : [];
     for (const w of gone) {
-      const p = resolve(cur, home(w));
-      s.reads = (s.reads ?? []).filter((r) => !/^(file|tmp):/.test(r.key) || (r.key.slice(r.key.indexOf(":") + 1) !== p && !r.key.slice(r.key.indexOf(":") + 1).startsWith(`${p}/`)));
+      const p = resolve(g ? g.dir : cur, home(w));
+      s.reads = (s.reads ?? []).filter((r) => {
+        const at = r.key.slice(r.key.indexOf(":") + 1);
+        return !/^(file|tmp):/.test(r.key) || (at !== p && !at.startsWith(`${p}/`));
+      });
     }
     if (FILE_READERS.has(t[0])) for (const w of words) {
       const p = resolve(cur, home(w));
