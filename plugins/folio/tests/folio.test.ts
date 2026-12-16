@@ -5202,6 +5202,13 @@ test('Monitor rows off the fullscreen layout stay native', async ($, on) => {
   for (const row of rows) expect(await row.find({ type: 'Box' }).catch(() => undefined)).toBeUndefined()
 })
 
+test('after a reload, the gap row above a reply that is the first row drawn draws │', async ($, on) => {
+  native(on)
+  on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  on('session.messages', () => ({ value: [{ role: 'user', text: 'hi' }] }) as any)
+  expect((await railBox(await onScreenReply($, 'm1')))?.top).toBe(0)
+})
+
 test('the gap row above a reply draws │ for a finish row above: 1', async ($, on) => {
   finished(on)
   nativePrompt(on)
