@@ -4231,7 +4231,7 @@ test('hideEditDiff false keeps agent rows native', async ($, on) => {
   expect(await drawn($, 'Agent', agentDone, { input: { description: 'Say hi' } })).toBe('native')
 })
 
-test('a notification the engine draws leaves the last agent row its corner', async ($, on) => {
+test('a notification the engine draws sits on the rail, so the agent row above it forks', async ($, on) => {
   native(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
   on('ui.render', { component: 'UserMessage' }, () => ({ type: 'Text' as const, children: ['note'] }))
@@ -4241,7 +4241,7 @@ test('a notification the engine draws leaves the last agent row its corner', asy
     props: { text: 'done', origin: { kind: 'task-notification' }, task: { toolUseId: 'none', status: 'completed' } } })
   await agent.unmount()
   const again = await mountRow($, 'Agent', agentDone, { input: { description: 'Slow task' } }, '/p/a.txt', 'g1')
-  expect(await rail(again, /^╰─$/)).toBe(1)
+  expect(await rail(again, /^├─$/)).toBe(1)
 })
 
 test('a lone Edit folds into an Edited header', async ($, on) => {
@@ -5125,6 +5125,83 @@ for (const [name, want, setup] of [
   })
 }
 
+const monitorInput = { input: { description: 'CI checks', command: 'gh pr checks' } }
+const monitorResult = ($: any, viewport: object = VIEW) =>
+  $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'ToolResult', requestId: 'm1',
+    props: { tool_use_id: 'm1', tool: 'Monitor', output: { taskId: 'k1', timeoutMs: 1000, persistent: false }, isErrored: false }, viewport })
+// A Monitor event names no call; its last notification does, with a status.
+const monitorEvent = ($: any, task: object = { id: 'k1' }, viewport: object = VIEW) =>
+  $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'n1',
+    props: { text: 'n', origin: { kind: 'task-notification' }, isExpanded: false, task }, viewport })
+
+// A rail as tall as the engine's row, whose text may wrap: anchored to its top and bottom, and cut there.
+const fitted = async (ui: any) => (await ui.findAll({ type: 'Box' })).filter(({ props: p, text }: any) =>
+  p.position === 'absolute' && p.top === 0 && p.bottom === 0 && p.overflow === 'hidden' && /^│(\n│)+$/.test(text)).length
+
+test('a Monitor call keeps its native row and result row on the rail and gives ╭', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  const card = await prompt($, 'hi')
+  const row = await mountRow($, 'Monitor', { taskId: 'k1' }, monitorInput, '', 'm1')
+  // The engine's row holds its own blank line above, so the rail adds no gap row.
+  expect(await fitted(row)).toBe(1)
+  expect(await rail(row, GAP)).toBe(0)
+  const result = await monitorResult($)
+  expect(await fitted(result)).toBe(1)
+  expect(await rail(result, GAP)).toBe(0)
+  expect(await ruleOf(card)).toBe('╭')
+})
+
+test('a failed Monitor call has one blank row above it, as a running one', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  await prompt($, 'hi')
+  const row = await mountRow($, 'Monitor', 'Error: no such command', { ...monitorInput, isErrored: true }, '', 'm1')
+  expect(await fitted(row)).toBe(1)
+  expect(await rail(row, GAP)).toBe(0)
+})
+
+test('a running Monitor call sits on the rail', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  await prompt($, 'hi')
+  const row = await mountRow($, 'Monitor', undefined, { ...monitorInput, isRunning: true }, '', 'm1')
+  expect(await fitted(row)).toBe(1)
+})
+
+for (const [name, task] of [
+  ['a Monitor event', { id: 'k1' }],
+  ["a Monitor's last notification", { id: 'k1', toolUseId: 'm1', status: 'completed' }],
+] as const) {
+  test(`${name} keeps its native row on the rail`, async ($, on) => {
+    native(on)
+    nativePrompt(on)
+    await prompt($, 'hi')
+    await mountRow($, 'Monitor', { taskId: 'k1' }, monitorInput, '', 'm1')
+    const row = await monitorEvent($, task)
+    expect(await fitted(row)).toBe(1)
+    expect(await rail(row, GAP)).toBe(0)
+  })
+}
+
+test('the gap row above a reply draws │ for a Monitor event above', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  await prompt($, 'hi')
+  await said($, 'a1')
+  await monitorEvent($)
+  expect((await railBox(await onScreenReply($, 'a2')))?.top).toBe(0)
+})
+
+test('Monitor rows off the fullscreen layout stay native', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  const view = { columns: 80, rows: 20, isFullscreen: false }
+  const rows = [await mountRow($, 'Monitor', { taskId: 'k1' }, monitorInput, '', 'm1', view), await monitorResult($, view), await monitorEvent($, { id: 'k1' }, view)]
+  for (const row of rows) expect(await row.find({ type: 'Box' }).catch(() => undefined)).toBeUndefined()
+})
+
 test('the gap row above a reply draws │ for a finish row above: 1', async ($, on) => {
   finished(on)
   nativePrompt(on)
@@ -5524,6 +5601,24 @@ test("a notification delivered with a queued prompt joins none of its previews: 
   const card = await queuedRow($, 'd1')
   await mountRow($, 'Read', 'y', {}, '/p/b.txt', 'r2')
   for (const preview of previews) expect(await ruleOf(preview)).toBe('╌')
+  expect(await ruleOf(card)).toBe('╭')
+})
+
+test('a Monitor event delivered with a queued prompt leaves ╭ to its chat row', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
+  const step = mainSteps($, on)
+  await prompt($, 'hi')
+  await step()
+  await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  await $.prompt.submit({ text: 'oke', turnId: 't1' } as any)
+  const preview = await queuedRow($, 'q1')
+  await step()
+  await monitorEvent($)
+  const card = await queuedRow($, 'd1')
+  await mountRow($, 'Read', 'y', {}, '/p/b.txt', 'r2')
+  expect(await ruleOf(preview)).toBe('╌')
   expect(await ruleOf(card)).toBe('╭')
 })
 
@@ -6347,6 +6442,27 @@ test('after a reload, rows drawn in the same pass as the turn line leave its cor
   await finish($)
   await turn.redraw()
   expect(await turn.find({ type: 'Text', text: '╰─ ' })).toBeDefined()
+})
+
+test('a Monitor event right below the turn line forks its corner', async ($, on) => {
+  const turn = await turnThenAgent($, on)
+  await monitorEvent($)
+  await turn.redraw()
+  expect(await turn.find({ type: 'Text', text: '├─ ' })).toBeDefined()
+})
+
+test("an agent's rows drawn before its view is known leave the turn line's fork to a Monitor event", async ($, on) => {
+  const out: { clock?: any } = {}
+  on('ui.render', { component: 'AbovePrompt' }, () => ({ type: 'Text' as const, children: ['band'] }))
+  const turn = await turnThenAgent($, on, {}, out)
+  await mountRow($, 'Edit', patch('+b'), {}, '/p/agent.txt', 'e1')
+  const view = await band($, 'v1', { agentId: 'x1' })
+  await out.clock.advance(1000)
+  await view.unmount()
+  await band($, 'v2', {})
+  await monitorEvent($)
+  await turn.redraw()
+  expect(await turn.find({ type: 'Text', text: '├─ ' })).toBeDefined()
 })
 
 test('an old tool row first drawn after the turn line, as on a scroll up, keeps its corner', async ($, on) => {

@@ -689,6 +689,9 @@ const isLoneFold = (tool: string, isErrored?: boolean, isInterrupted?: boolean) 
   isFolded(tool) && tool !== INTENT_TOOL && !isErrored && !isInterrupted
 // A failed call outside a fold keeps the engine's call row and result row; folio only puts them on the rail.
 const isBareFail = (tool: string, isErrored?: boolean) => !!isErrored && !isFolded(tool) && !HIDDEN_TOOLS.has(tool)
+// Monitor's rows too, failed or not.
+// shortcut: other tools folio doesn't know still draw off the rail, as an empty engine row would leave a bare stub; add each one seen.
+const isEngineRow = (tool: string, isErrored?: boolean) => tool === 'Monitor' || isBareFail(tool, isErrored)
 // The engine draws no call row for input that failed its schema, only the result row.
 const isInvalidInput = (output: unknown) => typeof output === 'string' && output.startsWith('InputValidationError')
 
@@ -1094,6 +1097,13 @@ export const register: Register = on => {
         </Box>
       </Box>
     )
+  }
+  // The engine's own row, the blank row it draws on top included, beside a rail as tall as its text wraps.
+  // shortcut: the rail ends at 50 rows; raise it once a longer row shows up.
+  const onRail = (elements: Elements['terminal'], id: string, columns: number, native: RenderNode, join = true) => {
+    const { Box, Text } = elements
+    const tall = <Box position="absolute" top={0} bottom={0} width={1} overflow="hidden"><Text color="promptBorder">{Array(50).fill('│').join('\n')}</Text></Box>
+    return framed(elements, frameOf(id), columns, native, 1, 0, tall, id, join)
   }
   // Agent rows drawn as their section's last row, which turns into a fork once another folio row joins it.
   const corners = new Set<string>()
@@ -1548,9 +1558,10 @@ export const register: Register = on => {
     const calls: ToolGroupCall[] = shownCalls(e.props.calls)
     return calls.length && calls.every(c => c.tool_use_id && isFolded(c.tool)) ? calls.map(c => c.tool_use_id!) : undefined
   }
+  const isNotice = (e: any): boolean => e.component === 'UserMessage' && hideEditDiff && e.surface === 'terminal' && !e.props.isExpanded && e.props.origin?.kind === 'task-notification'
   // The agent or Bash finish row folio draws for a task notification; undefined for any other message.
   const finishOf = (e: any) => {
-    if (e.component !== 'UserMessage' || !hideEditDiff || e.surface !== 'terminal' || e.props.isExpanded || e.props.origin?.kind !== 'task-notification') return undefined
+    if (!isNotice(e)) return undefined
     const { task } = e.props
     // The engine sends the call id with an agent's first notification only; later ones carry its agent id.
     const id: string | undefined = task?.toolUseId ?? (task?.id ? spawned.get(task.id) : undefined)
@@ -1582,7 +1593,7 @@ export const register: Register = on => {
       return
     }
     placed.add(e.requestId)
-    const turn = takeTurn(!!finishOf(e), after)
+    const turn = takeTurn(isNotice(e), after)
     if (e.component === 'AssistantMessage') {
       if (replies.size > 500) replies.clear()
       replies.add(e.requestId)
@@ -1714,14 +1725,15 @@ export const register: Register = on => {
       }
     }
     const frame = e.viewport?.isFullscreen ? { ...section } : undefined
-    // A tool row, or a finish row folio draws, takes its frame here.
+    // A tool row, or a notification, takes its frame here.
     const take = () => {
       let card = lastRow
       while (card && waiting(card)) card = displaced.get(card)
       if (card && prompts.has(card)) { promptBefore.set(e.requestId, card); joinNote('take', card, { row: e.requestId, frame: !!frame?.open, ...(card !== lastRow && { past: lastRow }) }) }
       forkLast(redraw, card)
-      // Only a finish row lands below a turn line: any other row placed now is an old one, first drawn on a scroll up.
-      if (turn && frame?.open && finishOf(e) && !turnForks.has(turn)) {
+      // Only a notification lands below a turn line: any other row placed now is an old one, first drawn on a scroll up.
+      // shortcut: an old notification first drawn that way forks it too; needs an engine signal for an old row.
+      if (turn && frame?.open && isNotice(e) && !turnForks.has(turn)) {
         if (turnForks.size > 500) turnForks.clear()
         turnForks.add(turn)
         redraw()
@@ -1737,7 +1749,7 @@ export const register: Register = on => {
     const finishId = fresh ? `finish:${e.requestId}` : undefined
     if (!ids && !finishId) {
       if (!early?.rows.length) current = undefined
-      if (e.component === 'ToolUse' || e.component === 'ToolGroup' || finishOf(e)) take()
+      if (e.component === 'ToolUse' || e.component === 'ToolGroup' || isNotice(e)) take()
       return
     }
     if (finishId) {
@@ -2222,11 +2234,12 @@ export const register: Register = on => {
     const isScriptRow = scripts.has(e.requestId) && !e.props.isErrored && !!e.viewport?.isFullscreen
     const isFailed = !!failedOf(e.requestId, e.props.tool, e.props.output, e.props.isErrored, members.get(e.requestId)?.call.isInterrupted ?? (e.props as { isInterrupted?: boolean }).isInterrupted)
     // No gap row, as the engine draws it; with no call row above it, it joins the card.
-    if (isFolded && e.viewport?.isFullscreen && isBareFail(e.props.tool, e.props.isErrored)) {
+    if (isFolded && e.viewport?.isFullscreen && isEngineRow(e.props.tool, e.props.isErrored)) {
       if (!frameOf(e.requestId)) {
         if (unframed.size > 500) unframed.clear()
         unframed.add(e.requestId)
       }
+      if (e.props.tool === 'Monitor') return onRail($.ui.resolve(e), e.requestId, e.viewport.columns, native, isInvalidInput(e.props.output))
       return framed($.ui.resolve(e), frameOf(e.requestId), e.viewport?.columns ?? 80, native, 1, 0, undefined, e.requestId, isInvalidInput(e.props.output))
     }
     if (!hideEditDiff || e.surface !== 'terminal' || e.props.isExpanded || !(isEdit || isScriptRow || isFailed || toolRow(e.props.tool, {}, e.props.output, e.props.isErrored))) return native
@@ -2344,11 +2357,13 @@ export const register: Register = on => {
       return textRow(elements, e.requestId, columns, isLive ? <Text color="inactive">{isLit ? '●' : ' '}</Text> : <Text color="success">●</Text>, other)
     }
     if (!seg) {
-      if (!isBareFail(tool, isErrored) || !e.viewport?.isFullscreen) return native
+      if (!isEngineRow(tool, isErrored) || !e.viewport?.isFullscreen) return native
       // This row is placed now: a result row drawn before it can draw its rail.
       if (unframed.delete(e.requestId)) $.ui.invalidate('ui.render')
+      if (isInvalidInput(output)) return native
+      if (tool === 'Monitor') return onRail($.ui.resolve(e), e.requestId, columns, native)
       // The engine draws a blank row above the call row's text, so the rail runs 2 rows.
-      return isInvalidInput(output) ? native : framed($.ui.resolve(e), frameOf(e.requestId), columns, native, 2, 1, undefined, e.requestId)
+      return framed($.ui.resolve(e), frameOf(e.requestId), columns, native, 2, 1, undefined, e.requestId)
     }
     // A running lone Read, Grep or Glob call: one plain row; once done it folds above.
     if (e.viewport?.isFullscreen && isRunning && !isErrored && !isInterrupted && tool !== 'Bash' && !tool.startsWith('mcp__') && !(tool in EDIT) && !(tool in RUNNING)) {
@@ -2399,7 +2414,7 @@ export const register: Register = on => {
     const native = await next(e)
     const { task } = e.props
     const fin = finishOf(e)
-    if (!fin) return native
+    if (!fin) return isNotice(e) && e.viewport?.isFullscreen ? onRail($.ui.resolve(e), e.requestId, e.viewport.columns, native) : native
     const columns = e.viewport?.columns ?? 80
     const { agent, arg, ended, skill, agentId } = fin
     const elements = $.ui.resolve(e)
