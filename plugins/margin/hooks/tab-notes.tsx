@@ -34,6 +34,8 @@ type State = {
   editing: boolean
   focusSeen: boolean
   textTop: number
+  // The focus ring was last seen outside the edit field. A reload leaves the ring where it is, so it keeps this too.
+  off: boolean
   laid?: { text: string; width: number; rows: string[] }
   // The text as last read or saved; a rename elsewhere is followed by matching it.
   saved?: string
@@ -53,7 +55,7 @@ type State = {
   loading?: Promise<void>
 }
 
-const fresh = (): State => ({ view: 'note', menuPinned: false, nameN: 0, search: '', searchN: 0, searching: false, sortBy: 'time', sortDesc: true, top: 0, taking: false, text: '', editing: false, focusSeen: false, textTop: 0, remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
+const fresh = (): State => ({ view: 'note', menuPinned: false, nameN: 0, search: '', searchN: 0, searching: false, sortBy: 'time', sortDesc: true, top: 0, taking: false, text: '', editing: false, focusSeen: false, off: false, textTop: 0, remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
 // Module state outlives a mount; tests reset it through resetNotes.
 let state = fresh()
 
@@ -76,6 +78,7 @@ function typeIn($: EngineInterface, v: string, from: number): void {
   // shortcut: keys typed in the few ms before a new field mounts (after Enter, reload, delete or restore) are dropped; upgrade if the engine keeps a field's text.
   if (from !== st.remount) return
   if (startOver(st)) $.ui.invalidate('ui.render')
+  if (noteRing(`notes:field:${from}`)) void redrawPane($)
   st.text = v
   st.typed = v
   const at = ++st.gen
@@ -252,14 +255,14 @@ export async function openNote($: EngineInterface, path: string): Promise<void> 
   const st = state
   const read = await readNote($, path)
   if (!read) return void (st.cards = undefined, $.ui.invalidate('ui.render'))
-  Object.assign(st, { view: 'note', path, text: read.text, editing: read.text === '', focusSeen: false, textTop: 0, saved: read.text, stamp: read.stamp, typed: undefined, deleted: false, naming: undefined })
+  Object.assign(st, { view: 'note', path, text: read.text, editing: read.text === '', focusSeen: false, off: false, textTop: 0, saved: read.text, stamp: read.stamp, typed: undefined, deleted: false, naming: undefined })
   st.remount++
   $.ui.invalidate('ui.render')
 }
 
 export async function newDraft($: EngineInterface): Promise<void> {
   const st = state
-  Object.assign(st, { view: 'note', path: undefined, stamp: undefined, text: '', editing: true, focusSeen: false, textTop: 0, typed: undefined, deleted: false, naming: undefined })
+  Object.assign(st, { view: 'note', path: undefined, stamp: undefined, text: '', editing: true, focusSeen: false, off: false, textTop: 0, typed: undefined, deleted: false, naming: undefined })
   st.remount++
   $.ui.invalidate('ui.render')
 }
@@ -409,6 +412,15 @@ const MENU_ROWS = 6
 
 export { cardWindow, cutLine }
 
+// True when the ring moved on or off the edit field, which changes the field's width.
+export function noteRing(element: string | undefined): boolean {
+  if (state.view !== 'note') return false
+  const off = !element?.startsWith('notes:field:')
+  if (state.off === off) return false
+  state.off = off
+  return state.editing
+}
+
 export function leaveNotesSearch(element: string | undefined): boolean {
   return state.view === 'cards' && leaveSearch(state, 'notes', element)
 }
@@ -471,6 +483,10 @@ function titleRows(name: string, width: number): { ch: string; hot: boolean }[][
   const cut = Array.from(cutLine(tail.map(c => c.ch).join(''), width))
   return [...rows.slice(0, 2), cut.map((ch, i) => ({ ch, hot: tail[Math.min(i, tail.length - 1)]!.hot }))]
 }
+
+// shortcut: the cells the engine keeps beside a focused field for `⏎  · \⏎ new line` and its gap (2.1.348). A shorter hint would
+// clip the text's right end; recount when the hint changes, or drop this once an Input can hide it.
+const HINT = 18
 
 const PLACEHOLDER = 'Write a note. Alt+Enter types a new line. It saves as you type and stays across sessions.'
 
@@ -724,8 +740,11 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       {rule}
       {st.editing ? (
         // Without a width the field wraps at the pane's, which ignores the side padding, and a long line then blanks the rows below it.
-        <Box key="notes:edit" width={W}>
-          <Input key={key} value={seedOf(key, st.text)} placeholder={ctx.props.isFocused ? undefined : PLACEHOLDER} submitLabel="save" autoFocus onInput={v => typeIn($, v, mount)} onSubmit={v => void submit($, v, mount)} rows={Math.max(2, rows - 2 - (st.deleted ? 1 : 0))} />
+        // With the ring it also keeps HINT cells free on every row, so it is drawn that much wider and clipped.
+        <Box key="notes:edit" width={W} overflow="hidden">
+          <Box key="notes:edit-wide" width={ctx.props.isFocused && !st.off ? W - 1 + HINT : W} flexShrink={0}>
+            <Input key={key} value={seedOf(key, st.text)} placeholder={ctx.props.isFocused ? undefined : PLACEHOLDER} submitLabel="" autoFocus onInput={v => typeIn($, v, mount)} onSubmit={v => void submit($, v, mount)} rows={Math.max(2, rows - 2 - (st.deleted ? 1 : 0))} />
+          </Box>
         </Box>
       ) : (
         [
@@ -737,6 +756,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
               key="notes:text"
               onPress={async () => {
                 st.editing = true
+                st.off = false
                 st.focusSeen = false
                 st.remount++
                 $.ui.invalidate('ui.render')
