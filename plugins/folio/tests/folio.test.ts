@@ -1178,14 +1178,24 @@ test('a live Edit in a mixed run draws inside the fold', async ($, on) => {
   expect(await textOf(edit, 'e1')).toBe('◼ Editing (1 file) · Reading (1 file)')
 })
 
-test('an errored Edit cuts the run', async ($, on) => {
+test('an errored Edit joins the run', async ($, on) => {
   native(on)
   const first = await mountRow($, 'Edit', patch('+b'), {}, '/p/a.txt', 'e1')
   await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r1')
   const cut = await mountRow($, 'Edit', 'Error: no.', { isErrored: true }, '/p/c.txt', 'e3')
   const after = await mountRow($, 'Read', 'x', {}, '/p/d.txt', 'r2')
-  expect(await textOf(cut, 'e3')).toBe('● Edit (c.txt)  failed')
-  expect(await textOf(first, 'e1')).toBe('◼ Edited (1 file) · Read (1 file)  +1')
+  expect(await textOf(cut, 'e3')).toBeUndefined()
+  expect(await textOf(first, 'e1')).toBe('◼ Edited (2 files) · Read (2 files) · 1 failed  +1')
+  expect(await textOf(after, 'r2')).toBeUndefined()
+})
+
+test('a refused Edit cuts the run and keeps its native row', async ($, on) => {
+  native(on)
+  const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  const refused = await mountRow($, 'Edit', "<tool_use_error>The user doesn't want to proceed with this tool use.</tool_use_error>", { isErrored: true }, '/p/b.txt', 'e1')
+  const after = await mountRow($, 'Read', 'x', {}, '/p/c.txt', 'r2')
+  expect(await textOf(first, 'r1')).toBe('◼ Read (1 file)')
+  expect(await nativeText(refused)).toBe('native')
   expect(await textOf(after, 'r2')).toBe('◼ Read (1 file)')
 })
 
@@ -1837,13 +1847,14 @@ for (const [tool, output] of [['Agent', { status: 'async_launched' }], ['Skill',
   })
 }
 
-test('an errored Edit that cuts a run keeps the rail on the next gap', async ($, on) => {
+test('an errored Edit in a run keeps the rail on the next gap', async ($, on) => {
   native(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
   await said($, 'a1')
-  await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  const fold = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
   await mountRow($, 'Edit', 'Error: no.', { isErrored: true }, '/p/c.txt', 'e3')
-  const fold = await twoReads($, 'r5', 'r6')
+  await twoReads($, 'r5', 'r6')
+  await textOf(fold, 'r1')
   expect(await rail(fold, GAP)).toBe(1)
   expect(await rail(fold, OWN)).toBe(1)
 })
@@ -1866,13 +1877,13 @@ test("margin's hidden intent row does not break a run", async ($, on) => {
   expect(await textOf(first, 'e1')).toBe('◼ Edited (2 files)  +2')
 })
 
-test('a failed edit keeps its own row, reason included; the fold counts the rest', async ($, on) => {
+test('a failed edit joins the fold, which counts it as failed', async ($, on) => {
   native(on)
   const first = await mountRow($, 'Edit', patch('+b'), {}, '/p/a.txt', 'e1')
   await mountRow($, 'Edit', patch('+c'), {}, '/p/b.txt', 'e2')
   const third = await mountRow($, 'Edit', 'Error: ledger: /p/c.txt was edited by another session 2m ago.', { isErrored: true }, '/p/c.txt', 'e3')
-  expect(await textOf(third, 'e3')).toBe('● Edit (c.txt)  failed')
-  expect(await textOf(first, 'e1')).toBe('◼ Edited (2 files)  +2')
+  expect(await textOf(third, 'e3')).toBeUndefined()
+  expect(await textOf(first, 'e1')).toBe('◼ Edited (3 files) · 1 failed  +2')
 })
 
 test('a live edit never joins a run an old row started, so it keeps its own row', async ($, on) => {
@@ -2181,7 +2192,15 @@ test('the engine block under a compact row draws nothing, open or closed', async
 test('the engine block stays where the row stays native', async ($, on) => {
   native(on)
   expect(await block($, 'Edit', patch('-a', '+b'), { isExpanded: true }, 'b1')).toBe('native block')
+})
+
+test("the engine block of a lone refusal stays native", async ($, on) => {
+  native(on)
   expect(await block($, 'Edit', "The user doesn't want to proceed.", { isErrored: true }, 'b2')).toBe('native block')
+})
+
+test("the engine block of a lone interrupted call stays native", async ($, on) => {
+  native(on)
   expect(await block($, 'Edit', 'Error: cut.', { isErrored: true, isInterrupted: true }, 'b4')).toBe('native block')
 })
 
@@ -2226,14 +2245,17 @@ for (const [name, tool, output, want] of [
   ['a failed command', 'Bash', { stdout: '', stderr: 'boom\n' }, ['● Bash (false)  failed', 'boom']],
   ['a failed fetch', 'WebFetch', 'Error: refused', ['● WebFetch (https://x.y)  failed', 'refused']],
 ] as const) {
-  test(`${name} draws a failed row with its reason, and hides the engine block`, async ($, on) => {
+  test(`${name} draws a failed row with its reason off the fullscreen layout, and hides the engine block`, async ($, on) => {
     native(on)
     const input = tool === 'Bash' ? { command: 'false' } : tool === 'WebFetch' ? { url: 'https://x.y' } : { file_path: '/p/a.txt' }
-    const ui = await mountRow($, tool, output, { input, isErrored: true })
+    const off = { ...VIEW, isFullscreen: false }
+    const ui = await mountRow($, tool, output, { input, isErrored: true }, '/p/a.txt', 'r1', off)
     expect((await ui.findAll({ type: 'Text' })).filter((t: any) => t.props?.wrap || (t.props?.color === 'error' && !['●', 'failed'].includes(t.text))).map((t: any) => t.text)).toEqual(want)
     expect((await ui.find({ type: 'Text', text: /^●$/ }))?.props.color).toBe('error')
     expect((await ui.find({ type: 'Text', text: '└' }))?.props.color).toBe('promptBorder')
-    expect(await block($, tool, output, { input, isErrored: true }, 'r2')).toBeUndefined()
+    const result = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'ToolResult', requestId: 'r1',
+      props: { tool_use_id: 'r1', tool, output, isErrored: true }, viewport: off })
+    expect((await result.find({ type: 'Text' }))?.text).toBeUndefined()
   })
 }
 
@@ -3228,27 +3250,27 @@ test('a running Bash call drawn as its own row keeps its native row', async ($, 
   expect(await drawn($, 'Bash', undefined, { isRunning: true, input: { command: 'sleep 9' } })).toBe('native')
 })
 
-test('an errored Bash edit folds as a failed Ran row, keeps its error under it, and its group folds with no counts', async ($, on) => {
+test('an errored Bash edit folds with its writes counted and hides the engine block', async ($, on) => {
   const seen = seenResult(on)
   bashFs(on, { '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'), true)
   const command = 'echo b > a.txt; false'
   await bash($, command)
   const ui = await useRow($, call('b1', 'Bash', { command }, { isErrored: true }))
-  expect(await textOf(ui, 'fold:b1')).toBe('● Ran (echo b > a.txt; false)  failed  +1 −1')
+  expect(await textOf(ui, 'fold:b1')).toBe('◼ Ran (1 command) · Edited (1 file) · 1 failed  +1 −1')
   await click(ui, 'fold:b1')
   expect(await treeOf(ui)).toEqual(['  └ Updated (a.txt)  +1 −1'])
   const result = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'ToolResult', requestId: 'b1',
     props: { tool_use_id: 'b1', tool: 'Bash', output: { stderr: 'boom', bashEditDiff: { files: [] } }, isErrored: true }, viewport: VIEW })
-  expect((await result.find({ type: 'Text' }))?.text).toBe('native block')
+  expect((await result.find({ type: 'Text' }))?.text).toBeUndefined()
   expect(seen.at(-1)).toEqual({ stderr: 'boom' })
 })
 
-test('a group of one errored Bash call reads failed, with no counts', async ($, on) => {
+test('a group of one errored Bash call reads failed, with its writes counted', async ($, on) => {
   native(on)
   bashFs(on, { '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'), true)
   const command = 'echo b > a.txt; false'
   await bash($, command)
-  expect(await groupOf($, [call('b1', 'Bash', { command }, { isErrored: true })])).toBe('◼ Ran (1 command) · 1 failed')
+  expect(await groupOf($, [call('b1', 'Bash', { command }, { isErrored: true })])).toBe('◼ Ran (1 command) · Edited (1 file) · 1 failed  +1 −1')
 })
 
 test('the same errored Bash call as a row, then in a group, joins one run once', async ($, on) => {
@@ -3257,7 +3279,7 @@ test('the same errored Bash call as a row, then in a group, joins one run once',
   const command = 'echo b > a.txt; false'
   await bash($, command)
   await useRow($, call('b1', 'Bash', { command }, { isErrored: true }))
-  expect(await groupOf($, [call('b1', 'Bash', { command }, { isErrored: true })])).toBe('◼ Ran (1 command) · 1 failed')
+  expect(await groupOf($, [call('b1', 'Bash', { command }, { isErrored: true })])).toBe('◼ Ran (1 command) · Edited (1 file) · 1 failed  +1 −1')
 })
 
 test('a live call as a row, then in a finished group with a new call, folds both calls on the rail', async ($, on) => {
@@ -3306,9 +3328,9 @@ test('a parsed Bash write whose engine diff names its file by another path stays
   expect(await textOf(ui, 'fold:b1')).toBe('◼ Ran (1 command) · Edited (1 file)  +1 −1')
 })
 
-test('a reloaded errored Bash edit folds from the engine diff as a failed Ran row', async ($, on) => {
+test('a reloaded errored Bash edit folds from the engine diff with its writes counted', async ($, on) => {
   native(on)
-  expect(await textOf(await useRow($, reloaded('python fix.py', [HUNK], {}), { isErrored: true }), 'fold:b1')).toBe('● Ran (python fix.py)  failed  +1 −1')
+  expect(await textOf(await useRow($, reloaded('python fix.py', [HUNK], {}), { isErrored: true }), 'fold:b1')).toBe('◼ Ran (1 command) · Edited (1 file) · 1 failed  +1 −1')
 })
 
 test('a Bash write whose record the 500 cap dropped draws a Ran header, not the native row', async ($, on) => {
@@ -3491,12 +3513,12 @@ test("a group's script calls each draw their output under their own row", async 
   expect(await treeOf(ui)).toEqual(['  ├ Read (a.txt)', '  ├ Updated (a.txt)  +1 −1', '  ├ one', '  ├ Updated (c.txt)  +1 −1', '  └ two'])
 })
 
-test('an errored script call shows its output while closed', async ($, on) => {
+test('an errored script call folds and hides its block', async ($, on) => {
   native(on)
   gitFs(on, { '/p/a.txt': 'a\n' }, { '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'))
   await bash($, 'python fix.py')
-  await useRow($, call('b1', 'Bash', { command: 'python fix.py' }))
-  expect(await scriptResult($, true)).toBe('native block')
+  await useRow($, call('b1', 'Bash', { command: 'python fix.py' }, { isErrored: true }))
+  expect(await scriptResult($, true)).toBeUndefined()
 })
 
 test('an old script row folds as a plain command once its edit record is dropped', async ($, on) => {
@@ -4128,12 +4150,11 @@ test('a lone Bash command folds into one Ran row inside the rail, drops its outp
   expect(await treeOf(ui)).toEqual(['  └ ls'])
 })
 
-test('a lone errored Read sits inside the rail with its failed row', async ($, on) => {
+test('a lone errored Read folds inside the rail', async ($, on) => {
   await saidFirst($, on)
   const ui = await mountRow($, 'Read', 'Error: nope', { isErrored: true }, '/p/a.txt', 'r1')
-  expect((await ui.find({ type: 'Text', text: /failed$/ }))?.text).toBe('● Read (a.txt)  failed')
-  // One rail line beside the title, one beside the reason.
-  expect((await ui.find({ type: 'Text', text: /^│ \n│ $/ }))).toBeDefined()
+  expect(await textOf(ui, 'fold:r1')).toBe('◼ Read (1 file) · 1 failed')
+  expect(await rail(ui, OWN)).toBe(1)
 })
 
 test('a lone MCP call folds into one Called row, inside the rail', async ($, on) => {
@@ -4143,10 +4164,10 @@ test('a lone MCP call folds into one Called row, inside the rail', async ($, on)
   expect(await rail(ui, OWN)).toBe(1)
 })
 
-test('a lone errored Bash command draws its failed row', async ($, on) => {
+test('a lone errored Bash command folds with its failure', async ($, on) => {
   await saidFirst($, on)
   const ui = await mountRow($, 'Bash', { stderr: 'x' }, { input: { command: 'ls' }, isErrored: true }, '', 'b1')
-  expect((await ui.find({ type: 'Text', text: /failed$/ }))?.text).toBe('● Bash (ls)  failed')
+  expect(await textOf(ui, 'fold:b1')).toBe('◼ Ran (1 command) · 1 failed')
 })
 
 test('off the fullscreen layout a lone Read keeps the native row', async ($, on) => {
@@ -4161,7 +4182,7 @@ test('an open fold shows a failed WebFetch error text', async ($, on) => {
   await mountRow($, 'WebFetch', 'Error: refused', { input: { url: 'https://x.y' }, isErrored: true }, '', 'w1')
   await click(first, 'fold:r1')
   const texts = (await first.findAll({ type: 'Text' })).map((x: any) => x.text)
-  expect(texts).toContain('    Error: refused')
+  expect(texts).toContain('    refused')
 })
 
 test('an open fold shows a stopped task by its command', async ($, on) => {
@@ -4174,14 +4195,15 @@ test('an open fold shows a stopped task by its command', async ($, on) => {
   expect(texts).toContain('  └ sleep 9')
 })
 
-test('a failed lone SendMessage draws its failed row with the reason, inside the rail', async ($, on) => {
+test('a failed lone SendMessage folds, and its reason shows when open, inside the rail', async ($, on) => {
   native(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
   await said($, 'a1')
   const ui = await mountRow($, 'SendMessage', 'No agent named nope', { isErrored: true, input: { to: 'nope', message: 'hi' } }, '', 'm1')
   expect(await rail(ui, GAP)).toBe(1)
-  expect((await ui.find({ type: 'Text', text: /failed$/ }))?.text).toBe('● SendMessage (nope)  failed')
-  expect(await ui.find({ type: 'Text', text: 'No agent named nope' })).toBeDefined()
+  expect(await textOf(ui, 'fold:m1')).toBe('◼ Sent (1 message) · 1 failed')
+  await click(ui, 'fold:m1')
+  expect(await ui.find({ type: 'Text', text: '    No agent named nope' })).toBeDefined()
 })
 
 test('an open fold shows a sent message by its recipient and first line', async ($, on) => {
@@ -6069,24 +6091,23 @@ test('a reply whose text lands after the tool row below it draws │ on its gap 
   expect((await railBox(await onScreenReply($, 'm1')))?.top).toBe(0)
 })
 
-test("a group of margin's hidden intent and one failed call draws the failed row, not a fold", async ($, on) => {
+test("a group of margin's hidden intent and one failed call folds with the denial's reason", async ($, on) => {
   native(on)
   const denied = 'Permission to use Bash has been denied because Claude Code is running in don\'t ask mode.\nIMPORTANT: stop.'
   const ui = await group($, [call('i1', 'mcp__margin__intent', {}, { output: 'ok' }), call('b1', 'Bash', { command: 'cat x' }, { isErrored: true, output: denied })])
-  expect((await ui.find({ type: 'Text', text: /failed$/ }))?.text).toBe('● Bash (cat x)  failed')
-  expect(await ui.find({ type: 'Text', text: 'Permission to use Bash has been denied because Claude Code is running in' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: "don't ask mode." })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: '… +1 lines' })).toBeDefined()
+  expect(await textOf(ui, `fold:g${groups}`)).toBe('◼ Ran (1 command) · 1 failed')
+  await click(ui, `fold:g${groups}`)
+  expect(await ui.find({ type: 'Text', text: "    Permission to use Bash has been denied because Claude Code is running in don't ask mode." })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '    … +1 lines' })).toBeDefined()
 })
 
-test("a failed call drawn on its own, then regrouped with margin's hidden intent, keeps its failed row", async ($, on) => {
+test("a failed call drawn on its own, then regrouped with margin's hidden intent, keeps its fold", async ($, on) => {
   native(on)
   const denied = 'Permission to use Bash has been denied because Claude Code is running in don\'t ask mode.\nIMPORTANT: stop.'
   const b1 = call('b1', 'Bash', { command: 'cat x' }, { isErrored: true, output: denied })
   await useRow($, b1)
   const ui = await group($, [call('i1', 'mcp__margin__intent', {}, { output: 'ok' }), b1])
-  expect((await ui.find({ type: 'Text', text: /failed$/ }))?.text).toBe('● Bash (cat x)  failed')
-  expect(await ui.find({ type: 'Text', text: "don't ask mode." })).toBeDefined()
+  expect(await textOf(ui, `fold:g${groups}`)).toBe('◼ Ran (1 command) · 1 failed')
 })
 
 test('a group with one failed call among others still folds with its count', async ($, on) => {
@@ -6098,7 +6119,7 @@ test('a group with one failed call among others still folds with its count', asy
 test('a failed row keeps `failed` on screen under a long command, and wraps a long error to 3 rows', async ($, on) => {
   native(on)
   const command = `npm run build -- --filter ${'x'.repeat(120)}`
-  const ui = await mountRow($, 'Bash', { stderr: 'y '.repeat(400) }, { input: { command }, isErrored: true }, '', 'b1')
+  const ui = await mountRow($, 'Bash', { stderr: 'y '.repeat(400) }, { input: { command }, isErrored: true }, '', 'b1', { ...VIEW, isFullscreen: false })
   const title = (await ui.find({ type: 'Text', text: /^● Bash/ }))?.text ?? ''
   expect(title.endsWith('…)  failed')).toBe(true)
   expect(title.length).toBeLessThanOrEqual(78)
@@ -6110,7 +6131,7 @@ test('a failed row keeps `failed` on screen under a long command, and wraps a lo
 
 test('a denial that names the command shows only its reason', async ($, on) => {
   native(on)
-  const ui = await mountRow($, 'Bash', 'Permission to use Bash with command rm x has been denied.\nIMPORTANT: stop.', { input: { command: 'rm x' }, isErrored: true }, '', 'b1')
+  const ui = await mountRow($, 'Bash', 'Permission to use Bash with command rm x has been denied.\nIMPORTANT: stop.', { input: { command: 'rm x' }, isErrored: true }, '', 'b1', { ...VIEW, isFullscreen: false })
   expect(await ui.find({ type: 'Text', text: 'Permission to use Bash with command rm x has been denied.' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: '… +1 lines' })).toBeDefined()
 })
@@ -6485,4 +6506,61 @@ test('a reply between the turn line and a finish row keeps its corner', async ($
   await finish($)
   await turn.redraw()
   expect(await turn.find({ type: 'Text', text: '╰─ ' })).toBeDefined()
+})
+
+const LEDGER = 'Error: ledger: /p/a.txt was edited by another session 26 min ago, maybe still in progress. That session has been told and replies only if it is still changing the file. Re-read the file and run git diff on it.'
+const LEDGER_REASON = 'ledger: /p/a.txt was edited by another session 26 min ago, maybe still in progress.'
+const STEWARD = 'PreToolUse:Bash hook error: steward: Third search this turn with no Agent call. Delegate the lookup.'
+const textsOf = async (ui: any) => (await ui.findAll({ type: 'Text' })).map((x: any) => x.text)
+
+test('a lone failed Edit folds with its failure, hides its block, and shows its reason when open', async ($, on) => {
+  native(on)
+  const ui = await mountRow($, 'Edit', LEDGER, { isErrored: true }, '/p/a.txt', 'e1')
+  expect(await textOf(ui, 'fold:e1')).toBe('◼ Edited (1 file) · 1 failed')
+  expect((await ui.find({ type: 'Text', text: /^◼$/, in: 'fold:e1' }))?.props.color).toBe('error')
+  expect(await block($, 'Edit', LEDGER, { isErrored: true }, 'e2')).toBeUndefined()
+  await click(ui, 'fold:e1')
+  const texts = await textsOf(ui)
+  expect(texts).toContain('  └ Edit (a.txt)  failed')
+  expect(texts).toContain(`    ${LEDGER_REASON}`)
+  expect(texts).toContain('    … +1 lines')
+})
+
+test('a lone hook-blocked Bash folds with its failure and opens to the hook reason alone', async ($, on) => {
+  native(on)
+  const ui = await mountRow($, 'Bash', STEWARD, { isErrored: true, input: { command: 'grep x' } }, '', 'b1')
+  expect(await textOf(ui, 'fold:b1')).toBe('◼ Ran (1 command) · 1 failed')
+  await click(ui, 'fold:b1')
+  const texts = await textsOf(ui)
+  expect(texts).toContain('    steward: Third search this turn with no Agent call.')
+  expect(texts.some((t: string) => t.includes('hook error'))).toBe(false)
+})
+
+test('a failed Edit between two Reads stays in the one fold', async ($, on) => {
+  native(on)
+  const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  await mountRow($, 'Edit', LEDGER, { isErrored: true }, '/p/c.txt', 'e1')
+  await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r2')
+  expect(await textOf(first, 'r1')).toBe('◼ Read (2 files) · Edited (1 file) · 1 failed')
+})
+
+test('a Bash write that then fails folds with its counts, and its block draws nothing', async ($, on) => {
+  native(on)
+  bashFs(on, { '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'), true)
+  const command = 'echo b > a.txt; false'
+  await bash($, command)
+  const ui = await useRow($, call('b1', 'Bash', { command }, { isErrored: true, output: { stdout: '', stderr: 'boom' } }))
+  expect(await textOf(ui, 'fold:b1')).toBe('◼ Ran (1 command) · Edited (1 file) · 1 failed  +1 −1')
+  const result = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'ToolResult', requestId: 'b1',
+    props: { tool_use_id: 'b1', tool: 'Bash', output: { stderr: 'boom', bashEditDiff: { files: [] } }, isErrored: true }, viewport: VIEW })
+  expect((await result.find({ type: 'Text' }))?.text).toBeUndefined()
+  await click(ui, 'fold:b1')
+  expect(await treeOf(ui)).toEqual(['  └ Updated (a.txt)  +1 −1'])
+  expect(await textsOf(ui)).toContain('    boom')
+})
+
+test('off the fullscreen layout a lone failed Read still draws its failed row', async ($, on) => {
+  native(on)
+  const ui = await mountRow($, 'Read', 'Error: nope', { isErrored: true }, '/p/a.txt', 'r1', { columns: 80, rows: 20, isFullscreen: false })
+  expect((await ui.find({ type: 'Text', text: /failed$/ }))?.text).toBe('● Read (a.txt)  failed')
 })
