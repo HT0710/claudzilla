@@ -27,7 +27,7 @@ export async function memoryFolder($: EngineInterface, root: string): Promise<st
 const unquote = (v: string): string => v.replace(/^(["'])(.*)\1$/, '$2')
 
 export function parseMemory(text: string, file: string): { name: string; description: string; type?: string; body: string } {
-  const lines = text.split('\n')
+  const lines = text.split(/\r?\n/)
   const end = lines[0] === '---' ? lines.indexOf('---', 1) : -1
   const fields: Record<string, string> = {}
   if (end > 0) {
