@@ -41,11 +41,11 @@ export async function readStart($: EngineInterface): Promise<Start> {
   const version = $.process.run(['sh', '-c', VERSION], { timeoutMs: 5000 }).then(r => (r.exitCode === 0 ? r.stdout.trim().replace(/^v/, '') : ''), () => '')
   // Sessions still running, this one included: their asks are not where you left off.
   const running = new Set<string>([await $.session.id()])
-  for (const f of await $.fs.list(`${dir}/sessions`).catch(() => [])) {
-    if (!f.name.endsWith('.json')) continue
+  const files = (await $.fs.list(`${dir}/sessions`).catch(() => [])).filter(f => f.name.endsWith('.json'))
+  await Promise.all(files.map(async f => {
     const id = await $.fs.read(`${dir}/sessions/${f.name}`).then(text => JSON.parse(text as string)?.sessionId).catch(() => undefined)
     if (id) running.add(id)
-  }
+  }))
   const file = `${dir}/history.jsonl`
   const history = await $.fs.stat(file).then(({ size }) => $.fs.read(file, { offset: Math.max(0, size - TAIL), length: TAIL }) as Promise<string>).catch(() => '')
   return { version: await version, ask: lastAsk(history, await $.session.root(), running) }
