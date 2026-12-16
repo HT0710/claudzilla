@@ -109,3 +109,8 @@ test('memoryFolder returns the default when a higher source cannot be read', asy
   const $ = engine({ failSource: 'policy', settings: { user: { autoMemoryDirectory: '/u' } } })
   expect(await memoryFolder($, '/repo')).toBe('/cfg/projects/-repo/memory')
 })
+
+test('parseMemory reads a CRLF file like an LF one', () => {
+  const text = '---\r\nname: a\r\ndescription: Desc\r\nmetadata:\r\n  type: feedback\r\n---\r\nBody\r\n'
+  expect(parseMemory(text, 'x.md')).toEqual({ name: 'a', description: 'Desc', type: 'feedback', body: 'Body\n' })
+})
