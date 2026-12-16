@@ -975,6 +975,8 @@ export const register: Register = on => {
   // Rows whose calls' transcript read is under way.
   const seeking = new Set<string>()
   let prevRow: string | undefined
+  // The first row drawn after a reload or resume: nothing records the row above it, but the rail runs through the gap.
+  let reopenedAt: string | undefined
   // The turn line drawn since the last placed row, and the turn lines a framed row hangs right below: their corner forks.
   let turnAbove: string | undefined
   const turnLines = new Set<string>()
@@ -1602,6 +1604,8 @@ export const register: Register = on => {
     // A message whose text came after rows drawn below it sits above them: it is no row's neighbour.
     if (!(e.component === 'AssistantMessage' && late.get(e.requestId)?.rows.length)) {
       if (prevRow) rowBefore.set(e.requestId, prevRow)
+      // Only reopen() leaves a section open with no prompt or reply counted in it.
+      else if (section.open && !section.n) reopenedAt = e.requestId
       prevRow = e.requestId
     } else if (late.get(e.requestId)?.prev) {
       // It still sits below the row drawn before its first, empty draw: the rail's gap row reads that row.
@@ -2178,7 +2182,7 @@ export const register: Register = on => {
     if (isReply && known !== undefined) {
       const prev = rowBefore.get(e.requestId)
       const isOpen = !!prev && (!!frameOf(prev)?.open || !!callIds.get(prev)?.some(id => frameOf(id)?.open))
-      const hasGap = (prompt && !/^\/[\w:-]+(\s|$)/.test(prompts.get(prompt) ?? '')) || isOpen || (!!prev && replies.has(prev))
+      const hasGap = (prompt && !/^\/[\w:-]+(\s|$)/.test(prompts.get(prompt) ?? '')) || isOpen || e.requestId === reopenedAt || (!!prev && replies.has(prev))
       const parts = split(e.props.text)
       const lead = Math.max(0, parts.findIndex(x => !('rule' in x)))
       // The engine's ● paints over the rail's row, so one top anchor fits views with and without the blank row above it.
