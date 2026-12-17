@@ -41,13 +41,18 @@ prompt_row() { tm capture-pane -t "$SHOT" -p | grep -F '❯' | tail -1; }
 # card_row N: the first 14 characters of the ballot card's row N.
 card_row() { tm capture-pane -t "$SHOT" -p | sed -n "s/.*│ *$1: \(.\{1,14\}\).*/\1/p" | head -1; }
 
-# copy_at LANG: "X Y" of the Copy button on the code card whose top edge names LANG.
+# copy_at LANG: hovers the code card whose top edge names LANG, then "X Y" of Copy, which shows in its bottom edge on hover.
 copy_at() {
+  local at
+  at=$(locate "─ $1 ") || return 1
+  # SGR mouse motion with no button, on the card's first code row.
+  tm send-keys -t "$SHOT" -l $'\e[<35;'"$((${at% *} + 4));$((${at#* } + 1))M" && sleep 1
   tm capture-pane -t "$SHOT" -p | python3 -I -c '
 import sys
-hit = None
+top = hit = None
 for y, l in enumerate(sys.stdin, 1):
-    if "─ " + sys.argv[1] + " " in l and "Copy" in l: hit = (l.rfind("Copy") + 1, y)
+    if "─ " + sys.argv[1] + " " in l: top = y
+    elif top and not hit and "Copy" in l: hit = (l.rfind("Copy") + 1, y)
 if not hit: sys.exit(1)
 print(*hit)' "$1"
 }
