@@ -1,4 +1,4 @@
-import type { Elements, EngineInterface, Register, RenderNode, Timer, ToolGroupCall } from 'claude-code'
+import type { Elements, EngineInterface, Register, RenderElement, RenderInput, RenderNode, Timer, ToolGroupCall } from 'claude-code'
 
 import { mdRows, tableAt, type MdRow } from './markdown'
 import { href, linked, mentions } from './mentions'
@@ -748,6 +748,360 @@ async function links($: EngineInterface, text: string): Promise<Map<string, Link
     return new Map()
   }
   return found
+}
+
+async function drawText(
+  $: EngineInterface,
+  e: RenderInput<'AssistantMessage'>,
+  source: string,
+  opts: { first: boolean; indent: number; own: boolean },
+  next: (e: any) => Promise<RenderElement>,
+): Promise<RenderElement> {
+  const parts = split(source)
+  const rules = parts.filter(p => 'rule' in p).length
+  const codes = parts.filter(p => 'code' in p).length
+  const tables = parts.filter(p => 'table' in p).length
+  // Only the fullscreen terminal hands a plain click on a link to the plugin.
+  const found = e.surface === 'terminal' ? await Promise.all(parts.map(p => ('text' in p ? links($, p.text) : 'table' in p ? links($, p.table) : undefined))) : []
+  if (!opts.own && !rules && !codes && !tables && !found.some(f => f?.size)) {
+    note(e.requestId, 'plain', { split: false, reason: 'no frame lines' })
+    return next(e)
+  }
+  if (rules) note(e.requestId, 'split', { split: true, rules, chunks: parts.length - rules, columns: e.viewport?.columns ?? 80, first: opts.first })
+  else if (tables) note(e.requestId, 'table', { split: false, reason: 'tables', tables, codes })
+  else note(e.requestId, codes ? 'fenced' : 'linked', { split: false, reason: codes ? 'code blocks' : 'file links', codes, links: found.filter(f => f?.size).length })
+  const { Box, Text, Markdown, Button, Code, Link } = $.ui.resolve(e)
+  // The engine indents only the block that draws the bullet, so later chunks take its two columns here.
+  const { indent } = opts
+  const columns = e.viewport?.columns ?? 80
+  const room = Math.max(columns - indent - 2, 4)
+  const rows = []
+  let isFirst = opts.first
+  const copyButton = (k: string, text: string) => (
+    <Button key={k} plain onPress={p => void copy($, k, text, p.surface).catch(() => undefined)}>
+      <Text color={copied.has(k) ? 'success' : 'text'}>{copied.has(k) ? '✓ Copied' : '⧉ Copy'}</Text>
+    </Button>
+  )
+  // Every edge drawn here at a fixed width: a mod's Box cannot drop one border side or overlap it.
+  const line = (edge: string, left: string, right: string, label: any, end: any) => (
+    <Box>
+      <Text color={edge}>{left}</Text>
+      {label}
+      <Box width={1} flexGrow={1} height={1} overflow="hidden">
+        <Text color={edge}>{'─'.repeat(400)}</Text>
+      </Box>
+      {end}
+      <Text color={edge}>{right}</Text>
+    </Box>
+  )
+  const side = (edge: string, width: number, content: any, k: string) => (
+    <Box key={k} width={width}>
+      <Text color={edge}>{'│ '}</Text>
+      <Box width={width - 4}>{content}</Box>
+      <Text color={edge}>{' │'}</Text>
+    </Box>
+  )
+  const diffRows = (block: string, hunks: DiffHunk[], bullet: boolean) => {
+    const edge = 'promptBorder'
+    // One line as rows that fit a card `width` wide: a cut could hide the changed words, so it wraps under its text.
+    // Each span gets its own paint so cutSpans never merges two changed spans into one shaded piece.
+    const cut = (list: { text: string; changed: boolean }[], bg: string, width: number) =>
+      cutSpans(list.map(s => ({ text: tabs(s.text), paint: s.changed ? { backgroundColor: bg } : {} })), width - 4).map(plainEnd)
+    const draw = (rows: Span[][]) =>
+      rows.map(row => (
+        <Text wrap="truncate-end">
+          {row.length ? row.map(s => (s.paint.backgroundColor ? <Text backgroundColor={s.paint.backgroundColor}>{s.text}</Text> : s.text)) : ' '}
+        </Text>
+      ))
+    // The space a row breaks at stays plain, so shading never ends in a blank cell.
+    const plainEnd = (row: Span[]) => {
+      const last = row.at(-1)
+      const kept = last?.paint.backgroundColor ? last.text.trimEnd() : last?.text
+      return !last || kept === last.text ? row : [...row.slice(0, -1), ...(kept ? [{ ...last, text: kept }] : []), { text: last.text.slice(kept!.length), paint: {} }]
+    }
+    const plain = (list: { text: string }[]) => list.map(s => s.text).join('')
+    // A tab draws as 2 spaces, the width cells() gives it; the parsed text keeps it so Copy does.
+    const tabs = (text: string) => text.replace(/\t/g, '  ')
+    const top = (label?: string) => line(edge, label ? '╭─ ' : '╭─', '─╮', label ? <Box><Text bold>{label}</Text><Text>{' '}</Text></Box> : null, null)
+    // Copy waits in the bottom edge, as on tables: a reveal on a card's top row stays shown after the pointer leaves.
+    // A card's rows sit in separate row Boxes, so the card is a hover scope named by its Copy key, not a keyed Box.
+    const bottom = (k: string, text: string) =>
+      line(edge, '╰', '─╯', null, (
+        <Box {...(copied.has(k) ? { display: 'flex' } : { display: 'none', hover: { display: 'flex', scope: k } })}>
+          <Text>{' '}</Text>
+          {copyButton(k, text)}
+          <Text>{' '}</Text>
+        </Box>
+      ))
+    const out: any[] = []
+    hunks.forEach((hunk, hi) => {
+      const [wl, wr] = pairWidths(room)
+      // A line that wraps in its side card stacks at full width, when it fits there.
+      const layout = layoutOf(hunk, columns, [wl - 4, wr - 4], room - 4)
+      const key = (s: string) => `copy:${block}:${hi}:${s}`
+      const before = hunk.rows.flatMap(r => (r.left ? [plain(r.left)] : [])).join('\n')
+      const after = hunk.rows.flatMap(r => (r.right ? [plain(r.right)] : [])).join('\n')
+      const lines: any[] = hunk.label ? [<Text color={MUTED} wrap="truncate-end">{tabs(hunk.label)}</Text>] : []
+      const col = (width: number, node: any, scope: string) => <Box flexDirection="column" width={width} hover={{ scope }}>{node}</Box>
+      if (layout === 'pair') {
+        const gap = (arrow: boolean) => <Box width={3}><Text color="promptBorder">{arrow ? ' → ' : '   '}</Text></Box>
+        const both = (l: any, r: any, arrow: boolean) => <Box>{col(wl, l, key('l'))}{gap(arrow)}{col(wr, r, key('r'))}</Box>
+        lines.push(both(top('Before'), top('After'), false))
+        const body: [any, any][] = []
+        for (const r of hunk.rows) {
+          const [lc, rc] = [cut(r.left ?? [], 'diffRemovedWord', wl), cut(r.right ?? [], 'diffAddedWord', wr)]
+          const [l, rt] = [draw(lc), draw(rc)]
+          // The shorter side pads with blank rows, so the next line starts level on both cards.
+          for (let n = 0; n < Math.max(l.length, rt.length); n++)
+            body.push([side(edge, wl, l[n] ?? <Text>{' '}</Text>, 'l'), side(edge, wr, rt[n] ?? <Text>{' '}</Text>, 'r')])
+        }
+        // One arrow per pair, on its middle row, so it stays put however the lines wrap.
+        const mid = Math.floor((body.length - 1) / 2)
+        body.forEach(([l, rt], n) => lines.push(both(l, rt, n === mid)))
+        lines.push(both(bottom(key('l'), before), bottom(key('r'), after), false))
+      } else {
+        const card = (s: 'l' | 'r') => {
+          const k = key(s)
+          lines.push(col(room, top(s === 'l' ? 'Before' : 'After'), k))
+          for (const r of hunk.rows) {
+            const list = s === 'l' ? r.left : r.right
+            if (list) for (const row of draw(cut(list, s === 'l' ? 'diffRemovedWord' : 'diffAddedWord', room))) lines.push(col(room, side(edge, room, row, 'l'), k))
+          }
+          lines.push(col(room, bottom(k, s === 'l' ? before : after), k))
+        }
+        if (layout !== 'after') card('l')
+        if (layout === 'stack')
+          lines.push(<Box width={room}><Text>{' '.repeat(Math.floor((room - 1) / 2))}</Text><Text color={edge}>↓</Text></Box>)
+        if (layout !== 'before') card('r')
+      }
+      lines.forEach((node, n) => {
+        const first = bullet && hi === 0 && n === 0
+        out.push(
+          <Box marginTop={n === 0 ? 1 : undefined} marginLeft={first ? undefined : indent}>
+            {first ? <Text color="text">● </Text> : null}
+            {node}
+          </Box>,
+        )
+      })
+    })
+    return out
+  }
+  for (const [i, p] of parts.entries()) {
+    if ('rule' in p) {
+      rows.push(
+        <Box paddingLeft={indent} marginTop={1}>
+          <Text wrap="truncate">{p.rule.repeat(Math.floor(room / SHARE[p.rule]!))}</Text>
+        </Box>,
+      )
+    } else if ('code' in p) {
+      const { lang, body } = p.code
+      const hunks = parseDiff(lang, body)
+      if (hunks) {
+        rows.push(...diffRows(`${e.requestId}:${i}`, hunks, isFirst))
+        isFirst = false
+        continue
+      }
+      const cmd = runText(lang, body)
+      const block = `${e.requestId}:${i}`
+      const ran = outputs.get(block)
+      const shown = ran && !hidden.has(block)
+      const output: Span[][] = shown ? [...(ran.more ? [[{ text: `… ${ran.more} earlier lines`, paint: {} }]] : []), ...ran.tail] : []
+      const edge = cmd ? 'bashBorder' : 'promptBorder'
+      const wide = (l: string) => cells(l) > room - 4
+      const isWrapped = wrapped.has(block)
+      const cutNow = cmd ? output.some(l => wide(text(l))) : body.split('\n').some(wide)
+      const wrapKey = `wrap:${block}`
+      const runLabel = live.has(block) ? '■ Stop' : armed.has(block) ? '▶ Run? click again' : ran ? '▶ Run again' : '▶ Run'
+      const runColor = live.has(block) ? 'error' : armed.has(block) ? 'warning' : 'success'
+      const copyKey = `copy:${block}`
+      const outKey = `copyout:${block}`
+      const run = cmd ? (
+        <Button key={`run:${block}`} plain onPress={() => void press($, cmd, block).catch(() => undefined)}>
+          <Text color={runColor}>{runLabel}</Text>
+        </Button>
+      ) : null
+      const wrap = cutNow ? (
+        <Button key={wrapKey} plain onPress={() => { isWrapped ? wrapped.delete(block) : wrapped.add(block); $.ui.invalidate('ui.render') }}>
+          <Text color="text">{isWrapped ? '→ Unwrap' : '↩ Wrap'}</Text>
+        </Button>
+      ) : null
+      // Hide and the output's Copy wait for the end: half an output is not worth taking.
+      const hide = shown && !live.has(block) ? (
+        <Button key={`hide:${block}`} plain onPress={() => { hidden.add(block); $.ui.invalidate('ui.render') }}>
+          <Text color="error">{'✕ Hide'}</Text>
+        </Button>
+      ) : null
+      // A section's bottom edge holds its buttons, as on tables and diff cards. Its Copy waits hidden until the section is hovered, first, so the buttons after it never move.
+      const bar = (left: string, corner: string, label: any, k: string | null, copyText: string, ...after: any[]) => {
+        const rest = after.filter(Boolean)
+        return line(edge, left, rest.length ? ` ─${corner}` : `─${corner}`, label, (
+          <Box>
+            {k ? (
+              <Box {...(copied.has(k) ? { display: 'flex' } : { display: 'none', hover: { display: 'flex', scope: k } })}>
+                <Text>{' '}</Text>
+                {copyButton(k, copyText)}
+                {rest.length ? <Text color={edge}>{' │'}</Text> : <Text>{' '}</Text>}
+              </Box>
+            ) : null}
+            {rest.map((b, n) => <Box>{n ? <Text color={edge}>{' │'}</Text> : null}<Text>{' '}</Text>{b}</Box>)}
+          </Box>
+        ))
+      }
+      const card = (
+        <Box flexDirection="column" width={room}>
+          <Box flexDirection="column" hover={{ scope: copyKey }}>
+            {line(edge, lang ? '╭─ ' : '╭─', '─╮', lang ? <Box><Text color="subtle">{lang}</Text><Text>{' '}</Text></Box> : null, null)}
+            {(cmd || isWrapped ? body.split('\n').flatMap(l => cutSpans([{ text: l, paint: {} }], room - 4)) : body.split('\n').map(l => [{ text: l, paint: {} }])).map((r, n) =>
+              side(
+                edge,
+                room,
+                r.some(s => s.href) ? (
+                  // Link takes inline children only, so a row with a split URL drops Code's syntax colour.
+                  <Text color="text" wrap="truncate-end">{r.map(s => (s.href ? <Link href={s.href}>{s.text}</Link> : s.text))}</Text>
+                ) : (
+                  <Code source={r.map(s => s.text).join('') || ' '} language={lang || undefined} wrap="truncate-end" />
+                ),
+                `c${n}`,
+              ),
+            )}
+            {shown
+              ? bar('├─ ', '┤', <Box><Text color="subtle">{ran.end ? `output · ${ran.end}` : 'output'}</Text><Text>{' '}</Text></Box>, copyKey, body, run)
+              : bar('╰', '╯', null, copyKey, body, run, wrap)}
+          </Box>
+          {shown ? (
+            <Box flexDirection="column" hover={{ scope: outKey }}>
+              {(cmd && isWrapped ? output.flatMap(l => cutSpans(l, room - 4, SHOWN)) : output).map((l, n) =>
+                side(edge, room, <Text wrap="truncate-end">{l.length ? l.map(s => { const t = Object.keys(s.paint).length ? <Text {...s.paint}>{s.text}</Text> : s.text; return s.href ? <Link href={s.href}>{t}</Link> : t }) : ' '}</Text>, `o${n}`),
+              )}
+              {bar('╰', '╯', null, live.has(block) ? null : outKey, ran.text, hide, wrap)}
+            </Box>
+          ) : null}
+        </Box>
+      )
+      // A reply that opens with a block carries its bullet on the card, not on the next text.
+      rows.push(isFirst ? <Box marginTop={1}><Text color="text">● </Text>{card}</Box> : <Box marginLeft={indent} marginTop={1}>{card}</Box>)
+      isFirst = false
+    } else if ('table' in p) {
+      // The chat has no sideways scroll, so long columns take the whole room, not margin's cap; columns stand 3 to 6 cells apart, the wider the chat the wider the gap.
+      const fit = { max: Infinity, gap: 3, gapMax: 6, bar: false, apart: true }
+      const isRule = (r: MdRow) => 'spans' in r && r.spans.length === 1 && /^[─┼]+$/.test(r.spans[0]!.text)
+      // Both forms keep 2 cells of lead. The stacked form keeps 2 on the right; a grid's lines start 1 cell in and end 1 past the content.
+      let grid = mdRows(alignNumeric(p.table), room - 3, fit)
+      let asGrid = grid.some(isRule)
+      if (!asGrid) {
+        grid = mdRows(alignNumeric(p.table), room - 4, fit)
+        asGrid = grid.some(isRule)
+      }
+      const gridWidth = Math.max(0, ...grid.map(r => ('spans' in r ? r.spans.reduce((n, s) => n + s.text.length, 0) : 0)))
+      const copyKey = `copy:table:${e.requestId}:${i}`
+      const chunk = found[i]
+      const lead = <Text>{'  '}</Text>
+      const edge = (text: string, color: string) => <Text color={color}>{text}</Text>
+      // A line inset 1 cell: the header line in promptBorder, the others in DIVIDER.
+      const divider = (key?: string, color = DIVIDER) => <Box key={key} paddingLeft={1}>{edge('─'.repeat(gridWidth + 2), color)}</Box>
+      // Copy sits in the bottom line: a reveal on the table's top row stays shown after the pointer leaves (tmux, 2.1.341).
+      // `─ ✓ Copied ─` takes 12 cells and the fill 1 more, so a line under 13 cells gets no Copy.
+      const bottom = gridWidth + 2 >= 13 ? (
+        <Box paddingLeft={1}>
+          <Box width={1} flexGrow={1} height={1} overflow="hidden">
+            {edge('─'.repeat(gridWidth + 2), DIVIDER)}
+          </Box>
+          <Box {...(copied.has(copyKey) ? { display: 'flex' } : { display: 'none', hover: { display: 'flex' } })}>
+            <Text>{' '}</Text>
+            {copyButton(copyKey, padTable(alignNumeric(p.table)))}
+            <Text>{' '}</Text>
+          </Box>
+          {edge('─', DIVIDER)}
+        </Box>
+      ) : divider()
+      // The terminal ignores mono, and Claude Code 2.1.326 refuses it there. Both forms keep a blank row above, as code cards do.
+      // Under a card or a table, 2: one row leaves their bottom edge looking like part of this table.
+      const prev = parts[i - 1]
+      const tableBox = (
+        <Box key={`table:${e.requestId}:${i}`} {...(e.surface === 'terminal' ? {} : { mono: true })} flexDirection="column" paddingTop={prev && ('code' in prev || 'table' in prev) ? 2 : 1} width={asGrid ? gridWidth + 3 : gridWidth + 4} {...(isFirst ? {} : { marginLeft: indent })}>
+          {grid.map((r, n) => {
+            if (!('spans' in r)) return null
+            if (asGrid && isRule(r)) return divider(undefined, 'promptBorder')
+            // The blank row `apart` leaves between body rows draws as a line.
+            if (asGrid && n > 1 && r.spans.every(sp => !sp.code && !sp.text.trim())) return divider(`div:${e.requestId}:${i}:${n}`)
+            // The stacked form's row line sits at the text, as wide as markdown.ts drew it.
+            if (!asGrid && r.line === 'row') return <Text key={`div:${e.requestId}:${i}:${n}`}>{lead}{edge('─'.repeat(r.spans.reduce((w, sp) => w + sp.text.length, 0)), DIVIDER)}</Text>
+            const pad = r.indent ? <Text>{' '.repeat(2 + r.indent)}</Text> : lead
+            const pressable = r.spans.some(sp => sp.code && chunk?.has(sp.whole ?? sp.text))
+            const piece = (sp: (typeof r.spans)[number], k: number) => {
+              const l = sp.code ? chunk?.get(sp.whole ?? sp.text) : undefined
+              if (l) {
+                const key = `link:${e.requestId}:${i}:${n}:${k}`
+                const hover = { ...HOT, scope: key }
+                const target = { path: l.path, ...(l.bare && /\.md$/i.test(l.path) ? {} : { line: l.line }) }
+                return (
+                  <Button key={key} plain hover={hover} onPress={() => showInMargin($, target)}>
+                    <Text color="permission" hover={hover} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
+                  </Button>
+                )
+              }
+              const link = sp.href ? (
+                <Link href={sp.href}>
+                  <Text color={sp.code ? 'permission' : undefined} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
+                </Link>
+              ) : null
+              // A Link is inline: in a Box row it sits in its own Text.
+              if (link) return pressable ? <Text>{link}</Text> : link
+              return sp.code ? (
+                <Text color="permission" bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
+              ) : (
+                <Text bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
+              )
+            }
+            // The engine refuses a Button inside a Text, so a row with a pressable span is a Box of pieces.
+            return pressable ? (
+              <Box>
+                {pad}
+                {r.spans.map(piece)}
+              </Box>
+            ) : (
+              <Text>
+                {pad}
+                {r.spans.map(piece)}
+              </Text>
+            )
+          })}
+          {asGrid ? bottom : null}
+        </Box>
+      )
+      // A reply that opens with a table carries its bullet beside it, so no row text paints over the rail at column 0.
+      rows.push(isFirst ? <Box><Box marginTop={1}><Text color="text">● </Text></Box>{tableBox}</Box> : tableBox)
+      isFirst = false
+    } else {
+      // Awaited on a linked chunk too: hooks beneath (panel's in-view tracking) still see it.
+      let drawn = opts.own ? null : await next({ ...e, props: { ...e.props, text: p.text, isFirstOfReply: isFirst } })
+      const chunk = found[i]
+      if (opts.own || chunk?.size) {
+        // A line makes margin show a .md as source; a bare .md link wants its rendered view.
+        const at = new Map([...(chunk?.values() ?? [])].map(l => [l.href, { path: l.path, ...(l.bare && /\.md$/i.test(l.path) ? {} : { line: l.line }) }]))
+        // Drawn by the plugin, the block lacks the engine's blank row above and its bullet.
+        drawn = (
+          <Box marginTop={1}>
+            {isFirst ? <Text color="text">● </Text> : null}
+            <Markdown
+              key={`m:${e.requestId}:${i}`}
+              text={chunk?.size ? linked(p.text, new Map([...chunk].map(([span, l]) => [span, l.href]))) : p.text}
+              pressableLinks={[...at.keys()].slice(0, 256)}
+              onLinkPress={async link => {
+                const target = at.get(link.href)
+                if (!target) return
+                await showInMargin($, target)
+              }}
+            />
+          </Box>
+        )
+      }
+      rows.push(isFirst ? drawn : <Box paddingLeft={indent}>{drawn}</Box>)
+      isFirst = false
+    }
+  }
+
+  return <Box flexDirection="column">{rows}</Box>
 }
 
 export const register: Register = on => {
@@ -2465,350 +2819,6 @@ export const register: Register = on => {
       note(e.requestId, 'summary', { split: false, reason: 'summary block' })
       return next(e)
     }
-    const parts = split(e.props.text)
-    const rules = parts.filter(p => 'rule' in p).length
-    const codes = parts.filter(p => 'code' in p).length
-    const tables = parts.filter(p => 'table' in p).length
-    // Only the fullscreen terminal hands a plain click on a link to the plugin.
-    const found = e.surface === 'terminal' ? await Promise.all(parts.map(p => ('text' in p ? links($, p.text) : 'table' in p ? links($, p.table) : undefined))) : []
-    if (!rules && !codes && !tables && !found.some(f => f?.size)) {
-      note(e.requestId, 'plain', { split: false, reason: 'no frame lines' })
-      return next(e)
-    }
-    if (rules) note(e.requestId, 'split', { split: true, rules, chunks: parts.length - rules, columns: e.viewport?.columns ?? 80, first: !!e.props.isFirstOfReply })
-    else if (tables) note(e.requestId, 'table', { split: false, reason: 'tables', tables, codes })
-    else note(e.requestId, codes ? 'fenced' : 'linked', { split: false, reason: codes ? 'code blocks' : 'file links', codes, links: found.filter(f => f?.size).length })
-    const { Box, Text, Markdown, Button, Code, Link } = $.ui.resolve(e)
-    // The engine indents only the block that draws the bullet, so later chunks take its two columns here.
-    const indent = e.props.isFirstOfReply ? 2 : 0
-    const columns = e.viewport?.columns ?? 80
-    const room = Math.max(columns - indent - 2, 4)
-    const rows = []
-    let isFirst = e.props.isFirstOfReply
-    const copyButton = (k: string, text: string) => (
-      <Button key={k} plain onPress={p => void copy($, k, text, p.surface).catch(() => undefined)}>
-        <Text color={copied.has(k) ? 'success' : 'text'}>{copied.has(k) ? '✓ Copied' : '⧉ Copy'}</Text>
-      </Button>
-    )
-    // Every edge drawn here at a fixed width: a mod's Box cannot drop one border side or overlap it.
-    const line = (edge: string, left: string, right: string, label: any, end: any) => (
-      <Box>
-        <Text color={edge}>{left}</Text>
-        {label}
-        <Box width={1} flexGrow={1} height={1} overflow="hidden">
-          <Text color={edge}>{'─'.repeat(400)}</Text>
-        </Box>
-        {end}
-        <Text color={edge}>{right}</Text>
-      </Box>
-    )
-    const side = (edge: string, width: number, content: any, k: string) => (
-      <Box key={k} width={width}>
-        <Text color={edge}>{'│ '}</Text>
-        <Box width={width - 4}>{content}</Box>
-        <Text color={edge}>{' │'}</Text>
-      </Box>
-    )
-    const diffRows = (block: string, hunks: DiffHunk[], bullet: boolean) => {
-      const edge = 'promptBorder'
-      // One line as rows that fit a card `width` wide: a cut could hide the changed words, so it wraps under its text.
-      // Each span gets its own paint so cutSpans never merges two changed spans into one shaded piece.
-      const cut = (list: { text: string; changed: boolean }[], bg: string, width: number) =>
-        cutSpans(list.map(s => ({ text: tabs(s.text), paint: s.changed ? { backgroundColor: bg } : {} })), width - 4).map(plainEnd)
-      const draw = (rows: Span[][]) =>
-        rows.map(row => (
-          <Text wrap="truncate-end">
-            {row.length ? row.map(s => (s.paint.backgroundColor ? <Text backgroundColor={s.paint.backgroundColor}>{s.text}</Text> : s.text)) : ' '}
-          </Text>
-        ))
-      // The space a row breaks at stays plain, so shading never ends in a blank cell.
-      const plainEnd = (row: Span[]) => {
-        const last = row.at(-1)
-        const kept = last?.paint.backgroundColor ? last.text.trimEnd() : last?.text
-        return !last || kept === last.text ? row : [...row.slice(0, -1), ...(kept ? [{ ...last, text: kept }] : []), { text: last.text.slice(kept!.length), paint: {} }]
-      }
-      const plain = (list: { text: string }[]) => list.map(s => s.text).join('')
-      // A tab draws as 2 spaces, the width cells() gives it; the parsed text keeps it so Copy does.
-      const tabs = (text: string) => text.replace(/\t/g, '  ')
-      const top = (label?: string) => line(edge, label ? '╭─ ' : '╭─', '─╮', label ? <Box><Text bold>{label}</Text><Text>{' '}</Text></Box> : null, null)
-      // Copy waits in the bottom edge, as on tables: a reveal on a card's top row stays shown after the pointer leaves.
-      // A card's rows sit in separate row Boxes, so the card is a hover scope named by its Copy key, not a keyed Box.
-      const bottom = (k: string, text: string) =>
-        line(edge, '╰', '─╯', null, (
-          <Box {...(copied.has(k) ? { display: 'flex' } : { display: 'none', hover: { display: 'flex', scope: k } })}>
-            <Text>{' '}</Text>
-            {copyButton(k, text)}
-            <Text>{' '}</Text>
-          </Box>
-        ))
-      const out: any[] = []
-      hunks.forEach((hunk, hi) => {
-        const [wl, wr] = pairWidths(room)
-        // A line that wraps in its side card stacks at full width, when it fits there.
-        const layout = layoutOf(hunk, columns, [wl - 4, wr - 4], room - 4)
-        const key = (s: string) => `copy:${block}:${hi}:${s}`
-        const before = hunk.rows.flatMap(r => (r.left ? [plain(r.left)] : [])).join('\n')
-        const after = hunk.rows.flatMap(r => (r.right ? [plain(r.right)] : [])).join('\n')
-        const lines: any[] = hunk.label ? [<Text color={MUTED} wrap="truncate-end">{tabs(hunk.label)}</Text>] : []
-        const col = (width: number, node: any, scope: string) => <Box flexDirection="column" width={width} hover={{ scope }}>{node}</Box>
-        if (layout === 'pair') {
-          const gap = (arrow: boolean) => <Box width={3}><Text color="promptBorder">{arrow ? ' → ' : '   '}</Text></Box>
-          const both = (l: any, r: any, arrow: boolean) => <Box>{col(wl, l, key('l'))}{gap(arrow)}{col(wr, r, key('r'))}</Box>
-          lines.push(both(top('Before'), top('After'), false))
-          const body: [any, any][] = []
-          for (const r of hunk.rows) {
-            const [lc, rc] = [cut(r.left ?? [], 'diffRemovedWord', wl), cut(r.right ?? [], 'diffAddedWord', wr)]
-            const [l, rt] = [draw(lc), draw(rc)]
-            // The shorter side pads with blank rows, so the next line starts level on both cards.
-            for (let n = 0; n < Math.max(l.length, rt.length); n++)
-              body.push([side(edge, wl, l[n] ?? <Text>{' '}</Text>, 'l'), side(edge, wr, rt[n] ?? <Text>{' '}</Text>, 'r')])
-          }
-          // One arrow per pair, on its middle row, so it stays put however the lines wrap.
-          const mid = Math.floor((body.length - 1) / 2)
-          body.forEach(([l, rt], n) => lines.push(both(l, rt, n === mid)))
-          lines.push(both(bottom(key('l'), before), bottom(key('r'), after), false))
-        } else {
-          const card = (s: 'l' | 'r') => {
-            const k = key(s)
-            lines.push(col(room, top(s === 'l' ? 'Before' : 'After'), k))
-            for (const r of hunk.rows) {
-              const list = s === 'l' ? r.left : r.right
-              if (list) for (const row of draw(cut(list, s === 'l' ? 'diffRemovedWord' : 'diffAddedWord', room))) lines.push(col(room, side(edge, room, row, 'l'), k))
-            }
-            lines.push(col(room, bottom(k, s === 'l' ? before : after), k))
-          }
-          if (layout !== 'after') card('l')
-          if (layout === 'stack')
-            lines.push(<Box width={room}><Text>{' '.repeat(Math.floor((room - 1) / 2))}</Text><Text color={edge}>↓</Text></Box>)
-          if (layout !== 'before') card('r')
-        }
-        lines.forEach((node, n) => {
-          const first = bullet && hi === 0 && n === 0
-          out.push(
-            <Box marginTop={n === 0 ? 1 : undefined} marginLeft={first ? undefined : indent}>
-              {first ? <Text color="text">● </Text> : null}
-              {node}
-            </Box>,
-          )
-        })
-      })
-      return out
-    }
-    for (const [i, p] of parts.entries()) {
-      if ('rule' in p) {
-        rows.push(
-          <Box paddingLeft={indent} marginTop={1}>
-            <Text wrap="truncate">{p.rule.repeat(Math.floor(room / SHARE[p.rule]!))}</Text>
-          </Box>,
-        )
-      } else if ('code' in p) {
-        const { lang, body } = p.code
-        const hunks = parseDiff(lang, body)
-        if (hunks) {
-          rows.push(...diffRows(`${e.requestId}:${i}`, hunks, isFirst))
-          isFirst = false
-          continue
-        }
-        const cmd = runText(lang, body)
-        const block = `${e.requestId}:${i}`
-        const ran = outputs.get(block)
-        const shown = ran && !hidden.has(block)
-        const output: Span[][] = shown ? [...(ran.more ? [[{ text: `… ${ran.more} earlier lines`, paint: {} }]] : []), ...ran.tail] : []
-        const edge = cmd ? 'bashBorder' : 'promptBorder'
-        const wide = (l: string) => cells(l) > room - 4
-        const isWrapped = wrapped.has(block)
-        const cutNow = cmd ? output.some(l => wide(text(l))) : body.split('\n').some(wide)
-        const wrapKey = `wrap:${block}`
-        const runLabel = live.has(block) ? '■ Stop' : armed.has(block) ? '▶ Run? click again' : ran ? '▶ Run again' : '▶ Run'
-        const runColor = live.has(block) ? 'error' : armed.has(block) ? 'warning' : 'success'
-        const copyKey = `copy:${block}`
-        const outKey = `copyout:${block}`
-        const run = cmd ? (
-          <Button key={`run:${block}`} plain onPress={() => void press($, cmd, block).catch(() => undefined)}>
-            <Text color={runColor}>{runLabel}</Text>
-          </Button>
-        ) : null
-        const wrap = cutNow ? (
-          <Button key={wrapKey} plain onPress={() => { isWrapped ? wrapped.delete(block) : wrapped.add(block); $.ui.invalidate('ui.render') }}>
-            <Text color="text">{isWrapped ? '→ Unwrap' : '↩ Wrap'}</Text>
-          </Button>
-        ) : null
-        // Hide and the output's Copy wait for the end: half an output is not worth taking.
-        const hide = shown && !live.has(block) ? (
-          <Button key={`hide:${block}`} plain onPress={() => { hidden.add(block); $.ui.invalidate('ui.render') }}>
-            <Text color="error">{'✕ Hide'}</Text>
-          </Button>
-        ) : null
-        // A section's bottom edge holds its buttons, as on tables and diff cards. Its Copy waits hidden until the section is hovered, first, so the buttons after it never move.
-        const bar = (left: string, corner: string, label: any, k: string | null, copyText: string, ...after: any[]) => {
-          const rest = after.filter(Boolean)
-          return line(edge, left, rest.length ? ` ─${corner}` : `─${corner}`, label, (
-            <Box>
-              {k ? (
-                <Box {...(copied.has(k) ? { display: 'flex' } : { display: 'none', hover: { display: 'flex', scope: k } })}>
-                  <Text>{' '}</Text>
-                  {copyButton(k, copyText)}
-                  {rest.length ? <Text color={edge}>{' │'}</Text> : <Text>{' '}</Text>}
-                </Box>
-              ) : null}
-              {rest.map((b, n) => <Box>{n ? <Text color={edge}>{' │'}</Text> : null}<Text>{' '}</Text>{b}</Box>)}
-            </Box>
-          ))
-        }
-        const card = (
-          <Box flexDirection="column" width={room}>
-            <Box flexDirection="column" hover={{ scope: copyKey }}>
-              {line(edge, lang ? '╭─ ' : '╭─', '─╮', lang ? <Box><Text color="subtle">{lang}</Text><Text>{' '}</Text></Box> : null, null)}
-              {(cmd || isWrapped ? body.split('\n').flatMap(l => cutSpans([{ text: l, paint: {} }], room - 4)) : body.split('\n').map(l => [{ text: l, paint: {} }])).map((r, n) =>
-                side(
-                  edge,
-                  room,
-                  r.some(s => s.href) ? (
-                    // Link takes inline children only, so a row with a split URL drops Code's syntax colour.
-                    <Text color="text" wrap="truncate-end">{r.map(s => (s.href ? <Link href={s.href}>{s.text}</Link> : s.text))}</Text>
-                  ) : (
-                    <Code source={r.map(s => s.text).join('') || ' '} language={lang || undefined} wrap="truncate-end" />
-                  ),
-                  `c${n}`,
-                ),
-              )}
-              {shown
-                ? bar('├─ ', '┤', <Box><Text color="subtle">{ran.end ? `output · ${ran.end}` : 'output'}</Text><Text>{' '}</Text></Box>, copyKey, body, run)
-                : bar('╰', '╯', null, copyKey, body, run, wrap)}
-            </Box>
-            {shown ? (
-              <Box flexDirection="column" hover={{ scope: outKey }}>
-                {(cmd && isWrapped ? output.flatMap(l => cutSpans(l, room - 4, SHOWN)) : output).map((l, n) =>
-                  side(edge, room, <Text wrap="truncate-end">{l.length ? l.map(s => { const t = Object.keys(s.paint).length ? <Text {...s.paint}>{s.text}</Text> : s.text; return s.href ? <Link href={s.href}>{t}</Link> : t }) : ' '}</Text>, `o${n}`),
-                )}
-                {bar('╰', '╯', null, live.has(block) ? null : outKey, ran.text, hide, wrap)}
-              </Box>
-            ) : null}
-          </Box>
-        )
-        // A reply that opens with a block carries its bullet on the card, not on the next text.
-        rows.push(isFirst ? <Box marginTop={1}><Text color="text">● </Text>{card}</Box> : <Box marginLeft={indent} marginTop={1}>{card}</Box>)
-        isFirst = false
-      } else if ('table' in p) {
-        // The chat has no sideways scroll, so long columns take the whole room, not margin's cap; columns stand 3 to 6 cells apart, the wider the chat the wider the gap.
-        const fit = { max: Infinity, gap: 3, gapMax: 6, bar: false, apart: true }
-        const isRule = (r: MdRow) => 'spans' in r && r.spans.length === 1 && /^[─┼]+$/.test(r.spans[0]!.text)
-        // Both forms keep 2 cells of lead. The stacked form keeps 2 on the right; a grid's lines start 1 cell in and end 1 past the content.
-        let grid = mdRows(alignNumeric(p.table), room - 3, fit)
-        let asGrid = grid.some(isRule)
-        if (!asGrid) {
-          grid = mdRows(alignNumeric(p.table), room - 4, fit)
-          asGrid = grid.some(isRule)
-        }
-        const gridWidth = Math.max(0, ...grid.map(r => ('spans' in r ? r.spans.reduce((n, s) => n + s.text.length, 0) : 0)))
-        const copyKey = `copy:table:${e.requestId}:${i}`
-        const chunk = found[i]
-        const lead = <Text>{'  '}</Text>
-        const edge = (text: string, color: string) => <Text color={color}>{text}</Text>
-        // A line inset 1 cell: the header line in promptBorder, the others in DIVIDER.
-        const divider = (key?: string, color = DIVIDER) => <Box key={key} paddingLeft={1}>{edge('─'.repeat(gridWidth + 2), color)}</Box>
-        // Copy sits in the bottom line: a reveal on the table's top row stays shown after the pointer leaves (tmux, 2.1.341).
-        // `─ ✓ Copied ─` takes 12 cells and the fill 1 more, so a line under 13 cells gets no Copy.
-        const bottom = gridWidth + 2 >= 13 ? (
-          <Box paddingLeft={1}>
-            <Box width={1} flexGrow={1} height={1} overflow="hidden">
-              {edge('─'.repeat(gridWidth + 2), DIVIDER)}
-            </Box>
-            <Box {...(copied.has(copyKey) ? { display: 'flex' } : { display: 'none', hover: { display: 'flex' } })}>
-              <Text>{' '}</Text>
-              {copyButton(copyKey, padTable(alignNumeric(p.table)))}
-              <Text>{' '}</Text>
-            </Box>
-            {edge('─', DIVIDER)}
-          </Box>
-        ) : divider()
-        // The terminal ignores mono, and Claude Code 2.1.326 refuses it there. Both forms keep a blank row above, as code cards do.
-        // Under a card or a table, 2: one row leaves their bottom edge looking like part of this table.
-        const prev = parts[i - 1]
-        const tableBox = (
-          <Box key={`table:${e.requestId}:${i}`} {...(e.surface === 'terminal' ? {} : { mono: true })} flexDirection="column" paddingTop={prev && ('code' in prev || 'table' in prev) ? 2 : 1} width={asGrid ? gridWidth + 3 : gridWidth + 4} {...(isFirst ? {} : { marginLeft: indent })}>
-            {grid.map((r, n) => {
-              if (!('spans' in r)) return null
-              if (asGrid && isRule(r)) return divider(undefined, 'promptBorder')
-              // The blank row `apart` leaves between body rows draws as a line.
-              if (asGrid && n > 1 && r.spans.every(sp => !sp.code && !sp.text.trim())) return divider(`div:${e.requestId}:${i}:${n}`)
-              // The stacked form's row line sits at the text, as wide as markdown.ts drew it.
-              if (!asGrid && r.line === 'row') return <Text key={`div:${e.requestId}:${i}:${n}`}>{lead}{edge('─'.repeat(r.spans.reduce((w, sp) => w + sp.text.length, 0)), DIVIDER)}</Text>
-              const pad = r.indent ? <Text>{' '.repeat(2 + r.indent)}</Text> : lead
-              const pressable = r.spans.some(sp => sp.code && chunk?.has(sp.whole ?? sp.text))
-              const piece = (sp: (typeof r.spans)[number], k: number) => {
-                const l = sp.code ? chunk?.get(sp.whole ?? sp.text) : undefined
-                if (l) {
-                  const key = `link:${e.requestId}:${i}:${n}:${k}`
-                  const hover = { ...HOT, scope: key }
-                  const target = { path: l.path, ...(l.bare && /\.md$/i.test(l.path) ? {} : { line: l.line }) }
-                  return (
-                    <Button key={key} plain hover={hover} onPress={() => showInMargin($, target)}>
-                      <Text color="permission" hover={hover} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
-                    </Button>
-                  )
-                }
-                const link = sp.href ? (
-                  <Link href={sp.href}>
-                    <Text color={sp.code ? 'permission' : undefined} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
-                  </Link>
-                ) : null
-                // A Link is inline: in a Box row it sits in its own Text.
-                if (link) return pressable ? <Text>{link}</Text> : link
-                return sp.code ? (
-                  <Text color="permission" bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
-                ) : (
-                  <Text bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
-                )
-              }
-              // The engine refuses a Button inside a Text, so a row with a pressable span is a Box of pieces.
-              return pressable ? (
-                <Box>
-                  {pad}
-                  {r.spans.map(piece)}
-                </Box>
-              ) : (
-                <Text>
-                  {pad}
-                  {r.spans.map(piece)}
-                </Text>
-              )
-            })}
-            {asGrid ? bottom : null}
-          </Box>
-        )
-        // A reply that opens with a table carries its bullet beside it, so no row text paints over the rail at column 0.
-        rows.push(isFirst ? <Box><Box marginTop={1}><Text color="text">● </Text></Box>{tableBox}</Box> : tableBox)
-        isFirst = false
-      } else {
-        // Awaited on a linked chunk too: hooks beneath (panel's in-view tracking) still see it.
-        let drawn = await next({ ...e, props: { ...e.props, text: p.text, isFirstOfReply: isFirst } })
-        const chunk = found[i]
-        if (chunk?.size) {
-          // A line makes margin show a .md as source; a bare .md link wants its rendered view.
-          const at = new Map([...chunk.values()].map(l => [l.href, { path: l.path, ...(l.bare && /\.md$/i.test(l.path) ? {} : { line: l.line }) }]))
-          // Drawn by the plugin, the block lacks the engine's blank row above and its bullet.
-          drawn = (
-            <Box marginTop={1}>
-              {isFirst ? <Text color="text">● </Text> : null}
-              <Markdown
-                key={`m:${e.requestId}:${i}`}
-                text={linked(p.text, new Map([...chunk].map(([span, l]) => [span, l.href])))}
-                pressableLinks={[...at.keys()].slice(0, 256)}
-                onLinkPress={async link => {
-                  const target = at.get(link.href)
-                  if (!target) return
-                  await showInMargin($, target)
-                }}
-              />
-            </Box>
-          )
-        }
-        rows.push(isFirst ? drawn : <Box paddingLeft={indent}>{drawn}</Box>)
-        isFirst = false
-      }
-    }
-
-    return <Box flexDirection="column">{rows}</Box>
+    return drawText($, e, e.props.text, { first: !!e.props.isFirstOfReply, indent: e.props.isFirstOfReply ? 2 : 0, own: false }, next)
   })
 }
