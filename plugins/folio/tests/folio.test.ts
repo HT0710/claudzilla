@@ -4883,6 +4883,24 @@ for (const [kind, mountNext] of Object.entries(afterLoad))
     expect(await gaps(ui)).toEqual({ marginTop: -1, gaps: 1 })
   })
 
+// Live on 2.1.351: an MCP server that connects while a skill loads gets a `⎿ 1 skill available` row, chained from the skill's hidden body row.
+test("a row under a skill call's listing row paints the rail over it", async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  transcript(on, '/t/s.jsonl', [
+    sentRow,
+    { type: 'assistant', uuid: 'm1', message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: {} }] } },
+    { type: 'user', uuid: 'res-s1', message: { content: [{ type: 'tool_result', tool_use_id: 's1' }] } },
+    { type: 'user', uuid: 'body-s1', isMeta: true, message: { content: [{ type: 'text', text: 'Base directory for this skill: /s' }] } },
+    att('skill_listing', { content: '- a: b' }),
+  ])
+  await prompt($, 'hi')
+  await mountRow($, 'Skill', { success: true }, { input: { skill: 'a' } }, '/p/a.txt', 's1')
+  const ui = await mountGroup($, 'collapsed-m2', [call('t2', 'Bash', { command: 'ls' })])
+  await ui.redraw()
+  expect(await gaps(ui)).toEqual({ marginTop: -1, gaps: 1 })
+})
+
 test('a handoff quoting @a.md and [Image #1] paints over no engine rows: a plugin prompt expands neither', async ($, on) => {
   native(on)
   nativePrompt(on)
