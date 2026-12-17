@@ -135,7 +135,6 @@ check "compact: own words, size given" has "$out" 'in your own words: the `~160k
 check_eq "compact: one line, no heading" 0 "$(grep -c '## Compact' <<<"$out")"
 check_eq "compact: no draft" 0 "$(grep -c 'Keep:' <<<"$out")"
 check "compact: compact when decisions carry over" has "$out" '- `/claudzilla compact`: the next step needs decisions settled earlier.'
-check "compact: handoff when recent turns suffice" has "$out" '- `/claudzilla handoff`: the same work continues and the next step needs only the last few turns'
 check "compact: clear for unrelated work" has "$out" '- `/clear`: a big piece of work finished and the next step is unrelated.'
 check_eq "compact: no fixed template" 0 "$(grep -c '<what finished' <<<"$out")"
 check_eq "compact: no why clause on screen" 0 "$(grep -c "why the next step" <<<"$out")"
@@ -184,8 +183,11 @@ check "compact: missing transcript silent" silent cn "$TMP/nope.jsonl"
 check "compact: 0 turns it off" silent cn "$TX"
 rm -rf .claude
 : > "$TX"; usage "$TX" 60000 100000; out=$(cn "$TX")
-check_eq "baton: off by default, no row text" 0 "$(grep -c 'same job, fresh session after /claudzilla handoff' <<<"$out")"
-check "baton: off, Compact lists handoff" has "$out" '- `/claudzilla handoff`: the same work continues'
+check "baton: on by default, row text" has "$out" 'same job, fresh session after /claudzilla handoff'
+printf '{"experimental":{"baton":false}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+out=$(cn "$TX")
+check_eq "baton: off, no row text" 0 "$(grep -c 'same job, fresh session after /claudzilla handoff' <<<"$out")"
+check "baton: off, Compact lists handoff" has "$out" '- `/claudzilla handoff`: the same work continues and the next step needs only the last few turns'
 printf '{"experimental":{"baton":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 out=$(cn "$TX")
 check "baton: row label" has "$out" 'same job, fresh session after /claudzilla handoff'

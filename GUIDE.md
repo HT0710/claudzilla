@@ -607,7 +607,7 @@ The key names in each table:
 ### Experimental features
 <!-- topic: labs -->
 
-An experimental feature is new behaviour that may change or be removed. Most are off until you turn them on. Steward (agent routing) and Chancery (designs with `blueprint`) are on by default, and you can turn either off. Once it proves itself, it moves into the normal rules.
+An experimental feature is new behaviour that may change or be removed. Most are off until you turn them on. Steward (agent routing), Chancery (designs with `blueprint`) and Baton (handoff offers) are on by default, and you can turn any of them off. Once it proves itself, it moves into the normal rules.
 
 #### Switch one on or off
 
@@ -619,7 +619,7 @@ An experimental feature is new behaviour that may change or be removed. Most are
 
 - **Chancery** (`chancery`): on by default from v1.11; run `/claudzilla experimental chancery off` to turn it off. Claude designs features with the `blueprint` skill instead of `brainstorming`, and keeps each job's spec and plan in one folder under `docs/chancery/`.
   - **Guard:** the guard blocks Claude's call to whichever skill is off: `blueprint` while Chancery is off, `superpowers:brainstorming` while it is on. This starts at the next tool call, while the rule text applies from the next session.
-- **Baton** (`baton`): off by default; run `/claudzilla experimental baton on` to turn it on.
+- **Baton** (`baton`): on by default from v1.13; run `/claudzilla experimental baton off` to turn it off.
   - **Offer:** once context passes the `compactNudge` threshold, Claude can offer to continue the same job in a fresh session after `/claudzilla handoff`.
   - **Suggestion:** if you installed the ballot plugin, it puts that command in your empty prompt box as a dim suggestion. Tab takes it, Enter sends it.
 - **Bursar** (`bursar`): off by default; run `/claudzilla experimental bursar on` to turn it on. Claude estimates what a job will cost before it starts, gives a one-line notice for a costly job, such as `*bursar: ≈$3 (≈10% of 5h, ≈1% of week), ~12 min.*`, and asks with a Decision for a very costly one.
@@ -872,6 +872,10 @@ It asks first, then removes claudzilla's links, settings entries, keys and plugi
 
 Headline features of recent versions. Restart Claude after an update to use them.
 
+#### v1.13.0
+
+- **Baton on by default:** when a long session passes the `compactNudge` threshold, Claude offers to continue the job in a fresh session after `/claudzilla handoff`, and ballot suggests the command. Run `/claudzilla experimental baton off` to go back (`/claudzilla labs`).
+
 #### v1.12.0
 
 - **Notes tab:** keep your own notes beside the chat. They save as you type, every session and worktree of the project shares them, and a deleted note waits 30 days in the trash (alt+n, `/claudzilla margin`).
@@ -985,9 +989,9 @@ Every part of claudzilla is a creature with a name. Most come from the print sho
 
 #### Wild ones (experiments)
 
-- **baton:** asleep by default. Awake, it waits near the end of long sessions, and when the work grows heavy, it offers to hand the job to a fresh session, the way a runner passes a baton.
+- **baton:** awake by default from v1.13. It waits near the end of long sessions, and when the work grows heavy, it offers to hand the job to a fresh session, the way a runner passes a baton.
   - **Habit:** its offer comes as a Decision row or a **Next:** line holding `/claudzilla handoff`, and ballot holds the command out as a dim suggestion.
-  - **Taming:** `/claudzilla experimental baton on` wakes it.
+  - **Taming:** it still counts as a wild one, so `/claudzilla experimental baton off` puts it back to sleep.
   - **First seen:** v1.10.
 - **bursar:** asleep by default. Awake, it guards the purse: before a costly job, Claude estimates the cost, gives a notice, or asks you first when the job is very costly.
   - **Habit:** it gives each prompt a `Usage:` line and hands every subagent the same cost rule at its start.
