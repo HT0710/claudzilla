@@ -1618,11 +1618,13 @@ export const register: Register = on => {
     const ids = memberIds(e)
     // The engine re-keys a group once it ends: the new row takes the old one's place in its section.
     // A group that also holds a call a live row placed takes that row's place too; growGroup adds its new calls.
-    // A group with a call folio doesn't fold has no member ids: it takes the place of that call's lone row by its frame.
+    // A group with a call folio doesn't fold has no member ids: it takes the place of that call's lone row by its frame,
+    // or of the group row that drew the call first, such as one keyed by the call's zeroed id, by that row's calls.
+    const groupFrame = (id: string) => frameOf([...callIds].find(([row, calls]) => calls.includes(id) && frameOf(row))?.[0] ?? '')
     const placedId = e.component === 'ToolGroup'
-      ? (ids ?? e.props.calls.map((c: ToolGroupCall) => c.tool_use_id)).find((id?: string) => id && (runs.has(id) || frames.has(id)))
+      ? (ids ?? e.props.calls.map((c: ToolGroupCall) => c.tool_use_id)).find((id?: string) => id && (runs.has(id) || frames.has(id) || groupFrame(id)))
       : undefined
-    const old = placedId ? frameOf(placedId) : undefined
+    const old = placedId ? frameOf(placedId) ?? groupFrame(placedId) : undefined
     if (old) {
       if (e.viewport?.isFullscreen) frames.set(e.requestId, old)
       for (const [n, id] of tails) if (frameOf(id) === old) tails.set(n, e.requestId)
