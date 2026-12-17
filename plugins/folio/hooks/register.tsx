@@ -7,6 +7,7 @@ import { DEFAULTS, readPalette } from './palette'
 import { callsSeen, cells as textCells, doneAt, foldLines, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, newScan, rowLines, sentAt, splitAsk, stamp, stopsSeen, tidy, unpaste, widest, wrap } from './prompt'
 import type { ReadText, Scan } from './prompt'
 import { quoteFill } from './quote'
+import { cutSections, type SectionCut } from './sections'
 import { alignNumeric, isWide, padTable } from './table'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
@@ -43,6 +44,14 @@ const note = (id: string, decision: string, data: object) => {
   if (traced.size > 500) traced.clear()
   traced.add(key)
   t.event('folio.split', { decision, ...data })
+}
+const sectionTraced = new Set<string>()
+const noteSections = (id: string, decision: string, data: object) => {
+  const key = `${id}:${decision}:${(data as { row?: string }).row ?? ''}`
+  if (sectionTraced.has(key)) return
+  if (sectionTraced.size > 500) sectionTraced.clear()
+  sectionTraced.add(key)
+  t.event('folio.sections', { decision, id, ...data })
 }
 
 const NAME_SHARE = 0.5
@@ -765,7 +774,7 @@ async function drawText(
   const found = e.surface === 'terminal' ? await Promise.all(parts.map(p => ('text' in p ? links($, p.text) : 'table' in p ? links($, p.table) : undefined))) : []
   if (!opts.own && !rules && !codes && !tables && !found.some(f => f?.size)) {
     note(e.requestId, 'plain', { split: false, reason: 'no frame lines' })
-    return next(e)
+    return next(source === e.props.text ? e : { ...e, props: { ...e.props, text: source } })
   }
   if (rules) note(e.requestId, 'split', { split: true, rules, chunks: parts.length - rules, columns: e.viewport?.columns ?? 80, first: opts.first })
   else if (tables) note(e.requestId, 'table', { split: false, reason: 'tables', tables, codes })
@@ -1241,12 +1250,13 @@ export const register: Register = on => {
     // A resume can keep the chat on screen with its row ids: those rows redraw only after the next prompt's card, so
     // placed again they would take its join. The rows of another chat place themselves as they draw.
     if (e.reason !== 'resume') {
-      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks]) rows.clear()
+      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, sectionRows, placeable]) rows.clear()
       redrawAll = () => {}
       corners.clear()
       section = { open: false, n: 0 }
       lastRow = undefined
       prevRow = undefined
+      lastSectioned = undefined
     }
     await t.flush(traceIo($))
     return next(e)
@@ -1329,6 +1339,37 @@ export const register: Register = on => {
   // Placed AssistantMessage rows, and each reply's row count `of` by id and width.
   const replies = new Set<string>()
   const replyOf = new Map<string, number>()
+  // By reply prefix; the end row is last, with no heading.
+  type SectionRow = { id: string; heading?: string; requestId?: string; text: string }
+  type Sections = { rows: SectionRow[]; failed: boolean; last?: Promise<void>; bare: boolean; preamble: string; cut?: SectionCut; blocked: boolean }
+  const sectionRows = new Map<string, Sections>()
+  // shortcut: one entry per reply until session.end, an LRU cap
+  const placeable = new Map<string, boolean>()
+  let lastSectioned: string | undefined
+  // Until the end row stands, the end lines stay in the last section.
+  const fillSections = (key: string, s: Sections): boolean => {
+    const cut = s.cut
+    if (!cut) return false
+    const sections = s.rows.filter(r => r.heading !== undefined)
+    const hasEnd = sections.length < s.rows.length
+    let changed = false
+    const set = (r: SectionRow, text: string) => {
+      if (r.text === text) return
+      r.text = text
+      changed = true
+    }
+    sections.forEach((r, i) => {
+      const last = i === sections.length - 1
+      const texts = last ? cut.sections.slice(i).map(x => x.text) : [cut.sections[i]?.text ?? '']
+      if (last && !hasEnd && cut.end) texts.push(cut.end)
+      set(r, texts.join('\n\n'))
+    })
+    if (hasEnd) {
+      set(s.rows[s.rows.length - 1]!, cut.end)
+      if (!cut.end) noteSections(key, 'emptied', {})
+    }
+    return changed
+  }
   // Which row joins each prompt card to the rail, and the corner the card drew, so a card left unjoined can be traced back.
   const joinTraced = new Set<string>()
   const joinNote = (step: string, prompt: string, data: { row?: string; joinRow?: string } & Record<string, unknown>) => {
@@ -2547,7 +2588,8 @@ export const register: Register = on => {
       const prev = rowBefore.get(e.requestId)
       const isOpen = !!prev && (!!frameOf(prev)?.open || !!callIds.get(prev)?.some(id => frameOf(id)?.open))
       const hasGap = (prompt && !/^\/[\w:-]+(\s|$)/.test(prompts.get(prompt) ?? '')) || isOpen || e.requestId === reopenedAt || (!!prev && replies.has(prev))
-      const parts = split(e.props.text)
+      const sectioned = sectionRows.get(e.requestId.slice(0, ID_PREFIX))
+      const parts = split(sectioned && !sectioned.failed ? sectioned.preamble : e.props.text)
       const lead = Math.max(0, parts.findIndex(x => !('rule' in x)))
       // The engine's ● paints over the rail's row, so one top anchor fits views with and without the blank row above it.
       // `of` is the reply's own rows; reach rows sit outside it.
@@ -2819,6 +2861,67 @@ export const register: Register = on => {
       note(e.requestId, 'summary', { split: false, reason: 'summary block' })
       return next(e)
     }
-    return drawText($, e, e.props.text, { first: !!e.props.isFirstOfReply, indent: e.props.isFirstOfReply ? 2 : 0, own: false }, next)
+    const key = e.requestId.slice(0, ID_PREFIX)
+    const live = e.surface === 'terminal' && !!e.viewport?.isFullscreen
+    if (!placeable.has(key)) {
+      if (placeable.size > 500) placeable.clear()
+      placeable.set(key, live && running)
+    }
+    const cut = live && placeable.get(key) ? cutSections(e.props.text) : undefined
+    const draw = (source: string) => drawText($, e, source, { first: !!e.props.isFirstOfReply, indent: e.props.isFirstOfReply ? 2 : 0, own: false }, next)
+    if (!cut) return draw(e.props.text)
+    let s = sectionRows.get(key)
+    if (!s) {
+      if (sectionRows.size > 500) sectionRows.clear()
+      sectionRows.set(key, s = { rows: [], failed: false, bare: false, preamble: '', blocked: false })
+      noteSections(key, 'cut', { sections: cut.sections.length, bare: !cut.preamble })
+    }
+    if (s.failed) {
+      noteSections(key, 'whole', { reason: 'place failed' })
+      return draw(e.props.text)
+    }
+    s.cut = cut
+    s.preamble = cut.preamble
+    s.bare = !cut.preamble
+    // A row that is neither this reply nor one of its own rows landed after it: later text joins the last row.
+    if (!s.blocked && prevRow && prevRow !== e.requestId && !s.rows.some(r => r.requestId === prevRow)) {
+      s.blocked = true
+      noteSections(key, 'joined', { row: prevRow })
+      if (!s.rows.length) {
+        s.failed = true
+        noteSections(key, 'whole', { reason: 'foreign row before placement' })
+        return draw(e.props.text)
+      }
+    }
+    const sec = s
+    const changed = fillSections(key, sec)
+    s.last = (s.last ?? Promise.resolve()).then(async () => {
+      const wantsEnd = (c: SectionCut) => /^(\*\*Next:\*\*|Nothing pending\.)/m.test(c.end)
+      let added = false
+      while (!sec.blocked && !sec.failed && sec.cut) {
+        const n = sec.rows.filter(r => r.heading !== undefined).length
+        const hasEnd = n < sec.rows.length
+        let id: string
+        let heading: string | undefined
+        if (!hasEnd && n < sec.cut.sections.length) { id = `${key}-s${n + 1}`; heading = sec.cut.sections[n]!.heading }
+        else if (!hasEnd && wantsEnd(sec.cut)) id = `${key}-e`
+        else break
+        let placed
+        try { placed = await $.ui.place({ id }) } catch { placed = { isPlaced: false as const } }
+        if (!placed.isPlaced) {
+          sec.failed = true
+          noteSections(key, 'whole', { reason: 'place refused', id })
+          break
+        }
+        sec.rows.push({ id, heading, requestId: placed.requestId, text: '' })
+        lastSectioned = key
+        noteSections(key, 'placed', { row: id, requestId: placed.requestId })
+        added = true
+        fillSections(key, sec)
+      }
+      if (added || sec.failed) $.ui.invalidate('ui.render')
+    }).catch(() => {})
+    if (changed) $.ui.invalidate('ui.render')
+    return draw(cut.preamble)
   })
 }
