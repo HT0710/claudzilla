@@ -1,0 +1,4 @@
+- [Test command](test-command.md) — npm test wraps node --test
+- [Expiry is inclusive](expiry-inclusive.md) — tokens are valid through their exp second
+- [Short replies](short-replies.md) — answer first, cite file:line
+- [User role](user-role.md) — backend developer, owns auth
