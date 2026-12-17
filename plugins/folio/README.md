@@ -58,6 +58,10 @@ In the fullscreen layout, the rail ends in the turn's duration line: `╰─ ✻
 
 *Two edits in one turn fold into one row; a click opens the tree. Click a file to open it in the Explorer at the edit.*
 
+Select text in the chat and press alt+q, or run `/folio-quote`, to add it to the end of the prompt as a Markdown quote. The quote leaves out folio's rail and the borders of its code cards.
+
+Press it again on another selection to put several quotes in one prompt. The command never sends the prompt. It needs the fullscreen layout, because Claude Code reports no selection outside it.
+
 ## Install
 
 claudzilla's `install.sh` installs it.
