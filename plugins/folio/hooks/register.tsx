@@ -6,6 +6,7 @@ import { layoutOf, pairWidths, parseDiff, type Hunk as DiffHunk } from './diff'
 import { DEFAULTS, readPalette } from './palette'
 import { callsSeen, cells as textCells, doneAt, foldLines, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, newScan, rowLines, sentAt, splitAsk, stamp, stopsSeen, tidy, unpaste, widest, wrap } from './prompt'
 import type { ReadText, Scan } from './prompt'
+import { quoteFill } from './quote'
 import { alignNumeric, isWide, padTable } from './table'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
@@ -763,7 +764,17 @@ export const register: Register = on => {
     hideEditDiff = read.hide
     root = read.top || e.cwd
     linksOf.clear()
+    await $.command.register({ name: 'folio-quote', description: 'Quote the selected chat text into the prompt', immediate: true })
     return next(e)
+  })
+
+  on('command.run', { command: ['folio-quote'] }, async $ => {
+    const picked = (await $.ui.selection())?.text ?? ''
+    const { text: draft } = await $.prompt.read()
+    const text = quoteFill(draft, picked)
+    if (!text) $.ui.toast('folio: select chat text first')
+    else if (!(await $.prompt.fill({ text, mode: 'append' })).isFilled) $.ui.toast('folio: could not fill the prompt')
+    return {}
   })
 
   // The engine asks for the card once more while /clear still has the old session id, then keeps that answer.
