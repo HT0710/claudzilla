@@ -1,0 +1,38 @@
+export type Section = { heading: string; text: string }
+export type SectionCut = { preamble: string; sections: Section[]; end: string }
+
+const END = /^(\*\*Done:\*\*|\*\*Picks:\*\*|\*\*Next:\*\*|\*\*Compact — optional:\*\*|Nothing pending\.|Not covered:|Not checked:)/
+const ITALIC = /^\*[^*]+\*$/
+
+const join = (lines: string[]) => lines.join('\n').replace(/^(?:[ \t]*\n)+|(?:\n[ \t]*)+$/g, '').replace(/^[ \t]+$/, '')
+
+export function cutSections(text: string): SectionCut | undefined {
+  const lines = text.split('\n')
+  const heads: number[] = []
+  let fence = ''
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!
+    const m = line.match(/^(\s*)(`{3,}|~{3,})(.*)$/)
+    const mark = m?.[2]
+    // CommonMark's close: the opener's character, at least as long, nothing after it.
+    if (mark && fence && mark[0] === fence[0] && mark.length >= fence.length && !m[3]!.trim()) fence = ''
+    else if (mark && !fence) fence = mark
+    else if (!fence && /^###? /.test(line)) heads.push(i)
+  }
+  if (heads.length < 2) return undefined
+  const last = heads[heads.length - 1]!
+  let endAt = lines.length
+  while (endAt - 1 > last) {
+    const l = lines[endAt - 1]!.trim()
+    if (l && !END.test(l) && !ITALIC.test(l)) break
+    endAt--
+  }
+  return {
+    preamble: join(lines.slice(0, heads[0])),
+    sections: heads.map((h, k) => ({
+      heading: lines[h]!,
+      text: join(lines.slice(h, k + 1 < heads.length ? heads[k + 1] : endAt)),
+    })),
+    end: join(lines.slice(endAt)),
+  }
+}
