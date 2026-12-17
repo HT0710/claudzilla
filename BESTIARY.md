@@ -32,7 +32,7 @@ Experiments are off by default unless the row says otherwise. Switch one with `/
 
 | name | what it does |
 |---|---|
-| Baton (`baton`) | Off by default. Past the `compactNudge` threshold, Claude can offer to continue the job in a fresh session after `/claudzilla handoff`. ballot suggests the command. A runner hands a baton to the next one in a relay. |
+| Baton (`baton`) | On by default from v1.13. Past the `compactNudge` threshold, Claude can offer to continue the job in a fresh session after `/claudzilla handoff`. ballot suggests the command. A runner hands a baton to the next one in a relay. |
 | Bursar (`bursar`) | Off by default. Claude estimates a job's cost before it starts, gives a one-line notice for a costly job, and asks with a Decision for a very costly one. Each prompt gets a `Usage:` line, and subagents get the rule at their start. Warns Claude once when a usage window is nearly spent. A bursar keeps the purse and signs off on large spending. |
 | Chancery (`chancery`) | On by default from v1.11. Claude designs features with the `blueprint` skill instead of `superpowers:brainstorming`. Its summons entry is below. |
 | Steward (`steward`) | On by default. Picks, per task, whether Claude hands work to a subagent, and at which model and effort, for the best work per token spent. A steward manages the budget and assigns the work. |

@@ -98,6 +98,7 @@ Answer first, evidence cited, one fix proposed, nothing edited until you say go,
 - **Disciplined workflow:** debugging, TDD, plans and reviews via [superpowers](https://github.com/obra/superpowers).
 - **Steward:** Claude decides for each task whether to hand parts of it to subagents, and on which model and effort. On by default; `/claudzilla experimental steward off` turns it off.
 - **Chancery:** Claude designs a new feature with the `blueprint` skill before any build. On by default; `/claudzilla experimental chancery off` turns it off.
+- **Baton:** when a long session nears its context limit, Claude offers to continue the job in a fresh session after `/claudzilla handoff`. On by default; `/claudzilla experimental baton off` turns it off.
 - **Fewer tokens:** short-form voice ([caveman](https://github.com/JuliusBrussee/caveman)), and every Bash call is filtered through [`rtk`](https://github.com/rtk-ai/rtk).
 
 ### Git that can't bite
