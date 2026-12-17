@@ -971,23 +971,45 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const zones: TabDraw['zones'] = []
   const Client = 'Client' in ctx.el ? ctx.el.Client : undefined
   // `lead`: one guide scope per indent column, null for a blank; `group`: the guide line the pointer on this row lights.
-  // Guide cells are absolute, so a pointer on one reaches the Client below and a press in the indent hits the row.
-  const put = (path: string, left: JSX.Element[], right: JSX.Element[], press: () => unknown, lit = false, lead: (string | null)[] = [], group?: string, prefix = '') => {
+  // Guide cells are absolute, so a pointer on one reaches the Client below and a press in the indent hits the row;
+  // a folder row's indent sits left of its Client, so there only a lit cell presses.
+  // `fold`: a folder's arrow, its own Button that folds; the Client, its light and its press start after it.
+  const put = (path: string, left: JSX.Element[], right: JSX.Element[], press: () => unknown, lit = false, lead: (string | null)[] = [], group?: string, prefix = '', fold?: { glyph: string; press: () => unknown }) => {
     const key = `x:${prefix}${fileKey(path)}`
     rowHover.acts[key] = press
+    const light = { scope: rowScopeOf(path), backgroundColor: LIT }
+    // The arrow takes the indent's last blank, so it presses on 3 cells.
+    const pad = <Text>{' '.repeat(fold ? lead.length - 1 : lead.length)}</Text>
+    const head = fold
+      ? [
+          pad,
+          <Button plain key={`fold:${key}`} onPress={fold.press}>
+            <Text color={HUD.faint}>{` ${fold.glyph} `}</Text>
+          </Button>,
+        ]
+      : []
+    const pieces = fold ? left : [pad, ...left]
+    const row = Client && <Client key={`row:${key}`} module="./row.tsx" height={1} props={{ left: toPieces(pieces), right: toPieces(right) }} />
     body.push(
       // Keyed: the guide group is its own scope, and the row's highlight has another on the inner Box, so a lit guide never lights a row.
       <Box key={key} flexDirection="column" height={1} hover={group ? { scope: group } : undefined} backgroundColor={lit ? LIT : undefined}>
-        <Box flexDirection="column" height={1} hover={{ scope: rowScopeOf(path), backgroundColor: LIT }}>
+        <Box flexDirection="column" height={1} hover={fold && Client ? undefined : light}>
           {Client ? (
-            <Box flexDirection="column" height={1}>
-              <Client key={`row:${key}`} module="./row.tsx" height={1} props={{ left: toPieces([<Text>{' '.repeat(lead.length)}</Text>, ...left]), right: toPieces(right) }} />
+            <Box flexDirection={fold ? 'row' : 'column'} height={1}>
+              {fold
+                ? [
+                    ...head,
+                    <Box flexGrow={1} flexDirection="column" hover={light}>
+                      {row}
+                    </Box>,
+                  ]
+                : row}
               {lead.map((scope, c) =>
                 scope ? (
                   <Box position="absolute" left={c} top={0} width={1} hover={{ scope }}>
                     <Box display="none" hover={{ scope, display: 'flex' }}>
                       {/* A lit │ takes the press the Client below would get, so it runs the row's press itself. */}
-                      <Button plain key={`lead:${key}:${c}`} onPress={press}>
+                      <Button plain key={`lead:${key}:${c}`} onPress={fold?.press ?? press}>
                         <Text color={DIMMED}>│</Text>
                       </Button>
                     </Box>
@@ -997,9 +1019,12 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
             </Box>
           ) : (
             <Box justifyContent="space-between" gap={2}>
-              <Button plain key={path} onPress={press}>
-                {[<Text>{' '.repeat(lead.length)}</Text>, ...left]}
-              </Button>
+              <Box>
+                {head}
+                <Button plain key={path} onPress={press}>
+                  {pieces}
+                </Button>
+              </Box>
               {right.length ? <Box flexShrink={0}>{right}</Box> : null}
             </Box>
           )}
@@ -1073,26 +1098,32 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       const tone = (name: string) => (faint ? HUD.faint : ICON_COLORS()[name] ?? HUD.faint)
       const folders = guideFolders(r.path, place.path)
       // One cell per indent column: an open folder sits every 2nd column, with its line there; else a blank.
-      const lead = Array.from({ length: r.x }, (_, c) => (c % 2 === 0 && c / 2 < folders.length ? scopeOf(folders[c / 2]!) : null))
+      // The first blank gives a top-level arrow a cell on its left, so every arrow presses on 3 cells.
+      const lead = [null, ...Array.from({ length: r.x }, (_, c) => (c % 2 === 0 && c / 2 < folders.length ? scopeOf(folders[c / 2]!) : null))]
       const group = r.kind === 'dir' && r.open ? scopeOf(r.path) : folders.length ? scopeOf(folders[folders.length - 1]!) : undefined
+      const fold =
+        r.kind === 'dir' && !r.empty
+          ? {
+              glyph: r.open ? '▾' : '▸',
+              press: () => {
+                if (!state.expanded.delete(r.path)) state.expanded.add(r.path)
+                return update($, file, () => placeOf())
+              },
+            }
+          : undefined
       const left = [
-        <Text color={HUD.faint}>{r.kind === 'dir' && !r.empty ? (r.open ? '▾' : '▸') : ' '}</Text>,
-        <Text> </Text>,
+        // A row with no arrow keeps its 2 cells blank, so icons line up.
+        ...(fold ? [] : [<Text> </Text>, <Text> </Text>]),
         ...(basic ? [] : [<Text color={tone(icon.color)}>{icon.glyph}</Text>, <Text> </Text>]),
         <Text color={faint ? HUD.faint : undefined}>{printable(r.name)}</Text>,
       ]
-      const press = () => {
-        if (r.kind === 'file') return openPlace($, { path: r.path })
-        if (r.empty) return
-        if (!state.expanded.delete(r.path)) state.expanded.add(r.path)
-        return update($, file, () => placeOf())
-      }
+      const press = () => openPlace($, { path: r.path, kind: r.kind === 'dir' ? 'folder' : undefined })
       const n = r.kind === 'dir' ? state.listed.get(r.path)?.length : undefined
       const mark = markOf(r.path, r.kind, r.open)
       const at = ageOf(scan, r.path)
       // Count, 2 spaces, age (3 cells, blank without scan data), 2 spaces, then the mark cell: one blank cell when the row has no mark.
       const right = [<Text color={HUD.faint}>{(n === undefined ? '' : itemsText(n)).padEnd(countW)}</Text>, <Text>{'  '}</Text>, <Text color={HUD.faint}>{at === undefined ? '   ' : ageText(at, now)}</Text>, <Text>{'  '}</Text>, ...(mark.length ? mark : [<Text> </Text>])]
-      put(r.path, left, right, press, false, lead, group)
+      put(r.path, left, right, press, false, lead, group, '', fold)
     }
     zones.push({
       tab: 'Explorer',

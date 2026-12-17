@@ -11,7 +11,7 @@ import { fieldPad, refOf } from '../hooks/tab-file'
 import { resetRecent } from '../hooks/explorer-recent'
 import { fileKey } from '../hooks/git-data'
 import { FLASH, LIT, STATUS, mixHex } from '../hooks/kit'
-import { reject, ages, clock, diffOut, statusOut, gutterRows, disk, props, chevron, tapTree, treeRow, explorer, explorerRoot, failList, hold, lists, mountPane, launch, open, pathText, ran, reads, runs, lines, listed, setup, sets, store, textOf, tree, waitFor, keyMatching } from './explorer-helpers'
+import { reject, ages, clock, diffOut, statusOut, gutterRows, disk, props, chevron, foldTree, tapTree, treeRow, explorer, explorerRoot, failList, hold, lists, mountPane, launch, open, pathText, ran, reads, runs, lines, listed, setup, sets, store, textOf, tree, waitFor, keyMatching } from './explorer-helpers'
 
 test('tokenize: a keyword, a string, a comment and a number', () => {
   expect(tokenize('const s = "a" // x 42')).toEqual([
@@ -601,18 +601,19 @@ test('with no file open, the root folder page lists folders before files', async
 test('a closed folder shows the closed chevron, an open one the open chevron', async ($, on) => {
   const ui = await explorerRoot($, on, { '/repo': [{ name: 'src', kind: 'dir' }], '/repo/src': [{ name: 'a.ts', kind: 'file' }] })
   expect(await chevron(ui, '▸')).toBeDefined()
-  await tapTree(ui, 'src')
+  await foldTree(ui, 'src')
   await ui.drawn()
   expect(await chevron(ui, '▾')).toBeDefined()
   expect(await treeRow(ui, 'a.ts')).toBeDefined()
 })
 
-test('an empty folder has no chevron and draws the open-folder icon, and a press does nothing', async ($, on) => {
+test('an empty folder has no chevron and draws the open-folder icon, and a press opens its page', async ($, on) => {
   const ui = await explorerRoot($, on, { '/repo': [{ name: 'empty', kind: 'dir' }], '/repo/empty': [] })
   expect(await chevron(ui, '▸')).toBeUndefined()
   expect(await chevron(ui, String.fromCharCode(0xf07c))).toBeDefined()
   await tapTree(ui, 'empty')
-  expect(await treeRow(ui, 'empty')).toBeDefined()
+  await ui.drawn()
+  expect(await pathText(ui)).toBe('repo/empty')
 })
 
 test('a press on a file opens it, and the header shows it', async ($, on) => {
@@ -1283,27 +1284,61 @@ test('the rail joins the card bottom rows with a ┤ shown by the hovered scope'
   expect(JSON.stringify(await tee('explorer:info'))).toContain('┤')
 })
 
+// The nodes above the node keyed `key`, outermost first.
+const ancestors = async (ui: any, key: string) => {
+  const walk = (n: any, up: any[] = []): any[] =>
+    !n || typeof n !== 'object' ? [] : Array.isArray(n) ? n.flatMap(x => walk(x, up)) : n.props?.key === key ? up : walk([n.children, n.props?.children], [...up, n])
+  return walk(await ui.drawn())
+}
+
 test('a tree row is a row Client in a Box that lights the whole row on hover', async ($, on) => {
   const ui = await explorerRoot($, on, { '/repo': [{ name: 'src', kind: 'dir' }, { name: 'a.ts', kind: 'file' }], '/repo/src': [{ name: 'b.ts', kind: 'file' }] })
-  const row = await treeRow(ui, 'src')
+  const row = await treeRow(ui, 'a.ts')
   expect(String(row.props.module)).toMatch(/row\.tsx$/)
-  expect(row.props.key).toBe(`row:x:${fileKey('/repo/src')}`)
-  expect(await ui.find({ type: 'Button', key: '/repo/src' })).toBeUndefined()
-  const walk = (n: any, up: any[] = []): any[] =>
-    !n || typeof n !== 'object' ? [] : Array.isArray(n) ? n.flatMap(x => walk(x, up)) : n.props?.key === row.props.key ? up : walk([n.children, n.props?.children], [...up, n])
-  const lit = walk(await ui.drawn()).findLast(n => n.hover?.backgroundColor === LIT)
+  expect(row.props.key).toBe(`row:x:${fileKey('/repo/a.ts')}`)
+  expect(await ui.find({ type: 'Button', key: '/repo/a.ts' })).toBeUndefined()
+  const lit = (await ancestors(ui, row.props.key)).findLast(n => n.hover?.backgroundColor === LIT)
   expect(lit?.props.flexDirection).toBe('column')
   const left = row.props.props.left.map((x: any) => x.text)
-  expect(left).toEqual(['▸', ' ', expect.any(String), ' ', 'src'])
+  expect(left).toEqual([' ', ' ', ' ', expect.any(String), ' ', 'a.ts'])
 })
 
-test('a press on a tree file row opens it, and on a folder row toggles it', async ($, on) => {
-  const ui = await explorerRoot($, on, { '/repo': [{ name: 'src', kind: 'dir' }, { name: 'a.ts', kind: 'file' }], '/repo/src': [{ name: 'b.ts', kind: 'file' }] })
-  disk.set('/repo/a.ts', { text: 'x\n', mtimeMs: 1 })
-  await tapTree(ui, 'src')
+test('a folder row is an arrow Button that folds, then a row Client that opens its page and alone lights', async ($, on) => {
+  const ui = await explorerRoot($, on, { '/repo': [{ name: 'src', kind: 'dir' }], '/repo/src': [{ name: 'lib', kind: 'dir' }], '/repo/src/lib': [{ name: 'b.ts', kind: 'file' }] })
+  const row = await treeRow(ui, 'src')
+  expect(row.props.props.left.map((x: any) => x.text)).toEqual([expect.any(String), ' ', 'src'])
+  // The arrow Button holds the blank on each side; the row light sits on the Client's Box only.
+  expect(textOf(await ui.find({ key: `fold:x:${fileKey('/repo/src')}` }))).toBe(' ▸ ')
+  const lights = (await ancestors(ui, row.props.key)).filter(n => n.hover?.backgroundColor === LIT)
+  expect(lights).toHaveLength(1)
+  expect(lights[0].props.flexGrow).toBe(1)
+  await foldTree(ui, 'src')
+  await ui.drawn()
+  await foldTree(ui, 'lib')
   await ui.drawn()
   expect(await treeRow(ui, 'b.ts')).toBeDefined()
-  await tapTree(ui, 'src')
+  await tapTree(ui, 'lib')
+  await ui.drawn()
+  expect(await pathText(ui)).toBe('repo/src/lib')
+})
+
+test('an empty folder row has no arrow Button and lights whole, as a file row does', async ($, on) => {
+  const ui = await explorerRoot($, on, { '/repo': [{ name: 'empty', kind: 'dir' }], '/repo/empty': [] })
+  const row = await treeRow(ui, 'empty')
+  expect(await ui.find({ key: `fold:x:${fileKey('/repo/empty')}` })).toBeUndefined()
+  expect(row.props.props.left.map((x: any) => x.text)).toEqual([' ', ' ', ' ', expect.any(String), ' ', 'empty'])
+  const lights = (await ancestors(ui, row.props.key)).filter(n => n.hover?.backgroundColor === LIT)
+  expect(lights).toHaveLength(1)
+  expect(lights[0].props.flexGrow).toBeUndefined()
+})
+
+test('a press on a tree file row opens it, and on a folder arrow toggles it', async ($, on) => {
+  const ui = await explorerRoot($, on, { '/repo': [{ name: 'src', kind: 'dir' }, { name: 'a.ts', kind: 'file' }], '/repo/src': [{ name: 'b.ts', kind: 'file' }] })
+  disk.set('/repo/a.ts', { text: 'x\n', mtimeMs: 1 })
+  await foldTree(ui, 'src')
+  await ui.drawn()
+  expect(await treeRow(ui, 'b.ts')).toBeDefined()
+  await foldTree(ui, 'src')
   await ui.drawn()
   expect(await treeRow(ui, 'b.ts')).toBeUndefined()
   await tapTree(ui, 'a.ts')
@@ -2725,7 +2760,7 @@ test('a collapsed folder shows a dot in its change colour, and white when mixed'
 test('an open folder shows no dot', async ($, on) => {
   const ui = await marked($, on, { '/repo': [{ name: 'src', kind: 'dir' }], '/repo/src': [{ name: 'a.ts', kind: 'file' }] }, ' M src/a.ts\0')
   expect(await rightOf(ui, 'src')).toHaveLength(1)
-  await tapTree(ui, 'src')
+  await foldTree(ui, 'src')
   await ui.drawn()
   expect(await rightOf(ui, 'src')).toEqual([])
   expect(await rightOf(ui, 'a.ts')).toEqual([{ text: 'M', color: STATUS.M }])
@@ -3780,7 +3815,7 @@ const guideBoxes = async (ui: any, name: string) => {
 
 test('a guide cell carries its folder scope, and unlit it is blank', async ($, on) => {
   const ui = await explorerRoot($, on, { '/repo': [{ name: 'src', kind: 'dir' }], '/repo/src': [{ name: 'a.ts', kind: 'file' }] })
-  await tapTree(ui, 'src')
+  await foldTree(ui, 'src')
   await ui.drawn()
   const [cell] = await guideBoxes(ui, 'a.ts')
   expect(cell.hover.scope).toBe(scopeOf('/repo/src'))
@@ -3791,25 +3826,35 @@ test('a guide cell carries its folder scope, and unlit it is blank', async ($, o
   // Guide cells float over the Client, which owns the whole row including the indent, so a press on an indent cell is a row press.
   expect(cell.props.position).toBe('absolute')
   const row = await treeRow(ui, 'a.ts')
-  expect(row.props.props.left[0].text).toBe('  ')
+  expect(row.props.props.left[0].text).toBe('   ')
 })
 
-test('guide cells sit under each open folder: columns 0 and 2 for a file two folders deep', async ($, on) => {
+test('guide cells sit under each open folder: columns 1 and 3 for a file two folders deep', async ($, on) => {
   const ui = await explorerRoot($, on, { '/repo': [{ name: 'src', kind: 'dir' }], '/repo/src': [{ name: 'lib', kind: 'dir' }], '/repo/src/lib': [{ name: 'a.ts', kind: 'file' }] })
-  await tapTree(ui, 'src')
-  await tapTree(ui, 'lib')
+  await foldTree(ui, 'src')
+  await foldTree(ui, 'lib')
   await ui.drawn()
   const cells = await guideBoxes(ui, 'a.ts')
-  expect(cells.map((c: any) => c.props.left)).toEqual([0, 2])
+  expect(cells.map((c: any) => c.props.left)).toEqual([1, 3])
   expect(new Set(cells.map((c: any) => c.hover.scope)).size).toBe(2)
+})
+
+test('a press on a lit guide cell on a folder row folds that folder, not its page', async ($, on) => {
+  const ui = await explorerRoot($, on, { '/repo': [{ name: 'src', kind: 'dir' }], '/repo/src': [{ name: 'lib', kind: 'dir' }], '/repo/src/lib': [{ name: 'b.ts', kind: 'file' }] })
+  await foldTree(ui, 'src')
+  await ui.drawn()
+  await ui.press({ key: `lead:x:${fileKey('/repo/src/lib')}:1` })
+  await ui.drawn()
+  expect(await treeRow(ui, 'b.ts')).toBeDefined()
+  expect(await pathText(ui)).toBe('repo')
 })
 
 test('a press on a lit guide cell runs the row press', async ($, on) => {
   const ui = await explorerRoot($, on, { '/repo': [{ name: 'src', kind: 'dir' }], '/repo/src': [{ name: 'a.ts', kind: 'file' }] })
   disk.set('/repo/src/a.ts', { text: 'x\n', mtimeMs: 1 })
-  await tapTree(ui, 'src')
+  await foldTree(ui, 'src')
   await ui.drawn()
-  await ui.press({ key: `lead:x:${fileKey('/repo/src/a.ts')}:0` })
+  await ui.press({ key: `lead:x:${fileKey('/repo/src/a.ts')}:1` })
   await waitFor(() => reads.includes('/repo/src/a.ts'))
   expect(await pathText(ui)).toContain('a.ts')
 })
