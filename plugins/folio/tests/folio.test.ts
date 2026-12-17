@@ -5535,6 +5535,16 @@ test('a group that swallows a lone ToolSearch row keeps the join: the card gives
   expect(await ruleOf(card)).toBe('╭')
 })
 
+test('a ToolSearch group re-keyed under a new id keeps the rail over the image row', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  await prompt($, 'look [Image #1]')
+  // Claude Code 2.1.351 first draws the lone call as a group keyed by its zeroed call id, then by its message id.
+  await mountGroup($, 'collapsed-ts1', [call('ts1', 'ToolSearch', { query: 'select:a' })])
+  const row = await mountGroup($, 'collapsed-m1', [call('ts1', 'ToolSearch', { query: 'select:a' })])
+  expect(await gaps(row)).toEqual({ marginTop: -1, gaps: 2 })
+})
+
 test('a row after a group that swallowed a lone ToolSearch row and a folded row still draws', async ($, on) => {
   native(on)
   nativePrompt(on)
