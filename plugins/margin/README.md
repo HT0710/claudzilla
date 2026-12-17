@@ -8,6 +8,8 @@ A side pane that opens on its Overview tab, at session start as the last session
 
 <img src="../../.github/assets/git.png" alt="The Git tab: master with one changed file under CHANGES and one commit under COMMITS" width="430"> <img src="../../.github/assets/explorer.png" alt="The Explorer tab: the acme-api folder page with auth expanded to token.js and token.test.js" width="430">
 
+<img src="../../.github/assets/notes.png" alt="The Notes tab: a release checklist note shown as text" width="430"> <img src="../../.github/assets/memory.png" alt="The Memory tab: four memory cards with their names, descriptions and types" width="430">
+
 - **Click a prompt:** the chat scrolls to it.
 - **`↻`:** puts the prompt back in the prompt box.
 - **`⟲ rewind`:** opens the `/rewind` picker.

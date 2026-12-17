@@ -119,9 +119,9 @@ Answer first, evidence cited, one fix proposed, nothing edited until you say go,
 
   *During a real turn: the context meter and the skill Claude loaded. The `5h` and `wk` meters show only on a Claude subscription login, such as Pro, Max or Team. With an API key, the spend here, today and this month and a 24-hour chart take their place; on OpenRouter, today and month come from its bill. The symbols need the MesloLGS NF font; without it, basic symbols.*
 
-  <img src=".github/assets/statusline-compact.png" alt="The compact status line: four meters on one row, the time and date beside the session id" width="720">
+  <img src=".github/assets/statusline-compact.png" alt="The compact status line: four meters on one row, then the model, loaded skill and session name" width="720">
 
-  *The same turn with `{"hud":{"layout":"compact"}}`: 3 rows, all four meters on one row, the time and date on the bottom row.*
+  *The same turn with `{"hud":{"layout":"compact"}}`: 3 rows, all four meters on one row, the time and date on the bottom row when it has room.*
 
   <img src=".github/assets/statusline-minimal.png" alt="The minimal status line: folder, branch, model and effort on the left, the meters on the right, in one row" width="720">
 
@@ -155,6 +155,14 @@ Margin Explorer tab: a read-only file browser; folders expand in place.
 Margin Usage tab: what fills the context window, and what the session cost at API list prices.
 
 <img src=".github/assets/usage.png" alt="The margin's Usage tab: a grid of 100 squares for the context window with its legend, then SPENT for the session and a Breakdown by model" width="523">
+
+Margin Notes tab: your own notes for the project, saved as you type.
+
+<img src=".github/assets/notes.png" alt="The margin's Notes tab: a release checklist note shown as text" width="523">
+
+Margin Memory tab: what Claude remembers about the project, as cards you can search and group.
+
+<img src=".github/assets/memory.png" alt="The margin's Memory tab: four memory cards with their names, descriptions and types" width="523">
 
 Chamberlain pane: `/claudzilla-settings` or alt+s, every claudzilla setting with its choices on its row.
 
