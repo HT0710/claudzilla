@@ -51,7 +51,7 @@ copy_at() {
 import sys
 top = hit = None
 for y, l in enumerate(sys.stdin, 1):
-    if "─ " + sys.argv[1] + " " in l: top = y
+    if "─ " + sys.argv[1] + " " in l: top, hit = y, None
     elif top and not hit and "Copy" in l: hit = (l.rfind("Copy") + 1, y)
 if not hit: sys.exit(1)
 print(*hit)' "$1"
