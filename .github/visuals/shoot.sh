@@ -187,15 +187,15 @@ shot_margin() {
   tm send-keys -t "$SHOT" M-u && wait_for 'used of [^░ ]' 20 && wait_for 'Breakdown' 20 && sleep 2 &&
     grab "$WORK/usage.ansi" 0 "$end" && cols "$WORK/usage.ansi" $((c + 1)) && still "$WORK/usage.ansi" "$A/usage.png" || return 1
   # alt+n, alt+m: a seeded note opens as text, and seeded memory files show as cards.
-  mkdir -p "$DEMO/.claude/notes" "$MEM" && cp "$V/demo-notes/"* "$DEMO/.claude/notes/" && cp "$V/demo-memory/"* "$MEM/" &&
+  # The memory seeds go in $WORK/memory, every demo session's memory folder (start in lib.sh), and leave with this shot,
+  # so later shots never read them.
+  mkdir -p "$DEMO/.claude/notes" "$WORK/memory" && cp "$V/demo-notes/"* "$DEMO/.claude/notes/" && cp "$V/demo-memory/"* "$WORK/memory/" &&
     tm send-keys -t "$SHOT" M-n && wait_for 'rotate the signing key' 10 && sleep 1.5 && grab "$WORK/notes.ansi" 0 "$end" &&
-    cols "$WORK/notes.ansi" $((c + 1)) && still "$WORK/notes.ansi" "$A/notes.png" || return 1
-  tm send-keys -t "$SHOT" M-m && wait_for 'user-role' 10 && sleep 1.5 && grab "$WORK/memory.ansi" 0 "$end" &&
+    cols "$WORK/notes.ansi" $((c + 1)) && still "$WORK/notes.ansi" "$A/notes.png" &&
+    tm send-keys -t "$SHOT" M-m && wait_for 'user-role' 10 && sleep 1.5 && grab "$WORK/memory.ansi" 0 "$end" &&
     cols "$WORK/memory.ansi" $((c + 1)) && still "$WORK/memory.ansi" "$A/memory.png"
+  local rc=$?; rm -rf "$WORK/memory"; return $rc
 }
-# The demo project's memory folder, as margin reads it; shot_margin seeds it and mem_clean removes only the seeds.
-MEM="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/${DEMO//[^a-zA-Z0-9]/-}/memory"
-mem_clean() { local f; for f in "$V/demo-memory/"*; do rm -f "$MEM/${f##*/}"; done; }
 
 # folio's edit rows: two edits fold into one row; a click opens its tree of files.
 shot_edits() {
@@ -344,9 +344,9 @@ shot_verify() { turn_still verify "make isValid accept the expiry second. don't 
 for s in "$@"; do
   echo "== $s"
   # A status line shot changes the user's layout: put it back before the next shot draws theirs.
-  retry "${RETRIES:-3}" "shot_${s//-/_}" || { hud_restore; mem_clean; echo "shot $s failed 3 times" >&2; exit 1; }
+  retry "${RETRIES:-3}" "shot_${s//-/_}" || { hud_restore; echo "shot $s failed 3 times" >&2; exit 1; }
   hud_restore
 done
 
-hud_restore; mem_clean
+hud_restore
 rm -rf "$WORK" "$DEMO"
