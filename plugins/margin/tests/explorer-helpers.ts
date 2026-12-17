@@ -131,13 +131,16 @@ export const tapTree = async (ui: any, name: string) => {
   await ui.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: row })
   await ui.pointer({ type: 'up', x: 0, y: 0, button: 'left', in: row })
 }
-// Whether any drawn tree row has a piece reading `text` (a chevron or icon glyph).
+// A folder row's arrow is its own Button, keyed as its row Client with `fold:` for `row:`.
+export const foldTree = async (ui: any, name: string) => ui.press({ key: (await treeRow(ui, name)).props.key.replace(/^row:/, 'fold:') })
+// Whether any drawn tree row has a piece reading `text` (an icon glyph), or an arrow Button reading it.
 export const chevron = async (ui: { drawn: () => Promise<any> }, text: string) => {
   let hit: any
   const walk = (n: any) => {
     if (!n || typeof n !== 'object' || hit) return
     if (Array.isArray(n)) return n.forEach(walk)
     if (n.props?.module && n.props.props?.left?.some((x: any) => x.text === text)) hit = n
+    if (String(n.props?.key).startsWith('fold:') && textOf(n) === ` ${text} `) hit = n
     walk([n.children, n.props?.children])
   }
   walk(await ui.drawn())
