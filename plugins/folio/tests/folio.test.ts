@@ -4525,6 +4525,7 @@ const att = (type: string, extra: object = {}) => ({ type: 'attachment', uuid: `
 for (const [name, text, rows, top, n] of [
   ['an @path file row', '@a.md look', [att('file')], -1, 2],
   ['an @path file row and an image', '@a.md look [Image #1]', [att('file')], -2, 3],
+  ['a mention of a file read before', '@a.md look', [att('already_read_file')], -1, 2],
   ['a directory and a not-read mention', '@.git/ @b.md look', [att('directory'), att('at_mention_reference')], -2, 3],
   ['a skill listing update', 'hi', [att('skill_listing', { isInitial: false, skillCount: 1 })], -1, 2],
   ['a skill listing after request log rows', 'hi', [{ type: 'api-request-shape' }, { type: 'api-request-blob' }, att('skill_listing', { isInitial: false })], -1, 2],
