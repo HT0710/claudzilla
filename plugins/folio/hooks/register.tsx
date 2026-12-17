@@ -368,10 +368,12 @@ async function copy($: EngineInterface, key: string, text: string, surface: Para
   if (!done.isCopied) return $.ui.toast(`folio: copy failed (${done.reason})`)
   const press = ++presses
   copied.set(key, press)
+  sectionTrees.clear()
   $.ui.invalidate('ui.render')
   void $.clock.after(2000, () => {
     if (copied.get(key) !== press) return
     copied.delete(key)
+    sectionTrees.clear()
     $.ui.invalidate('ui.render')
   })
 }
@@ -671,6 +673,8 @@ const RESCANS = 20
 const SWITCH_MS = 50
 // Each chunk's links by text, so a redraw asks the engine nothing; a chunk with a missed span drops out after MISS_MS to ask again.
 const linksOf = new Map<string, Map<string, Link>>()
+// Each section row's drawn tree by row, width and text, so a redraw on scroll is cheap; a tree with a missed span or a code block is not kept, as its buttons change.
+const sectionTrees = new Map<string, RenderElement>()
 // Repo root, else the start cwd: relative spans fall back to it once a `cd` moved the session cwd.
 let root = ''
 let toldNoPanel = false
@@ -1127,6 +1131,8 @@ export const register: Register = on => {
     hideEditDiff = read.hide
     root = read.top || e.cwd
     linksOf.clear()
+    sectionTrees.clear()
+    expanded = false
     await $.command.register({ name: 'folio-quote', description: 'Quote the selected chat text into the prompt', immediate: true })
     return next(e)
   })
@@ -1341,7 +1347,7 @@ export const register: Register = on => {
   const replyOf = new Map<string, number>()
   // By reply prefix; the end row is last, with no heading.
   type SectionRow = { id: string; heading?: string; requestId?: string; text: string }
-  type Sections = { rows: SectionRow[]; failed: boolean; last?: Promise<void>; bare: boolean; preamble: string; cut?: SectionCut; blocked: boolean }
+  type Sections = { rows: SectionRow[]; failed: boolean; last?: Promise<void>; bare: boolean; first: boolean; preamble: string; cut?: SectionCut; blocked: boolean }
   const sectionRows = new Map<string, Sections>()
   // shortcut: one entry per reply until session.end, an LRU cap
   const placeable = new Map<string, boolean>()
@@ -1391,6 +1397,8 @@ export const register: Register = on => {
   // Rows whose calls' transcript read is under way.
   const seeking = new Set<string>()
   let prevRow: string | undefined
+  // The ctrl+o view is open: folio's section rows draw nothing there and the reply draws whole.
+  let expanded = false
   // The first row drawn after a reload or resume: nothing records the row above it, but the rail runs through the gap.
   let reopenedAt: string | undefined
   // The turn line drawn since the last placed row, and the turn lines a framed row hangs right below: their corner forks.
@@ -2421,10 +2429,16 @@ export const register: Register = on => {
   on('ui.render', { component: 'TurnDuration' }, async ($, e, next) => {
     // The same wait as folio's own rows, so after a reload the rows above it are placed in the same burst.
     await reopen(e, () => $.session.messages({ last: 1 }))
+    if (e.surface === 'terminal' && e.viewport?.isFullscreen && expanded !== !!e.props.isExpanded) {
+      expanded = !!e.props.isExpanded
+      $.ui.invalidate('ui.render')
+    }
     // Taken on the first draw in any form: a waiting line turns final after the row below it is placed.
     if (e.surface === 'terminal' && e.viewport?.isFullscreen && !e.props.isExpanded && !turnLines.has(e.requestId)) {
       if (turnLines.size > 500) turnLines.clear()
       turnLines.add(e.requestId)
+      // A row placed from now on lands below this line, so no reply may grow rows.
+      for (const r of sectionRows.values()) { if (r.rows.length) r.blocked = true; else r.failed = true }
       // Armed a beat later, and only if no row was placed meanwhile: in a reload pass the rows above it may place after its draw.
       const before = prevRow
       const turn = e.requestId
@@ -2519,6 +2533,37 @@ export const register: Register = on => {
     )
   })
   on('ui.render', { component: ['CommandOutput', 'Placed'] }, async ($, e, next) => {
+    // Folio's own section rows: no reopen, break or prevRow write, so they never mark a foreign row.
+    if (e.component === 'Placed' && e.props.plugin === 'folio') {
+      if (e.surface !== 'terminal' || !e.viewport?.isFullscreen) return next(e)
+      const { Box, Text } = $.ui.resolve(e)
+      const id = String(e.props.id)
+      const s = sectionRows.get(id.replace(/-(s\d+|e)$/, ''))
+      const row = s?.rows.find(r => r.id === id)
+      if (!s || s.failed || expanded || !row?.text) return <Box />
+      // A bare reply row draws nothing, so the first section carries its bullet and indent.
+      const lead = s.bare && id.endsWith('-s1')
+      const first = lead && s.first
+      const tree = `${id}:${e.viewport.columns}:${first ? 'f' : ''}:${row.text}`
+      let drawn = sectionTrees.get(tree)
+      if (!drawn) {
+        drawn = await drawText($, e as any, row.text, { first, indent: 2, own: true }, next)
+        // A span that missed is asked again after MISS_MS, and a code card's Run, Wrap and Hide change outside copy(): neither tree is kept.
+        const missed = split(row.text).some(p => { if ('code' in p) return true; const t = 'text' in p ? p.text : 'table' in p ? p.table : ''; return mentions(t).some(m => !linksOf.get(t)?.has(m.span)) })
+        if (!missed) {
+          if (sectionTrees.size > 500) sectionTrees.clear()
+          sectionTrees.set(tree, drawn)
+        }
+      }
+      // Rail first so the text paints over it, as the reply rail does; a reach would cover the last letter of the row above.
+      // shortcut: the rail ends at 200 rows; raise it once a longer section shows up.
+      return (
+        <Box flexDirection="column">
+          <Box position="absolute" top={0} bottom={0} width={1} overflow="hidden"><Text color="promptBorder">{Array(200).fill('│').join('\n')}</Text></Box>
+          {drawn}
+        </Box>
+      )
+    }
     // The same wait as folio's own rows, so after a reload the rows above are placed first.
     await reopen(e, () => $.session.messages({ last: 1 }))
     if (e.surface === 'terminal' && !breaks.has(e.requestId)) {
@@ -2873,7 +2918,7 @@ export const register: Register = on => {
     let s = sectionRows.get(key)
     if (!s) {
       if (sectionRows.size > 500) sectionRows.clear()
-      sectionRows.set(key, s = { rows: [], failed: false, bare: false, preamble: '', blocked: false })
+      sectionRows.set(key, s = { rows: [], failed: false, bare: false, first: false, preamble: '', blocked: false })
       noteSections(key, 'cut', { sections: cut.sections.length, bare: !cut.preamble })
     }
     if (s.failed) {
@@ -2883,6 +2928,8 @@ export const register: Register = on => {
     s.cut = cut
     s.preamble = cut.preamble
     s.bare = !cut.preamble
+    s.first = !!e.props.isFirstOfReply
+    if (expanded) return draw(e.props.text)
     // A row that is neither this reply nor one of its own rows landed after it: later text joins the last row.
     if (!s.blocked && prevRow && prevRow !== e.requestId && !s.rows.some(r => r.requestId === prevRow)) {
       s.blocked = true
@@ -2906,6 +2953,12 @@ export const register: Register = on => {
         if (!hasEnd && n < sec.cut.sections.length) { id = `${key}-s${n + 1}`; heading = sec.cut.sections[n]!.heading }
         else if (!hasEnd && wantsEnd(sec.cut)) id = `${key}-e`
         else break
+        if (!running) {
+          if (sec.rows.length) sec.blocked = true
+          else sec.failed = true
+          noteSections(key, sec.rows.length ? 'joined' : 'whole', { reason: 'turn ended' })
+          break
+        }
         let placed
         try { placed = await $.ui.place({ id }) } catch { placed = { isPlaced: false as const } }
         if (!placed.isPlaced) {
