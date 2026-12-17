@@ -6593,3 +6593,145 @@ test('off the fullscreen layout a lone failed Read still draws its failed row', 
   const ui = await mountRow($, 'Read', 'Error: nope', { isErrored: true }, '/p/a.txt', 'r1', { columns: 80, rows: 20, isFullscreen: false })
   expect((await ui.find({ type: 'Text', text: /failed$/ }))?.text).toBe('● Read (a.txt)  failed')
 })
+
+// A turn is running (the gate), placement answers with `answer`, and the reply draws as its text.
+async function sxSetup($: any, on: any, answer: (id: string) => object = id => ({ isPlaced: true, requestId: `row-${id}` }), running = true, delay = 0) {
+  const placed: string[] = []
+  on('clock.after', () => new Promise(() => {}))
+  on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
+  on('ui.place', async (_: any, e: any) => { if (delay) await sxWait(delay); placed.push(e.id); return { value: answer(e.id) } })
+  on('session.messages', () => ({ value: [] }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('turn.step', async function* (_: any, e: any) { return { turnId: e.turnId, index: e.index, answer: '', toolUses: [] } } as any)
+  if (running) for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: 'm', messageCount: 1 } as any));
+  return placed
+}
+const sxMounted = new Map<string, any>()
+const sxReply = async ($: any, tag: string, text: string) => {
+  await sxMounted.get(tag)?.unmount()
+  const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: `req_${tag.repeat(20)}`,
+    props: { text, isFirstOfReply: true }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+  sxMounted.set(tag, ui)
+  return ui
+}
+const sxShown = async (ui: any) => (await ui.findAll({ type: 'Text' })).map((t: any) => t.text).join('|')
+const sxWait = (ms: number) => new Promise(r => (globalThis as any).setTimeout(r, ms))
+const sxSettle = () => sxWait(20)
+const sxId = (tag: string) => `req_${tag.repeat(20)}`
+
+test('a reply placed during a turn gets a row per section and one for the end line', async ($, on) => {
+  const placed = await sxSetup($, on)
+  await sxReply($, 'A', '## A\n\nbody\n\n## B\n\nmore\n\n**Next:** go')
+  await sxSettle()
+  expect(placed).toEqual([`${sxId('A')}-s1`, `${sxId('A')}-s2`, `${sxId('A')}-e`])
+})
+
+test('a reply first drawn with no turn running places nothing and draws whole', async ($, on) => {
+  const placed = await sxSetup($, on, undefined, false)
+  const ui = await sxReply($, 'B', 'lead\n\n## A\n\nbody\n\n## B\n\nmore')
+  await sxSettle()
+  expect(placed).toEqual([])
+  expect(await sxShown(ui)).toContain('body')
+})
+
+test('a reply with one section places nothing', async ($, on) => {
+  const placed = await sxSetup($, on)
+  await sxReply($, 'C', 'lead\n\n## A\n\nbody')
+  await sxSettle()
+  expect(placed).toEqual([])
+})
+
+test('the reply row keeps only the preamble', async ($, on) => {
+  await sxSetup($, on)
+  const ui = await sxReply($, 'D', 'TL;DR: x\n\n## A\n\nbody\n\n## B\n\nmore')
+  const text = await sxShown(ui)
+  expect(text).toContain('TL;DR: x')
+  expect(text).not.toContain('body')
+})
+
+test('an empty preamble draws the reply row with no text', async ($, on) => {
+  await sxSetup($, on)
+  const ui = await sxReply($, 'E', '## A\n\nbody\n\n## B\n\nmore')
+  expect(await sxShown(ui)).toBe('')
+})
+
+test('an isPlaced false answer draws the reply whole and no row', async ($, on) => {
+  const placed = await sxSetup($, on, () => ({ isPlaced: false, reason: 'no' }))
+  await sxReply($, 'F', 'lead\n\n## A\n\nbody\n\n## B\n\nmore')
+  await sxSettle()
+  const ui = await sxReply($, 'F', 'lead\n\n## A\n\nbody\n\n## B\n\nmore')
+  expect(await sxShown(ui)).toContain('body')
+  expect(placed).toHaveLength(1)
+})
+
+test('placement keeps order while text grows', async ($, on) => {
+  const placed = await sxSetup($, on, undefined, true, 15)
+  await sxReply($, 'G', '## A\n\na\n\n## B\n\nb')
+  await sxReply($, 'G', '## A\n\na\n\n## B\n\nb\n\n## C\n\nc')
+  await sxReply($, 'G', '## A\n\na\n\n## B\n\nb\n\n## C\n\nc\n\n## D\n\nd')
+  await sxWait(150)
+  expect(placed).toEqual([1, 2, 3, 4].map(n => `${sxId('G')}-s${n}`))
+})
+
+test('an end row waits for Next or Nothing pending', async ($, on) => {
+  const placed = await sxSetup($, on)
+  await sxReply($, 'H', '## A\n\na\n\n## B\n\nb\n\n*caveat*')
+  await sxSettle()
+  expect(placed).toEqual([`${sxId('H')}-s1`, `${sxId('H')}-s2`])
+  await sxReply($, 'H', '## A\n\na\n\n## B\n\nb\n\n*caveat*\n\n**Next:** go')
+  await sxSettle()
+  expect(placed).toEqual([`${sxId('H')}-s1`, `${sxId('H')}-s2`, `${sxId('H')}-e`])
+})
+
+test("another plugin's row stops placement of later sections", async ($, on) => {
+  const placed = await sxSetup($, on)
+  await sxReply($, 'I', '## A\n\na\n\n## B\n\nb')
+  await sxSettle()
+  await $.ui.mount({ plugin: 'herald', surface: 'terminal', component: 'Placed', requestId: 'herald-1', props: { id: 'x', plugin: 'herald' }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+  await sxReply($, 'I', '## A\n\na\n\n## B\n\nb\n\n## C\n\nc')
+  await sxSettle()
+  expect(placed).toEqual([`${sxId('I')}-s1`, `${sxId('I')}-s2`])
+})
+
+test('traces each decision', async ($, on) => {
+  const rows = sink(on, 'folio')
+  await sxSetup($, on)
+  await sxReply($, 'J', '## A\n\na\n\n## B\n\nb')
+  await sxSettle()
+  await $.session.end({ reason: 'other' } as any)
+  const seen = rows().filter(r => r.event === 'folio.sections').map(r => r.data.decision)
+  expect(seen).toContain('cut')
+  expect(rows().find(x => x.data?.decision === 'placed')?.data.row).toBe(`${sxId('J')}-s1`)
+  expect(seen).toContain('placed')
+})
+
+test('an end row that empties is traced and the prose joins the last section', async ($, on) => {
+  const rows = sink(on, 'folio')
+  const placed = await sxSetup($, on)
+  await sxReply($, 'K', '## A\n\na\n\n## B\n\nb\n\n**Next:** go')
+  await sxSettle()
+  await sxReply($, 'K', '## A\n\na\n\n## B\n\nb\n\n**Next:** go\n\nmore prose')
+  await sxSettle()
+  await $.session.end({ reason: 'other' } as any)
+  expect(placed).toEqual([`${sxId('K')}-s1`, `${sxId('K')}-s2`, `${sxId('K')}-e`])
+  expect(rows().filter(r => r.event === 'folio.sections').map(r => r.data.decision)).toContain('emptied')
+})
+
+test('a heading after the end row is placed adds no row', async ($, on) => {
+  const placed = await sxSetup($, on)
+  await sxReply($, 'L', '## A\n\na\n\n## B\n\nb\n\n**Next:** go')
+  await sxSettle()
+  await sxReply($, 'L', '## A\n\na\n\n## B\n\nb\n\n**Next:** go\n\n## C\n\nc')
+  await sxSettle()
+  expect(placed).toEqual([`${sxId('L')}-s1`, `${sxId('L')}-s2`, `${sxId('L')}-e`])
+})
+
+test('a foreign row before the first placement draws the reply whole', async ($, on) => {
+  const placed = await sxSetup($, on)
+  await sxReply($, 'M', 'lead\n\n## A\n\na')
+  await $.ui.mount({ plugin: 'herald', surface: 'terminal', component: 'Placed', requestId: 'herald-2', props: { id: 'x', plugin: 'herald' }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+  const ui = await sxReply($, 'M', 'lead\n\n## A\n\na\n\n## B\n\nb')
+  await sxSettle()
+  expect(placed).toEqual([])
+  expect(await sxShown(ui)).toContain('b')
+})
