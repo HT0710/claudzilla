@@ -1,0 +1,83 @@
+import { expect, test } from 'claude-code/testing'
+
+import { cutSections } from '../hooks/sections'
+
+const heads = (t: string) => cutSections(t)?.sections.map((s) => s.heading)
+
+test('cuts a reply at each ## heading and keeps the end lines apart', () => {
+  expect(cutSections('## A\n\nbody\n\n## B\n\nmore\n\n**Next:** go')).toEqual({
+    preamble: '',
+    sections: [{ heading: '## A', text: '## A\n\nbody' }, { heading: '## B', text: '## B\n\nmore' }],
+    end: '**Next:** go',
+  })
+})
+
+test('### and ## headings cut alike; both levels make one list', () => {
+  expect(heads('## A\n\na\n\n### B\n\nb')).toEqual(['## A', '### B'])
+})
+
+test('a heading in a closed or an unclosed fence is text', () => {
+  const r = cutSections('## A\n\na\n\n## B\n\n```ts\n## C')
+  expect(r?.sections.length).toBe(2)
+  expect(r?.sections[1]!.text).toBe('## B\n\n```ts\n## C')
+  expect(heads('## A\n\n```\n## X\n```\n\n## B\n\nb')).toEqual(['## A', '## B'])
+})
+
+test('the text before the first heading is the preamble', () => {
+  expect(cutSections('TL;DR: x\n\n## A\n\na\n\n## B\n\nb')?.preamble).toBe('TL;DR: x')
+  expect(cutSections('## A\n\na\n\n## B\n\nb')?.preamble).toBe('')
+})
+
+test('each end line kind is an end line', () => {
+  for (const l of [
+    '**Done:** x',
+    '**Picks:** 1A',
+    '**Compact — optional:** run',
+    'Nothing pending.',
+    'Not covered: x',
+    'Not checked: x',
+    '*an italic caveat*',
+  ]) {
+    expect(cutSections(`## A\n\na\n\n## B\n\nb\n\n${l}`)?.end).toBe(l)
+  }
+})
+
+test('a block that gains prose joins the section', () => {
+  const r = cutSections('## A\n\na\n\n## B\n\nb\n\n**Next:** go\n\nmore')
+  expect(r?.end).toBe('')
+  expect(r?.sections[1]!.text).toBe('## B\n\nb\n\n**Next:** go\n\nmore')
+})
+
+test('a line of prose stops the end scan', () => {
+  expect(cutSections('## A\n\na\n\n## B\n\nb\n\n*a* and *b*')?.end).toBe('')
+})
+
+test('a heading as the last line is a section', () => {
+  const r = cutSections('## A\n\na\n\n## B')
+  expect(r?.sections[1]!.text).toBe('## B')
+  expect(r?.end).toBe('')
+})
+
+test('a heading followed only by end lines has an empty body', () => {
+  const r = cutSections('## A\n\na\n\n## B\n\n**Next:** go')
+  expect(r?.sections[1]!.text).toBe('## B')
+  expect(r?.end).toBe('**Next:** go')
+})
+
+test('##foo and #### are not headings', () => {
+  expect(cutSections('## A\n\na\n\n##foo\n\n#### x')).toBeUndefined()
+})
+
+test('one section is not cut', () => {
+  expect(cutSections('## A\n\na')).toBeUndefined()
+  expect(cutSections('TL;DR\n\n## A\n\na')).toBeUndefined()
+})
+
+test('a whitespace-only line at an edge is dropped', () => {
+  const r = cutSections('  \nhi\n \n## A\n\na\n  \n## B\n\nb\n\n**Next:** go\n   ')
+  expect(r).toEqual({
+    preamble: 'hi',
+    sections: [{ heading: '## A', text: '## A\n\na' }, { heading: '## B', text: '## B\n\nb' }],
+    end: '**Next:** go',
+  })
+})
