@@ -69,7 +69,7 @@ export const doneAt = (ms: number) => {
 export type ReadText = (path: string, offset: number, length: number) => Promise<string>
 // `rows`: per prompt id prefix, the text of each attachment row the engine draws under its card; `last` is the prompt still collecting them.
 // `calls`: the same per tool call id, for a tool hook's rows; `results`: calls whose result was read, so their rows are all in.
-// `drawn`: per tool call id, the rows the engine draws right under the call's own row, chained from its result; `callOf`: per result or attachment uuid, the call it chains from.
+// `drawn`: per tool call id, the rows the engine draws right under the call's own row, chained from its result; `callOf`: per result, hidden row or attachment uuid, the call it chains from.
 // `stops`: per reply id prefix or tool call id right after stop hook rows, the text of each row the engine draws there ('' for the `∷ Ran N stop hooks` row); `stopChain`: the summary or reply block the next reply block chains from, with the texts it takes; `hidden` when that block is a call that draws no row.
 // `owner`: per prompt or attachment uuid, the prompt id prefix whose card the rows chained from it draw under.
 // `answers`: per turn line id prefix, the text of the turn's last reply block; `turnOf` maps that block's id prefix back to the turn.
@@ -214,9 +214,10 @@ const scanMore = async (read: ReadText, path: string, scan: Scan, found: () => b
         if (sent && typeof row.uuid === 'string' && Number.isFinite(ms)) scan.times.set(row.uuid.slice(0, ID_PREFIX), ms)
         const results = Array.isArray(row.message?.content) ? row.message.content.filter((c: { type?: string }) => c?.type === 'tool_result') : []
         for (const c of results) if (typeof c.tool_use_id === 'string') scan.results.add(c.tool_use_id)
-        const id = results[results.length - 1]?.tool_use_id
+        // A hidden row, such as a skill's body, can sit between a result and its attachments: it passes the call on.
+        const id = results[results.length - 1]?.tool_use_id ?? (row.isMeta ? scan.callOf.get(row.parentUuid) : undefined)
         if (typeof id === 'string' && typeof row.uuid === 'string') scan.callOf.set(row.uuid, id)
-        const tool = results.length > 0
+        const tool = typeof id === 'string' || results.length > 0
         if (sent && typeof row.uuid === 'string' && !tool) scan.owner.set(row.uuid, scan.last = row.uuid.slice(0, ID_PREFIX))
       } catch {}
     }

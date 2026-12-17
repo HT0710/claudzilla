@@ -244,6 +244,10 @@ test('an attachment after a tool result or the reply counts for no prompt', asyn
   expect(await rows(row('a') + '{"parentUuid":"a","type":"assistant","uuid":"r"}\n' + att('file', '', 'r'), 'a')).toBe(0)
 })
 
+test('a typed prompt chained from a tool result keeps its own attachments', async () => {
+  expect(await rows(resultRow('u', 'r', 'c1') + row('b', '', 'u') + att('file', '', 'b'), 'b')).toBe(1)
+})
+
 test('a queued prompt collects the rows after its queued_command attachment', async () => {
   const f = '{"parentUuid":null,"type":"attachment","uuid":"q","timestamp":"2026-11-24T10:00:00Z","attachment":{"type":"queued_command"}}\n' + att('file', '', 'q')
   expect(await rows(f, 'q')).toBe(1)
