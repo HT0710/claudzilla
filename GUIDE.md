@@ -21,6 +21,7 @@ What changes compared with stock Claude Code:
 - **Screen:** if you installed them, the status line, the margin, the ballot card, the folio dividers and the herald toasts.
 - **Subagents:** Claude decides for each task whether to hand parts of it to subagents. This is Steward, on by default.
 - **Design:** Claude designs a new feature with the `blueprint` skill before any build. This is Chancery, on by default.
+- **Handoffs:** in a long session, Claude offers to continue the job in a fresh session after `/claudzilla handoff`. This is Baton, on by default.
 - **A bit of fun:** every part has a name and a story. Meet them in *Worlds* (`/claudzilla bestiary`).
 
 A Full install includes every part; a Custom install includes the parts you kept. Sections about an optional part say "if you installed" it.
@@ -259,7 +260,7 @@ To keep context small:
 - **Delegate big searches.** A subagent reads many files in its own context and returns a summary. See *Use skills* (`/claudzilla skills`).
 - **Come back later.** `claude -c` reopens the last session in this folder; `/resume` picks another one.
 
-claudzilla also tells you when to compact. Once context passes the `compactNudge` threshold, 150,000 tokens by default, a reply that finishes a task or subtask can end with one **Compact** line: how many tokens are re-sent every turn, what finished, and what to run. That is `/claudzilla compact` when the next step needs decisions settled earlier, `/claudzilla handoff` when it needs only the last few turns, a plan or committed work, or `/clear` when the finished work and the next are unrelated. The line never shows on two replies in a row. Mid-task it stays quiet; past four times the threshold it can come on any reply that is not mid-task. The line reads `optional` at first, `suggest` at twice the threshold and `recommend` at four times.
+claudzilla also tells you when to compact. Once context passes the `compactNudge` threshold, 150,000 tokens by default, a reply that finishes a task or subtask can end with one **Compact** line: how many tokens are re-sent every turn, what finished, and what to run. That is `/claudzilla compact` when the next step needs decisions settled earlier, or `/clear` when the finished work and the next are unrelated. With Baton turned off, it can also be `/claudzilla handoff` when the next step needs only the last few turns, a plan or committed work. The line never shows on two replies in a row. Mid-task it stays quiet; past four times the threshold it can come on any reply that is not mid-task. The line reads `optional` at first, `suggest` at twice the threshold and `recommend` at four times.
 
 `/claudzilla compact` has Claude draft a `/compact` line that names what to keep and what to drop, and puts it in your prompt box: check it, then press Enter. The draft stays under about 1,500 characters: when a session settled more decisions than fit, Claude appends them to a notes file and the draft names that file, so the next compact reuses it.
 
@@ -271,7 +272,7 @@ When your ask needs more, the new session searches the old transcript by line nu
 
 Herald offers it when the cache went cold past the threshold: it puts `/claudzilla handoff` in an empty prompt box when the cache goes cold, and shows a line under the prompt on the first key you type after that, also in a session you reopened with `claude --resume`. The handoff carries the last reply's dim suggestion as its ask, such as `/claudzilla handoff run blueprint`, so the new session starts on the step the reply offered. Empty the prompt box while that line shows and the same handoff comes back as a dim suggestion: press Tab to take it.
 
-If you installed the ballot plugin, a reply that ends with the Compact line and no **Next:** offers its command as the dim suggestion. With the Baton experiment on, the reply can instead offer the same job in a fresh session after `/claudzilla handoff`. When that row is recommended or picked, or the reply has no Decision, it ends with a **Next:** line holding the command, which ballot suggests the same way. Either way it carries no Compact line (see *Experimental features*). With Baton on, the Compact line no longer offers `/claudzilla handoff`, so every handoff Claude offers in a reply comes with an ask for the new session.
+If you installed the ballot plugin, a reply that ends with the Compact line and no **Next:** offers its command as the dim suggestion. With the Baton experiment, on by default, the reply can instead offer the same job in a fresh session after `/claudzilla handoff`. When that row is recommended or picked, or the reply has no Decision, it ends with a **Next:** line holding the command, which ballot suggests the same way. Either way it carries no Compact line (see *Experimental features*). While Baton is on, the Compact line does not offer `/claudzilla handoff`, so every handoff Claude offers in a reply comes with an ask for the new session.
 
 To change the threshold, or set it to `0` to turn it off, see *Customize claudzilla* (`/claudzilla customize`).
 
