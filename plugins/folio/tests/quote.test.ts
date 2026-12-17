@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import type { TestBody } from 'claude-code/testing'
 
 import { cleanSelection, quoteFill } from '../hooks/quote'
 
@@ -116,4 +117,43 @@ test('bordered row keeps both cells', () => {
 test('a whole reply keeps every line', () => {
   const big = Array.from({ length: 1000 }, (_, i) => `line ${i}`).join('\n')
   expect(quoteFill('', big).split('\n').filter(l => l.startsWith('> '))).toHaveLength(1000)
+})
+
+/** The person's selection and draft; keeps what the command appends and says. */
+function host(on: Parameters<TestBody>[1], picked: string | undefined, draft = '', isFilled = true) {
+  const seen = { fills: [] as unknown[], toasts: [] as string[], registered: [] as unknown[] }
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('command.register', (_, e: any) => { seen.registered.push([e.name, e.immediate]); return { value: { command: e.name } } })
+  on('ui.selection', () => ({ value: picked === undefined ? undefined : { text: picked } }) as any)
+  on('prompt.read', () => ({ value: { text: draft } }) as any)
+  on('prompt.fill', (_, e: any) => { seen.fills.push([e.text, e.mode]); return { isFilled } as any })
+  on('ui.toast', (_, e: any) => { seen.toasts.push(e.text); return { value: undefined } as any })
+  return seen
+}
+const run = ($: Parameters<TestBody>[0]) => $.command.run({ command: 'folio-quote' } as any)
+
+test('the session registers /folio-quote, usable while Claude replies', async ($, on) => {
+  const seen = host(on, undefined)
+  await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
+  expect(seen.registered).toEqual([['folio-quote', true]])
+})
+
+test('/folio-quote appends the selection under the draft', async ($, on) => {
+  const seen = host(on, P4, 'fix this')
+  await run($)
+  expect(seen.fills).toEqual([[quoteFill('fix this', P4), 'append']])
+  expect(seen.toasts).toEqual([])
+})
+
+test('/folio-quote with nothing selected says so and leaves the prompt', async ($, on) => {
+  const seen = host(on, undefined, 'fix this')
+  await run($)
+  expect(seen.fills).toEqual([])
+  expect(seen.toasts).toEqual(['folio: select chat text first'])
+})
+
+test('/folio-quote says when the prompt refuses the fill', async ($, on) => {
+  const seen = host(on, 'a', '', false)
+  await run($)
+  expect(seen.toasts).toEqual(['folio: could not fill the prompt'])
 })
