@@ -78,7 +78,8 @@ export type Scan = { answers: Map<string, string>; turnOf: Map<string, string>; 
 export const newScan = (): Scan => ({ answers: new Map(), turnOf: new Map(), lastText: '', lastTextRow: '', offset: 0, times: new Map(), rows: new Map(), calls: new Map(), drawn: new Map(), callOf: new Map(), results: new Set(), owner: new Map(), stops: new Map(), stopChain: { last: '', texts: [] }, last: '', run: Promise.resolve(), skipping: false })
 
 // Attachment types the engine's renderer draws as one `⎿` row; any other type renders null (Claude Code 2.1.335).
-const DRAWN = new Set(['file', 'directory', 'at_mention_reference', 'compact_file_reference', 'nested_memory', 'dynamic_skill', 'hook_system_message', 'skill_listing', 'agent_listing_delta', 'hook_blocking_error'])
+// `already_read_file`, a mention of a file read before, draws as `⎿ Read <file>` (2.1.351).
+const DRAWN = new Set(['file', 'directory', 'at_mention_reference', 'compact_file_reference', 'nested_memory', 'dynamic_skill', 'hook_system_message', 'skill_listing', 'agent_listing_delta', 'hook_blocking_error', 'already_read_file'])
 const draws = (a: { type?: string; isInitial?: boolean; hookEvent?: string; addedTypes?: string[]; builtInPluginTypes?: string[] }) =>
   a.type === 'skill_listing' ? !a.isInitial
     : a.type === 'agent_listing_delta' ? !a.isInitial && (a.addedTypes ?? []).some(t => !(a.builtInPluginTypes ?? []).includes(t))
