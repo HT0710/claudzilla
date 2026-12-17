@@ -477,9 +477,9 @@ export const EXPERIMENTAL = [
   "id": "baton",
   "description": "Offers a fresh session with a handoff note at a finished step once context passes compactNudge.",
   "on": true,
-  "default": false,
+  "default": true,
   "since": "1.10",
-  "defaultSince": null
+  "defaultSince": "1.13"
  },
  {
   "id": "bursar",

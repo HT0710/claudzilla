@@ -249,7 +249,7 @@ test('a row that misses the value column keeps 2-cell gaps and slides left only 
 test('detail: stage line for an experiment', () => {
   const text = (id: string) => detailRows(srow(id), view({ value: true }), 65).find(d => d.label === 'stage')?.text
   expect(text('steward')).toBe('proven: since v1.8, on by default since v1.9')
-  expect(text('baton')).toBe('trial: since v1.10, off by default')
+  expect(text('baton')).toBe('trial: since v1.10, on by default since v1.13')
   expect(text('bursar')).toBe('new: since v1.11, off by default')
   expect(text('chancery')).toBe('trial: since v1.10, on by default since v1.11')
   expect(detailRows(row('herald.names'), view({ value: 'task' }), 65).some(d => d.label === 'stage')).toBe(false)
