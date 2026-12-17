@@ -6735,3 +6735,236 @@ test('a foreign row before the first placement draws the reply whole', async ($,
   expect(placed).toEqual([])
   expect(await sxShown(ui)).toContain('b')
 })
+
+const sxRows = new Map<string, any>()
+const sxRow = async ($: any, id: string, columns = 84) => {
+  await sxRows.get(id)?.unmount()
+  const ui = await sxMount($, id, columns)
+  sxRows.set(id, ui)
+  return ui
+}
+const sxMount = ($: any, id: string, columns: number) => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'Placed', requestId: `row-${id}`,
+  props: { id, plugin: 'folio', onScreen: null }, viewport: { columns, rows: 20, isFullscreen: true } })
+const sxDrawn = async (ui: any) => (await ui.findAll({ type: 'Markdown' })).map((n: any) => n.props.text).join('|')
+
+test('section rows redraw at a new width', async ($, on) => {
+  await sxSetup($, on)
+  const text = '## A\n\nbody\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n## B\n\nmore\n\n**Next:** go'
+  for (const columns of [44, 84]) {
+    await sxMounted.get('N')?.unmount()
+    sxMounted.set('N', await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: sxId('N'),
+      props: { text, isFirstOfReply: true }, viewport: { columns, rows: 20, isFullscreen: true } }))
+    await sxSettle()
+    const ui = await sxRow($, `${sxId('N')}-s1`, columns)
+    // Bare reply row: the first section carries the bullet and its 2 columns.
+    expect((await ui.find({ type: 'Text', text: /^━+$/ }))?.text.length).toBe(columns - 4)
+  }
+})
+
+test('non-lead section rows sit 2 columns in beside a rail, with no reach', async ($, on) => {
+  await sxSetup($, on)
+  const rule = '━'.repeat(70)
+  await sxReply($, 'v', `## A\n\nbody\n\n## B\n\nmore\n\n${rule}\n\n**Next:** ${rule}`)
+  await sxSettle()
+  for (const id of [`${sxId('v')}-s2`, `${sxId('v')}-e`]) {
+    const ui = await sxRow($, id)
+    if (id.endsWith('-s2')) expect((await ui.find({ type: 'Text', text: /^━+$/ }))?.text.length).toBe(80)
+    expect((await ui.findAll({ type: 'Box' })).some((n: any) => n.props.position === 'absolute')).toBe(true)
+    expect((await ui.findAll({ type: 'Box' })).some((n: any) => n.props.marginTop < 0)).toBe(false)
+  }
+})
+
+test('a section row draws its own text', async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, 'O', '## A\n\nbody\n\n## B\n\nmore')
+  await sxSettle()
+  const drawn = await sxDrawn(await sxRow($, `${sxId('O')}-s2`))
+  expect(drawn).toContain('## B')
+  expect(drawn).toContain('more')
+  expect(drawn).not.toContain('body')
+})
+
+test('a bare reply row leaves the first section drawing the bullet', async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, 'P', '## A\n\nbody\n\n## B\n\nmore')
+  await sxSettle()
+  const ui = await sxRow($, `${sxId('P')}-s1`)
+  expect(await ui.find({ type: 'Text', text: '● ' })).toBeDefined()
+  expect(await sxDrawn(await sxRow($, `${sxId('P')}-s2`))).toContain('more')
+  expect(await (await sxRow($, `${sxId('P')}-s2`)).find({ type: 'Text', text: '● ' })).toBeUndefined()
+})
+
+test('the ctrl+o view draws the reply whole and no section row', async ($, on) => {
+  on('ui.render', { component: 'TurnDuration' }, () => ({ type: 'Text' as const, children: ['turn'] }))
+  await sxSetup($, on)
+  const reply = await sxReply($, 'Q', 'lead\n\n## A\n\nbody\n\n## B\n\nmore')
+  await sxSettle()
+  expect(await sxDrawn(await sxRow($, `${sxId('Q')}-s1`))).toContain('body')
+  await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'TurnDuration', requestId: 'turn-Q',
+    props: { word: 'Cooked', durationMs: 1000, isExpanded: true }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+  await sxSettle()
+  expect(await sxDrawn(await sxRow($, `${sxId('Q')}-s1`))).toBe('')
+  expect(await sxShown(reply)).toContain('body')
+})
+
+test('a closing line with no isExpanded brings section rows back', async ($, on) => {
+  on('ui.render', { component: 'TurnDuration' }, () => ({ type: 'Text' as const, children: ['turn'] }))
+  await sxSetup($, on)
+  await sxReply($, 'e', 'lead\n\n## A\n\nbody\n\n## B\n\nmore')
+  await sxSettle()
+  const line = (requestId: string, more: object) => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'TurnDuration', requestId,
+    props: { word: 'Cooked', durationMs: 1000, ...more }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+  await line('turn-e1', { isExpanded: true })
+  await sxSettle()
+  expect(await sxDrawn(await sxRow($, `${sxId('e')}-s1`))).toBe('')
+  await line('turn-e2', {})
+  await sxSettle()
+  expect(await sxDrawn(await sxRow($, `${sxId('e')}-s1`))).toContain('body')
+})
+
+test('a failed reply draws no section row', async ($, on) => {
+  await sxSetup($, on, id => (id.endsWith('-s2') ? { isPlaced: false, reason: 'no' } : { isPlaced: true, requestId: `row-${id}` }))
+  await sxReply($, 'R', '## A\n\nbody\n\n## B\n\nmore')
+  await sxSettle()
+  expect(await sxDrawn(await sxRow($, `${sxId('R')}-s1`))).toBe('')
+})
+
+test("another plugin's row leaves the later text in the last section row", async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, 'S', '## A\n\na\n\n## B\n\nb')
+  await sxSettle()
+  await $.ui.mount({ plugin: 'herald', surface: 'terminal', component: 'Placed', requestId: 'herald-3', props: { id: 'x', plugin: 'herald' }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+  await sxReply($, 'S', '## A\n\na\n\n## B\n\nb\n\n## C\n\nc')
+  await sxSettle()
+  expect(await sxDrawn(await sxRow($, `${sxId('S')}-s2`))).toContain('## C')
+})
+
+test('an end row that empties draws no text', async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, 'T', '## A\n\na\n\n## B\n\nb\n\n**Next:** go')
+  await sxSettle()
+  expect(await sxDrawn(await sxRow($, `${sxId('T')}-e`))).toContain('Next')
+  await sxReply($, 'T', '## A\n\na\n\n## B\n\nb\n\n**Next:** go\n\nmore prose')
+  await sxSettle()
+  expect(await sxDrawn(await sxRow($, `${sxId('T')}-e`))).toBe('')
+})
+
+test('Run armed in a section row shows its label on the redraw', async ($, on) => {
+  on('clock.now', () => ({ value: 0 }))
+  await sxSetup($, on)
+  await sxReply($, 'b', '## A\n\nbody\n\n## B\n\n```bash\necho hi\n```')
+  await sxSettle()
+  const ui = await sxRow($, `${sxId('b')}-s2`)
+  expect((await ui.find({ key: `run:row-${sxId('b')}-s2:1` }))?.text).toBe('▶ Run')
+  await ui.press({ key: `run:row-${sxId('b')}-s2:1` })
+  await ui.redraw()
+  expect((await ui.find({ key: `run:row-${sxId('b')}-s2:1` }))?.text).toBe('▶ Run? click again')
+})
+
+test('a TurnDuration from another surface leaves section rows drawing', async ($, on) => {
+  on('ui.render', { component: 'TurnDuration' }, () => ({ type: 'Text' as const, children: ['turn'] }))
+  await sxSetup($, on)
+  const reply = await sxReply($, 'c', 'lead\n\n## A\n\nbody\n\n## B\n\nmore')
+  await sxSettle()
+  await $.ui.mount({ plugin: 'folio', surface: 'desktop', component: 'TurnDuration', requestId: 'turn-c',
+    props: { word: 'Cooked', durationMs: 1000, isExpanded: true }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+  await sxSettle()
+  expect(await sxDrawn(await sxRow($, `${sxId('c')}-s1`))).toContain('body')
+  expect(await sxShown(reply)).not.toContain('body')
+})
+
+test('a reply first placed after its turn ended draws whole', async ($, on) => {
+  on('turn.complete', () => ({ text: '' }))
+  on('ui.render', { component: 'TurnDuration' }, () => ({ type: 'Text' as const, children: ['turn'] }))
+  const placed = await sxSetup($, on)
+  const fullscreen = { columns: 84, rows: 20, isFullscreen: true }
+  const open = (isExpanded: boolean) => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'TurnDuration', requestId: 'turn-d',
+    props: { word: 'Cooked', durationMs: 1000, isExpanded }, viewport: fullscreen })
+  const text = 'lead\n\n## A\n\nbody\n\n## B\n\nmore'
+  const turn = await open(true)
+  expect(await sxShown(await sxReply($, 'd', text))).toContain('body')
+  await $.turn.complete({ answer: '', durationMs: 0, isAborted: false, turnId: 't1', reason: 'done' } as any)
+  await turn.unmount()
+  await open(false)
+  const again = await sxReply($, 'd', `${text}\n\nmore`)
+  await sxSettle()
+  expect(placed).toEqual([])
+  expect(await sxShown(again)).toContain('body')
+})
+
+test('a turn line stops a reply placing more rows', async ($, on) => {
+  on('ui.render', { component: 'TurnDuration' }, () => ({ type: 'Text' as const, children: ['turn'] }))
+  const placed = await sxSetup($, on)
+  await sxReply($, 'f', '## A\n\na\n\n## B\n\nb')
+  await sxSettle()
+  await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'TurnDuration', requestId: 'turn-f',
+    props: { word: 'Cooked', durationMs: 1000 }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+  await sxSettle()
+  await sxReply($, 'f', '## A\n\na\n\n## B\n\nb\n\n## C\n\nthird\n\n**Next:** go')
+  await sxSettle()
+  expect(placed).toEqual([`${sxId('f')}-s1`, `${sxId('f')}-s2`])
+  const last = await sxDrawn(await sxRow($, `${sxId('f')}-s2`))
+  expect(last).toContain('third')
+  expect(last).toContain('Next')
+})
+
+test('a reply that grows after its turn ended places no more rows', async ($, on) => {
+  on('turn.complete', () => ({ text: '' }))
+  const placed = await sxSetup($, on)
+  await sxReply($, 'g', '## A\n\na\n\n## B\n\nb')
+  await sxSettle()
+  await $.turn.complete({ answer: '', durationMs: 0, isAborted: false, turnId: 't1', reason: 'done' } as any)
+  await sxReply($, 'g', '## A\n\na\n\n## B\n\nb\n\n## C\n\nthird\n\n**Next:** go')
+  await sxSettle()
+  expect(placed).toEqual([`${sxId('g')}-s1`, `${sxId('g')}-s2`])
+  const last = await sxDrawn(await sxRow($, `${sxId('g')}-s2`))
+  expect(last).toContain('third')
+  expect(last).toContain('Next')
+})
+
+test('a section row shows a link that missed on its first draw once the retry is due', async ($, on) => {
+  const kinds: Record<string, 'file' | 'dir'> = {}
+  const w = files(on, kinds)
+  on('ui.place', (_: any, e: any) => ({ value: { isPlaced: true, requestId: `row-${e.id}` } }))
+  on('session.messages', () => ({ value: [] }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('turn.step', async function* (_: any, e: any) { return { turnId: e.turnId, index: e.index, answer: '', toolUses: [] } } as any)
+  for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: 'm', messageCount: 1 } as any));
+  await sxReply($, 'V', '## A\n\nsee `a.ts:65`\n\n## B\n\nmore')
+  await sxSettle()
+  const ui = await sxRow($, `${sxId('V')}-s1`)
+  expect(await sxDrawn(ui)).not.toContain('file:///r/a.ts')
+  kinds['/r/a.ts'] = 'file'
+  await w.advance(5000)
+  await ui.redraw()
+  expect((await ui.find({ type: 'Markdown' }))?.props.text).toContain('](file:///r/a.ts#L65)')
+})
+
+test('a folio row under an unlisted id leaves later sections placing', async ($, on) => {
+  const placed = await sxSetup($, on)
+  await sxReply($, 'W', '## A\n\na\n\n## B\n\nb')
+  await sxSettle()
+  await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'Placed', requestId: 'unlisted-W',
+    props: { id: `${sxId('W')}-s1`, plugin: 'folio', onScreen: null }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+  await sxReply($, 'W', '## A\n\na\n\n## B\n\nb\n\n## C\n\nc')
+  await sxSettle()
+  expect(placed).toEqual([`${sxId('W')}-s1`, `${sxId('W')}-s2`, `${sxId('W')}-s3`])
+})
+
+test('a new session leaves the ctrl+o view and sections place again', async ($, on) => {
+  on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
+  on('env.get', () => ({ value: undefined }))
+  on('command.register', (_: any, e: any) => ({ value: { command: e.name } }))
+  on('fs.read', () => ({ deny: 'ENOENT' }))
+  on('ui.render', { component: 'TurnDuration' }, () => ({ type: 'Text' as const, children: ['turn'] }))
+  const placed = await sxSetup($, on)
+  const turn = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'TurnDuration', requestId: 'turn-X',
+    props: { word: 'Cooked', durationMs: 1000, isExpanded: true }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+  await turn.unmount()
+  await $.session.start(start)
+  for await (const _ of $.turn.step({ turnId: 't2', index: 0, model: 'm', messageCount: 1 } as any));
+  const ui = await sxReply($, 'X', 'lead\n\n## A\n\nbody\n\n## B\n\nmore')
+  await sxSettle()
+  expect(placed).toEqual([`${sxId('X')}-s1`, `${sxId('X')}-s2`])
+  expect(await sxShown(ui)).not.toContain('body')
+})
