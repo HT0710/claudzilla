@@ -1,0 +1,6 @@
+Before the 1.2 release
+
+- token expiry: valid through its last second
+- rotate the signing key once the audit lands
+- ask ops why /login times out after 5 s
+- bump the version in package.json

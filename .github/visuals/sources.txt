@@ -18,6 +18,8 @@ git.png: plugins/margin/hooks/register.tsx plugins/margin/hooks/footer.tsx plugi
 history.png: plugins/margin/hooks/register.tsx plugins/margin/hooks/footer.tsx plugins/margin/hooks/kit.tsx plugins/margin/hooks/palette.ts plugins/margin/hooks/tab-history.tsx
 explorer.png: plugins/margin/hooks/register.tsx plugins/margin/hooks/footer.tsx plugins/margin/hooks/kit.tsx plugins/margin/hooks/palette.ts plugins/margin/hooks/tab-file.tsx plugins/margin/hooks/explorer-*
 usage.png: plugins/margin/hooks/register.tsx plugins/margin/hooks/footer.tsx plugins/margin/hooks/kit.tsx plugins/margin/hooks/palette.ts plugins/margin/hooks/tab-usage.tsx plugins/margin/hooks/usage-math.ts plugins/margin/hooks/meters.ts
+notes.png: plugins/margin/hooks/register.tsx plugins/margin/hooks/footer.tsx plugins/margin/hooks/kit.tsx plugins/margin/hooks/palette.ts plugins/margin/hooks/tab-notes.tsx plugins/margin/hooks/notes-file.ts plugins/margin/hooks/card-list.tsx
+memory.png: plugins/margin/hooks/register.tsx plugins/margin/hooks/footer.tsx plugins/margin/hooks/kit.tsx plugins/margin/hooks/palette.ts plugins/margin/hooks/tab-memory.tsx plugins/margin/hooks/memory-files.ts plugins/margin/hooks/card-list.tsx
 chamberlain.png: plugins/chamberlain/hooks claude/hooks/experimental.mjs
 primer.png: plugins/primer/hooks GUIDE.md
 worlds.png: plugins/primer/hooks GUIDE.md

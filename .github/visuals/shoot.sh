@@ -130,7 +130,7 @@ shot_ballot() {
 }
 
 # One session: the Overview fills during a fix (GIF), a cited path opens in the Explorer tab (GIF),
-# then the Explorer tree and the Git and History tabs (stills, the pane alone).
+# then the Explorer tree and the Git, History, Usage, Notes and Memory tabs (stills, the pane alone).
 shot_margin() {
   local d="$WORK/overview" l="$WORK/filelink" f ok at
   rm -rf "$d" "$l"
@@ -185,8 +185,17 @@ shot_margin() {
     cols "$WORK/history.ansi" $((c + 1)) && still "$WORK/history.ansi" "$A/history.png" || return 1
   # alt+u: the Usage tab once its read lands; while loading the window size shows as ░░.
   tm send-keys -t "$SHOT" M-u && wait_for 'used of [^░ ]' 20 && wait_for 'Breakdown' 20 && sleep 2 &&
-    grab "$WORK/usage.ansi" 0 "$end" && cols "$WORK/usage.ansi" $((c + 1)) && still "$WORK/usage.ansi" "$A/usage.png"
+    grab "$WORK/usage.ansi" 0 "$end" && cols "$WORK/usage.ansi" $((c + 1)) && still "$WORK/usage.ansi" "$A/usage.png" || return 1
+  # alt+n, alt+m: a seeded note opens as text, and seeded memory files show as cards.
+  mkdir -p "$DEMO/.claude/notes" "$MEM" && cp "$V/demo-notes/"* "$DEMO/.claude/notes/" && cp "$V/demo-memory/"* "$MEM/" &&
+    tm send-keys -t "$SHOT" M-n && wait_for 'rotate the signing key' 10 && sleep 1.5 && grab "$WORK/notes.ansi" 0 "$end" &&
+    cols "$WORK/notes.ansi" $((c + 1)) && still "$WORK/notes.ansi" "$A/notes.png" || return 1
+  tm send-keys -t "$SHOT" M-m && wait_for 'user-role' 10 && sleep 1.5 && grab "$WORK/memory.ansi" 0 "$end" &&
+    cols "$WORK/memory.ansi" $((c + 1)) && still "$WORK/memory.ansi" "$A/memory.png"
 }
+# The demo project's memory folder, as margin reads it; shot_margin seeds it and mem_clean removes only the seeds.
+MEM="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/${DEMO//[^a-zA-Z0-9]/-}/memory"
+mem_clean() { local f; for f in "$V/demo-memory/"*; do rm -f "$MEM/${f##*/}"; done; }
 
 # folio's edit rows: two edits fold into one row; a click opens its tree of files.
 shot_edits() {
@@ -335,9 +344,9 @@ shot_verify() { turn_still verify "make isValid accept the expiry second. don't 
 for s in "$@"; do
   echo "== $s"
   # A status line shot changes the user's layout: put it back before the next shot draws theirs.
-  retry "${RETRIES:-3}" "shot_${s//-/_}" || { hud_restore; echo "shot $s failed 3 times" >&2; exit 1; }
+  retry "${RETRIES:-3}" "shot_${s//-/_}" || { hud_restore; mem_clean; echo "shot $s failed 3 times" >&2; exit 1; }
   hud_restore
 done
 
-hud_restore
+hud_restore; mem_clean
 rm -rf "$WORK" "$DEMO"
