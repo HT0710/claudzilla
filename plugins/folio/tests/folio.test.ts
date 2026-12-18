@@ -7494,9 +7494,9 @@ test('off the fullscreen layout a lone failed Read still draws its failed row', 
 })
 
 // A turn is running (the gate), placement answers with `answer`, and the reply draws as its text.
-async function sxSetup($: any, on: any, answer: (id: string) => object = id => ({ isPlaced: true, requestId: `row-${id}` }), running = true, delay = 0) {
+async function sxSetup($: any, on: any, answer: (id: string) => object = id => ({ isPlaced: true, requestId: `row-${id}` }), running = true, delay = 0, clock: (_: any, e: any) => any = () => new Promise(() => {})) {
   const placed: string[] = []
-  on('clock.after', () => new Promise(() => {}))
+  on('clock.after', clock)
   on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
   on('ui.place', async (_: any, e: any) => { if (delay) await sxWait(delay); placed.push(e.id); return { value: answer(e.id) } })
   on('session.messages', () => ({ value: [] }))
@@ -7819,6 +7819,35 @@ test('a turn line stops a reply placing more rows', async ($, on) => {
   const last = await sxDrawn(await sxRow($, `${sxId('f')}-s2`))
   expect(last).toContain('third')
   expect(last).toContain('Next')
+})
+
+test('the turn ends only after a section row on its way has landed', async ($, on) => {
+  on('classic.Stop', () => ({}) as any)
+  const placed = await sxSetup($, on, undefined, true, 30)
+  await sxReply($, 'h', '## A\n\na\n\n## B\n\nb\n\n**Next:** go')
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [] } as any)
+  expect(placed).toEqual([`${sxId('h')}-s1`, `${sxId('h')}-s2`, `${sxId('h')}-e`])
+})
+
+test('a slow section row holds the turn for one second at most', async ($, on) => {
+  on('classic.Stop', () => ({}) as any)
+  await sxSetup($, on, undefined, true, 900, (_, e) => (e.ms === 1000 ? { value: undefined } : new Promise(() => {})))
+  await sxReply($, 'i', '## A\n\na\n\n## B\n\nb')
+  const stop = $.classic.Stop({ stop_hook_active: false, background_tasks: [] } as any)
+  expect(await Promise.race([stop.then(() => 'ended'), sxWait(500).then(() => 'held')])).toBe('ended')
+})
+
+test('a section row that never lands holds its own turn only', async ($, on) => {
+  on('classic.Stop', () => ({}) as any)
+  on('ui.render', { component: 'TurnDuration' }, () => ({ type: 'Text' as const, children: ['turn'] }))
+  let limits = 0
+  await sxSetup($, on, undefined, true, 2000, (_, e) => (e.ms === 1000 && limits++ === 0 ? { value: undefined } : new Promise(() => {})))
+  await sxReply($, 'j', '## A\n\na\n\n## B\n\nb')
+  const stop = () => $.classic.Stop({ stop_hook_active: false, background_tasks: [] } as any)
+  await stop()
+  await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'TurnDuration', requestId: 'turn-j',
+    props: { word: 'Cooked', durationMs: 1000 }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+  expect(await Promise.race([stop().then(() => 'ended'), sxWait(500).then(() => 'held')])).toBe('ended')
 })
 
 test('a reply that grows after its turn ended places no more rows', async ($, on) => {
