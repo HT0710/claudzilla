@@ -461,13 +461,18 @@ const readOverview = async ($: EngineInterface, retries = 0, fromPeer = false) =
   let seq = fromPeer ? -1 : ++overviewSeq
   // Newest first from history and the chat file; a paste can be long, its head says enough.
   const [typed, sent] = await Promise.all([pastPrompts($), sentPrompts($)])
-  const own = [...typed, ...sent.filter(one => 'sent' in one)].filter(prompt => !isBareCommand(prompt))
+  // A handoff goes on with the old session's work: TOPICS and SESSION start from its Overview, not from scratch.
+  const note = sent.flatMap(one => ('note' in one && one.note ? [one.note] : []))[0]
+  const empty = ({ topics, summary }: { topics: string[]; summary?: string }) => !topics.length && !summary
+  // A newer read or a /clear since this one started means the note may be another chat's.
+  if (note && seq === overviewSeq && empty(await read($, overview))) await update($, overview, now => (empty(now) ? { ...now, ...carriedOverview(note) } : now))
+  const own = [...typed, ...sent.filter(one => 'sent' in one && one.display)].filter(prompt => !isBareCommand(prompt))
   if (fromPeer) {
     // With prompts of its own, a session's peer messages are reports back, not its work.
     if (own.length) return
     seq = ++overviewSeq
   }
-  const prompts = (own.length ? own : sent.filter(prompt => !isBareCommand(prompt))).sort((a, b) => b.timestamp - a.timestamp).slice(0, MAX_PROMPTS).reverse()
+  const prompts = (own.length ? own : sent.filter(prompt => prompt.display && !isBareCommand(prompt))).sort((a, b) => b.timestamp - a.timestamp).slice(0, MAX_PROMPTS).reverse()
   if (!prompts.length) {
     overviewStale = true
     // Checked when it fires: a newer read or /clear in the wait ends this chain.
@@ -580,11 +585,11 @@ const pastPrompts = async ($: EngineInterface): Promise<Prompt[]> => {
 
 // A mod's prompt sent as the user (primer's handoff) and a peer session's message are in the chat file only:
 // history keeps typed prompts. -a: as in pastPrompts.
-const sentPrompts = async ($: EngineInterface): Promise<(Prompt & ({ sent: true } | { peer: true }))[]> => {
+const sentPrompts = async ($: EngineInterface): Promise<(Prompt & ({ sent: true; note?: string } | { peer: true }))[]> => {
   const path = await chatPath($).catch(() => '')
   if (!path) return []
   const { stdout } = await $.process.run(['grep', '-a', '-F', '-e', '"asUser":true', '-e', '"kind":"peer"', '--', path]).catch(() => ({ stdout: '' }))
-  return stdout.split('\n').flatMap((line): (Prompt & ({ sent: true } | { peer: true }))[] => {
+  return stdout.split('\n').flatMap((line): (Prompt & ({ sent: true; note?: string } | { peer: true }))[] => {
     try {
       const row = JSON.parse(line)
       const content = row.message?.content
@@ -592,9 +597,11 @@ const sentPrompts = async ($: EngineInterface): Promise<(Prompt & ({ sent: true 
       // A peer message's body is its text without the wrapper the engine adds; senderTaskId marks a subagent's report.
       if (row.type === 'user' && row.origin?.kind === 'peer') return typeof row.origin.body === 'string' && !row.origin.senderTaskId && Number.isFinite(timestamp) ? [{ display: row.origin.body, timestamp, peer: true as const }] : []
       if (row.type !== 'user' || row.isMeta || row.origin?.asUser !== true || typeof content !== 'string' || !Number.isFinite(timestamp)) return []
-      // primer puts the user's ask after a note of 4000+ characters: first, it survives SENT_CAP.
-      const [note, ask] = content.split(HANDOFF_ASK)
-      return [{ display: ask ? `${ask}\n\n${note}` : content, timestamp, sent: true as const }]
+      // primer's handoff note is the old session's state, its Overview included: only the ask after it is this session's prompt.
+      const at = content.lastIndexOf(HANDOFF_ASK)
+      const [note, ask] = at < 0 ? [content, undefined] : [content.slice(0, at), content.slice(at + HANDOFF_ASK.length)]
+      if (note.startsWith(NOTE_HEAD)) return [{ display: ask?.trim() ?? '', timestamp, sent: true as const, note }]
+      return [{ display: content, timestamp, sent: true as const }]
     } catch {
       return []
     }
@@ -604,6 +611,18 @@ const sentPrompts = async ($: EngineInterface): Promise<(Prompt & ({ sent: true 
 const SENT_CAP = 2000
 // primer's heading over the user's ask in its handoff.
 const HANDOFF_ASK = "\n## User's ask\n\n"
+const NOTE_HEAD = '# Handoff from '
+// A compact summary inside the note can quote an older note: Earlier asks sits above it, Chain below it.
+const noteSection = (note: string, heading: string, last = false) => {
+  const all = [...note.matchAll(new RegExp(`(?:^|\\n)## ${heading}\\n\\n([\\s\\S]*?)(?=\\n## |$)`, 'g'))]
+  return ((last ? all.at(-1) : all[0])?.[1] ?? '').split('\n')
+}
+// The Overview a handoff note carries: its earlier asks as TOPICS, its writer's chain entry as SESSION.
+// Asks as "Line N:" are intent text from a chat whose Overview never read, too long to keep as topics.
+const carriedOverview = (note: string) => ({
+  topics: noteSection(note, 'Earlier asks').flatMap(line => /^- (?!Line \d+: )(.+)$/.exec(line)?.[1] ?? []),
+  summary: /^- \d+ \S+(?: \(root\))?: (.+?)(?: · \/\S*)?$/.exec(noteSection(note, 'Chain', true).filter(line => /^- \d+ /.test(line)).at(-1) ?? '')?.[1],
+})
 
 // The chat wraps a paste in <pasted_content> tags; history keeps it bare. A control character (a
 // pasted escape sequence) would get the whole pane refused, so it reads as a space.
