@@ -7689,6 +7689,18 @@ test('non-lead section rows sit 2 columns in beside a rail, with no reach', asyn
   }
 })
 
+// A row cut by the view's top edge draws its rail all 200 rows down unless the row clips it.
+test('a section row clips its rail to its own rows', async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, 'w', '## A\n\nbody\n\n## B\n\nmore\n\n**Next:** go')
+  await sxSettle()
+  for (const id of [`${sxId('w')}-s1`, `${sxId('w')}-s2`, `${sxId('w')}-e`]) {
+    const boxes = await (await sxRow($, id)).findAll({ type: 'Box' })
+    const holder = boxes.find((b: any) => b.children?.some((k: any) => k.props?.position === 'absolute'))
+    expect(holder?.props.overflow).toBe('hidden')
+  }
+})
+
 test('a section row draws its own text', async ($, on) => {
   await sxSetup($, on)
   await sxReply($, 'O', '## A\n\nbody\n\n## B\n\nmore')
