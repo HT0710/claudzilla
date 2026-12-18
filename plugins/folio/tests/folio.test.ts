@@ -2958,6 +2958,10 @@ function configured(on: any, files: Record<string, string>) {
   on('process.run', () => ({ value: { exitCode: 0, stdout: '/repo\n', stderr: '' } }))
 }
 const start = { cwd: '/repo', surface: 'terminal' as const, isInteractive: true }
+const setRows = async ($: any, on: any, toolRows: 'simple' | 'detailed') => {
+  configured(on, { '/cfg/claudzilla.json': JSON.stringify({ folio: { toolRows } }) })
+  await $.session.start(start)
+}
 const off = JSON.stringify({ folio: { hideEditDiff: false } })
 const on_ = JSON.stringify({ folio: { hideEditDiff: true } })
 
@@ -2980,6 +2984,14 @@ test('hideEditDiff false keeps the native error row', async ($, on) => {
   configured(on, { '/cfg/claudzilla.json': off })
   await $.session.start(start)
   expect(await drawn($, 'Edit', 'Error: it failed.', { isErrored: true })).toBe('native')
+})
+
+test('toolRows detailed in claudzilla.json draws today\'s row', async ($, on) => {
+  native(on)
+  await setRows($, on, 'detailed')
+  const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r2')
+  expect(await textOf(first, 'r1')).toBe('◼ Read (2 files)')
 })
 
 test('a bad config file or value leaves the default', async ($, on) => {
