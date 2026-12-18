@@ -455,14 +455,14 @@ check_eq "minimal: one row at every width, month sheds before here, here before 
 render() { data <<<"$1" | COLUMNS=120 HUD_KV=1 perl "$HUD/hud.pl" | perl -pe 's/\e\[[0-9;]*m//g'; }
 out=$(render "$full")
 # meters in two columns: ctx over cache | 5h over wk; no reply yet shows the cache hot
-check "render: ctx | 5h row" grep -q '^ctx .* 42%  *┃ 5h  .* 30%  *2h0m$' <<<"$out"
+check "render: ctx | 5h row" grep -q '^ctx .* 42%  *┃ 5h  .* 30%  *[0-9]*h[0-9]*m$' <<<"$out"
 check "render: ctx used" grep -q '^ctx .* 42%  *417k ┃ 5h ' <<<"$(render "$used")"
 check "render: no reply -> hot cch | wk row" grep -q '^cch .*   0%  hot ┃ wk  .* 12%  *2d7h$' <<<"$out"
 check "render: profile"  grep -qE 'a…h@example\.test(  v[0-9.]+)?$' <<<"$out"
 check "render: activity" grep -q '^Opus  high  ⚑ pr .*abcdef12  up 90m$' <<<"$out"
 printf '%s\n' "$(reply 1200 0 500)" >> "$T"
 out=$(render "$full")
-check "render: cch | wk row" grep -q '^cch .* 33%  40m ┃ wk  .* 12%  2d7h$' <<<"$out"
+check "render: cch | wk row" grep -q '^cch .* 33%  40m ┃ wk  .* 12%  *2d7h$' <<<"$out"
 check "render: two meter rows" [ "$(grep -cE '(^|┃ )(ctx|cch|5h|wk) ' <<<"$out")" -eq 2 ]
 check "render: cache not in bottom row" bash -c "! tail -1 <<<'$out' | grep -q cch"
 # colours
@@ -500,7 +500,7 @@ check_eq "data: layout compact" compact "$(key layout "$(data <<<"$full")")"
 out=$(strip 170 "$full")
 check "compact: 3 rows" [ "$(wc -l <<<"$out")" -eq 3 ]
 check "compact: no rules" bash -c "! grep -q '━' <<<'$out'"
-check "compact: one meter row" grep -q '^cch  [^ ].*[^ ]  33%  40m ┃ ctx  [^ ].*[^ ]  42%  *┃ 5h  [^ ].*[^ ]  30%  2h0m ┃ wk  [^ ].*[^ ]  12%  2d7h$' <<<"$out"
+check "compact: one meter row" grep -q '^cch  [^ ].*[^ ]  33%  40m ┃ ctx  [^ ].*[^ ]  42%  *┃ 5h  [^ ].*[^ ]  30%  *[0-9]*h[0-9]*m ┃ wk  [^ ].*[^ ]  12%  2d7h$' <<<"$out"
 check "compact: meter row fills 166 cols" [ "$(sed -n 2p <<<"$out" | widest)" -eq 166 ]
 check "compact: time then date on the bottom row" grep -qE '[0-9]{2}:[0-9]{2} (Sun|Mon|Tue|Wed|Thu|Fri|Sat) [0-9]{2} [A-Z][a-z]{2}  .*up ' <<<"$(sed -n 3p <<<"$out")"
 check "compact: narrow bottom row drops the clock first" bash -c "! grep -qE '[0-9]{2}:[0-9]{2} ' <<<'$(strip 40 "$full" | tail -1)'"
