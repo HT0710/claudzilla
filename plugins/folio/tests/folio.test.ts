@@ -53,11 +53,11 @@ test('a reply with no frame lines is the engine drawing', async ($, on) => {
 })
 
 // The tracer writes through fs.write; the harness has no fs, so these answer beneath the mod and keep what it writes.
-function sink(on: any, part: string) {
+function sink(on: any, part: string, config = '') {
   const files = new Map<string, string>()
   on('env.get', (_: any, e: any) => ({ value: ({ CLAUDE_CONFIG_DIR: '/cfg', HOME: '/home/u' } as Record<string, string>)[e.name] }))
   on('session.id', () => ({ value: 's1' }))
-  on('fs.read', (_: any, e: any) => (e.path.endsWith('.off') ? { deny: 'no marker' } : { value: '' }))
+  on('fs.read', (_: any, e: any) => (e.path.endsWith('.off') ? { deny: 'no marker' } : { value: e.path === '/cfg/claudzilla.json' ? config : '' }))
   on('fs.write', (_: any, e: any) => { files.set(e.path, e.text); return { value: undefined } })
   on('session.end', () => ({ sessionId: 's1' }))
   return (): any[] => (files.get(`/cfg/claudzilla-trace/s1.${part}.jsonl`) ?? '').trim().split('\n').filter(Boolean).map(l => JSON.parse(l))
@@ -1103,6 +1103,7 @@ for (const [name, tool, output, want] of [
 ] as const) {
   test(`${name} draws its counts on the row`, async ($, on) => {
     const seen = native(on)
+    await setRows($, on, 'detailed')
     expect(await drawn($, tool, output)).toBe(want)
     expect(seen.calls).toBeGreaterThan(0)
   })
@@ -1136,6 +1137,7 @@ test('the fold row takes the full width, so a press anywhere on it counts', asyn
 
 test('a run of edits folds into its first row, with one blank line above it', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Edit', patch('-a', '+b'), {}, '/p/a.txt', 'e1')
   const second = await mountRow($, 'Edit', patch('+c'), {}, '/p/b.txt', 'e2')
   const third = await mountRow($, 'Edit', patch('-d'), {}, '/p/a.txt', 'e3')
@@ -1147,6 +1149,7 @@ test('a run of edits folds into its first row, with one blank line above it', as
 
 test('one file edited twice reads as one file', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Edit', patch('+b'), {}, '/p/a.txt', 'e1')
   await mountRow($, 'Edit', patch('+c'), {}, '/p/a.txt', 'e2')
   expect(await textOf(first, 'e1')).toBe('◼ Edited (1 file)  +2')
@@ -1158,6 +1161,7 @@ const reads = (a: string, b: string) => [call(a, 'Read', { file_path: '/p/a.txt'
 
 test('a tool group between two edits joins their run', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Edit', patch('+b'), {}, '/p/a.txt', 'e1')
   const grp = await mountGroup($, 'c1', reads('c2', 'c3'))
   const second = await mountRow($, 'Edit', patch('+c'), {}, '/p/b.txt', 'e2')
@@ -1169,6 +1173,7 @@ test('a tool group between two edits joins their run', async ($, on) => {
 
 test('a group that comes first owns the fold', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const grp = await mountGroup($, 'c1', reads('c2', 'c3'))
   const edit = await mountRow($, 'Edit', patch('+b'), {}, '/p/a.txt', 'e1')
   expect(await textOf(grp, 'c1')).toBe('◼ Read (2 files) · Edited (1 file)  +1')
@@ -1177,6 +1182,7 @@ test('a group that comes first owns the fold', async ($, on) => {
 
 test('a live Edit in a mixed run draws inside the fold', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const edit = await mountRow($, 'Edit', undefined, { isRunning: true }, '/p/a.txt', 'e1')
   await mountRow($, 'Read', undefined, { isRunning: true }, '/p/b.txt', 'r1')
   expect(await textOf(edit, 'e1')).toBe('◼ Editing (1 file) · Reading (1 file)')
@@ -1184,6 +1190,7 @@ test('a live Edit in a mixed run draws inside the fold', async ($, on) => {
 
 test('an errored Edit joins the run', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Edit', patch('+b'), {}, '/p/a.txt', 'e1')
   await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r1')
   const cut = await mountRow($, 'Edit', 'Error: no.', { isErrored: true }, '/p/c.txt', 'e3')
@@ -1195,6 +1202,7 @@ test('an errored Edit joins the run', async ($, on) => {
 
 test('a refused Edit cuts the run and keeps its native row', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
   const refused = await mountRow($, 'Edit', "<tool_use_error>The user doesn't want to proceed with this tool use.</tool_use_error>", { isErrored: true }, '/p/b.txt', 'e1')
   const after = await mountRow($, 'Read', 'x', {}, '/p/c.txt', 'r2')
@@ -1205,6 +1213,7 @@ test('a refused Edit cuts the run and keeps its native row', async ($, on) => {
 
 test('two old Reads fold', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
   const second = await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r2')
   expect(await textOf(first, 'r1')).toBe('◼ Read (2 files)')
@@ -1213,6 +1222,7 @@ test('two old Reads fold', async ($, on) => {
 
 test('an empty assistant message between two Reads keeps them in one fold', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
   await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: 'a1', props: { text: '' }, viewport: VIEW })
   const second = await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r2')
@@ -1225,6 +1235,7 @@ const lateText = ($: any) => $.ui.mount({ plugin: 'folio', surface: 'terminal', 
 
 test('a message whose text comes after the row below it keeps that row and the next in one fold', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const msg = await lateText($)
   const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
   await msg.redraw({ text: 'late' })
@@ -1235,6 +1246,7 @@ test('a message whose text comes after the row below it keeps that row and the n
 
 test('a row drawn under a message whose text comes late leaves the fold above that message', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
   const msg = await lateText($)
   const second = await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r2')
@@ -1247,6 +1259,7 @@ test('a row drawn under a message whose text comes late leaves the fold above th
 
 test('a group drawn under a message whose text comes late draws its own fold on the rail', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   await head($, 'h1')
   const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
   const msg = await lateText($)
@@ -1259,6 +1272,7 @@ test('a group drawn under a message whose text comes late draws its own fold on 
 
 test('a call a re-keyed group gains under a message whose text comes late leaves the fold above it', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
   const msg = await lateText($)
   await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r2')
@@ -1270,6 +1284,7 @@ test('a call a re-keyed group gains under a message whose text comes late leaves
 
 test('rows under a message whose text comes late leave the fold above it past an unfolded row', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
   const msg = await lateText($)
   const second = await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r2')
@@ -1282,6 +1297,7 @@ test('rows under a message whose text comes late leave the fold above it past an
 
 test('a lone row is a fold already, and a second member joins it', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
   expect(await textOf(first, 'r1')).toBe('◼ Read (1 file)')
   await mountRow($, 'Grep', 'x', {}, '/p/a.txt', 'r2')
@@ -1291,6 +1307,7 @@ test('a lone row is a fold already, and a second member joins it', async ($, on)
 test('a finished member redraws the fold it sits in', async ($, on) => {
   native(on)
   blinks(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Read', undefined, { isRunning: true }, '/p/a.txt', 'r1')
   const second = await mountRow($, 'Grep', undefined, { isRunning: true }, '/p/b.txt', 'r2')
   expect(await textOf(first, 'r1')).toBe('◼ Reading (1 file) · Searching (1 pattern)')
@@ -1300,6 +1317,7 @@ test('a finished member redraws the fold it sits in', async ($, on) => {
 
 test('a click on a mixed fold opens a tree that draws an Edit as its file row', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Edit', patch('+b'), {}, '/p/a.txt', 'e1')
   await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r1')
   await click(first, 'fold:e1')
@@ -1334,6 +1352,7 @@ const twoReads = async ($: any, a = 'r1', b = 'r2') => {
 test('a prompt heads a section: the rail runs through the gap under it', async ($, on) => {
   native(on)
   on('ui.render', { component: 'UserMessage' }, () => ({ type: 'Text' as const, children: ['you'] }))
+  await setRows($, on, 'detailed')
   await head($, 'h1')
   const fold = await twoReads($)
   expect(await rail(fold, OWN)).toBe(1)
@@ -1844,6 +1863,7 @@ test('the card draws with hideEditDiff off', async ($, on) => {
 test('a row after the prompt is railed', async ($, on) => {
   native(on)
   nativePrompt(on)
+  await setRows($, on, 'detailed')
   await prompt($, 'hi')
   const fold = await twoReads($)
   expect(await rail(fold, GAP)).toBe(1)
@@ -1872,6 +1892,7 @@ for (const [name, text, extra, surface, columns] of [
 test('a peer message keeps its native row and opens a section: the row after it is railed', async ($, on) => {
   native(on)
   nativePrompt(on)
+  await setRows($, on, 'detailed')
   await prompt($, 'hi', 80, { origin: { kind: 'peer' } })
   const fold = await twoReads($)
   expect(await rail(fold, GAP)).toBe(1)
@@ -1896,6 +1917,7 @@ test('shared.prompt follows claudzilla.json', async ($, on) => {
 test("Claude's text opens a section: the rail runs through the gap above the row", async ($, on) => {
   native(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  await setRows($, on, 'detailed')
   await said($, 'a1')
   const fold = await twoReads($)
   expect(await rail(fold, GAP)).toBe(1)
@@ -1913,6 +1935,7 @@ test('a text row draws no rail on any line', async ($, on) => {
 test('a second prompt starts a new section with the rail through its gap', async ($, on) => {
   native(on)
   on('ui.render', { component: 'UserMessage' }, () => ({ type: 'Text' as const, children: ['you'] }))
+  await setRows($, on, 'detailed')
   await head($, 'h1')
   await twoReads($)
   await head($, 'h2')
@@ -1923,6 +1946,7 @@ test('a second prompt starts a new section with the rail through its gap', async
 
 test('a row with no section open sits 2 columns in with no Text beside it', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const fold = await twoReads($)
   expect(await rail(fold, /│/)).toBe(0)
   expect((await fold.find({ type: 'Box' }))?.props.paddingLeft).toBe(2)
@@ -1932,6 +1956,7 @@ test('after a reload mid-session, the first row folio places sits inside the rai
   native(on)
   // Rows drawn before the reload are gone from folio's record; the transcript still holds their messages.
   on('session.messages', () => ({ value: [{ role: 'user', text: 'hi' }] }) as any)
+  await setRows($, on, 'detailed')
   const fold = await twoReads($)
   expect(await rail(fold, OWN)).toBe(1)
 })
@@ -1939,6 +1964,7 @@ test('after a reload mid-session, the first row folio places sits inside the rai
 test('a lone Read row sits inside the rail', async ($, on) => {
   native(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  await setRows($, on, 'detailed')
   await said($, 'a1')
   const ui = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
   expect(await rail(ui, OWN)).toBe(1)
@@ -1948,6 +1974,7 @@ test('a lone Read row sits inside the rail', async ($, on) => {
 test('a row the engine draws keeps the rail on the next gap', async ($, on) => {
   native(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  await setRows($, on, 'detailed')
   await said($, 'a1')
   await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
   await mountRow($, 'Skill', 'x', { isInterrupted: true }, '/p/c.txt', 's1')
@@ -1960,6 +1987,7 @@ test('a notification the engine draws keeps the rail on the next gap', async ($,
   native(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
   on('ui.render', { component: 'UserMessage' }, () => ({ type: 'Text' as const, children: ['note'] }))
+  await setRows($, on, 'detailed')
   await said($, 'a1')
   await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
   await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'n1', viewport: VIEW,
@@ -1981,6 +2009,7 @@ for (const [name, component, props] of breakRows) {
   test(`a row under ${name} sits two blank lines below it, with no rail between`, async ($, on) => {
     native(on)
     on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+    await setRows($, on, 'detailed')
     await said($, 'a1')
     await breakRow($, component, props)
     const fold = await twoReads($)
@@ -1994,6 +2023,7 @@ for (const [tool, output] of [['Agent', { status: 'async_launched' }], ['Skill',
   test(`${tool}: a row first drawn before its output keeps the rail on the next gap`, async ($, on) => {
     native(on)
     on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+    await setRows($, on, 'detailed')
     await said($, 'a1')
     const row = await mountRow($, tool, undefined, {}, '/p/a.txt', 't1')
     await row.redraw({ tool_use_id: 't1', tool, input: { file_path: '/p/a.txt' }, output, isRunning: false, isErrored: false, isInterrupted: false })
@@ -2005,6 +2035,7 @@ for (const [tool, output] of [['Agent', { status: 'async_launched' }], ['Skill',
 test('an errored Edit in a run keeps the rail on the next gap', async ($, on) => {
   native(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  await setRows($, on, 'detailed')
   await said($, 'a1')
   const fold = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
   await mountRow($, 'Edit', 'Error: no.', { isErrored: true }, '/p/c.txt', 'e3')
@@ -2026,6 +2057,7 @@ test('hideEditDiff false draws no rail', async ($, on) => {
 
 test("margin's hidden intent row does not break a run", async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Edit', patch('+b'), {}, '/p/a.txt', 'e1')
   await mountRow($, 'mcp__margin__intent', {}, {}, '/p/a.txt', 'i1')
   await mountRow($, 'Edit', patch('+c'), {}, '/p/b.txt', 'e2')
@@ -2034,6 +2066,7 @@ test("margin's hidden intent row does not break a run", async ($, on) => {
 
 test('a failed edit joins the fold, which counts it as failed', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Edit', patch('+b'), {}, '/p/a.txt', 'e1')
   await mountRow($, 'Edit', patch('+c'), {}, '/p/b.txt', 'e2')
   const third = await mountRow($, 'Edit', 'Error: ledger: /p/c.txt was edited by another session 2m ago.', { isErrored: true }, '/p/c.txt', 'e3')
@@ -2043,6 +2076,7 @@ test('a failed edit joins the fold, which counts it as failed', async ($, on) =>
 
 test('a live edit never joins a run an old row started, so it keeps its own row', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   await mountRow($, 'Edit', patch('+old'), {}, '/p/old.txt', 'e1')
   const running = await mountRow($, 'Edit', undefined, { isRunning: true }, '/p/new.txt', 'e2')
   await running.unmount()
@@ -2053,8 +2087,9 @@ test('a live edit never joins a run an old row started, so it keeps its own row'
 test('a finished row of a call a live run holds keeps the next live group in that run', async ($, on) => {
   native(on)
   blinks(on)
-  bashFs(on, {})
+  bashFs(on, { ...DETAILED_FILE })
   const live = (id: string) => call(id, 'Bash', { command: `echo ${id}` }, { isRunning: true, output: undefined })
+  await startRows($, on)
   const first = await mountGroup($, 'g1', [live('b1')], { isActive: true })
   const done = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'ToolUse', requestId: 'b1',
     props: { tool_use_id: 'b1', tool: 'Bash', input: { command: 'echo b1' }, output: { stdout: '' }, isRunning: false, isErrored: false, isInterrupted: false }, viewport: VIEW })
@@ -2066,6 +2101,7 @@ test('a finished row of a call a live run holds keeps the next live group in tha
 
 test('a live run draws one running fold, then folds as its edits land', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const row = (file: string, id: string) => ({ tool_use_id: id, tool: 'Edit', input: { file_path: file }, output: patch('+b'), isRunning: false, isErrored: false, isInterrupted: false })
   const first = await mountRow($, 'Edit', undefined, { isRunning: true }, '/p/a.txt', 'e1')
   const second = await mountRow($, 'Edit', undefined, { isRunning: true }, '/p/b.txt', 'e2')
@@ -2086,6 +2122,7 @@ const shows = (on: any) => {
 
 test('a click on the fold opens its file tree, and another closes it', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Edit', patch('-a', '+b'), {}, '/p/a.txt', 'e1')
   await mountRow($, 'Write', created('a\n'), {}, '/p/sub/b.txt', 'e2')
   await click(first, 'fold:e1')
@@ -2098,6 +2135,7 @@ test('a click on the fold opens its file tree, and another closes it', async ($,
 
 test('a fold whose first edit made a new file draws closed and open', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Write', created('a\n'), {}, '/p/x.js', 'e1')
   await mountRow($, 'Edit', patch('+b'), {}, '/p/a.txt', 'e2')
   expect(await textOf(first, 'e1')).toBe('◼ Wrote (1 file) · Edited (1 file)  +2')
@@ -2108,6 +2146,7 @@ test('a fold whose first edit made a new file draws closed and open', async ($, 
 
 test('the tree rows draw each file\'s own counts', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Edit', patch(...Array(10).fill('+x'), '-y'), {}, '/p/a.txt', 'e1')
   await mountRow($, 'Edit', patch(' a', '-b'), {}, '/p/b.txt', 'e2')
   await mountRow($, 'Edit', patch('+c', '-d'), {}, '/p/c.txt', 'e3')
@@ -2181,6 +2220,7 @@ test('tree rows colour their brackets and path slashes too', async ($, on) => {
 
 test('the header bolds only its verb, and colours the count', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Edit', patch('+b'), {}, '/p/a.txt', 'e1')
   await mountRow($, 'Edit', patch('+c'), {}, '/p/b.txt', 'e2')
   await first.resize({ columns: 60, rows: 1, in: 'fold:e1' })
@@ -2245,6 +2285,7 @@ test('the last row keeps its corner when pressed', async ($, on) => {
 test('a file too big for a diff has no row to press, and shows nothing', async ($, on) => {
   native(on)
   const list = shows(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Write', created(`${'x'.repeat(100_000)}\n`), {}, '/p/a.txt', 'e1')
   expect(await textOf(first, 'e1')).toBe('◼ Wrote (1 file)  +1')
   await click(first, 'fold:e1')
@@ -2274,6 +2315,7 @@ test('a press on a new file shows it as all added lines', async ($, on) => {
 test("a lone edit's row shows it in margin on a press", async ($, on) => {
   native(on)
   const list = shows(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Edit', hunk(' a', '+b'), {}, '/p/a.txt', 'e1')
   await click(first, 'fold:e1')
   expect(await textOf(first, 'file:e1:0')).toBe('  └ Updated (a.txt)  +1')
@@ -2293,6 +2335,7 @@ test('a surface other than the terminal keeps the native rows', async ($, on) =>
 test('a switch of transcript ends the run, so an edit in the chat keeps its row', async ($, on) => {
   native(on)
   on('ui.render', { component: 'AbovePrompt' }, () => ({ type: 'Text' as const, children: ['band'] }))
+  await setRows($, on, 'detailed')
   await mountRow($, 'Edit', patch('+b'), {}, '/p/agent.txt', 'e1')
   const band = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AbovePrompt', requestId: 'b1', props: { view: { agentId: 'a1' } } as any, viewport: VIEW })
   await band.unmount?.()
@@ -2361,6 +2404,7 @@ test("the engine block of a lone interrupted call stays native", async ($, on) =
 
 test('a running edit draws its running row', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   expect(await drawn($, 'Edit', undefined, { isRunning: true }, '/p/sub/a.txt')).toBe('● Updating (sub/a.txt)')
 })
 
@@ -2371,6 +2415,7 @@ test('an interrupted call stays native', async ($, on) => {
 
 test('the mark and counts take the theme colours', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const ui = await mountRow($, 'Edit', patch('-a', '+b'))
   await ui.resize({ columns: 60, rows: 1, in: 'fold:r1' })
   expect((await ui.find({ type: 'Text', text: /^◼$/, in: 'fold:r1' }))?.props.color).toBe('success')
@@ -2428,6 +2473,7 @@ for (const [name, tool, output, want] of [
 
 test('a write that changed nothing folds with no counts, so the rail runs past it', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   expect(await drawn($, 'Write', { type: 'update', structuredPatch: [], originalFile: 'a', content: 'a' })).toBe('◼ Wrote (1 file)')
 })
 
@@ -2450,6 +2496,7 @@ for (const [name, tool, input, output, want] of [
 ] as const) {
   test(`${name} draws a one-line row, and its engine block nothing`, async ($, on) => {
     native(on)
+    await setRows($, on, 'detailed')
     expect(await drawn($, tool, output, { input })).toBe(want)
     const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'ToolResult', requestId: 'r1',
       props: { tool_use_id: 'r1', tool, output, isErrored: false }, viewport: VIEW })
@@ -2511,6 +2558,7 @@ for (const [name, tool, input, want] of [
 ] as const) {
   test(`${name} draws its running row, and its engine block stays`, async ($, on) => {
     native(on)
+    await setRows($, on, 'detailed')
     const row = await mountRow($, tool, undefined, { input, isRunning: true })
     expect(await textOf(row)).toBe(want)
     await row.unmount()
@@ -2520,6 +2568,7 @@ for (const [name, tool, input, want] of [
 
 test('a running row takes the theme colours, its dot dim', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const ui = await mountRow($, 'WebFetch', undefined, { input: { url: 'https://example.com' }, isRunning: true })
   expect((await ui.find({ type: 'Text', text: /^●$/ }))?.props.color).toBe('inactive')
   expect((await ui.find({ type: 'Text', text: /^Fetching$/ }))?.props.bold).toBe(true)
@@ -2640,13 +2689,17 @@ const shellNotice = async ($: any, on: any, input: object, task: object, rid = '
 
 test("a background shell's notification reads its command's first line", async ($, on) => {
   finished(on)
-  const ui = await shellNotice($, on, { command: "cd /p; python3 - <<'EOF'\nprint(1)\nEOF", run_in_background: true }, { status: 'completed', durationMs: 12_000 })
+  on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await setRows($, on, 'detailed')
+  const ui = await shellNotice($, undefined, { command: "cd /p; python3 - <<'EOF'\nprint(1)\nEOF", run_in_background: true }, { status: 'completed', durationMs: 12_000 })
   expect(await textOf(ui, 'n1')).toBe('◼ Ran (1 command)  done · 12s')
 })
 
 test("a click on a background shell's finish row opens it to its command's first line", async ($, on) => {
   finished(on)
-  const ui = await shellNotice($, on, { command: "cd /p; python3 - <<'EOF'\nprint(1)\nEOF", run_in_background: true }, { status: 'completed', durationMs: 12_000 })
+  on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await setRows($, on, 'detailed')
+  const ui = await shellNotice($, undefined, { command: "cd /p; python3 - <<'EOF'\nprint(1)\nEOF", run_in_background: true }, { status: 'completed', durationMs: 12_000 })
   await click(ui, 'fold:n1')
   expect(await textOf(ui, 'n1')).toBe('◻ Ran (1 command)  done · 12s')
   expect((await ui.find({ type: 'Text', text: /└/ }))?.text).toBe("  └ cd /p; python3 - <<'EOF'")
@@ -2665,7 +2718,8 @@ test("off the fullscreen layout a background shell's finish row keeps its comman
 
 test("a background shell that wrote a file opens its finish row to its command, not the launch's files", async ($, on) => {
   finished(on)
-  bashFs(on, {}, files => { files['/p/out.txt'] = 'x\n' })
+  bashFs(on, { ...DETAILED_FILE }, files => { files['/p/out.txt'] = 'x\n' })
+  await startRows($, on)
   await $.tool.call({ tool: 'Bash', tool_use_id: 's1', command: 'npm run dev > out.txt', run_in_background: true } as any)
   const ui = await finishRow($, 's1', { status: 'completed' })
   expect(await textOf(ui, 'n1')).toBe('◼ Ran (1 command)  done')
@@ -2675,12 +2729,15 @@ test("a background shell that wrote a file opens its finish row to its command, 
 
 test("a shell moved to the background after its timeout reads its command's first line", async ($, on) => {
   finished(on)
-  expect(await textOf(await shellNotice($, on, { command: 'sleep 200\necho hi' }, { status: 'completed' }), 'n1')).toBe('◼ Ran (1 command)  done')
+  on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await setRows($, on, 'detailed')
+  expect(await textOf(await shellNotice($, undefined, { command: 'sleep 200\necho hi' }, { status: 'completed' }), 'n1')).toBe('◼ Ran (1 command)  done')
 })
 
 test('a background shell keeps its line through many later calls', async ($, on) => {
   finished(on)
   on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await setRows($, on, 'detailed')
   await $.tool.call({ tool: 'Bash', tool_use_id: 'old', command: 'npm run dev', run_in_background: true } as any)
   for (let i = 0; i < 600; i++) await $.tool.call({ tool: 'Bash', tool_use_id: `c${i}`, command: 'ls' } as any)
   const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'n1',
@@ -2693,6 +2750,7 @@ for (const [word, status, command, ms, time, colour] of [['done', 'completed', '
     finished(on)
     on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
     on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+    await setRows($, on, 'detailed')
     await said($, 'm1')
     await $.tool.call({ tool: 'Bash', tool_use_id: 's1', command, run_in_background: true } as any)
     const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'n1',
@@ -2716,6 +2774,7 @@ const npmTest = { command: 'npm test', run_in_background: true }
 test('a finish row joins the run of live calls around it', async ($, on) => {
   finished(on)
   on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await setRows($, on, 'detailed')
   await said($, 'm0')
   const a = await liveBash($, 'b1', 'make build')
   const fin = await shellNotice($, undefined, npmTest, DONE)
@@ -2730,6 +2789,7 @@ test('a finish row after reply text starts a run that the next live call joins',
   finished(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
   on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await setRows($, on, 'detailed')
   await said($, 'm0')
   await said($, 'm1')
   const fin = await shellNotice($, undefined, npmTest, DONE)
@@ -2741,6 +2801,7 @@ test('a finish row after reply text starts a run that the next live call joins',
 test('a finish row whose launch folio did not see live draws as today and ends the run', async ($, on) => {
   finished(on)
   on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await setRows($, on, 'detailed')
   await said($, 'm0')
   const a = await liveBash($, 'b1', 'make build')
   await finishRow($, 'gone', DONE)
@@ -2784,6 +2845,24 @@ test('simple: a failed finish row inside a run adds · 1 failed', async ($, on) 
   expect(await textOf(a, 'b1')).toBe('◼ Used 2 tools · 1 failed')
 })
 
+test('simple is the default when folio.toolRows is not set', async ($, on) => {
+  native(on)
+  configured(on, {})
+  await $.session.start(start)
+  const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r2')
+  expect(await textOf(first, 'r1')).toBe('◼ Used 2 tools')
+})
+
+test('a bad toolRows value draws the simple rows', async ($, on) => {
+  native(on)
+  configured(on, { '/cfg/claudzilla.json': JSON.stringify({ folio: { toolRows: 5 } }) })
+  await $.session.start(start)
+  const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r2')
+  expect(await textOf(first, 'r1')).toBe('◼ Used 2 tools')
+})
+
 test('simple: a refused Edit splits the run into two summaries', async ($, on) => {
   native(on)
   await setRows($, on, 'simple')
@@ -2810,6 +2889,7 @@ test('a group and a finish row mounted in one tick fold into the group, which ow
   finished(on)
   blinks(on)
   on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await setRows($, on, 'detailed')
   await said($, 'm0')
   await said($, 'm1')
   await $.tool.call({ tool: 'Bash', tool_use_id: 's1', ...npmTest } as any)
@@ -2826,6 +2906,7 @@ test('a group and a finish row mounted in one tick fold into the group, which ow
 test('two finish rows in one run both count', async ($, on) => {
   finished(on)
   on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await setRows($, on, 'detailed')
   await said($, 'm0')
   const a = await liveBash($, 'b1', 'make build')
   await shellNotice($, undefined, npmTest, DONE)
@@ -2841,6 +2922,7 @@ const KILLED = { status: 'killed' }
 test('a killed finish row counts as stopped in the header', async ($, on) => {
   finished(on)
   on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await setRows($, on, 'detailed')
   await said($, 'm0')
   const a = await liveBash($, 'b1', 'make build')
   await shellNotice($, undefined, npmTest, KILLED)
@@ -2852,6 +2934,7 @@ test('a killed finish row counts as stopped in the header', async ($, on) => {
 test('a failed finish row counts with the failed calls', async ($, on) => {
   finished(on)
   on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await setRows($, on, 'detailed')
   await said($, 'm0')
   const a = await liveBash($, 'b1', 'make build')
   await shellNotice($, undefined, npmTest, { status: 'failed' })
@@ -2899,6 +2982,7 @@ test('a long multi-line command in a finish row is clipped to its first line', a
 test('an old run placed first does not take a finish row, which starts its own run', async ($, on) => {
   finished(on)
   on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await setRows($, on, 'detailed')
   await said($, 'm0')
   const old = await mountRow($, 'Bash', { stdout: '' }, { input: { command: 'npm run dev' } }, '/p/a.txt', 'b1')
   const fin = await shellNotice($, undefined, npmTest, DONE)
@@ -2912,6 +2996,7 @@ for (const [tool, noun] of [['Bash', 'Ran (1 command)'], ['Read', 'Read (1 file)
   test(`a ${tool} call started by the engine and drawn with its output still counts as seen live`, async ($, on) => {
     finished(on)
     on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+    await setRows($, on, 'detailed')
     await said($, 'm0')
     await $.tool.call({ tool, tool_use_id: 'b1', command: 'ls', file_path: '/p/a.txt' } as any)
     const row = await mountRow($, tool, 'x', { input: { command: 'ls', file_path: '/p/a.txt' } }, '/p/a.txt', 'b1')
@@ -2948,6 +3033,7 @@ const blinks = (on: any) => {
 test("a running row's dot blinks with the clock", async ($, on) => {
   native(on)
   const { clock } = blinks(on)
+  await setRows($, on, 'detailed')
   const ui = await mountRow($, 'WebSearch', undefined, { input: { query: 'q' }, isRunning: true })
   expect(await textOf(ui)).toBe('● Searching ("q")')
   await clock.advance(500)
@@ -2990,6 +3076,7 @@ for (const [tool, output, input] of [
 
 test('a fetch between edits joins their run', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Edit', patch('+b'), {}, '/p/a.txt', 'e1')
   const web = await mountRow($, 'WebFetch', fetched, { input: { url: 'https://example.com' } }, '/p/a.txt', 'w1')
   const second = await mountRow($, 'Edit', patch('+c'), {}, '/p/b.txt', 'e2')
@@ -3015,6 +3102,13 @@ function configured(on: any, files: Record<string, string>) {
 const start = { cwd: '/repo', surface: 'terminal' as const, isInteractive: true }
 const setRows = async ($: any, on: any, toolRows: 'simple' | 'detailed') => {
   configured(on, { '/cfg/claudzilla.json': JSON.stringify({ folio: { toolRows } }) })
+  await $.session.start(start)
+}
+// For a test whose own fs.read answers the config: serves it at the path a session finds with no CLAUDE_CONFIG_DIR.
+const DETAILED = JSON.stringify({ folio: { toolRows: 'detailed' } })
+const DETAILED_FILE = { '/.claude/claudzilla.json': DETAILED, '/home/u/.claude/claudzilla.json': DETAILED }
+const startRows = async ($: any, on: any) => {
+  on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
   await $.session.start(start)
 }
 const off = JSON.stringify({ folio: { hideEditDiff: false } })
@@ -3365,7 +3459,7 @@ test('hideEditDiff false wins over toolRows simple', async ($, on) => {
 
 test('a bad config file or value leaves the default', async ($, on) => {
   native(on)
-  configured(on, { '/cfg/claudzilla.json': '{ nope', '/repo/.claude/claudzilla.json': JSON.stringify({ folio: { hideEditDiff: 'no' } }) })
+  configured(on, { '/cfg/claudzilla.json': '{ nope', '/repo/.claude/claudzilla.json': JSON.stringify({ folio: { hideEditDiff: 'no', toolRows: 'detailed' } }) })
   await $.session.start(start)
   expect(await drawn($, 'Edit', patch('-a', '+b'))).toBe('◼ Edited (1 file)  +1 −1')
 })
@@ -3472,23 +3566,25 @@ for (const [name, command, before, after, want] of [
   test(`a Bash call that writes ${name} folds into a Ran header that counts its files`, async ($, on) => {
     native(on)
     on('env.get', (_: any, e: any) => ({ value: e.name === 'HOME' ? '/home/u' : undefined }))
-    bashFs(on, { ...before }, files => Object.assign(files, after))
+    bashFs(on, { ...DETAILED_FILE, ...before }, files => Object.assign(files, after))
+    await startRows($, on)
     await bash($, command)
     expect([await textOf(await useRow($, call('b1', 'Bash', { command })), 'fold:b1')]).toEqual([...want])
   })
 }
 
 // A standalone Bash call that wrote two files, folded.
-async function twoWrites($: any, on: any, viewport: object = VIEW) {
+async function twoWrites($: any, on: any, viewport: object = VIEW, pin = false) {
   native(on)
-  bashFs(on, { '/p/a.txt': 'a\n' }, files => Object.assign(files, { '/p/a.txt': 'a\nx\n', '/p/sub/b.txt': 'x\n' }))
+  bashFs(on, { '/p/a.txt': 'a\n', ...(pin ? DETAILED_FILE : {}) }, files => Object.assign(files, { '/p/a.txt': 'a\nx\n', '/p/sub/b.txt': 'x\n' }))
+  if (pin) await startRows($, on)
   await bash($, 'echo x | tee a.txt sub/b.txt')
   return $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'ToolUse', requestId: 'b1', props: call('b1', 'Bash', { command: 'echo x | tee a.txt sub/b.txt' }), viewport })
 }
 
 test('a press on a standalone Bash write of two files opens a tree of them, and a file row shows its diff', async ($, on) => {
   const list = shows(on)
-  const ui = await twoWrites($, on)
+  const ui = await twoWrites($, on, VIEW, true)
   expect(await treeOf(ui)).toEqual([])
   await click(ui, 'fold:b1')
   expect(await textOf(ui, 'fold:b1')).toBe('◻ Ran (1 command) · Edited (2 files)  +2')
@@ -3502,7 +3598,8 @@ test('a press on a standalone Bash write of two files opens a tree of them, and 
 test('a press on a standalone Bash write of one file shows its diff', async ($, on) => {
   native(on)
   const list = shows(on)
-  bashFs(on, { '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'))
+  bashFs(on, { ...DETAILED_FILE, '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'))
+  await startRows($, on)
   await bash($, 'echo b > a.txt')
   const ui = await useRow($, call('b1', 'Bash', { command: 'echo b > a.txt' }))
   await click(ui, 'fold:b1')
@@ -3514,7 +3611,7 @@ test('a press on a standalone Bash write of one file shows its diff', async ($, 
 })
 
 test('a Ran header draws its counts apart from the cut, so a narrow row never cuts them', async ($, on) => {
-  const ui = await twoWrites($, on)
+  const ui = await twoWrites($, on, VIEW, true)
   await ui.resize({ columns: 20, rows: 1, in: 'fold:b1' })
   const texts = await ui.findAll({ type: 'Text', in: 'fold:b1' })
   expect(texts.find((t: any) => t.props?.wrap === 'truncate-end')?.text).toBe('◼ Ran (1 command) · Edited (2 files)')
@@ -3550,7 +3647,8 @@ const treeOf = async (ui: any) => {
 
 test('a group holding a Bash edit folds into one row with its counts', async ($, on) => {
   native(on)
-  bashFs(on, { '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'))
+  bashFs(on, { '/p/a.txt': 'a\n', ...DETAILED_FILE }, files => (files['/p/a.txt'] = 'b\n'))
+  await startRows($, on)
   await bash($, "sed -i 's/a/b/' a.txt", 'b1')
   const calls = [call('r1', 'Read', { file_path: '/p/a.txt' }), call('b1', 'Bash', { command: "sed -i 's/a/b/' a.txt" }), call('b2', 'Bash', { command: 'ls' })]
   const ui = await group($, calls)
@@ -3561,16 +3659,18 @@ test('a group holding a Bash edit folds into one row with its counts', async ($,
 
 test('a group whose Bash write changed nothing still folds, with no counts', async ($, on) => {
   native(on)
-  bashFs(on, { '/p/c.txt': 'c\n' })
+  bashFs(on, { ...DETAILED_FILE, '/p/c.txt': 'c\n' })
+  await startRows($, on)
   await bash($, "sed -i 's/x/y/' c.txt", 'b2')
   expect(await groupOf($, [call('r1', 'Read', { file_path: '/p/a.txt' }), call('b2', 'Bash', { command: "sed -i 's/x/y/' c.txt" })])).toBe('◼ Read (1 file) · Ran (1 command)')
 })
 
 test('a click on the group opens a tree of its calls, and another closes it', async ($, on) => {
   native(on)
-  bashFs(on, { '/p/a.txt': 'a\n', '/p/c.txt': 'c\n' }, files => {
+  bashFs(on, { ...DETAILED_FILE, '/p/a.txt': 'a\n', '/p/c.txt': 'c\n' }, files => {
     if (files['/p/a.txt'] === 'a\n') Object.assign(files, { '/p/a.txt': 'b\n', '/p/sub/b.txt': 'x\n' })
   })
+  await startRows($, on)
   await bash($, 'echo x | tee a.txt sub/b.txt', 'b1')
   await bash($, "sed -i 's/x/y/' c.txt", 'b2')
   const long = `echo ${'x'.repeat(200)}`
@@ -3660,7 +3760,8 @@ test('emptying a long file takes the cheap count, with no line-by-line diff', as
 test('a live group reads Running with a blinking dot, then Ran once done', async ($, on) => {
   native(on)
   const { clock } = blinks(on)
-  bashFs(on, { '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'))
+  bashFs(on, { ...DETAILED_FILE, '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'))
+  await startRows($, on)
   await bash($, 'echo b > a.txt', 'b1')
   const edit = call('b1', 'Bash', { command: 'echo b > a.txt' })
   const sleep = call('b2', 'Bash', { command: 'sleep 9' }, { isRunning: true, output: undefined })
@@ -3680,7 +3781,8 @@ test('a live group reads Running with a blinking dot, then Ran once done', async
 
 test('a group with no Bash write folds too, one part per tool kind in first-call order', async ($, on) => {
   native(on)
-  bashFs(on, {})
+  bashFs(on, { ...DETAILED_FILE })
+  await startRows($, on)
   await bash($, 'ls', 'b3')
   const calls = [call('r1', 'Read', { file_path: '/p/a.txt' }), call('g1', 'Grep', { pattern: 'foo' }), call('b3', 'Bash', { command: 'ls' }),
     call('g2', 'Glob', { pattern: '*.ts' }), call('r2', 'Read', { file_path: '/p/b.txt' }), call('w1', 'WebFetch', { url: 'https://x.dev' })]
@@ -3689,6 +3791,7 @@ test('a group with no Bash write folds too, one part per tool kind in first-call
 
 test('a mixed group header says Running for the kind still going and the done label for the rest', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'ToolGroup', requestId: 'c1',
     props: { calls: [call('c2', 'Bash', { command: 'a' }, { isRunning: true }), call('c3', 'Read', { file_path: '/p/a.txt' })], isActive: false, isExpanded: false }, viewport: VIEW })
   expect(await textOf(ui, 'c1')).toBe('◼ Running (1 command) · Read (1 file)')
@@ -3696,6 +3799,7 @@ test('a mixed group header says Running for the kind still going and the done la
 
 test('a group with a failed call counts it after the kinds and colours the mark error', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const ui = await group($, [call('c2', 'Bash', { command: 'a' }, { isErrored: true }), call('c3', 'Read', { file_path: '/p/a.txt' })])
   const at = `fold:g${groups}`
   expect(await textOf(ui, at)).toBe('◼ Ran (1 command) · Read (1 file) · 1 failed')
@@ -3712,17 +3816,20 @@ test('a failed call mid-tree keeps the trunk beside its error lines', async ($, 
 
 test('a done group mark is the success colour', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const ui = await group($, [call('c2', 'Read', { file_path: '/p/a.txt' }), call('c3', 'Read', { file_path: '/p/b.txt' })])
   expect((await ui.find({ type: 'Text', text: /^◼$/, in: `fold:g${groups}` }))?.props.color).toBe('success')
 })
 
 test('two web fetches read Fetched (2 pages)', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   expect(await groupOf($, [call('c2', 'WebFetch', { url: 'https://a.dev' }), call('c3', 'WebFetch', { url: 'https://b.dev' })])).toBe('◼ Fetched (2 pages)')
 })
 
 test('a group of searches and mcp calls keeps the kinds apart', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const calls = [call('c1', 'Grep', { pattern: 'x' }), call('c2', 'WebSearch', { query: 'y' }), call('c3', 'mcp__a__b', {})]
   expect(await groupOf($, calls)).toBe('◼ Searched (1 pattern) · Searched (1 query) · Called (1 tool)')
 })
@@ -3737,16 +3844,18 @@ test('hideEditDiff false keeps the native group', async ($, on) => {
 
 test('a group names its edits and writes in the past tense', async ($, on) => {
   native(on)
-  bashFs(on, {})
+  bashFs(on, { ...DETAILED_FILE })
   const calls = [call('e1', 'Edit', { file_path: '/p/a.txt' }), call('e2', 'Edit', { file_path: '/p/b.txt' }), call('w1', 'Write', { file_path: '/p/c.txt' })]
+  await startRows($, on)
   expect(await groupOf($, calls)).toBe('◼ Edited (2 files) · Wrote (1 file)')
 })
 
 test('a live read-only group reads each kind in its running form', async ($, on) => {
   native(on)
   blinks(on)
-  bashFs(on, {})
+  bashFs(on, { ...DETAILED_FILE })
   const calls = [call('r1', 'Read', { file_path: '/p/a.txt' }, { isRunning: true, output: undefined }), call('g1', 'Grep', { pattern: 'foo' }, { isRunning: true, output: undefined })]
+  await startRows($, on)
   expect(await groupOf($, calls, { isActive: true })).toBe('◼ Reading (1 file) · Searching (1 pattern)')
 })
 
@@ -3783,13 +3892,15 @@ test("a folded group's calls as ctrl+o rows, one each, stay native", async ($, o
 
 test('a running Bash call drawn as its own row keeps its native row', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   expect(await drawn($, 'Bash', undefined, { isRunning: true, input: { command: 'sleep 9' } })).toBe('native')
 })
 
 test('an errored Bash edit folds with its writes counted and hides the engine block', async ($, on) => {
   const seen = seenResult(on)
-  bashFs(on, { '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'), true)
+  bashFs(on, { ...DETAILED_FILE, '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'), true)
   const command = 'echo b > a.txt; false'
+  await startRows($, on)
   await bash($, command)
   const ui = await useRow($, call('b1', 'Bash', { command }, { isErrored: true }))
   expect(await textOf(ui, 'fold:b1')).toBe('◼ Ran (1 command) · Edited (1 file) · 1 failed  +1 −1')
@@ -3803,16 +3914,18 @@ test('an errored Bash edit folds with its writes counted and hides the engine bl
 
 test('a group of one errored Bash call reads failed, with its writes counted', async ($, on) => {
   native(on)
-  bashFs(on, { '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'), true)
+  bashFs(on, { ...DETAILED_FILE, '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'), true)
   const command = 'echo b > a.txt; false'
+  await startRows($, on)
   await bash($, command)
   expect(await groupOf($, [call('b1', 'Bash', { command }, { isErrored: true })])).toBe('◼ Ran (1 command) · Edited (1 file) · 1 failed  +1 −1')
 })
 
 test('the same errored Bash call as a row, then in a group, joins one run once', async ($, on) => {
   native(on)
-  bashFs(on, { '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'), true)
+  bashFs(on, { ...DETAILED_FILE, '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'), true)
   const command = 'echo b > a.txt; false'
+  await startRows($, on)
   await bash($, command)
   await useRow($, call('b1', 'Bash', { command }, { isErrored: true }))
   expect(await groupOf($, [call('b1', 'Bash', { command }, { isErrored: true })])).toBe('◼ Ran (1 command) · Edited (1 file) · 1 failed  +1 −1')
@@ -3821,6 +3934,7 @@ test('the same errored Bash call as a row, then in a group, joins one run once',
 test('a live call as a row, then in a finished group with a new call, folds both calls on the rail', async ($, on) => {
   native(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  await setRows($, on, 'detailed')
   await said($, 'a1')
   await useRow($, call('b1', 'Bash', { command: 'ls' }, { isRunning: true, output: undefined }))
   const grp = await group($, [call('b1', 'Bash', { command: 'ls' }), call('b2', 'Bash', { command: 'pwd' })])
@@ -3830,6 +3944,7 @@ test('a live call as a row, then in a finished group with a new call, folds both
 
 test('a group of Edit calls in a run draws its calls through the fold', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const grp = await mountGroup($, 'c1', [call('c2', 'Edit', { file_path: '/p/a.txt' }, { output: patch('+b') }), call('c3', 'Edit', { file_path: '/p/b.txt' }, { output: patch('+c') })])
   await mountRow($, 'Edit', patch('+d'), {}, '/p/c.txt', 'e1')
   expect(await textOf(grp, 'c1')).toBe('◼ Edited (3 files)  +3')
@@ -3857,8 +3972,9 @@ test('an errored Bash edit off the fullscreen layout keeps the engine diff in it
 
 test('a parsed Bash write whose engine diff names its file by another path stays one row, not a script', async ($, on) => {
   native(on)
-  bashFs(on, { '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'))
+  bashFs(on, { ...DETAILED_FILE, '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'))
   const command = 'echo b > a.txt'
+  await startRows($, on)
   await bash($, command)
   const ui = await useRow($, call('b1', 'Bash', { command }, { output: { stdout: '', bashEditDiff: { files: [{ filePath: '/real/p/a.txt', hunks: [HUNK] }] } } }))
   expect(await textOf(ui, 'fold:b1')).toBe('◼ Ran (1 command) · Edited (1 file)  +1 −1')
@@ -3866,12 +3982,14 @@ test('a parsed Bash write whose engine diff names its file by another path stays
 
 test('a reloaded errored Bash edit folds from the engine diff with its writes counted', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   expect(await textOf(await useRow($, reloaded('python fix.py', [HUNK], {}), { isErrored: true }), 'fold:b1')).toBe('◼ Ran (1 command) · Edited (1 file) · 1 failed  +1 −1')
 })
 
 test('a Bash write whose record the 500 cap dropped draws a Ran header, not the native row', async ($, on) => {
   native(on)
-  bashFs(on, { '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] += 'x\n'))
+  bashFs(on, { ...DETAILED_FILE, '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] += 'x\n'))
+  await startRows($, on)
   await bash($, 'echo x >> a.txt', 'b0')
   for (let i = 1; i <= 501; i++) await bash($, 'echo x >> a.txt', `b${i}`)
   expect(await textOf(await useRow($, call('b0', 'Bash', { command: 'echo x >> a.txt' })), 'fold:b0')).toBe('◼ Ran (1 command)')
@@ -3879,7 +3997,8 @@ test('a Bash write whose record the 500 cap dropped draws a Ran header, not the 
 
 test('a group whose call ran and was interrupted reads done, not Running', async ($, on) => {
   native(on)
-  bashFs(on, {})
+  bashFs(on, { ...DETAILED_FILE })
+  await startRows($, on)
   expect(await groupOf($, [call('b1', 'Bash', { command: 'sleep 9' }, { isRunning: true, isInterrupted: true })])).toBe('◼ Ran (1 command) · interrupted')
 })
 
@@ -3895,8 +4014,9 @@ test('a standalone Bash write that changed nothing folds as a plain command', as
 
 test('a Bash write folio holds no record of, as after a reload, draws one Ran header and drops the engine block', async ($, on) => {
   native(on)
-  bashFs(on, {})
+  bashFs(on, { ...DETAILED_FILE })
   const command = "sed -i 's/a/b/' a.txt\nmore"
+  await startRows($, on)
   expect(await textOf(await useRow($, call('b1', 'Bash', { command })), 'fold:b1')).toBe('◼ Ran (1 command)')
   const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'ToolResult', requestId: 'b1',
     props: { tool_use_id: 'b1', tool: 'Bash', output: { stdout: '' }, isErrored: false }, viewport: VIEW })
@@ -3960,7 +4080,8 @@ function gitFs(on: any, head: Record<string, string>, files: Record<string, stri
 test('a script that edits a clean tracked file keeps its command and output, and a press shows its diff from HEAD', async ($, on) => {
   native(on)
   const list = shows(on)
-  gitFs(on, { '/p/a.txt': 'a\n' }, { '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'))
+  gitFs(on, { '/p/a.txt': 'a\n' }, { ...DETAILED_FILE, '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'))
+  await startRows($, on)
   await bash($, 'python fix.py')
   const ui = await useRow($, call('b1', 'Bash', { command: 'python fix.py' }))
   expect(await textOf(ui, 'fold:b1')).toBe('◼ Ran (1 command) · Edited (1 file)  +1 −1')
@@ -4060,7 +4181,8 @@ test('an errored script call folds and hides its block', async ($, on) => {
 test('an old script row folds as a plain command once its edit record is dropped', async ($, on) => {
   native(on)
   let n = 0
-  gitFs(on, { '/p/a.txt': 'a\n' }, { '/p/a.txt': 'a\n' }, files => (files[n++ ? `/p/f${n}.txt` : '/p/a.txt'] = 'b\n'))
+  gitFs(on, { '/p/a.txt': 'a\n' }, { ...DETAILED_FILE, '/p/a.txt': 'a\n' }, files => (files[n++ ? `/p/f${n}.txt` : '/p/a.txt'] = 'b\n'))
+  await startRows($, on)
   await bash($, 'python fix.py')
   for (let i = 0; i < 510; i++) await bash($, `echo x > f${i + 2}.txt`, `e${i}`)
   expect(await textOf(await useRow($, call('b1', 'Bash', { command: 'python fix.py' })), 'fold:b1')).toBe('◼ Ran (1 command)')
@@ -4087,14 +4209,16 @@ test('off the fullscreen layout a script write keeps the engine row', async ($, 
 
 test('a script after a leading cd into a subfolder is checked in the repo', async ($, on) => {
   native(on)
-  gitFs(on, {}, {}, files => (files['/p/sub/b.txt'] = 'x\n'))
+  gitFs(on, {}, { ...DETAILED_FILE }, files => (files['/p/sub/b.txt'] = 'x\n'))
+  await startRows($, on)
   await bash($, 'cd sub && ./fix.sh')
   expect(await textOf(await useRow($, call('b1', 'Bash', { command: 'cd sub && ./fix.sh' })), 'fold:b1')).toBe('◼ Ran (1 command) · Edited (1 file)  +1')
 })
 
 test('a script after a leading cd into a repo outside the session root runs no git', async ($, on) => {
   native(on)
-  const { git } = gitFs(on, { '/q/a.txt': 'a\n' }, { '/q/a.txt': 'a\n' }, files => (files['/q/a.txt'] = 'b\n'))
+  const { git } = gitFs(on, { '/q/a.txt': 'a\n' }, { ...DETAILED_FILE, '/q/a.txt': 'a\n' }, files => (files['/q/a.txt'] = 'b\n'))
+  await startRows($, on)
   await bash($, 'cd /q && ./fix.sh')
   expect(git.statuses).toBe(0)
   expect(await textOf(await useRow($, call('b1', 'Bash', { command: 'cd /q && ./fix.sh' })), 'fold:b1')).toBe('◼ Ran (1 command)')
@@ -4119,7 +4243,8 @@ test('a cd into a nested repo runs no git there, and git runs without the repo f
 
 test('a script that makes an untracked file draws it as created', async ($, on) => {
   native(on)
-  gitFs(on, {}, {}, files => (files['/p/new.txt'] = 'x\ny\n'))
+  gitFs(on, {}, { ...DETAILED_FILE }, files => (files['/p/new.txt'] = 'x\ny\n'))
+  await startRows($, on)
   await bash($, './gen.sh')
   const ui = await useRow($, call('b1', 'Bash', { command: './gen.sh' }))
   expect(await textOf(ui, 'fold:b1')).toBe('◼ Ran (1 command) · Edited (1 file)  +2')
@@ -4129,7 +4254,8 @@ test('a script that makes an untracked file draws it as created', async ($, on) 
 
 test('a script counts a file already dirty against its text before the call, and skips dirty files it left alone', async ($, on) => {
   native(on)
-  gitFs(on, { '/p/a.txt': 'a\n', '/p/b.txt': 'b\n' }, { '/p/a.txt': 'a\nx\n', '/p/b.txt': 'b\ny\n' }, files => (files['/p/a.txt'] = 'a\nx\nz\n'))
+  gitFs(on, { '/p/a.txt': 'a\n', '/p/b.txt': 'b\n' }, { ...DETAILED_FILE, '/p/a.txt': 'a\nx\n', '/p/b.txt': 'b\ny\n' }, files => (files['/p/a.txt'] = 'a\nx\nz\n'))
+  await startRows($, on)
   await bash($, 'node patch.mjs')
   expect(await textOf(await useRow($, call('b1', 'Bash', { command: 'node patch.mjs' })), 'fold:b1')).toBe('◼ Ran (1 command) · Edited (1 file)  +1')
 })
@@ -4142,7 +4268,8 @@ for (const [name, files, write] of [
 ] as const) {
   test(`a script with ${name} records no write: it folds as a plain command`, async ($, on) => {
     native(on)
-    gitFs(on, {}, { ...files }, f => Object.assign(f, write))
+    gitFs(on, {}, { ...DETAILED_FILE, ...files }, f => Object.assign(f, write))
+    await startRows($, on)
     await bash($, './s.sh')
     expect(await textOf(await useRow($, call('b1', 'Bash', { command: './s.sh' })), 'fold:b1')).toBe('◼ Ran (1 command)')
   })
@@ -4150,8 +4277,9 @@ for (const [name, files, write] of [
 
 test('a folder that becomes a repo mid-session gets script writes', async ($, on) => {
   native(on)
-  const { git } = gitFs(on, {}, {}, files => (files['/p/new.txt'] = `${files['/p/new.txt'] ?? ''}x\n`))
+  const { git } = gitFs(on, {}, { ...DETAILED_FILE }, files => (files['/p/new.txt'] = `${files['/p/new.txt'] ?? ''}x\n`))
   git.noRepo = true
+  await startRows($, on)
   await bash($, 'git init', 'b1')
   git.noRepo = false
   await bash($, './gen.sh', 'b2')
@@ -4160,7 +4288,8 @@ test('a folder that becomes a repo mid-session gets script writes', async ($, on
 
 test('a command that changes nothing folds with no counts', async ($, on) => {
   native(on)
-  gitFs(on, { '/p/a.txt': 'a\n' }, { '/p/a.txt': 'a\nx\n' })
+  gitFs(on, { '/p/a.txt': 'a\n' }, { ...DETAILED_FILE, '/p/a.txt': 'a\nx\n' })
+  await startRows($, on)
   await bash($, 'ls -la')
   expect(await groupOf($, [call('b1', 'Bash', { command: 'ls -la' })])).toBe('◼ Ran (1 command)')
 })
@@ -4187,7 +4316,8 @@ test('hideEditDiff false keeps Bash edits native and their group folded', async 
 test('a session end forgets Bash edits', async ($, on) => {
   native(on)
   on('session.end', () => ({ sessionId: 's1' }))
-  bashFs(on, { '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'))
+  bashFs(on, { ...DETAILED_FILE, '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'))
+  await startRows($, on)
   await bash($, 'echo b > a.txt')
   await $.session.end({ reason: 'clear' } as any)
   expect(await groupOf($, [call('b1', 'Bash', { command: 'x' })])).toBe('◼ Ran (1 command)')
@@ -4261,6 +4391,7 @@ test("a finish row takes the spawn's description when the call's row drew none",
 test('a finish row drawn in the same pass as its launch row, as after a reload, forks off the rail', async ($, on) => {
   finished(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  await setRows($, on, 'detailed')
   await said($, 'm1')
   const [, ui] = await Promise.all([
     mountRow($, 'Agent', launched, { input: { description: 'Slow task', prompt: 'p' } }, '/p/a.txt', 'a1'),
@@ -4351,6 +4482,7 @@ const HUNK = { oldStart: 1, oldLines: 2, newStart: 1, newLines: 1, lines: [' k',
 for (const command of ["python - <<'EOF'\nopen('f.txt','w')\nEOF", 'python fix.py']) {
   test(`a reloaded Bash edit with an engine diff folds as a script: ${command.split('\n')[0]}`, async ($, on) => {
     native(on)
+    await setRows($, on, 'detailed')
     const ui = await useRow($, reloaded(command, [HUNK]))
     expect(await textOf(ui, 'b1')).toBe('◼ Ran (1 command) · Edited (1 file)  +1 −1')
     await click(ui, 'fold:b1')
@@ -4365,6 +4497,7 @@ for (const command of ["python - <<'EOF'\nopen('f.txt','w')\nEOF", 'python fix.p
 for (const command of ['echo x > f.txt', "sed -i 's/a/b/' f.txt"]) {
   test(`a reloaded Bash write the parse sees folds as its edit, not a script: ${command}`, async ($, on) => {
     native(on)
+    await setRows($, on, 'detailed')
     const ui = await useRow($, reloaded(command, [HUNK]))
     expect(await textOf(ui, 'b1')).toBe('◼ Ran (1 command) · Edited (1 file)  +1 −1')
     await click(ui, 'fold:b1')
@@ -4374,16 +4507,18 @@ for (const command of ['echo x > f.txt', "sed -i 's/a/b/' f.txt"]) {
 
 test('a Bash write to a shell variable folds from the engine diff', async ($, on) => {
   native(on)
-  bashFs(on, {})
+  bashFs(on, { ...DETAILED_FILE })
   const command = "f=f.txt && sed -i 's/a/b/' $f"
+  await startRows($, on)
   await bash($, command)
   expect(await textOf(await useRow($, reloaded(command, [HUNK])), 'b1')).toBe('◼ Ran (1 command) · Edited (1 file)  +1 −1')
 })
 
 test('a Bash write the parse saw unchanged still folds the files the engine diff names, as a script', async ($, on) => {
   native(on)
-  bashFs(on, { '/p/out.txt': 'same\n' })
+  bashFs(on, { ...DETAILED_FILE, '/p/out.txt': 'same\n' })
   const command = 'bash run.sh > out.txt'
+  await startRows($, on)
   await bash($, command)
   const ui = await useRow($, reloaded(command, [HUNK]))
   expect(await textOf(ui, 'b1')).toBe('◼ Ran (1 command) · Edited (1 file)  +1 −1')
@@ -4410,6 +4545,7 @@ test('a reloaded Bash edit with one hunk and no old lines is a new file', async 
 
 test('a ToolResult drawn first keeps the engine diff until the row records the edit', async ($, on) => {
   const seen = seenResult(on)
+  await setRows($, on, 'detailed')
   await reloadedResult($)
   expect(seen).toEqual([RELOADED_OUT])
   expect(await textOf(await useRow($, reloaded('python fix.py', [HUNK])), 'b1')).toBe('◼ Ran (1 command) · Edited (1 file)  +1 −1')
@@ -4543,6 +4679,7 @@ test('an agent row with a summary block right below it forks into its rail', asy
 test("a reply whose text comes after its tool rows still starts their section: the launch above it forks into the reply", async ($, on) => {
   finished(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  await setRows($, on, 'detailed')
   await said($, 'm1')
   const launch = await mountRow($, 'Agent', launched, { input: { description: 'Slow task', prompt: 'p' } }, '/p/a.txt', 'a1')
   const empty = await said($, 'm2', '')
@@ -4578,6 +4715,7 @@ test('two replies drawn empty before either has text: each launch above one fork
 test('a group the engine re-keys keeps its rail', async ($, on) => {
   native(on)
   on('ui.render', { component: 'UserMessage' }, () => ({ type: 'Text' as const, children: ['you'] }))
+  await setRows($, on, 'detailed')
   await head($, 'h1')
   const live = await mountGroup($, 'collapsed-toolu_x000', reads('r1', 'r2'))
   await live.unmount()
@@ -4588,6 +4726,7 @@ test('a group the engine re-keys keeps its rail', async ($, on) => {
 test('a group under a break row keeps its two blank lines once the engine re-keys it', async ($, on) => {
   native(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  await setRows($, on, 'detailed')
   await said($, 'a1')
   await breakRow($, 'Placed', breakRows[1][2])
   const live = await mountGroup($, 'collapsed-toolu_x000', reads('r1', 'r2'))
@@ -4667,14 +4806,15 @@ test('a background skill gets a solid finish row with its name', async ($, on) =
 })
 
 const nativeText = async (ui: any) => (await ui.find({ type: 'Text', text: 'native' }))?.text
-const saidFirst = async ($: any, on: any) => {
+const saidFirst = async ($: any, on: any, rows?: 'detailed') => {
   native(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  if (rows) await setRows($, on, rows)
   await said($, 'a1')
 }
 
 test('a lone Bash command folds into one Ran row inside the rail, drops its output block, and opens on a press', async ($, on) => {
-  await saidFirst($, on)
+  await saidFirst($, on, 'detailed')
   const ui = await mountRow($, 'Bash', { stdout: 'x' }, { input: { command: 'ls' } }, '', 'b1')
   expect(await textOf(ui, 'fold:b1')).toBe('◼ Ran (1 command)')
   expect(await rail(ui, OWN)).toBe(1)
@@ -4687,21 +4827,21 @@ test('a lone Bash command folds into one Ran row inside the rail, drops its outp
 })
 
 test('a lone errored Read folds inside the rail', async ($, on) => {
-  await saidFirst($, on)
+  await saidFirst($, on, 'detailed')
   const ui = await mountRow($, 'Read', 'Error: nope', { isErrored: true }, '/p/a.txt', 'r1')
   expect(await textOf(ui, 'fold:r1')).toBe('◼ Read (1 file) · 1 failed')
   expect(await rail(ui, OWN)).toBe(1)
 })
 
 test('a lone MCP call folds into one Called row, inside the rail', async ($, on) => {
-  await saidFirst($, on)
+  await saidFirst($, on, 'detailed')
   const ui = await mountRow($, 'mcp__srv__lookup', 'x', { input: { query: 'q' } }, '', 'm1')
   expect(await textOf(ui, 'fold:m1')).toBe('◼ Called (1 tool)')
   expect(await rail(ui, OWN)).toBe(1)
 })
 
 test('a lone errored Bash command folds with its failure', async ($, on) => {
-  await saidFirst($, on)
+  await saidFirst($, on, 'detailed')
   const ui = await mountRow($, 'Bash', { stderr: 'x' }, { input: { command: 'ls' }, isErrored: true }, '', 'b1')
   expect(await textOf(ui, 'fold:b1')).toBe('◼ Ran (1 command) · 1 failed')
 })
@@ -4723,6 +4863,7 @@ test('an open fold shows a failed WebFetch error text', async ($, on) => {
 
 test('an open fold shows a stopped task by its command', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
   await mountRow($, 'TaskStop', stopped, { input: { task_id: 'b1' } }, '', 's1')
   expect(await textOf(first, 'r1')).toBe('◼ Read (1 file) · Stopped (1 task)')
@@ -4734,6 +4875,7 @@ test('an open fold shows a stopped task by its command', async ($, on) => {
 test('a failed lone SendMessage folds, and its reason shows when open, inside the rail', async ($, on) => {
   native(on)
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  await setRows($, on, 'detailed')
   await said($, 'a1')
   const ui = await mountRow($, 'SendMessage', 'No agent named nope', { isErrored: true, input: { to: 'nope', message: 'hi' } }, '', 'm1')
   expect(await rail(ui, GAP)).toBe(1)
@@ -4744,6 +4886,7 @@ test('a failed lone SendMessage folds, and its reason shows when open, inside th
 
 test('an open fold shows a sent message by its recipient and first line', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
   await mountRow($, 'SendMessage', { success: true, message: 'Resuming agent nutmeg-owl' }, { input: { to: 'nutmeg-owl', message: 'Reply ok.\nNo tools.' } }, '', 'm1')
   expect(await textOf(first, 'r1')).toBe('◼ Read (1 file) · Sent (1 message)')
@@ -4766,6 +4909,7 @@ test('a plugin prompt sent as the user heads a section after a clear', async ($,
   native(on)
   on('session.end', () => ({ sessionId: 's1' }))
   on('ui.render', { component: 'UserMessage' }, () => ({ type: 'Text' as const, children: ['you'] }))
+  await setRows($, on, 'detailed')
   await $.session.end({ reason: 'clear' } as any)
   await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'h1', viewport: VIEW,
     props: { text: 'go', origin: { kind: 'plugin', name: 'primer', asUser: true }, isExpanded: false } })
@@ -4804,16 +4948,19 @@ test('a notification the engine draws sits on the rail, so the agent row above i
 
 test('a lone Edit folds into an Edited header', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   expect(await textOf(await mountRow($, 'Edit', patch(' a', '-b', '-c', '+d'), {}, '/p/a.txt', 'e1'), 'e1')).toBe('◼ Edited (1 file)  +1 −2')
 })
 
 test('a lone Read folds into a Read header', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   expect(await textOf(await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1'), 'r1')).toBe('◼ Read (1 file)')
 })
 
 test('an edit-only run folds into an Edited header', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Edit', patch('-a', '+b'), {}, '/p/a.txt', 'e1')
   await mountRow($, 'Edit', patch('+c'), {}, '/p/b.txt', 'e2')
   expect(await textOf(first, 'e1')).toBe('◼ Edited (2 files)  +2 −1')
@@ -4821,19 +4968,22 @@ test('an edit-only run folds into an Edited header', async ($, on) => {
 
 test('a 1-call group with a Bash write reads Ran and Edited', async ($, on) => {
   native(on)
-  bashFs(on, { '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'))
+  bashFs(on, { ...DETAILED_FILE, '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'))
+  await startRows($, on)
   await bash($, 'echo b > a.txt')
   expect(await groupOf($, [call('b1', 'Bash', { command: 'echo b > a.txt' })])).toBe('◼ Ran (1 command) · Edited (1 file)  +1 −1')
 })
 
 test('a reloaded 1-call group takes its counts from the engine diff', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const bashEditDiff = { files: [{ filePath: '/p/a.txt', hunks: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 3, lines: [' a', '+x', '+y'] }] }] }
   expect(await groupOf($, [call('b1', 'Bash', { command: './gen.sh' }, { output: { stdout: '', bashEditDiff } })])).toBe('◼ Ran (1 command) · Edited (1 file)  +2')
 })
 
 test("margin's intent call in a group counts for nothing", async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   expect(await groupOf($, [call('i1', 'mcp__margin__intent', { now: 1 }), call('r1', 'Read', { file_path: '/p/a.txt' })])).toBe('◼ Read (1 file)')
 })
 
@@ -4845,6 +4995,7 @@ test('a lone tool another plugin hides keeps the native row, not a Called fold',
 
 test('a tool another plugin hides counts for nothing in a group', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   expect(await groupOf($, [call('p1', 'mcp__primer__compact_draft', {}), call('r1', 'Read', { file_path: '/p/a.txt' })])).toBe('◼ Read (1 file)')
 })
 
@@ -4852,6 +5003,7 @@ const hiddenCall = () => call('p1', 'mcp__primer__compact_draft', {})
 
 test('a hidden tool row between two edits does not split their run', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Edit', patch('+b'), {}, '/p/a.txt', 'e1')
   await mountRow($, 'mcp__primer__compact_draft', {}, {}, '/p/a.txt', 'p1')
   await mountRow($, 'Edit', patch('+c'), {}, '/p/b.txt', 'e2')
@@ -4869,6 +5021,7 @@ test('a hidden tool row takes no place: the agent row before it keeps its corner
 
 test('a group led by a hidden tool still owns the fold of what follows', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const grp = await mountGroup($, 'c1', [hiddenCall(), call('r1', 'Read', { file_path: '/p/a.txt' })])
   await mountRow($, 'Edit', patch('+b'), {}, '/p/a.txt', 'e1')
   expect(await textOf(grp, 'c1')).toBe('◼ Read (1 file) · Edited (1 file)  +1')
@@ -4876,6 +5029,7 @@ test('a group led by a hidden tool still owns the fold of what follows', async (
 
 test('a group led by a hidden tool between two edits joins their run', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Edit', patch('+b'), {}, '/p/a.txt', 'e1')
   await mountGroup($, 'c1', [hiddenCall(), call('r1', 'Read', { file_path: '/p/a.txt' })])
   await mountRow($, 'Edit', patch('+c'), {}, '/p/b.txt', 'e2')
@@ -5619,7 +5773,8 @@ test('a group drawn with only thinking draws its line on the rail and joins the 
   native(on)
   nativePrompt(on)
   on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
-  const rows = sink(on, 'folio')
+  const rows = sink(on, 'folio', DETAILED)
+  await startRows($, on)
   await prompt($, 'hi')
   const thinking = await mountGroup($, 'collapsed-thinking', [])
   expect(await rail(thinking, GAP)).toBe(1)
@@ -6034,6 +6189,7 @@ test("a resume that keeps the chat on screen: old rows redrawn after the next pr
 test("after a resume into another chat, its first tool row draws its own fold, not into the old chat's run", async ($, on) => {
   native(on)
   on('session.end', () => ({ sessionId: 's1' }))
+  await setRows($, on, 'detailed')
   await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
   await $.session.end({ reason: 'resume' } as any)
   const row = await mountRow($, 'Read', 'y', {}, '/p/b.txt', 'r2')
@@ -6065,6 +6221,7 @@ test("a peer message waiting before the first tool row leaves ╭ to the turn's 
   nativePrompt(on)
   on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
   const step = mainSteps($, on)
+  await setRows($, on, 'detailed')
   await $.prompt.submit({ text: 'hi' } as any)
   const card = await prompt($, 'hi')
   await step()
@@ -6102,6 +6259,7 @@ test('a ToolSearch group re-keyed under a new id keeps the rail over the image r
 test('a row after a group that swallowed a lone ToolSearch row and a folded row still draws', async ($, on) => {
   native(on)
   nativePrompt(on)
+  await setRows($, on, 'detailed')
   await prompt($, 'hi')
   await mountRow($, 'ToolSearch', 'x', { input: { query: 'select:a' } }, '', 'ts1')
   await mountRow($, 'mcp__a__b', {}, { input: {} }, '', 'm1')
@@ -6358,7 +6516,7 @@ for (const order of [['d1', 'd2'], ['d2', 'd1']]) {
 }
 
 // A running turn that prompts queue over; the transcript holds a card only once `confirm` writes it.
-const queuedTurn = async ($: any, on: any) => {
+const queuedTurn = async ($: any, on: any, pin = false) => {
   finished(on)
   on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
   on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
@@ -6366,7 +6524,8 @@ const queuedTurn = async ($: any, on: any) => {
   const clock = mock.clock(on, { now: 0 })
   let file = JSON.stringify(sentRow) + '\n'
   on('session.info', () => ({ value: { transcriptPath: '/t/s.jsonl' } }))
-  on('fs.read', (_: any, e: any) => ({ value: file.slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? file.length)) }))
+  on('fs.read', (_: any, e: any) => ({ value: pin && e.path === '/.claude/claudzilla.json' ? DETAILED : file.slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? file.length)) }))
+  if (pin) await startRows($, on)
   await $.prompt.submit({ text: 'hi' } as any)
   const first = await prompt($, 'hi')
   await step()
@@ -6381,7 +6540,7 @@ const queuedTurn = async ($: any, on: any) => {
 
 for (const where of ['after a reply', 'under a live group']) {
   test(`a background shell's finish row delivered under a queued prompt joins its card, ${where}`, async ($, on) => {
-    const { step, confirm, queue } = await queuedTurn($, on)
+    const { step, confirm, queue } = await queuedTurn($, on, true)
     const above = await liveBash($, 'b1', 'make build')
     if (where === 'after a reply') { await endBash(above, 'b1', 'make build'); await said($, 'm1') }
     await queue('oke', 'q1')
@@ -6658,6 +6817,7 @@ test('a reply whose text lands after the tool row below it draws │ on its gap 
 
 test("a group of margin's hidden intent and one failed call folds with the denial's reason", async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const denied = 'Permission to use Bash has been denied because Claude Code is running in don\'t ask mode.\nIMPORTANT: stop.'
   const ui = await group($, [call('i1', 'mcp__margin__intent', {}, { output: 'ok' }), call('b1', 'Bash', { command: 'cat x' }, { isErrored: true, output: denied })])
   expect(await textOf(ui, `fold:g${groups}`)).toBe('◼ Ran (1 command) · 1 failed')
@@ -6668,6 +6828,7 @@ test("a group of margin's hidden intent and one failed call folds with the denia
 
 test("a failed call drawn on its own, then regrouped with margin's hidden intent, keeps its fold", async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const denied = 'Permission to use Bash has been denied because Claude Code is running in don\'t ask mode.\nIMPORTANT: stop.'
   const b1 = call('b1', 'Bash', { command: 'cat x' }, { isErrored: true, output: denied })
   await useRow($, b1)
@@ -6677,6 +6838,7 @@ test("a failed call drawn on its own, then regrouped with margin's hidden intent
 
 test('a group with one failed call among others still folds with its count', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   expect(await groupOf($, [call('r1', 'Read', { file_path: '/p/a.txt' }), call('b1', 'Bash', { command: 'false' }, { isErrored: true, output: { stderr: 'x' } })]))
     .toBe('◼ Read (1 file) · Ran (1 command) · 1 failed')
 })
@@ -7080,6 +7242,7 @@ const textsOf = async (ui: any) => (await ui.findAll({ type: 'Text' })).map((x: 
 
 test('a lone failed Edit folds with its failure, hides its block, and shows its reason when open', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const ui = await mountRow($, 'Edit', LEDGER, { isErrored: true }, '/p/a.txt', 'e1')
   expect(await textOf(ui, 'fold:e1')).toBe('◼ Edited (1 file) · 1 failed')
   expect((await ui.find({ type: 'Text', text: /^◼$/, in: 'fold:e1' }))?.props.color).toBe('error')
@@ -7093,6 +7256,7 @@ test('a lone failed Edit folds with its failure, hides its block, and shows its 
 
 test('a lone hook-blocked Bash folds with its failure and opens to the hook reason alone', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const ui = await mountRow($, 'Bash', STEWARD, { isErrored: true, input: { command: 'grep x' } }, '', 'b1')
   expect(await textOf(ui, 'fold:b1')).toBe('◼ Ran (1 command) · 1 failed')
   await click(ui, 'fold:b1')
@@ -7103,6 +7267,7 @@ test('a lone hook-blocked Bash folds with its failure and opens to the hook reas
 
 test('a failed Edit between two Reads stays in the one fold', async ($, on) => {
   native(on)
+  await setRows($, on, 'detailed')
   const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
   await mountRow($, 'Edit', LEDGER, { isErrored: true }, '/p/c.txt', 'e1')
   await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r2')
@@ -7111,8 +7276,9 @@ test('a failed Edit between two Reads stays in the one fold', async ($, on) => {
 
 test('a Bash write that then fails folds with its counts, and its block draws nothing', async ($, on) => {
   native(on)
-  bashFs(on, { '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'), true)
+  bashFs(on, { ...DETAILED_FILE, '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'b\n'), true)
   const command = 'echo b > a.txt; false'
+  await startRows($, on)
   await bash($, command)
   const ui = await useRow($, call('b1', 'Bash', { command }, { isErrored: true, output: { stdout: '', stderr: 'boom' } }))
   expect(await textOf(ui, 'fold:b1')).toBe('◼ Ran (1 command) · Edited (1 file) · 1 failed  +1 −1')

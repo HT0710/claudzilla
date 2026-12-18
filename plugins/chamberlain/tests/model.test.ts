@@ -77,5 +77,5 @@ test('focusPathFor: exact path, else the first row under the prefix, else none',
 })
 
 test('folio.toolRows is a choice under FOLIO', () => {
-  expect(SMALL_TABLE.find(s => s.path === 'folio.toolRows')).toMatchObject({ section: 'FOLIO', kind: 'choice', choices: ['simple', 'detailed'], applies: 'next session', machineOnly: false })
+  expect(SMALL_TABLE.find(s => s.path === 'folio.toolRows')).toMatchObject({ section: 'FOLIO', kind: 'choice', choices: ['simple', 'detailed'], default: 'simple', applies: 'next session', machineOnly: false })
 })
