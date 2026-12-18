@@ -270,6 +270,14 @@ export function cutPath(path: string, max: number) {
   return (parts[0] && fits(`${parts[0]}/…`)) || fits('…') || `…${file.slice(1 - max)}`
 }
 
+// Top level because the hooks loader refuses a `$` passed to a closure function; a transcript row reveals only on the person's input.
+export async function jumpTo($: EngineInterface, rows: { id: string; heading?: string; requestId?: string }[] | undefined, n: number): Promise<boolean> {
+  const requestId = rows?.find(r => r.heading !== undefined && r.id.endsWith(`-s${n}`))?.requestId
+  if (!requestId) return false
+  const moved = await $.ui.scroll({ to: { requestId }, block: 'start' }).catch(() => ({ deny: 'failed' }))
+  return !('deny' in moved)
+}
+
 // folio.hideEditDiff and folio.hideLastAsk; same files in the same order as loadConfig in claude/hooks/rules-guard.mjs.
 async function readFolioConfig($: EngineInterface, cwd: string): Promise<{ hide: boolean; hideAsk: boolean; top: string }> {
   const dir = (await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)) || `${(await $.env.get('HOME').catch(() => undefined)) ?? ''}/.claude`
@@ -1134,6 +1142,7 @@ export const register: Register = on => {
     sectionTrees.clear()
     expanded = false
     await $.command.register({ name: 'folio-quote', description: 'Quote the selected chat text into the prompt', immediate: true })
+    if (await $.env.get('CLAUDZILLA_PROBE').catch(() => undefined)) await $.command.register({ name: 'folio-jump', description: 'Probe: jump to section n of the newest reply', immediate: true })
     return next(e)
   })
 
@@ -1352,6 +1361,11 @@ export const register: Register = on => {
   // shortcut: one entry per reply until session.end, an LRU cap
   const placeable = new Map<string, boolean>()
   let lastSectioned: string | undefined
+  // Probe only: no user command ships.
+  on('command.run', { command: ['folio-jump'] }, async ($, e: any) => {
+    if (lastSectioned) await jumpTo($, sectionRows.get(lastSectioned)?.rows, Number.parseInt(String(e.args ?? ''), 10))
+    return {}
+  })
   // Until the end row stands, the end lines stay in the last section.
   const fillSections = (key: string, s: Sections): boolean => {
     const cut = s.cut
