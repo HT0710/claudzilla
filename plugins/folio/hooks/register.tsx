@@ -3025,8 +3025,9 @@ export const register: Register = on => {
     // Off the fullscreen layout a printed row cannot open, so it keeps the command.
     if (!e.viewport?.isFullscreen) return textRow(elements, e.requestId, columns, <elements.Text color={stateColour(ended)}>◼</elements.Text>, ['Bash', arg, <elements.Text color={stateColour(ended)}>{tag}</elements.Text>])
     // Folds like a 1-command run; a press opens it to the command.
-    const title: Piece[] = [{ text: 'Ran', bold: true }, { text: ' (', color: 'promptBorder' }, { text: '1', color: 'claude' }, { text: ' command' }, { text: ')', color: 'promptBorder' },
-      { text: '  ' }, { text: tag, color: stateColour(ended) }]
+    const title: Piece[] = toolRows === 'simple' ? [{ text: 'Used 1 tool', color: FAINT }, { text: '  ' }, { text: tag, color: FAINT }]
+      : [{ text: 'Ran', bold: true }, { text: ' (', color: 'promptBorder' }, { text: '1', color: 'claude' }, { text: ' command' }, { text: ')', color: 'promptBorder' },
+        { text: '  ' }, { text: tag, color: stateColour(ended) }]
     // No id: the launch row already draws the files the command wrote.
     const call: ToolGroupCall = { tool: 'Bash', input: { command: arg }, isRunning: false, isErrored: false, isInterrupted: false }
     return foldCalls(elements, e.requestId, columns, '', [call], false, title, ended) ?? native
