@@ -2751,6 +2751,61 @@ test('a finish row whose launch folio did not see live draws as today and ends t
   expect(await textOf(b, 'b2')).toBe('◼ Ran (1 command)')
 })
 
+const REFUSED = "<tool_use_error>The user doesn't want to proceed with this tool use.</tool_use_error>"
+
+test('simple: a lone background finish row reads Used 1 tool with its state, faint', async ($, on) => {
+  finished(on)
+  on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await setRows($, on, 'simple')
+  const ui = await shellNotice($, undefined, npmTest, DONE)
+  expect(await textOf(ui, 'n1')).toBe('◼ Used 1 tool  done · 12s')
+  expect((await ui.find({ type: 'Text', text: /^done · 12s$/, in: 'fold:n1' }))?.props.color).toBe('#4f5c68')
+})
+
+test('simple: a finish row inside a run counts as one tool', async ($, on) => {
+  finished(on)
+  on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await setRows($, on, 'simple')
+  await said($, 'm0')
+  const a = await liveBash($, 'b1', 'make build')
+  await shellNotice($, undefined, npmTest, DONE)
+  await endBash(a, 'b1', 'make build')
+  expect(await textOf(a, 'b1')).toBe('◼ Used 2 tools')
+})
+
+test('simple: a failed finish row inside a run adds · 1 failed', async ($, on) => {
+  finished(on)
+  on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
+  await setRows($, on, 'simple')
+  await said($, 'm0')
+  const a = await liveBash($, 'b1', 'make build')
+  await shellNotice($, undefined, npmTest, { status: 'failed', durationMs: 1000 })
+  await endBash(a, 'b1', 'make build')
+  expect(await textOf(a, 'b1')).toBe('◼ Used 2 tools · 1 failed')
+})
+
+test('simple: a refused Edit splits the run into two summaries', async ($, on) => {
+  native(on)
+  await setRows($, on, 'simple')
+  const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r2')
+  await mountRow($, 'Edit', REFUSED, { isErrored: true }, '/p/c.txt', 'e1')
+  const after = await mountRow($, 'Read', 'x', {}, '/p/d.txt', 'r3')
+  expect(await textOf(first, 'r1')).toBe('◼ Used 2 tools')
+  expect(await textOf(after, 'r3')).toBe('◼ Used 1 tool')
+})
+
+test('simple: a running call after a refused Edit gets the work line in its own segment', async ($, on) => {
+  native(on)
+  await setRows($, on, 'simple')
+  const first = await mountGroup($, 'r1', [call('r1', 'Read', { file_path: '/p/a.txt' })])
+  await mountRow($, 'Edit', REFUSED, { isErrored: true }, '/p/c.txt', 'e1')
+  const after = await mountGroup($, 'r3', [call('r3', 'Read', { file_path: '/p/d.txt' }), call('b1', 'Bash', { command: 'npm test', description: 'Run the auth tests' }, { isRunning: true })])
+  expect(await textOf(first, 'r1')).toBe('◼ Used 1 tool')
+  expect(await textOf(after, 'r3')).toBe('┌ Used 1 tool')
+  expect(await after.find({ type: 'Text', text: 'Run the auth tests' })).toBeDefined()
+})
+
 test('a group and a finish row mounted in one tick fold into the group, which owns the run', async ($, on) => {
   finished(on)
   blinks(on)
