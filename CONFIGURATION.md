@@ -114,13 +114,19 @@ With either value, Claude gets one warning per window and reset once about $2 or
 
 A bad file or value is skipped and named on your next prompt; unknown keys are ignored.
 
-The same three files hold two folio options, under their own key. `hideEditDiff` is read when a session starts:
+The same three files hold three folio options, under their own key. `hideEditDiff` is read when a session starts:
 
 ```json
 {"folio": {"hideEditDiff": false}}
 ```
 
-`hideEditDiff` (default `true`): folio folds tool calls into one row with counts, such as `◼ Edited (1 file)  +12 −3`, and ctrl+o shows the full diffs. `false` keeps the diffs in the chat. A bad value is ignored without a message.
+`hideEditDiff` (default `true`): folio folds tool calls into one row, and ctrl+o shows the full diffs. `false` keeps the diffs in the chat and turns the folding off, whatever `toolRows` says. A bad value is ignored without a message.
+
+```json
+{"folio": {"toolRows": "detailed"}}
+```
+
+`toolRows` (default `simple`): `simple` folds finished tool calls into one faint line such as `◼ Used 5 tools · 1 failed  +1 −1`, and shows a dim line naming the work while a call runs. `detailed` draws a row with a count per kind instead, such as `◼ Edited (1 file)  +12 −3`. It is read when a session starts, so it takes effect in the next session. A value other than `simple` or `detailed` is ignored without a message.
 
 ```json
 {"folio": {"hideLastAsk": true}}
