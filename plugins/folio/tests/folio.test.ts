@@ -2994,6 +2994,68 @@ test('toolRows detailed in claudzilla.json draws today\'s row', async ($, on) =>
   expect(await textOf(first, 'r1')).toBe('◼ Read (2 files)')
 })
 
+test('simple: finished calls fold to one faint Used line', async ($, on) => {
+  native(on)
+  await setRows($, on, 'simple')
+  const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r2')
+  await mountRow($, 'Edit', patch('+c'), {}, '/p/c.txt', 'e1')
+  expect(await textOf(first, 'r1')).toBe('◼ Used 3 tools  +1')
+  for (const text of [/^◼$/, /^Used 3 tools$/, /^\+1$/]) expect((await first.find({ type: 'Text', text, in: 'fold:r1' }))?.props.color).toBe('#4f5c68')
+})
+
+test('simple: a failed call adds · 1 failed in the same faint line', async ($, on) => {
+  native(on)
+  await setRows($, on, 'simple')
+  const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  await mountRow($, 'Read', 'x', { isErrored: true }, '/p/b.txt', 'r2')
+  expect(await textOf(first, 'r1')).toBe('◼ Used 2 tools · 1 failed')
+  expect((await first.find({ type: 'Text', text: /^1 failed$/, in: 'fold:r1' }))?.props.color).toBe('#4f5c68')
+})
+
+test('simple: an open summary keeps the tree and reads ◻', async ($, on) => {
+  native(on)
+  await setRows($, on, 'simple')
+  const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  await mountRow($, 'Edit', patch('+b'), {}, '/p/b.txt', 'e1')
+  await click(first, 'fold:r1')
+  expect(await textOf(first, 'r1')).toBe('◻ Used 2 tools  +1')
+  expect(await treeOf(first)).toEqual(['  ├ Read (a.txt)', '  └ Updated (b.txt)  +1'])
+})
+
+test('simple: between calls the closed summary has a blank mark', async ($, on) => {
+  native(on)
+  await setRows($, on, 'simple')
+  const grp = await mountGroup($, 'c1', reads('c2', 'c3'), { isActive: true })
+  expect(await textOf(grp, 'c1')).toBe('  Used 2 tools')
+})
+
+test('simple: opened between calls reads ◻', async ($, on) => {
+  native(on)
+  await setRows($, on, 'simple')
+  const grp = await mountGroup($, 'c1', reads('c2', 'c3'), { isActive: true })
+  await click(grp, 'fold:c1')
+  expect(await textOf(grp, 'c1')).toBe('◻ Used 2 tools')
+})
+
+test('simple: with no frame the rows still reserve 2 columns', async ($, on) => {
+  native(on)
+  await setRows($, on, 'simple')
+  const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r2')
+  expect((await first.findAll({ type: 'Box' })).some((b: any) => b.props.width === 2)).toBe(true)
+  expect(await textOf(first, 'r1')).toBe('◼ Used 2 tools')
+})
+
+test('hideEditDiff false wins over toolRows simple', async ($, on) => {
+  native(on)
+  configured(on, { '/cfg/claudzilla.json': JSON.stringify({ folio: { hideEditDiff: false, toolRows: 'simple' } }) })
+  await $.session.start(start)
+  const first = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r2')
+  expect(await textOf(first, 'r1')).toBe('native')
+})
+
 test('a bad config file or value leaves the default', async ($, on) => {
   native(on)
   configured(on, { '/cfg/claudzilla.json': '{ nope', '/repo/.claude/claudzilla.json': JSON.stringify({ folio: { hideEditDiff: 'no' } }) })
