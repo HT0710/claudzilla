@@ -68,11 +68,13 @@ jobs:
       - name: Plugin suites
         if: ${{ !cancelled() }}
         run: |
+          set -o pipefail
           failed=
           for t in plugins/*/tests; do
             s=${t%/tests}
             echo "::group::$s"
-            claude plugin test "$s" || failed="$failed $s"
+            # Through cat: a test run can leave the step's log pipe non-blocking, so a long log made the next echo fail with EAGAIN.
+            claude plugin test "$s" 2>&1 | cat || failed="$failed $s"
             echo "::endgroup::"
           done
           [ -z "$failed" ] || { echo "::error::failed:$failed"; exit 1; }
