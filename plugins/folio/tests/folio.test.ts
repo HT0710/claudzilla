@@ -3047,6 +3047,81 @@ test('simple: with no frame the rows still reserve 2 columns', async ($, on) => 
   expect(await textOf(first, 'r1')).toBe('◼ Used 2 tools')
 })
 
+const flatText = (n: any): string[] => typeof n === 'string' ? [n] : n.type === 'Text' ? [(n.children ?? []).join('')] : (n.children ?? []).flatMap(flatText)
+// Label table. One running call alone in a group, so only the work line draws.
+for (const [name, tool, input, want] of [
+  ['a read', 'Read', { file_path: '/p/a.txt' }, 'Reading a.txt'],
+  ['a grep', 'Grep', { pattern: 'TODO' }, 'Searching TODO'],
+  ['an edit', 'Edit', { file_path: '/p/a.txt' }, 'Updating a.txt'],
+  ['an edit with no input', 'Edit', {}, 'Updating'],
+  ['a write', 'Write', { file_path: '/p/b.txt' }, 'Writing b.txt'],
+  ['a fetch', 'WebFetch', { url: 'https://example.com/a?b' }, 'Fetching example.com'],
+  ['a search', 'WebSearch', { query: 'example domain' }, 'Searching "example domain"'],
+  ['a command with a description', 'Bash', { command: 'npm test', description: 'Run the auth tests' }, 'Run the auth tests'],
+  ['a command without one', 'Bash', { command: 'npm test\necho hi' }, 'npm test'],
+  ['a command with no input', 'Bash', {}, 'Running'],
+  ['an MCP call', 'mcp__easel__chart', {}, 'Calling chart'],
+  ['a message', 'SendMessage', { to: 'nutmeg-owl', message: 'hi' }, 'Sending nutmeg-owl'],
+  ['a stop', 'TaskStop', { task_id: 'b1' }, 'Stopping b1'],
+] as const) {
+  test(`simple: a running ${name} names its work`, async ($, on) => {
+    native(on)
+    await setRows($, on, 'simple')
+    const grp = await mountGroup($, 'g1', [call('c1', tool, input, { isRunning: true })])
+    expect(await grp.find({ type: 'Text', text: want })).toBeDefined()
+    expect(await keys(grp)).toEqual([])
+  })
+}
+
+test('simple: a finished Read and a running Bash make a corner and a work line', async ($, on) => {
+  native(on)
+  await setRows($, on, 'simple')
+  const first = await mountGroup($, 'r1', [call('r1', 'Read', { file_path: '/p/a.txt' }), call('b1', 'Bash', { command: 'npm test', description: 'Run the auth tests' }, { isRunning: true })])
+  expect(await textOf(first, 'r1')).toBe('┌ Used 1 tool')
+  expect((await first.find({ type: 'Text', text: /^┌$/, in: 'fold:r1' }))?.props.color).toBe('promptBorder')
+  expect((await first.find({ type: 'Text', text: 'Run the auth tests' }))?.props.color).toBe('#808286')
+})
+
+test('simple: the work line mark is claude-coloured and blinks off', async ($, on) => {
+  native(on)
+  const { clock } = blinks(on)
+  await setRows($, on, 'simple')
+  const first = await mountGroup($, 'r1', [call('r1', 'Read', { file_path: '/p/a.txt' }), call('r2', 'Read', { file_path: '/p/b.txt' }, { isRunning: true })])
+  expect((await first.find({ type: 'Text', text: '◼' }))?.props.color).toBe('claude')
+  await clock.advance(500)
+  await first.redraw()
+  expect(await first.find({ type: 'Text', text: '◼' })).toBeUndefined()
+})
+
+test('simple: with a section open, the rail cell is │ and the work mark is ◼ or blank', async ($, on) => {
+  native(on)
+  on('ui.render', { component: 'UserMessage' }, () => ({ type: 'Text' as const, children: ['you'] }))
+  await setRows($, on, 'simple')
+  await head($, 'h1')
+  const fold = await mountGroup($, 'r1', [call('r1', 'Read', { file_path: '/p/a.txt' }), call('r2', 'Read', { file_path: '/p/b.txt' }, { isRunning: true })])
+  const cell = (await fold.findAll({ type: 'Box' })).find((b: any) => b.props.width === 2)
+  const marks = flatText(cell)
+  expect(marks[0]).toBe('│')
+  expect(['◼', ' ']).toContain(marks[1])
+})
+
+test('simple: a running command starting with a blank line names its first real line', async ($, on) => {
+  native(on)
+  await setRows($, on, 'simple')
+  const grp = await mountGroup($, 'g1', [call('c1', 'Bash', { command: '\necho hi' }, { isRunning: true })])
+  expect(await grp.find({ type: 'Text', text: 'echo hi' })).toBeDefined()
+  expect(await grp.find({ type: 'Text', text: /Used/ })).toBeUndefined()
+})
+
+test('simple: a long work line is cut with an ellipsis at 40 columns', async ($, on) => {
+  native(on)
+  await setRows($, on, 'simple')
+  const grp = await mountGroup($, 'g1', [call('c1', 'Bash', { command: 'x', description: 'Run '.repeat(30) }, { isRunning: true })], {}, 40)
+  const text = (await grp.findAll({ type: 'Text' })).map((t: any) => t.text).find((t: string) => t.startsWith('Run '))
+  expect(text?.endsWith('…')).toBe(true)
+  expect(width(text)).toBeLessThanOrEqual(38)
+})
+
 test('hideEditDiff false wins over toolRows simple', async ($, on) => {
   native(on)
   configured(on, { '/cfg/claudzilla.json': JSON.stringify({ folio: { hideEditDiff: false, toolRows: 'simple' } }) })
