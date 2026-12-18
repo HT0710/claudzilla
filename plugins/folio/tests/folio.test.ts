@@ -6784,6 +6784,20 @@ test('a section row draws its own text', async ($, on) => {
   expect(drawn).not.toContain('body')
 })
 
+test('a resume keeps section rows, and a clear drops them', async ($, on) => {
+  // The harness fails a $.session.end call that nothing answers.
+  on('session.end', () => ({ sessionId: 's1' }))
+  await sxSetup($, on)
+  await sxReply($, 'a', 'lead\n\n## A\n\nbody\n\n## B\n\nmore\n\n## C\n\nmore\n\n## D\n\nmore')
+  await sxSettle()
+  expect(await sxDrawn(await sxRow($, `${sxId('a')}-s2`))).toContain('## B')
+  await $.session.end({ reason: 'resume' } as any)
+  expect(await sxDrawn(await sxRow($, `${sxId('a')}-s2`))).toContain('## B')
+  await $.session.end({ reason: 'clear' } as any)
+  expect(await sxDrawn(await sxRow($, `${sxId('a')}-s2`))).toBe('')
+  expect(await sxShown(await sxReply($, 'a', 'lead\n\n## A\n\nbody\n\n## B\n\nmore\n\n## C\n\nmore\n\n## D\n\nmore'))).toContain('## B')
+})
+
 test('a bare reply row leaves the first section drawing the bullet', async ($, on) => {
   await sxSetup($, on)
   await sxReply($, 'P', '## A\n\nbody\n\n## B\n\nmore')
