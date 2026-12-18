@@ -32,7 +32,7 @@ export const SMALL_TABLE: Row[] = [
   toast('waiting', 'Seconds the toast shows when another session waits on you. 0 stops sending and showing.', 10),
   { path: 'folio.hideEditDiff', section: 'FOLIO', kind: 'bool', default: true, description: 'Folds edits into one row with counts; ctrl+o shows the full diffs.', applies: 'next session', machineOnly: false },
   { path: 'folio.hideLastAsk', section: 'FOLIO', kind: 'bool', default: false, description: 'The start card shows the folder, not your last ask here.', applies: 'next session', machineOnly: false },
-  { path: 'folio.toolRows', section: 'FOLIO', kind: 'choice', choices: ['simple', 'detailed'], default: 'simple', description: 'simple: a faint summary and a line for the work now running; detailed: today\'s row with a count per kind.', applies: 'next session', machineOnly: false },
+  { path: 'folio.toolRows', section: 'FOLIO', kind: 'choice', choices: ['simple', 'detailed'], default: 'simple', description: 'simple: a faint summary and a line for the work now running; detailed: a row with a count per kind.', applies: 'next session', machineOnly: false },
   { path: 'ballot.suggestion', section: 'BALLOT', kind: 'choice', choices: ['ballot', 'both', 'claude'], default: 'ballot', description: "Whose suggestion waits in the prompt box. both and claude turn on Claude Code's own: a hidden request after each reply.", applies: 'next reply', machineOnly: true },
 ]
 
