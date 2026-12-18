@@ -6749,11 +6749,13 @@ test('the widened rail is hidden until hover, at the right edge', async ($, on) 
   expect(findIn(await ui.drawn(), n => n.props?.key === 'rail-wide')[0]?.hover).toMatchObject({ scope: 'rail', display: 'flex' })
 })
 
-// An overshoot past the header icons lands on the rail's first rows: they open nothing, so the icons stay in view.
-test('the header row and the rule under it open no widened rail', async ($, on) => {
+// An overshoot past the header icons lands on the rail's border first: it opens nothing, so the icons stay in view.
+test('on the header row and the rule under it only the Settings icon opens the widened rail', async ($, on) => {
   noHistory(on)
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
-  const narrow = JSON.stringify(findIn(await ui.drawn(), n => n.hover?.scope === 'rail' && n.props?.key !== 'rail-wide'))
+  const opens = findIn(await ui.drawn(), n => n.hover?.scope === 'rail' && n.props?.key !== 'rail-wide')
+  expect(opens.map(n => n.props?.key)).toEqual(['settings', 'rail-hover'])
+  const narrow = JSON.stringify(opens)
   expect(narrow).not.toContain('"rail:0"')
   expect(narrow).not.toContain('"rail:1"')
   expect(narrow).toContain('"rail:2"')
