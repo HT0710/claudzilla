@@ -2,6 +2,7 @@ import type { Elements, EngineInterface, Register, RenderElement, RenderInput, R
 
 import { mdRows, tableAt, type MdRow } from './markdown'
 import { href, linked, mentions } from './mentions'
+import { citeLinks, pagesOf, shared, shas, type Pages } from './web'
 import { layoutOf, pairWidths, parseDiff, type Hunk as DiffHunk } from './diff'
 import { DEFAULTS, readPalette } from './palette'
 import { callsSeen, cells as textCells, doneAt, foldLines, framePieces, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, newScan, rowLines, sentAt, shouldScroll, splitAsk, stamp, stopsSeen, tidy, unpaste, widest, wrap } from './prompt'
@@ -687,6 +688,13 @@ const SWITCH_MS = 50
 const linksOf = new Map<string, Map<string, Link>>()
 // Each section row's drawn tree by row, width and text, so a redraw on scroll is cheap; a tree with a missed span or a code block is not kept, as its buttons change.
 const sectionTrees = new Map<string, RenderElement>()
+// Whether a remote branch of origin holds a sha, one run per sha: a no drops out after MISS_MS to ask again, a yes or a timeout stays.
+const answers = new Map<string, Promise<boolean | undefined>>()
+// Each chunk's text with its PRs, issues and commits linked; one with an unlinked sha drops out after MISS_MS.
+const webOf = new Map<string, string>()
+type Repo = { dir: string; pr?: Pages; commit?: Pages }
+// The session repo's web pages under one key, read on first use: after /reload-plugins no session.start runs.
+const repo = new Map<string, Promise<Repo | undefined>>()
 // Repo root, else the start cwd: relative spans fall back to it once a `cd` moved the session cwd.
 let root = ''
 let toldNoPanel = false
@@ -777,22 +785,87 @@ async function links($: EngineInterface, text: string): Promise<Map<string, Link
   return found
 }
 
+// The reply waits for these runs, so slow git gets 1 s.
+const GIT_MS = 1_000
+
+async function readRepo($: EngineInterface, signal: AbortSignal): Promise<Repo> {
+  try {
+    const dir = root || (await $.session.root())
+    if (!dir) throw new Error('no folder')
+    // '' when the remote is not set. A run that fails fails the read: half an answer could link a fork's PRs to the wrong repo.
+    const remote = async (name: string) => {
+      const r = await $.process.run(['git', '-C', dir, 'remote', 'get-url', name], { timeoutMs: GIT_MS })
+      return r.exitCode ? '' : r.stdout.trim()
+    }
+    const [upstream, origin] = await Promise.all([remote('upstream'), remote('origin')])
+    return { dir, pr: origin ? pagesOf(upstream || origin) : undefined, commit: pagesOf(origin) }
+  } catch (err) {
+    if (!signal.aborted) void $.clock.after(MISS_MS, () => {
+      repo.clear()
+      sectionTrees.clear()
+    })
+    throw err
+  }
+}
+
+async function askPushed($: EngineInterface, dir: string, sha: string): Promise<boolean> {
+  // A partial clone would otherwise fetch an unknown sha from origin.
+  const r = await $.process.run(['git', '-C', dir, 'for-each-ref', '--count=1', '--contains', sha, 'refs/remotes/origin'], { timeoutMs: GIT_MS, env: { GIT_NO_LAZY_FETCH: '1' } })
+  const isPushed = !r.exitCode && !!r.stdout.trim()
+  if (!isPushed) void $.clock.after(MISS_MS, () => answers.delete(sha))
+  return isPushed
+}
+
+// The chunk with its PRs, issues and pushed commits as links; unchanged when git cannot say.
+async function citeText($: EngineInterface, text: string, signal: AbortSignal): Promise<string> {
+  try {
+    const { dir, pr, commit } = (await shared(repo, 'repo', signal, () => readRepo($, signal))) ?? { dir: '' }
+    if (!pr && !commit) return text
+    const hit = webOf.get(text)
+    if (hit !== undefined) return hit
+    const asked = commit ? shas(text) : []
+    const told = await Promise.all(asked.map(sha => shared(answers, sha, signal, () => askPushed($, dir, sha)).catch(() => false)))
+    // A draw cut short knows too little to keep.
+    if (signal.aborted) return text
+    const yes = new Set(asked.filter((_, i) => told[i]))
+    const cited = citeLinks(text, { pr: pr?.pr, issue: pr?.issue, commit: commit?.commit }, sha => yes.has(sha))
+    if (webOf.size > 500) webOf.clear()
+    webOf.set(text, cited)
+    if (yes.size < asked.length) void $.clock.after(MISS_MS, () => webOf.delete(text))
+    return cited
+  } catch {
+    return text
+  }
+}
+
+// A sha or a path in the chunk that could still turn into a link. `links` stores by the cited text.
+function hasUnlinked(text: string): boolean {
+  const cited = webOf.get(text)
+  if (cited !== undefined && shas(cited).length) return true
+  const shown = cited ?? text
+  return mentions(shown).some(m => !linksOf.get(shown)?.has(m.span))
+}
+
 async function drawText(
   $: EngineInterface,
   e: RenderInput<'AssistantMessage'>,
   source: string,
   opts: { first: boolean; indent: number; own: boolean },
-  next: (e: any) => Promise<RenderElement>,
+  next: ((e: any) => Promise<RenderElement>) & { signal: AbortSignal },
 ): Promise<RenderElement> {
   const parts = split(source)
   const rules = parts.filter(p => 'rule' in p).length
   const codes = parts.filter(p => 'code' in p).length
   const tables = parts.filter(p => 'table' in p).length
+  const cited = (text: string) => (e.surface === 'terminal' ? citeText($, text, next.signal) : text)
+  // Each text or table as drawn. A table is aligned first, so a sha cell still counts as a number.
+  const shown = await Promise.all(parts.map(p => ('text' in p ? cited(p.text) : 'table' in p ? cited(alignNumeric(p.table)) : undefined)))
   // Only the fullscreen terminal hands a plain click on a link to the plugin.
-  const found = e.surface === 'terminal' ? await Promise.all(parts.map(p => ('text' in p ? links($, p.text) : 'table' in p ? links($, p.table) : undefined))) : []
+  const found = e.surface === 'terminal' ? await Promise.all(shown.map(text => (text === undefined ? undefined : links($, text)))) : []
   if (!opts.own && !rules && !codes && !tables && !found.some(f => f?.size)) {
     note(e.requestId, 'plain', { split: false, reason: 'no frame lines' })
-    return next(source === e.props.text ? e : { ...e, props: { ...e.props, text: source } })
+    const whole = await cited(source)
+    return next(whole === e.props.text ? e : { ...e, props: { ...e.props, text: whole } })
   }
   if (rules) note(e.requestId, 'split', { split: true, rules, chunks: parts.length - rules, columns: e.viewport?.columns ?? 80, first: opts.first })
   else if (tables) note(e.requestId, 'table', { split: false, reason: 'tables', tables, codes })
@@ -1013,10 +1086,10 @@ async function drawText(
       const fit = { max: Infinity, gap: 3, gapMax: 6, bar: false, apart: true }
       const isRule = (r: MdRow) => 'spans' in r && r.spans.length === 1 && /^[─┼]+$/.test(r.spans[0]!.text)
       // Both forms keep 2 cells of lead. The stacked form keeps 2 on the right; a grid's lines start 1 cell in and end 1 past the content.
-      let grid = mdRows(alignNumeric(p.table), room - 3, fit)
+      let grid = mdRows(shown[i]!, room - 3, fit)
       let asGrid = grid.some(isRule)
       if (!asGrid) {
-        grid = mdRows(alignNumeric(p.table), room - 4, fit)
+        grid = mdRows(shown[i]!, room - 4, fit)
         asGrid = grid.some(isRule)
       }
       const gridWidth = Math.max(0, ...grid.map(r => ('spans' in r ? r.spans.reduce((n, s) => n + s.text.length, 0) : 0)))
@@ -1101,7 +1174,7 @@ async function drawText(
       isFirst = false
     } else {
       // Awaited on a linked chunk too: hooks beneath (panel's in-view tracking) still see it.
-      let drawn = opts.own ? null : await next({ ...e, props: { ...e.props, text: p.text, isFirstOfReply: isFirst } })
+      let drawn = opts.own ? null : await next({ ...e, props: { ...e.props, text: shown[i]!, isFirstOfReply: isFirst } })
       const chunk = found[i]
       if (opts.own || chunk?.size) {
         // A line makes margin show a .md as source; a bare .md link wants its rendered view.
@@ -1112,7 +1185,7 @@ async function drawText(
             {isFirst ? <Text color="text">● </Text> : null}
             <Markdown
               key={`m:${e.requestId}:${i}`}
-              text={chunk?.size ? linked(p.text, new Map([...chunk].map(([span, l]) => [span, l.href]))) : p.text}
+              text={chunk?.size ? linked(shown[i]!, new Map([...chunk].map(([span, l]) => [span, l.href]))) : shown[i]!}
               pressableLinks={[...at.keys()].slice(0, 256)}
               onLinkPress={async link => {
                 const target = at.get(link.href)
@@ -1150,6 +1223,9 @@ export const register: Register = on => {
     root = read.top || e.cwd
     linksOf.clear()
     sectionTrees.clear()
+    repo.clear()
+    answers.clear()
+    webOf.clear()
     expanded = false
     await $.command.register({ name: 'folio-quote', description: 'Quote the selected chat text into the prompt', immediate: true })
     if (await $.env.get('CLAUDZILLA_PROBE').catch(() => undefined)) await $.command.register({ name: 'folio-jump', description: 'Probe: jump to section n of the newest reply', immediate: true })
@@ -2690,9 +2766,10 @@ export const register: Register = on => {
       let drawn = sectionTrees.get(tree)
       if (!drawn) {
         drawn = await drawText($, e as any, row.text, { first, indent: 2, own: true }, next)
-        // A span that missed is asked again after MISS_MS, and a code card's Run, Wrap and Hide change outside copy(): neither tree is kept.
-        const missed = split(row.text).some(p => { if ('code' in p) return true; const t = 'text' in p ? p.text : 'table' in p ? p.table : ''; return mentions(t).some(m => !linksOf.get(t)?.has(m.span)) })
-        if (!missed) {
+        // A path or sha that missed is asked again after MISS_MS, and a code card's Run, Wrap and Hide change outside copy(): neither tree is kept.
+        const missed = split(row.text).some(p => 'code' in p || ('text' in p ? hasUnlinked(p.text) : 'table' in p && hasUnlinked(alignNumeric(p.table))))
+        // A draw cut short may lack links the next one has.
+        if (!missed && !next.signal.aborted) {
           if (sectionTrees.size > 500) sectionTrees.clear()
           sectionTrees.set(tree, drawn)
         }

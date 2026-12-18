@@ -304,6 +304,165 @@ test('a failing working directory leaves the chunk plain and the lines drawn', a
   expect(await ui.find({ type: 'Text', text: /^─+$/ })).toBeDefined()
 })
 
+// Answers git by argv. `pushed`: shas a remote branch holds. `asked`: each sha check with its init. `fail`: for-each-ref exits 128. `reject`: for-each-ref rejects, as a timeout does. `down`: the remote reads reject.
+function forge(on: any, o: { upstream?: string; origin?: string; pushed?: string[]; asked?: { sha: string; init?: unknown }[]; fail?: boolean; reject?: boolean; down?: boolean }) {
+  on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
+  on('process.run', (_: unknown, e: any) => {
+    const a: string[] = e.argv
+    if (a[3] === 'rev-parse') return { value: { exitCode: 0, stdout: '/repo\n', stderr: '' } }
+    if (a[3] === 'remote') {
+      if (o.down) return { deny: 'timed out' }
+      const url = o[a[5] as 'origin' | 'upstream']
+      return { value: url ? { exitCode: 0, stdout: `${url}\n`, stderr: '' } : { exitCode: 2, stdout: '', stderr: '' } }
+    }
+    if (a[3] === 'for-each-ref') {
+      o.asked?.push({ sha: a[6]!, init: e.init })
+      if (o.reject) return { deny: 'timed out' }
+      const hit = o.pushed?.includes(a[6]!) ?? false
+      return { value: { exitCode: o.fail ? 128 : 0, stdout: hit ? 'refs/remotes/origin/main\n' : '', stderr: '' } }
+    }
+    return { value: { exitCode: 1, stdout: '', stderr: '' } }
+  })
+}
+
+test('a web-only reply reaches the engine rewritten', async ($, on) => {
+  files(on, {})
+  forge(on, { origin: 'git@github.com:o/r.git' })
+  await $.session.start(start)
+  const ui = await mount($, 'w1', { text: 'see PR #696', isFirstOfReply: true })
+  expect(await ui.find({ type: 'Text', text: 'see [PR #696](https://github.com/o/r/pull/696)' })).toBeDefined()
+})
+
+test("a table cell links a PR and Copy keeps Claude's text", async ($, on) => {
+  const copies: string[] = []
+  on('ui.copy', (_: unknown, e: any) => { copies.push(e.text); return { value: { isCopied: true } } })
+  files(on, {})
+  forge(on, { origin: 'git@github.com:o/r.git', pushed: ['908b54be'] })
+  await $.session.start(start)
+  const ui = await mount($, 'w2', { text: '| # | ref |\n|---|---|\n| 1 | PR #696 `908b54be` |', isFirstOfReply: true })
+  expect((await ui.find({ type: 'Link' }))?.props.href).toBe('https://github.com/o/r/pull/696')
+  expect((await ui.find({ type: 'Text', text: /^908b54be$/ }))?.props.color).toBe('permission')
+  await ui.press({ key: 'copy:table:w2:0' })
+  expect(copies.join('')).toContain('PR #696')
+  expect(copies.join('')).not.toContain('](')
+})
+
+test('a yes is kept, a no is asked again only after 5 s', async ($, on) => {
+  const asked: { sha: string }[] = []
+  const w = files(on, {})
+  forge(on, { origin: 'git@github.com:o/r.git', pushed: ['908b54be'], asked })
+  await $.session.start(start)
+  const ui = await mount($, 'w4', { text: 'at `908b54be` and `deadbee`', isFirstOfReply: true })
+  await ui.redraw()
+  await w.advance(4_000)
+  await ui.redraw()
+  await w.advance(1_000)
+  await ui.redraw()
+  expect(asked.map(c => c.sha)).toEqual(['908b54be', 'deadbee', 'deadbee'])
+})
+
+test('a sha in two parts is asked once', async ($, on) => {
+  const asked: { sha: string }[] = []
+  files(on, {})
+  forge(on, { origin: 'git@github.com:o/r.git', asked })
+  await $.session.start(start)
+  await mount($, 'w11', { text: 'at `908b54be`\n\n──\n\nagain `908b54be`', isFirstOfReply: true })
+  expect(asked.map(c => c.sha)).toEqual(['908b54be'])
+})
+
+test('a rejected run is not asked again after 5 s', async ($, on) => {
+  const asked: { sha: string }[] = []
+  const w = files(on, {})
+  forge(on, { origin: 'git@github.com:o/r.git', asked, reject: true })
+  await $.session.start(start)
+  const ui = await mount($, 'w12', { text: 'at `908b54be`', isFirstOfReply: true })
+  await w.advance(5_000)
+  await ui.redraw()
+  expect(asked.map(c => c.sha)).toEqual(['908b54be'])
+})
+
+test('the sha check runs with a 1 s limit and GIT_NO_LAZY_FETCH', async ($, on) => {
+  const asked: { sha: string; init?: unknown }[] = []
+  files(on, {})
+  forge(on, { origin: 'git@github.com:o/r.git', pushed: ['908b54be'], asked })
+  await $.session.start(start)
+  await mount($, 'w14', { text: 'at `908b54be`', isFirstOfReply: true })
+  expect(asked[0]?.init).toEqual({ timeoutMs: 1000, env: { GIT_NO_LAZY_FETCH: '1' } })
+})
+
+test('a git failure draws the reply as it is today', async ($, on) => {
+  files(on, {})
+  forge(on, { origin: 'git@github.com:o/r.git', pushed: ['908b54be'], fail: true })
+  await $.session.start(start)
+  const ui = await mount($, 'w5', { text: 'at `908b54be`', isFirstOfReply: true })
+  expect(await ui.find({ type: 'Text', text: 'at `908b54be`' })).toBeDefined()
+})
+
+test('upstream without origin links nothing', async ($, on) => {
+  const asked: { sha: string }[] = []
+  files(on, {})
+  forge(on, { upstream: 'git@github.com:up/r.git', pushed: ['908b54be'], asked })
+  await $.session.start(start)
+  const ui = await mount($, 'w6', { text: 'PR #5 and `908b54be`', isFirstOfReply: true })
+  expect(await ui.find({ type: 'Text', text: 'PR #5 and `908b54be`' })).toBeDefined()
+  expect(asked).toEqual([])
+})
+
+test('a fork: PRs link to upstream, commits to origin', async ($, on) => {
+  files(on, {})
+  forge(on, { upstream: 'https://github.com/up/r.git', origin: 'git@github.com:me/r.git', pushed: ['908b54be'] })
+  await $.session.start(start)
+  const ui = await mount($, 'w7', { text: 'PR #5 and `908b54be`', isFirstOfReply: true })
+  expect(await ui.find({ type: 'Text', text: '[PR #5](https://github.com/up/r/pull/5) and [`908b54be`](https://github.com/me/r/commit/908b54be)' })).toBeDefined()
+})
+
+test('a web link and a file link in one chunk both draw', async ($, on) => {
+  files(on, { '/repo/a.ts': 'file' })
+  forge(on, { origin: 'git@github.com:o/r.git' })
+  await $.session.start(start)
+  const ui = await mount($, 'w8', { text: 'see PR #5 and `a.ts:3`', isFirstOfReply: true })
+  const md = await ui.find({ type: 'Markdown' })
+  expect(md?.props.text).toContain('[PR #5](https://github.com/o/r/pull/5)')
+  expect(md?.props.pressableLinks).toEqual(['file:///repo/a.ts#L3'])
+})
+
+test('a PR in a reply with a divider line is linked', async ($, on) => {
+  files(on, {})
+  forge(on, { origin: 'git@github.com:o/r.git' })
+  await $.session.start(start)
+  const ui = await mount($, 'w13', { text: 'see PR #5\n\n──\n\nmore', isFirstOfReply: true })
+  expect(await ui.find({ type: 'Text', text: /^see \[PR #5\]\(https/ })).toBeDefined()
+})
+
+test('links without a session.start: remotes load on first use', async ($, on) => {
+  files(on, {})
+  on('session.root', () => ({ value: '/repo' }))
+  forge(on, { origin: 'git@github.com:o/r.git' })
+  const ui = await mount($, 'w10', { text: 'see PR #5', isFirstOfReply: true })
+  expect(await ui.find({ type: 'Text', text: 'see [PR #5](https://github.com/o/r/pull/5)' })).toBeDefined()
+})
+
+test('a failed remote read is tried again after 5 s', async ($, on) => {
+  const w = files(on, {})
+  const o = { origin: 'git@github.com:o/r.git', down: true }
+  forge(on, o)
+  await $.session.start(start)
+  const ui = await mount($, 'w15', { text: 'see PR #5', isFirstOfReply: true })
+  expect(await ui.find({ type: 'Text', text: 'see PR #5' })).toBeDefined()
+  o.down = false
+  await w.advance(5_000)
+  await ui.redraw()
+  expect(await ui.find({ type: 'Text', text: 'see [PR #5](https://github.com/o/r/pull/5)' })).toBeDefined()
+})
+
+test('a desktop reply keeps its web text as sent', async ($, on) => {
+  files(on, {})
+  forge(on, { origin: 'git@github.com:o/r.git' })
+  await $.session.start(start)
+  const ui = await mount($, 'w9', { text: 'see PR #5', isFirstOfReply: true }, 'desktop')
+  expect(await ui.find({ type: 'Text', text: 'see PR #5' })).toBeDefined()
+})
+
 test("records the chat's width for md-display.pl once per change", async ($, on) => {
   const writes: [string, string][] = []
   on('ui.render', { component: 'UserMessage' }, () => ({ type: 'Text' as const, children: ['you'] }))
@@ -7692,6 +7851,27 @@ test('a section row shows a link that missed on its first draw once the retry is
   await w.advance(5000)
   await ui.redraw()
   expect((await ui.find({ type: 'Markdown' }))?.props.text).toContain('](file:///r/a.ts#L65)')
+})
+
+test('a section row links a PR, and a commit once it is pushed', async ($, on) => {
+  const pushed: string[] = []
+  const w = files(on, {})
+  forge(on, { origin: 'git@github.com:o/r.git', pushed })
+  on('ui.place', (_: any, e: any) => ({ value: { isPlaced: true, requestId: `row-${e.id}` } }))
+  on('session.messages', () => ({ value: [] }))
+  on('turn.step', async function* (_: any, e: any) { return { turnId: e.turnId, index: e.index, answer: '', toolUses: [] } } as any)
+  await $.session.start(start)
+  for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: 'm', messageCount: 1 } as any));
+  await sxReply($, 'k', '## A\n\nPR #5 at `908b54be`\n\n## B\n\nmore')
+  await sxSettle()
+  const ui = await sxRow($, `${sxId('k')}-s1`)
+  const first = await sxDrawn(ui)
+  expect(first).toContain('[PR #5](https://github.com/o/r/pull/5)')
+  expect(first).not.toContain('/commit/')
+  pushed.push('908b54be')
+  await w.advance(5_000)
+  await ui.redraw()
+  expect(await sxDrawn(ui)).toContain('[`908b54be`](https://github.com/o/r/commit/908b54be)')
 })
 
 test('a folio row under an unlisted id leaves later sections placing', async ($, on) => {
