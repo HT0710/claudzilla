@@ -2,7 +2,7 @@ import type { EngineInterface, Register, SessionRateLimit } from 'claude-code'
 
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
-import { freeName, isSkip, numbered, pickName, pickTask, projectTag } from './names'
+import { askOf, chainName, freeName, isNote, isSkip, numbered, pickName, pickTask, projectTag } from './names'
 import { DEFAULTS, readPalette } from './palette'
 import { drawRule } from './rule'
 
@@ -613,7 +613,43 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
     }
     const msgs = await $.session.messages().catch(() => undefined)
     if (!msgs) return
-    const talk = msgs.filter(m => m.text).map(m => `${m.role}: ${m.text}`).join('\n').slice(0, 2000)
+    const takenSet = async () => new Set((await sessionFiles($, dir)).map(f => (typeof f.name === 'string' ? f.name.toLowerCase() : '')).filter(Boolean))
+    // The pick waits for the next prompt under a rule row.
+    const apply = async (full: string, data: Record<string, unknown>) => {
+      t.event('name.pick', data)
+      if (st.byHand) return
+      // A prompt went by and the classic hook never ran: a guard skips it, so a waiting title would only apply a turn late.
+      // A refused /rename, such as right after the person stopped a turn, falls through: the rule shows the name and the next turn renames.
+      if (c.turns() > 0 && !c.hookRan()) {
+        // The title goes through rules-guard, a command hook the guard doesn't skip; /rename stays the fallback without it.
+        if (await handTitle($, id, full)) t.event('name.title', { hook: 'skipped' })
+        else {
+          t.event('name.apply', { via: 'rename', hook: 'skipped' })
+          if (await renameTo($, c, st, id, full, true)) return
+        }
+      }
+      st.title = full
+      st.at = c.turns()
+      st.rule = ruleId(full)
+      c.hidden.delete(st.rule)
+      // shortcut: an id past 64 characters (a name of many non-ASCII letters) is refused, so no rule shows; keep such names in module memory if they show up.
+      await $.store.set(waitKey(id), full).catch(() => undefined)
+      await placeRule($, st, id, c.hidden, c.background)
+    }
+    // The first prompt, past the engine's own rows such as /clear's, which start with a tag.
+    const head = msgs.find(m => m.role === 'user' && m.text && !m.text.startsWith('<'))?.text ?? ''
+    // A handoff carries on its parent's work: herald's name stays, numbered by the session's place in the chain.
+    if (ours && isNote(head)) {
+      const name = chainName(own.name, head)
+      const taken = await takenSet()
+      return apply(taken.has(name.toLowerCase()) ? numbered(name, taken) : name, { source: 'chain' })
+    }
+    // A handoff note's head is the old session's state: only the user's ask after it, if any, says what this one is about.
+    const said = msgs.flatMap(m => {
+      const text = m.text && askOf(m.text)
+      return text ? [{ role: m.role, text }] : []
+    })
+    const talk = said.map(m => `${m.role}: ${m.text}`).join('\n').slice(0, 2000)
     if (!talk) return
     const tag = projectTag(await $.session.root())
     if (!tag) return
@@ -627,11 +663,10 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
     }
     const rejected = (r: string | undefined) => callWhy ?? (r !== undefined && isSkip(r) ? 'skips' : `reply:${r?.trim().length}`)
     let why = ''
-    const takenSet = async () => new Set((await sessionFiles($, dir)).map(f => (typeof f.name === 'string' ? f.name.toLowerCase() : '')).filter(Boolean))
     let source: 'haiku' | 'fallback' = 'haiku'
     let full: string | undefined
     // A greeting has no topic yet: skip the model rather than trust it to answer SKIP.
-    const short = msgs.filter(m => m.role === 'user' && m.text).map(m => m.text).join(' ').split(/\s+/).filter(Boolean).length < 3
+    const short = said.filter(m => m.role === 'user').map(m => m.text).join(' ').split(/\s+/).filter(Boolean).length < 3
     const reply = short ? 'SKIP' : await ask()
     if (reply !== undefined && isSkip(reply) && ++st.skips < 3) {
       t.event('name.skip', { reason: short ? 'short' : 'unclear', skips: st.skips })
@@ -666,25 +701,7 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
       t.event('name.skip', { reason: 'no free name' })
       return
     }
-    t.event('name.pick', source === 'fallback' ? { source, why, chars: talk.length } : { source, chars: talk.length })
-    if (st.byHand) return
-    // A prompt went by and the classic hook never ran: a guard skips it, so a waiting title would only apply a turn late.
-    // A refused /rename, such as right after the person stopped a turn, falls through: the rule shows the name and the next turn renames.
-    if (c.turns() > 0 && !c.hookRan()) {
-      // The title goes through rules-guard, a command hook the guard doesn't skip; /rename stays the fallback without it.
-      if (await handTitle($, id, full)) t.event('name.title', { hook: 'skipped' })
-      else {
-        t.event('name.apply', { via: 'rename', hook: 'skipped' })
-        if (await renameTo($, c, st, id, full, true)) return
-      }
-    }
-    st.title = full
-    st.at = c.turns()
-    st.rule = ruleId(full)
-    c.hidden.delete(st.rule)
-    // shortcut: an id past 64 characters (a name of many non-ASCII letters) is refused, so no rule shows; keep such names in module memory if they show up.
-    await $.store.set(waitKey(id), full).catch(() => undefined)
-    await placeRule($, st, id, c.hidden, c.background)
+    await apply(full, source === 'fallback' ? { source, why, chars: talk.length } : { source, chars: talk.length })
   } finally {
     st.pending = false
   }
