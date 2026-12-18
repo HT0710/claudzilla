@@ -75,3 +75,7 @@ test('focusPathFor: exact path, else the first row under the prefix, else none',
   expect(focusPathFor(rows, 'experimental')).toBe('experimental.baton')
   expect(focusPathFor(rows, 'experimental.nosuch')).toBeUndefined()
 })
+
+test('folio.toolRows is a choice under FOLIO', () => {
+  expect(SMALL_TABLE.find(s => s.path === 'folio.toolRows')).toMatchObject({ section: 'FOLIO', kind: 'choice', choices: ['simple', 'detailed'], applies: 'next session', machineOnly: false })
+})

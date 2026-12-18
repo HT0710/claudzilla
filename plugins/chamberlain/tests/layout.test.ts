@@ -22,6 +22,10 @@ test('bool row: name at column 2, on and off', () => {
   expect(l.text.startsWith('  hideEditDiff')).toBe(true)
   expect(l.text).toContain('on     off')
 })
+test('choice row: simple and detailed sit 5 spaces apart', () => {
+  expect(rowLayout(row('folio.toolRows'), st('simple'), 65, COL).text).toContain('simple     detailed')
+})
+
 test('choice row: 5 spaces apart', () => {
   const l = rowLayout(row('rulesGuard.rules.forcePush'), st('ask'), 65, COL)
   expect(l.text).toContain('ask     deny     remind     off')
