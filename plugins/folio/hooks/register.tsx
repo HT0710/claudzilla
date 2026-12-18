@@ -4,7 +4,7 @@ import { mdRows, tableAt, type MdRow } from './markdown'
 import { href, linked, mentions } from './mentions'
 import { layoutOf, pairWidths, parseDiff, type Hunk as DiffHunk } from './diff'
 import { DEFAULTS, readPalette } from './palette'
-import { callsSeen, cells as textCells, doneAt, foldLines, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, newScan, rowLines, sentAt, splitAsk, stamp, stopsSeen, tidy, unpaste, widest, wrap } from './prompt'
+import { callsSeen, cells as textCells, doneAt, foldLines, framePieces, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, newScan, rowLines, sentAt, shouldScroll, splitAsk, stamp, stopsSeen, tidy, unpaste, widest, wrap } from './prompt'
 import type { ReadText, Scan } from './prompt'
 import { quoteFill } from './quote'
 import { cutSections, type SectionCut } from './sections'
@@ -1489,6 +1489,7 @@ export const register: Register = on => {
   // Failed calls whose result row drew before the call row was placed, so with no frame for its rail.
   const unframed = new Set<string>()
   const openGroups = new Set<string>()
+  const toggleGroup = (group: string) => { if (!openGroups.delete(group)) openGroups.add(group) }
   // A file's name from the session root, cut to a share of the chat, so a wide terminal shows more of a path.
   const namer = (cwd: string, columns = 80) => {
     const room = Math.max(NAME_FLOOR, Math.floor(columns * NAME_SHARE))
@@ -2291,12 +2292,11 @@ export const register: Register = on => {
         }
       }
     }
-    const pieces = (n: number, isOpen: boolean): Piece[] => isOpen ? [{ text: '▾ fold', color: 'promptBorder' }] : [
-      { text: '▸ ', color: 'promptBorder' }, { text: String(n), color: 'claude' },
-      { text: n === 1 ? ' more line' : ' more lines', color: 'promptBorder' }]
+    const label = (n: number): Piece[] => [{ text: String(n), color: 'claude' }, { text: n === 1 ? ' more line' : ' more lines', color: 'promptBorder' }]
     const most = Math.max(fold?.n ?? 0, ask?.n ?? 0)
-    const closed = most ? pieces(most, false).map((x) => x.text).join('') : ''
-    const w = Math.min(Math.max(widest(lines), textCells(closed)), room) + 2 + 2 * PAD
+    const labelCells = most ? textCells(label(most).map(x => x.text).join('')) : 0
+    const inner = most ? Math.max(Math.min(widest(lines), room), labelCells + 2) : Math.min(widest(lines), room)
+    const w = Math.min(inner + 2 + 2 * PAD, columns - 1)
     const off = Math.max(0, columns - w)
     const open = openGroups.has(id)
     const askOpen = openGroups.has(`ask:${id}`)
@@ -2307,15 +2307,53 @@ export const register: Register = on => {
         <Text color="promptBorder">│</Text>
       </Box>
     )
-    const foldRow = (key: string, n: number, isOpen: boolean) => Client && (
-      <Box flexDirection="row">
-        <Text color="promptBorder">│</Text>
-        <Box width={w - 2} paddingX={PAD}>
-          <Client key={key} module="./fold.tsx" width="100%" height={1} props={{ pieces: pieces(n, isOpen), lit: LIT }} />
-        </Box>
-        <Text color="promptBorder">│</Text>
+    // The terminal inverts a Button under the pointer, so each piece's hover (LIT text on its own colour) shows as its own colour on a LIT ground; Text children only, as a Box makes the Button a card.
+    // A card narrower than its label cuts the head from the end and keeps the tail.
+    const fit = (head: Piece[], tail: Piece[]) => {
+      let over = textCells([...head, ...tail].map(x => x.text).join('')) - w
+      const kept = [...head]
+      while (over > 0 && kept.length) {
+        const last = kept.at(-1)!
+        const text = [...last.text].slice(0, -1).join('')
+        over -= textCells(last.text) - textCells(text)
+        if (text) kept[kept.length - 1] = { ...last, text }
+        else kept.pop()
+      }
+      return [...kept, ...tail]
+    }
+    const lit = (key: string, { head, tail }: { head: Piece[]; tail: Piece[] }, onPress: () => void) => (
+      <Box key={`hov:${key}`} width={w}>
+        <Button key={key} plain onPress={onPress}>
+          <Text>{fit(head, tail).map(x => <Text color={x.color} hover={{ color: LIT, backgroundColor: x.color }}>{x.text}</Text>)}</Text>
+        </Button>
       </Box>
     )
+    const foldRow = (key: string, n: number, isOpen: boolean) => {
+      const { head, tail } = isOpen ? framePieces(w, '▾', [{ text: 'fold', color: 'promptBorder' }], '▾') : framePieces(w, '▸', label(n), '◂')
+      return lit(key, { head, tail }, () => {
+        toggleGroup(key.startsWith('ask:') ? key : id)
+        $.ui.invalidate('ui.render')
+      })
+    }
+    const opened = (group: string, rows: string[]) => Client && rows.length > 0 && (
+      <Box flexDirection="row">
+        <Client key={`railL:${group}`} module="./rail.tsx" width={1} height={rows.length} props={{ n: rows.length }} />
+        <Box width={w - 2} flexDirection="column" paddingX={PAD}>{rows.map(l => <Text color={CARD}>{l || ' '}</Text>)}</Box>
+        <Client key={`railR:${group}`} module="./rail.tsx" width={1} height={rows.length} props={{ n: rows.length }} />
+      </Box>
+    )
+    // The press folds and scrolls in one call: a scroll sent later is refused.
+    const onScreen = e.props.onScreen && typeof e.props.onScreen === 'object' ? e.props.onScreen : null
+    const closing = (group: string, rowsAbove: number) => {
+      const { head, tail } = framePieces(w, '▴', [{ text: 'fold', color: 'promptBorder' }], '▴')
+      return lit(`close:${group}`, { head, tail }, () => {
+        const moves = shouldScroll(onScreen, rowsAbove)
+        toggleGroup(group)
+        $.ui.invalidate('ui.render')
+        if (moves) void $.ui.scroll({ to: { requestId: id }, block: 'nearest' }).catch(() => undefined)
+      })
+    }
+    const noteDrawn = (open ? after.length + 1 : (fold?.rest ?? after).length)
     const copyKey = `copy:${id}`
     const isCopied = copied.has(copyKey)
     // Copy sits in the edge row, as on code cards: a row drawn over the edge leaves Copy's cells on screen once it hides.
@@ -2346,10 +2384,12 @@ export const register: Register = on => {
           <Text color="promptBorder">{'╭' + '─'.repeat(w - 2) + '╮'}</Text>
           {before.map(row)}
           {fold && foldRow(`fold:${id}`, fold.n, open)}
-          {(open ? after : fold?.rest ?? after).map(row)}
+          {open ? opened(id, after) : (fold?.rest ?? after).map(row)}
+          {open && fold && closing(id, before.length + 3)}
           {ask?.rows.map(row)}
           {ask && ask.n > 0 && foldRow(`ask:${id}`, ask.n, askOpen)}
-          {askOpen && ask?.rest.map(row)}
+          {askOpen && ask && opened(`ask:${id}`, ask.rest)}
+          {askOpen && ask && ask.n > 0 && closing(`ask:${id}`, before.length + (fold ? 1 : 0) + noteDrawn + ask.rows.length + 3)}
         </Box>
         {bottom}
         {tag && <Box paddingLeft={Math.max(0, columns - 1 - textCells(tag))}><Text color={FAINT}>{tag}</Text></Box>}
@@ -2847,10 +2887,12 @@ export const register: Register = on => {
     const element = typeof e.element === 'string' ? e.element : ''
     const isPress = !!(e.data as { press?: boolean } | undefined)?.press
     const file = isPress ? element.match(/^file:(.+):(\d+)$/) : null
-    if (isPress && (element === `fold:${e.requestId}` || element === `ask:${e.requestId}`)) {
-      // A handoff's ask fold opens apart from its note fold.
-      const key = element.startsWith('ask:') ? element : e.requestId
-      if (!openGroups.delete(key)) openGroups.add(key)
+    const rail = isPress ? element.match(/^rail([LR]):(.+)$/) : null
+    // A handoff's ask fold opens apart from its note fold; a rail folds its own group.
+    const group = !isPress ? undefined : element === `fold:${e.requestId}` ? e.requestId
+      : rail && (rail[2] === e.requestId || rail[2] === `ask:${e.requestId}`) ? rail[2] : undefined
+    if (group) {
+      toggleGroup(group)
       $.ui.invalidate('ui.render')
     } else if (file) {
       const edit = (bashEdits.get(file[1]!) ?? editOf.get(file[1]!))?.[+file[2]!]
