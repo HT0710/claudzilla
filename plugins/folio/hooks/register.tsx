@@ -278,18 +278,22 @@ export async function jumpTo($: EngineInterface, rows: { id: string; heading?: s
   return !('deny' in moved)
 }
 
-// folio.hideEditDiff and folio.hideLastAsk; same files in the same order as loadConfig in claude/hooks/rules-guard.mjs.
-async function readFolioConfig($: EngineInterface, cwd: string): Promise<{ hide: boolean; hideAsk: boolean; top: string }> {
+type ToolRows = 'simple' | 'detailed'
+
+// folio.hideEditDiff, folio.hideLastAsk and folio.toolRows; same files in the same order as loadConfig in claude/hooks/rules-guard.mjs.
+async function readFolioConfig($: EngineInterface, cwd: string): Promise<{ hide: boolean; hideAsk: boolean; toolRows: ToolRows; top: string }> {
   const dir = (await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)) || `${(await $.env.get('HOME').catch(() => undefined)) ?? ''}/.claude`
   const top = await $.process.run(['git', '-C', cwd, 'rev-parse', '--show-toplevel']).then(r => (r.exitCode === 0 ? r.stdout.trim() : ''), () => '')
   let hide = true
   let hideAsk = false
+  let toolRows: ToolRows = 'detailed'
   for (const f of [`${dir}/claudzilla.json`, ...(top ? [`${top}/.claude/claudzilla.json`, `${top}/.claude/claudzilla.local.json`] : [])]) {
     const folio = await $.fs.read(f).then(text => JSON.parse(text)?.folio).catch(() => undefined)
     if (typeof folio?.hideEditDiff === 'boolean') hide = folio.hideEditDiff
     if (typeof folio?.hideLastAsk === 'boolean') hideAsk = folio.hideLastAsk
+    if (folio?.toolRows === 'simple' || folio?.toolRows === 'detailed') toolRows = folio.toolRows
   }
-  return { hide, hideAsk, top }
+  return { hide, hideAsk, toolRows, top }
 }
 
 type Part = { text: string } | { rule: string } | { code: { lang: string; body: string } } | { table: string }
@@ -711,6 +715,8 @@ const showInMargin = async ($: EngineInterface, at: { path: string; line?: numbe
 let wroteColumns = ''
 // The session's folio.hideEditDiff; read at session.start.
 let hideEditDiff = true
+// The session's folio.toolRows; read at session.start.
+let toolRows: ToolRows = 'detailed'
 // Tools whose rows fold into a run; any mcp__ tool too.
 const FOLDED = new Set(['Read', 'Grep', 'Glob', 'Bash', 'Edit', 'Write', 'WebFetch', 'WebSearch', 'TaskStop', 'SendMessage'])
 const isFolded = (tool: string) => FOLDED.has(tool) || (tool.startsWith('mcp__') && !HIDDEN_TOOLS.has(tool))
@@ -1137,6 +1143,7 @@ export const register: Register = on => {
     DIVIDER = shared.tableLine
     const read = await readFolioConfig($, e.cwd)
     hideEditDiff = read.hide
+    toolRows = read.toolRows
     root = read.top || e.cwd
     linksOf.clear()
     sectionTrees.clear()
