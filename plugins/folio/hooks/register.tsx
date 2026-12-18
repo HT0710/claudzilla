@@ -286,7 +286,7 @@ async function readFolioConfig($: EngineInterface, cwd: string): Promise<{ hide:
   const top = await $.process.run(['git', '-C', cwd, 'rev-parse', '--show-toplevel']).then(r => (r.exitCode === 0 ? r.stdout.trim() : ''), () => '')
   let hide = true
   let hideAsk = false
-  let toolRows: ToolRows = 'detailed'
+  let toolRows: ToolRows = 'simple'
   for (const f of [`${dir}/claudzilla.json`, ...(top ? [`${top}/.claude/claudzilla.json`, `${top}/.claude/claudzilla.local.json`] : [])]) {
     const folio = await $.fs.read(f).then(text => JSON.parse(text)?.folio).catch(() => undefined)
     if (typeof folio?.hideEditDiff === 'boolean') hide = folio.hideEditDiff
@@ -716,7 +716,7 @@ let wroteColumns = ''
 // The session's folio.hideEditDiff; read at session.start.
 let hideEditDiff = true
 // The session's folio.toolRows; read at session.start.
-let toolRows: ToolRows = 'detailed'
+let toolRows: ToolRows = 'simple'
 // Tools whose rows fold into a run; any mcp__ tool too.
 const FOLDED = new Set(['Read', 'Grep', 'Glob', 'Bash', 'Edit', 'Write', 'WebFetch', 'WebSearch', 'TaskStop', 'SendMessage'])
 const isFolded = (tool: string) => FOLDED.has(tool) || (tool.startsWith('mcp__') && !HIDDEN_TOOLS.has(tool))
