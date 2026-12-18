@@ -2786,8 +2786,9 @@ export const register: Register = on => {
       }
       // Rail first so the text paints over it, as the reply rail does; a reach would cover the last letter of the row above.
       // shortcut: the rail ends at 200 rows; raise it once a longer section shows up.
+      // A row cut by the view's top edge gets its rail at full length, so the row itself clips it.
       return (
-        <Box flexDirection="column">
+        <Box flexDirection="column" overflow="hidden">
           <Box position="absolute" top={0} bottom={0} width={1} overflow="hidden"><Text color="promptBorder">{Array(200).fill('│').join('\n')}</Text></Box>
           {drawn}
         </Box>
