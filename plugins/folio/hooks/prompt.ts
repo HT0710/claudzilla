@@ -189,6 +189,17 @@ const scanMore = async (read: ReadText, path: string, scan: Scan, found: () => b
           const said = blocks.filter(c => c?.type === 'text').map(c => String(c.text ?? '')).join('\n\n')
           if (row.type === 'assistant' && said.trim()) { scan.lastText = said; scan.lastTextRow = String(row.uuid ?? '').slice(0, ID_PREFIX) }
           const calls: string[] = uses.map((c: any) => c.id)
+          const hidden = uses.length > 0 && uses.every((c: any) => c.name === INTENT_TOOL || HIDDEN_TOOLS.has(c.name))
+          // Thinking with text draws its own line, so only empty thinking counts.
+          const silent = blocks.length > 0 && blocks.every(c => c?.type === 'thinking' && !c.thinking)
+          // A row that draws nothing hands on what it chains from, the card or the call above, keyed by its uuid and call ids.
+          if (hidden || silent) {
+            const owner = scan.owner.get(row.parentUuid)
+            const call = scan.callOf.get(row.parentUuid)
+            for (const id of [row.uuid, ...calls]) if (typeof id === 'string') { if (owner) scan.owner.set(id, owner); else if (call) scan.callOf.set(id, call) }
+            // The run of rows under the card goes on past it.
+            if (hidden && owner) scan.last = owner
+          }
           if (stop) {
             const ctx = (Array.isArray(row.hookAdditionalContext) ? row.hookAdditionalContext : []).filter((c: unknown) => typeof c === 'string' && c)
             scan.stopChain = { last: row.uuid, texts: ctx.length ? ['', ...ctx.map((c: string) => `Stop hook says: ${c}`)] : [] }
@@ -197,7 +208,7 @@ const scanMore = async (read: ReadText, path: string, scan: Scan, found: () => b
             for (const id of calls) scan.stops.set(id, chain.texts)
             chain.last = row.uuid
             // A call that draws no row passes the stop rows on to the row after its result.
-            chain.hidden = uses.length > 0 && uses.every((c: any) => c.name === INTENT_TOOL || HIDDEN_TOOLS.has(c.name))
+            chain.hidden = hidden
             // A reply's text takes the stop rows: a call after it sits under the reply, not under them.
             if (blocks.some(c => c?.type === 'text' && String(c.text ?? '').trim())) chain.texts = []
           } else {
@@ -236,8 +247,11 @@ const scanMore = async (read: ReadText, path: string, scan: Scan, found: () => b
         if (sent && typeof row.uuid === 'string' && Number.isFinite(ms)) scan.times.set(row.uuid.slice(0, ID_PREFIX), ms)
         const results = Array.isArray(row.message?.content) ? row.message.content.filter((c: { type?: string }) => c?.type === 'tool_result') : []
         for (const c of results) if (typeof c.tool_use_id === 'string') scan.results.add(c.tool_use_id)
+        const answered = results[results.length - 1]?.tool_use_id
+        const owner = typeof answered === 'string' ? scan.owner.get(answered) : undefined
+        if (owner && typeof row.uuid === 'string') scan.owner.set(row.uuid, scan.last = owner)
         // A hidden row, such as a skill's body, can sit between a result and its attachments: it passes the call on.
-        const id = results[results.length - 1]?.tool_use_id ?? (row.isMeta ? scan.callOf.get(row.parentUuid) : undefined)
+        const id = owner ? undefined : (typeof answered === 'string' ? scan.callOf.get(answered) ?? answered : undefined) ?? (row.isMeta ? scan.callOf.get(row.parentUuid) : undefined)
         if (typeof id === 'string' && typeof row.uuid === 'string') scan.callOf.set(row.uuid, id)
         const tool = typeof id === 'string' || results.length > 0
         if (sent && typeof row.uuid === 'string' && !tool) scan.owner.set(row.uuid, scan.last = row.uuid.slice(0, ID_PREFIX))
