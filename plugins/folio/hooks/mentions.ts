@@ -1,24 +1,38 @@
 export type Mention = { span: string; path: string; line: number; bare: boolean }
 
-// A link Claude wrote, or a code span; the link is matched first so a span inside it stays the link's.
-const SPAN = /(\[[^\]\n]*\]\([^)\n]*\))|`([^`\n]+)`/g
+// `[text](url)` or `[text][ref]`, one bracket pair allowed in the text, or a ``double`` code span.
+const WHOLE = /\[(?:[^[\]\n]|\[[^[\]\n]*\])*\](?:\([^)\n]*\)|\[[^\]\n]*\])|``.+?``/.source
+// One of those, or a code span; they are matched first so a span inside a link stays the link's.
+const SPAN = new RegExp(`(${WHOLE})|\`([^\`\\n]+)\``, 'g')
 // `path`, `path:N`, `path:N-M` or `path:N:col`; the line is the first number.
 const PATH = /^([^\s:]+)(?::(\d+)(?:-\d+|:\d+)?)?$/
 const VERSION = /^v?\d+(\.\d+)+$/
 
-// Runs `fn` on each code span outside ``` / ~~~ fences and outside links; its answer replaces the span.
-function spans(text: string, fn: (span: string) => string | undefined): string {
+// A link, a code span or a bare URL; the one group keeps them as the odd pieces of a split.
+const KEPT = new RegExp(`(${WHOLE}|\`[^\`\\n]+\`|https?:\\/\\/\\S+)`)
+// A fence line, also in a quote or a list item; a backtick after it makes it inline code.
+const FENCE = /^(?:\s*(?:>|(?:[-*+]|\d+[.)])\s))*\s*(`{3,}(?!.*`)|~{3,})/
+
+// Runs `fn` on each line outside ``` / ~~~ fences.
+function eachLine(text: string, fn: (line: string) => string): string {
   let fence = ''
   return text
     .split('\n')
     .map(line => {
-      const mark = line.match(/^\s*(```|~~~)/)?.[1]
-      if (mark && (!fence || fence === mark)) fence = fence ? '' : mark
-      if (fence || mark) return line
-      return line.replace(SPAN, (all, link?: string, span?: string) => (link ? all : (fn(span!) ?? all)))
+      const mark = line.match(FENCE)?.[1]
+      if (mark && (!fence || mark.startsWith(fence))) fence = fence ? '' : mark
+      return fence || mark ? line : fn(line)
     })
     .join('\n')
 }
+
+// Runs `fn` on each code span outside fences and links; its answer replaces the span.
+export const spans = (text: string, fn: (span: string) => string | undefined): string =>
+  eachLine(text, line => line.replace(SPAN, (all, link?: string, span?: string) => (link ? all : (fn(span!) ?? all))))
+
+// Runs `fn` on the text outside fences, code spans, links and bare URLs.
+export const prose = (text: string, fn: (run: string) => string): string =>
+  eachLine(text, line => line.split(KEPT).map((piece, i) => (i % 2 ? piece : fn(piece))).join(''))
 
 // Code spans that look like one file path.
 export function mentions(text: string): Mention[] {

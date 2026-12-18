@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { href, linked, mentions } from '../hooks/mentions'
+import { href, linked, mentions, prose } from '../hooks/mentions'
 
 test('non-path spans stay plain', () => {
   expect(mentions('`go test ./auth` `--force` `v1.4.0` `a b.ts`')).toEqual([])
@@ -31,4 +31,9 @@ test('linked leaves fences and links Claude wrote alone', () => {
 
 test('href keeps the markdown link and the line fragment whole', () => {
   expect(href('/r/(g)/a#b c.ts', 2)).toBe('file:///r/%28g%29/a%23b%20c.ts#L2')
+})
+
+test('prose runs on text outside fences, code spans, links and URLs', () => {
+  expect(prose('a `x` b [c](d) https://e.io/f g', r => r.toUpperCase())).toBe('A `x` B [c](d) https://e.io/f G')
+  expect(prose('```\nq\n```\nz', r => r.toUpperCase())).toBe('```\nq\n```\nZ')
 })
