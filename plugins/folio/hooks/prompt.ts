@@ -50,6 +50,28 @@ export function foldLines(lines: string[], keep: number): { shown: string[]; hid
   return lines.length >= 13 ? { shown: lines.slice(0, keep), hidden: Math.max(0, lines.length - keep) } : { shown: lines, hidden: 0 }
 }
 
+export type FramePiece = { text: string; color?: string; bold?: boolean }
+
+// Rule cells either side of a label; the 4 is two arrows, each with a space.
+export function foldFill(width: number, labelCells: number): { left: number; right: number } {
+  const fill = Math.max(0, width - labelCells - 4)
+  const left = Math.floor(fill / 2)
+  return { left, right: fill - left }
+}
+
+// head: arrow, left fill, space, label. tail: space, right fill, end arrow.
+export function framePieces(width: number, arrow: string, label: FramePiece[], end: string): { head: FramePiece[]; tail: FramePiece[] } {
+  const { left, right } = foldFill(width, cells(label.map(p => p.text).join('')))
+  const border = (text: string): FramePiece => ({ text, color: 'promptBorder' })
+  return {
+    head: [border(arrow), ...(left ? [border('╌'.repeat(left))] : []), border(' '), ...label],
+    tail: [border(' '), ...(right ? [border('╌'.repeat(right))] : []), border(end)],
+  }
+}
+
+export const shouldScroll = (onScreen: { first: number } | null | undefined, rowsAbove: number) =>
+  !!onScreen && onScreen.first > rowsAbove
+
 // A reduce, because Math.max(...lines) throws on a very long list.
 export const widest = (lines: string[]) => lines.reduce((m, l) => Math.max(m, cells(l)), 0)
 
