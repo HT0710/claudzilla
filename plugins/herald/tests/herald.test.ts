@@ -4,7 +4,7 @@ import type { On } from 'claude-code'
 
 import { AUTO_MS, CHECK_MS, coldText, contextToast, crossed, due, EVERY_MS, FILL_MS, FIND, HANDOFF, handoffOf, HOLD_MS, HOUR, formatWait, isOtherWait, parse, parseWait, ruleId, toastTimes, ttlOf, waitRepeat, waitToast } from '../hooks/register'
 import type { Wait } from '../hooks/register'
-import { NAMES, freeName, isSkip, numbered, pickName, pickTask, projectTag } from '../hooks/names'
+import { NAMES, askOf, chainName, freeName, isSkip, numbered, pickName, pickTask, projectTag } from '../hooks/names'
 
 const S = 1_000_000
 const ran = (exitCode: number, stdout: string) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
@@ -2278,6 +2278,59 @@ test("after a plugin's /clear (handoff), herald's old name is replaced", async (
   await done($)
   await named($, w, 2)
   expect(w.renames).toEqual(['claudzilla-juliet', '', 'claudzilla-murphy'])
+})
+
+const NOTE = '# Handoff from s1\n\nWritten x.\n\n## Chain\n\nThis is session 2 of a chain. Search an earlier transcript when the ask needs it.\n\n- 1 s1 (root): rename sessions\n\n## User\'s ask\n\nbuild the plan for row 185'
+
+test("a handoff keeps herald's name with its chain number: no model call", async ($, on) => {
+  const messages = [{ role: 'user', text: 'We need to rename sessions', toolUses: [] }]
+  const w = naming(on, { replies: ['Juliet', 'Murphy'], messages })
+  await $.session.start(start)
+  await done($)
+  await named($, w)
+  await $.command.run(clear({ kind: 'plugin', name: 'primer' }))
+  // The new chat opens with the engine's /clear rows, then primer's note.
+  messages.splice(0, 1, { role: 'user', text: '<local-command-caveat>Caveat: local commands</local-command-caveat>', toolUses: [] }, { role: 'user', text: '<command-name>/clear</command-name>', toolUses: [] }, { role: 'user', text: NOTE, toolUses: [] })
+  await done($)
+  await named($, w, 2)
+  expect(w.renames).toEqual(['claudzilla-juliet', '', 'claudzilla-juliet-2'])
+  expect(w.prompts.length).toBe(1)
+})
+
+test("a handoff note under the engine's title (a /branch copy) is named from the user's ask, not the note", async ($, on) => {
+  const w = naming(on, { replies: ['Juliet'], messages: [{ role: 'user', text: NOTE, toolUses: [] }], files: { '/cfg/sessions/s1.json': '{"sessionId":"s1","name":"# Handoff from s1 (Branch)","nameSource":"auto"}' } })
+  await $.session.start(start)
+  await done($)
+  await named($, w)
+  expect(w.renames).toEqual(['claudzilla-juliet'])
+  expect(w.prompts[0]).toContain('build the plan for row 185')
+  expect(w.prompts[0]).not.toContain('# Handoff from')
+})
+
+test("a /branch copy of a handoff note with no ask waits for the user's own words: no model call", async ($, on) => {
+  const bare = NOTE.slice(0, NOTE.indexOf("\n\n## User's ask"))
+  const w = naming(on, { replies: ['Juliet'], messages: [{ role: 'user', text: bare, toolUses: [] }, { role: 'assistant', text: 'Loaded the note.', toolUses: [] }], files: { '/cfg/sessions/s1.json': '{"sessionId":"s1","name":"# Handoff from s1 (Branch)","nameSource":"auto"}' } })
+  await $.session.start(start)
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.prompts).toEqual([])
+})
+
+test('chainName: the parent name with its own number swapped for the next', () => {
+  // A compact summary above the Chain section can hold an older chain line: the last one counts.
+  expect(chainName('claudzilla-juliet', `# Handoff from s1\n\n## Last compact summary\n\nThis is session 2 of a chain.\n\n${NOTE.slice(NOTE.indexOf('## Chain')).replace('session 2', 'session 5')}`)).toBe('claudzilla-juliet-5')
+  expect(chainName('claudzilla-juliet', NOTE)).toBe('claudzilla-juliet-2')
+  expect(chainName('claudzilla-juliet-2', NOTE.replace('session 2', 'session 3'))).toBe('claudzilla-juliet-3')
+  // A number that is not the parent's place in the chain, such as a clash number, stays.
+  expect(chainName('claudzilla-juliet-2', NOTE.replace('session 2', 'session 5'))).toBe('claudzilla-juliet-2-5')
+  // A note from before the chain line: its writer was the root.
+  expect(chainName('claudzilla-juliet', '# Handoff from s1\n\nWritten x.')).toBe('claudzilla-juliet-2')
+})
+
+test('askOf: the text after a handoff note, any other text as is, nothing for a note with no ask', () => {
+  expect(askOf(NOTE)).toBe('build the plan for row 185')
+  expect(askOf('fix the bug')).toBe('fix the bug')
+  expect(askOf('# Handoff from s1\n\nWritten x.')).toBeUndefined()
 })
 
 test("after a person's /rename and a /clear, the person's name stays", async ($, on) => {
