@@ -4677,6 +4677,13 @@ test('two images: the row after paints over both', async ($, on) => {
 })
 
 const att = (type: string, extra: object = {}) => ({ type: 'attachment', uuid: `a-${type}`, attachment: { type, ...extra } })
+// Live on 2.1.352: an MCP server that connects during margin's intent call gets a `⎿ 1 skill available` row, chained from the call's result.
+const intentRows = [
+  { type: 'assistant', uuid: 'i1', message: { content: [{ type: 'tool_use', id: 'ti', name: 'mcp__margin__intent', input: {} }] } },
+  { type: 'user', uuid: 'res-ti', message: { content: [{ type: 'tool_result', tool_use_id: 'ti' }] } },
+]
+// With thinking on, the call's row chains from a thinking-only row, which draws a line only when it has text.
+const thought = (thinking = '') => ({ type: 'assistant', uuid: 'th1', message: { content: [{ type: 'thinking', thinking }] } })
 for (const [name, text, rows, top, n] of [
   ['an @path file row', '@a.md look', [att('file')], -1, 2],
   ['an @path file row and an image', '@a.md look [Image #1]', [att('file')], -2, 3],
@@ -4685,6 +4692,9 @@ for (const [name, text, rows, top, n] of [
   ['a skill listing update', 'hi', [att('skill_listing', { isInitial: false, skillCount: 1 })], -1, 2],
   ['a skill listing after request log rows', 'hi', [{ type: 'api-request-shape' }, { type: 'api-request-blob' }, att('skill_listing', { isInitial: false })], -1, 2],
   ['the first skill listing, which draws nothing', 'hi', [att('skill_listing', { isInitial: true })], undefined, 1],
+  ['a skill listing after the intent call', 'hi', [...intentRows, att('skill_listing', { isInitial: false })], -1, 2],
+  ['a skill listing after thinking and the intent call', 'hi', [thought(), ...intentRows, att('skill_listing', { isInitial: false })], -1, 2],
+  ['a skill listing after a drawn thought and the intent call', 'hi', [thought('x'), ...intentRows, att('skill_listing', { isInitial: false })], undefined, 1],
   ['an agent listing update', 'hi', [att('agent_listing_delta', { isInitial: false, addedTypes: ['taster'], builtInPluginTypes: [] })], -1, 2],
   ['the first agent listing, which draws nothing', 'hi', [att('agent_listing_delta', { isInitial: true, addedTypes: ['taster'], builtInPluginTypes: [] })], undefined, 1],
   ['an agent listing of plugin types only, which draws nothing', 'hi', [att('agent_listing_delta', { isInitial: false, addedTypes: ['p:a'], builtInPluginTypes: ['p:a'] })], undefined, 1],
@@ -4728,6 +4738,23 @@ test('an attachment row written after the prompt row still counts', async ($, on
   const card = await prompt($, 'hi')
   await card.find({ type: 'Text', text: stamp(0) })
   file += JSON.stringify({ parentUuid: sentRow.uuid, ...att('skill_listing', { isInitial: false }) }) + '\n'
+  await card.redraw()
+  await card.redraw()
+  const row = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
+  expect(await gaps(row)).toEqual({ marginTop: -1, gaps: 2 })
+})
+
+test('a listing row written after the intent call was read still counts', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  mock.clock(on, { now: 0 })
+  const rows = chained([sentRow, ...intentRows, att('skill_listing', { isInitial: false })])
+  let file = rows.slice(0, 3).map(r => JSON.stringify(r) + '\n').join('')
+  on('session.info', () => ({ value: { transcriptPath: '/t/s.jsonl' } }))
+  on('fs.read', (_: any, e: any) => ({ value: file.slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? file.length)) }))
+  const card = await prompt($, 'hi')
+  await card.find({ type: 'Text', text: stamp(0) })
+  file += JSON.stringify(rows[3]) + '\n'
   await card.redraw()
   await card.redraw()
   const row = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1')
@@ -5051,6 +5078,17 @@ test("a row under a skill call's listing row paints the rail over it", async ($,
   ])
   await prompt($, 'hi')
   await mountRow($, 'Skill', { success: true }, { input: { skill: 'a' } }, '/p/a.txt', 's1')
+  const ui = await mountGroup($, 'collapsed-m2', [call('t2', 'Bash', { command: 'ls' })])
+  await ui.redraw()
+  expect(await gaps(ui)).toEqual({ marginTop: -1, gaps: 1 })
+})
+
+test('a row under a listing row after a mid-turn intent call paints the rail over it', async ($, on) => {
+  native(on)
+  nativePrompt(on)
+  transcript(on, '/t/s.jsonl', [sentRow, ...loaded.slice(0, 2), thought(), ...intentRows, att('skill_listing', { isInitial: false })])
+  await prompt($, 'hi')
+  await mountGroup($, 'collapsed-m1', [call('r1', 'Read', { file_path: '/p/a.txt' })])
   const ui = await mountGroup($, 'collapsed-m2', [call('t2', 'Bash', { command: 'ls' })])
   await ui.redraw()
   expect(await gaps(ui)).toEqual({ marginTop: -1, gaps: 1 })
