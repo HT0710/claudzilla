@@ -238,31 +238,31 @@ function sectionOf(text: string, heading: string): string[] {
   return lines.slice(at + 1, end < 0 ? undefined : end)
 }
 
-// The note's chain of earlier sessions, ending with this one; undefined when this session did not start from a handoff.
-function chainEntries(input: HandoffInput, wants: string | undefined, lastPrompt: string | undefined): string | undefined {
+// The note's chain of earlier sessions, ending with this one; a session that did not start from a handoff is its root,
+// so the next session's name number and Overview line come from here.
+function chainEntries(input: HandoffInput, wants: string | undefined, lastPrompt: string | undefined): string {
   const first = input.firstPrompt?.trim() ?? ''
   const link = /^@\S*claudzilla-handoff\/([^/\s]+)\.md/.exec(first)
   const src = link ? input.earlierNote || undefined : first.startsWith('# Handoff from ') ? first : undefined
-  if (!link && src === undefined) return undefined
   const one = (t: string) => t.replace(/\s+/g, ' ').trim()
   const entry = (n: number, id: string, goal?: string, path?: string, root?: boolean) => `- ${n} ${id.slice(0, 8)}${root ? ' (root)' : ''}${goal ? `: ${goal}` : ''}${path ? ` · ${path}` : ''}`
   const lines: string[] = []
   let entries = sectionOf(src ?? '', 'Chain').filter(l => /^- \d+ /.test(l))
-  if (src === undefined) {
+  if (link && src === undefined) {
     lines.push('Earlier links lost.')
-    entries = [entry(1, link![1], undefined, undefined, true)]
-  } else if (!entries.length) {
+    entries = [entry(1, link[1], undefined, undefined, true)]
+  } else if (src !== undefined && !entries.length) {
     const id = /^# Handoff from (\S+)/.exec(src)?.[1] ?? link?.[1] ?? ''
     const goal = sectionOf(src, 'Where we were').map(l => l.trim()).find(l => l && l !== 'May lag: Recent turns wins.') ?? sectionOf(src, 'Earlier asks').filter(l => l.startsWith('- ')).pop()?.slice(2)
     entries = [entry(1, id, goal && cut(one(goal), 200), /^.*Its transcript: (.+)$/m.exec(src)?.[1], true)]
-  } else if (!/ · \/\S*$/.test(entries[entries.length - 1])) {
+  } else if (src !== undefined && !/ · \/\S*$/.test(entries[entries.length - 1])) {
     // The writer's own entry leaves its path to the header, so restore it here.
     const path = /^.*Its transcript: (.+)$/m.exec(src)?.[1]
     if (path) entries[entries.length - 1] += ` · ${path}`
   }
-  const n = Number(/^- (\d+) /.exec(entries[entries.length - 1])?.[1]) + 1
+  const n = entries.length ? Number(/^- (\d+) /.exec(entries[entries.length - 1])?.[1]) + 1 : 1
   const goal = input.overview?.summary || wants || lastPrompt
-  entries.push(entry(n, input.sessionId, goal && cut(one(goal), 200)))
+  entries.push(entry(n, input.sessionId, goal && cut(one(goal), 200), undefined, n === 1))
   const shown = entries.length > 6 ? [entries[0], ...entries.slice(-5)] : entries
   return ['This is session ' + (n + 1) + ' of a chain. Search an earlier transcript when the ask needs it.', '', ...lines, ...shown].join('\n')
 }
@@ -410,8 +410,7 @@ export function handoffNote(input: HandoffInput): string {
   const d = input.draft && numberedRow(input.draft)
   const call = d && blocks(d.row).find(b => b.type === 'tool_use' && b.name === 'mcp__primer__compact_draft')
   if (d && call?.input && d.n > since) add('Compact draft', `At line ${d.n}${d.row.timestamp ? `, ${d.row.timestamp}` : ''}.\nKeep: ${cut(String(call.input.keep ?? ''), 500)}\nDrop: ${cut(String(call.input.drop ?? ''), 500)}`)
-  const chain = chainEntries(input, wants?.wants, turns[turns.length - 1]?.p)
-  if (chain) add('Chain', chain)
+  add('Chain', chainEntries(input, wants?.wants, turns[turns.length - 1]?.p))
   const cited = new Set(replies.slice(-2).flatMap(t => t.match(/[^\s`'"(]*(?:docs\/(?:superpowers|chancery)\/|\.superpowers\/sdd\/|\/tmp\/)[^\s`'"()]*|[^\s`'"(]*\.ledger\.md/g) ?? []).map(p => p.replace(/[`'")\].,;:]+$/, '')))
   const list = (label: string, items: string[]) => (items.length ? [`${label}:`, ...items.map(i => `- ${i}`)] : [])
   const paths = [...list('Written', [...written].slice(-15)), ...list('Cited', [...cited]), ...list('Commands', [...commands].slice(-5).map(c => `\`${cut(c, 200)}\``))]

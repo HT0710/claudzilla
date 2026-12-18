@@ -849,7 +849,7 @@ test('handoffNote: earlier asks keeps the current wants after 9 topics when wher
   const topics = Array.from({ length: 12 }, (_, i) => `topic ${i + 1}`)
   const n = handoffNote({ sessionId: 's1', path: 'p', now: 0, numbered: tail(tool('mcp__margin__intent', { wants: 'CURRENT' }), typed('later')), overview: { topics } })
   expect(n).not.toContain('## Where we were')
-  const list = n.slice(n.indexOf('## Earlier asks')).split('\n').filter(l => l.startsWith('- topic') || l.includes('CURRENT'))
+  const list = n.slice(n.indexOf('## Earlier asks')).split('\n\n## ')[0].split('\n').filter(l => l.startsWith('- topic') || l.includes('CURRENT'))
   expect(list).toEqual([...topics.slice(3).map(t => `- ${t}`), '- CURRENT'])
 })
 
@@ -986,10 +986,10 @@ test('handoffNote: earlier asks ignore blob rows and skip the current ask', () =
   const at = (n: number, w: string, type = 'assistant') => `${n}:` + J({ type, message: { content: [{ type: 'tool_use', name: 'mcp__margin__intent', input: { wants: w } }] } })
   const intents = [at(10, 'old'), at(20, 'BLOB', 'api-request-blob'), at(30, 'CURRENT')].join('\n')
   const n = handoffNote({ sessionId: 's1', path: 'p', now: 0, numbered: tail(tool('mcp__margin__intent', { wants: 'CURRENT' })), intents })
-  const asks = n.slice(n.indexOf('## Earlier asks'))
+  const asks = n.slice(n.indexOf('## Earlier asks')).split('\n\n## ')[0]
   expect(asks).toContain('- Line 10: old')
   expect(asks).not.toContain('BLOB')
-  expect(n.split('CURRENT')).toHaveLength(2)
+  expect(asks).not.toContain('CURRENT')
 })
 
 test('handoffNote: earlier asks skip intents made during compact housekeeping', () => {
@@ -1164,9 +1164,16 @@ test('chain: header N is one past the last entry', () => {
   expect(chainOf(chainNote({ firstPrompt: earlier(E1, E2) }))).toMatch(/^This is session 4 of a chain/)
 })
 
-test('chain: absent when the first prompt is not a handoff', () => {
-  expect(chainNote({ firstPrompt: 'fix the bug' })).not.toContain('## Chain')
-  expect(chainNote({})).not.toContain('## Chain')
+test('chain: a first prompt that is not a handoff makes the writer the root, so the next session knows its number and goal', () => {
+  const root = 'This is session 2 of a chain. Search an earlier transcript when the ask needs it.\n\n- 1 wwwwwwww (root): SESSION LINE'
+  expect(chainOf(chainNote({ firstPrompt: 'fix the bug', overview: { topics: [], summary: 'SESSION LINE' } }))).toBe(root)
+  expect(chainOf(chainNote({ overview: { topics: [], summary: 'SESSION LINE' } }))).toBe(root)
+})
+
+test('chain: the next note restores the root writer entry path from the header', () => {
+  const first = chainNote({ overview: { topics: [], summary: 'g1' } })
+  const n = handoffNote({ sessionId: 'vvvvvvvv-2', path: '/t/v.jsonl', now: 0, numbered: tail(typed('x')), firstPrompt: first, overview: { topics: [], summary: 'g2' } })
+  expect(chainOf(n)).toContain('- 1 wwwwwwww (root): g1 · /t/w.jsonl\n- 2 vvvvvvvv: g2')
 })
 
 test('/claudzilla handoff reads the first prompt from the transcript head and the earlier note for the @ form', async ($, on) => {
