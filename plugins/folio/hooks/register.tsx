@@ -1635,6 +1635,22 @@ export const register: Register = on => {
     const key = ['file_path', 'pattern', 'path', 'command', 'url', 'query', 'task_id', 'to'].find(k => typeof args[k] === 'string')
     return !key ? '' : key === 'file_path' || key === 'path' ? namer(root, columns)(String(args[key])) : String(args[key]).split('\n')[0]!
   }
+  // What a running call is doing, as its work line says it: a label and its argument, the argument dropped when the input lacks it.
+  const WORK_KEY: Record<string, string> = { Edit: 'file_path', Write: 'file_path', WebFetch: 'url', WebSearch: 'query' }
+  const workText = (tool: string, input: unknown, root: string, columns?: number): string => {
+    const args = (input ?? {}) as Record<string, unknown>
+    const join = (label: string, arg: string) => (arg ? `${label} ${arg}` : label)
+    if (tool in WORK_KEY) {
+      const has = typeof args[WORK_KEY[tool]!] === 'string'
+      const [label, arg] = RUNNING[tool]!(has ? args : { [WORK_KEY[tool]!]: '' }, namer(root, columns))
+      return join(label, has ? arg : '')
+    }
+    if (['Read', 'Grep', 'Glob', 'TaskStop', 'SendMessage'].includes(tool)) return join(kindOf(tool)[1], mainArg(input, root, columns))
+    if (tool === 'Bash') return typeof args.description === 'string' && args.description ? args.description : typeof args.command === 'string' && args.command.trim() ? args.command.trim().split('\n')[0]! : 'Running'
+    if (tool.startsWith('mcp__')) return `Calling ${tool.slice(tool.lastIndexOf('__') + 2)}`
+    return ''
+  }
+  const workCell = (Text: Elements['terminal']['Text']) => (isLit ? <Text color="claude">◼</Text> : <Text>{' '}</Text>)
   // A finished call that failed draws its own row; a failed write or a call in a fold draws elsewhere.
   const failedOf = (id: string, tool: string, output: unknown, isErrored?: boolean, isInterrupted?: boolean) =>
     isErrored && !isInterrupted && FOLDED.has(tool) && !bashEdits.get(id)?.length ? failure(output) : undefined
@@ -1912,7 +1928,9 @@ export const register: Register = on => {
     const tail: Piece[] = [...(failed ? [{ text: ' · ' }, { text: `${failed} failed`, color: 'error' }] : []), ...(stopped ? [{ text: ' · ' }, { text: `${stopped} stopped`, color: 'inactive' }] : []),
       ...(interrupted && !failed && !stopped ? [{ text: ' · ' }, { text: 'interrupted', color: 'inactive' }] : [])]
     const simple = toolRows === 'simple'
-    const [mark, color] = simple ? [isOpen ? '◻' : isLive && !calls.some(going) ? ' ' : '◼', FAINT] : [isLive && !isLit ? ' ' : isOpen ? '◻' : '◼', stateColour(worst)]
+    const run = simple ? calls.findLast(going) : undefined
+    const work = run && workText(run.tool, run.input, root, columns)
+    const [mark, color] = simple ? [run ? '┌' : isOpen ? '◻' : isLive && !calls.some(going) ? ' ' : '◼', run ? 'promptBorder' : FAINT] : [isLive && !isLit ? ' ' : isOpen ? '◻' : '◼', stateColour(worst)]
     const used = calls.filter(c => !going(c)).length
     const faint = (ps: Piece[]): Piece[] => ps.map(p => ({ ...p, color: FAINT }))
     const header: Piece[] = [{ text: mark, color }, { text: ' ' }, ...(title ?? (simple ? faint([{ text: `Used ${used} tool${used === 1 ? '' : 's'}` }, ...tail]) : [...parts, ...tail]))]
@@ -1971,7 +1989,10 @@ export const register: Register = on => {
     const head = <Client key={`fold:${requestId}`} module="./fold.tsx" width="100%" height={1} props={{ pieces: header, tail: counts, lit: LIT }} />
     if (simple) {
       const cell = frame?.open ? <Text color="promptBorder">│</Text> : <Text>{' '}</Text>
-      return foldBlock(elements, frame, columns, [head, ...rows.map(treeRow)].map(content => ({ content, cell })), 1, requestId)
+      const lines = [...(used || !run ? [{ content: head, cell }] : []),
+        ...(run ? [{ content: <Text wrap="truncate-end" color={MUTED}>{clip(work!, columns - 2)}</Text>, cell: workCell(Text) }] : []),
+        ...rows.map((r, i) => ({ content: treeRow(r, i), cell }))]
+      return foldBlock(elements, frame, columns, lines, 1, requestId)
     }
 
     return framed(elements, frame, columns, <Box flexDirection="column">{head}{rows.map(treeRow)}</Box>, 1 + rows.length, 1, undefined, requestId)
