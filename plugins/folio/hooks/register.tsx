@@ -1334,6 +1334,15 @@ export const register: Register = on => {
     return out
   })
 
+  // The engine writes the turn line once Stop is done, so a section row still on its way would land below it.
+  // shortcut: waits 1 s at most; raise it once a slower row shows up below the line.
+  on('classic.Stop', async ($, e, next) => {
+    const out = await next(e)
+    const last = [...sectionRows.values()].map(s => s.last)
+    if (last.length) await Promise.race([Promise.all(last), new Promise<void>(done => { void $.clock.after(1000, () => done()) })])
+    return out
+  })
+
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
       queued.clear()
@@ -2656,7 +2665,7 @@ export const register: Register = on => {
       if (turnLines.size > 500) turnLines.clear()
       turnLines.add(e.requestId)
       // A row placed from now on lands below this line, so no reply may grow rows.
-      for (const r of sectionRows.values()) { if (r.rows.length) r.blocked = true; else r.failed = true }
+      for (const r of sectionRows.values()) { r.last = undefined; if (r.rows.length) r.blocked = true; else r.failed = true }
       // Armed a beat later, and only if no row was placed meanwhile: in a reload pass the rows above it may place after its draw.
       const before = prevRow
       const turn = e.requestId
