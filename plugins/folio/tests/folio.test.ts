@@ -3370,13 +3370,15 @@ test("simple: a call with no input yet leaves the last call's work line up", asy
 // Edits draw as rows of their own, with no live flag: the turn's own steps tell a pause from the end.
 const pausedEdits = async ($: any, on: any, chunks: object[] = []) => {
   native(on)
+  let sent: object[] = []
   on('turn.complete', () => ({ text: '' }))
-  on('turn.step', async function* (_: any, e: any) { yield* chunks; return { turnId: e.turnId, index: e.index, answer: '', toolUses: [] } } as any)
+  on('turn.step', async function* (_: any, e: any) { yield* sent; return { turnId: e.turnId, index: e.index, answer: '', toolUses: [] } } as any)
   await setRows($, on, 'simple')
   const step = async () => { for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: 'm', messageCount: 1 } as any)); }
-  if (!chunks.length) await step()
+  await step()
   const first = await mountRow($, 'Edit', patch('+b'), {}, '/p/a.txt', 'e1')
   await mountRow($, 'Edit', patch('+c'), {}, '/p/b.txt', 'e2')
+  sent = chunks
   return { first, step }
 }
 
@@ -3398,17 +3400,31 @@ test("simple: a lone Edit that has not started draws its work line, not Claude C
   expect(await nativeText(ui)).toBeUndefined()
 })
 
-test('simple: the held work line goes once the reply starts to stream', async ($, on) => {
-  const { first, step } = await pausedEdits($, on, [{ kind: 'text', index: 0, text: 'Done' }])
+test("simple: the held work line goes at the streamed reply's first line break", async ($, on) => {
+  const { first, step } = await pausedEdits($, on, [{ kind: 'text', index: 0, text: 'Done.' }, { kind: 'text', index: 0, text: '\n\nBoth files' }])
   await step()
   expect(await textOf(first, 'e1')).toBe('◼ Used 2 tools  +2')
   expect(await first.find({ type: 'Text', text: 'Updating b.txt' })).toBeUndefined()
 })
 
-test('simple: text before the calls in one step keeps the held work line', async ($, on) => {
-  const { first, step } = await pausedEdits($, on, [{ kind: 'text', index: 0, text: 'Fixing now' }, { kind: 'tool', index: 1, id: 'e2', name: 'Edit' }])
+test('simple: a one-line status sentence keeps the held work line while it streams', async ($, on) => {
+  const { first, step } = await pausedEdits($, on, [{ kind: 'text', index: 0, text: 'Now c.txt.' }])
   await step()
   expect(await first.find({ type: 'Text', text: 'Updating b.txt' })).toBeDefined()
+})
+
+test('simple: a status sentence after a call does not count the line break before it', async ($, on) => {
+  const { first, step } = await pausedEdits($, on, [{ kind: 'text', index: 0, text: 'Now c.txt.\n\n' }, { kind: 'tool', index: 1, id: 'e3', name: 'Edit' }, { kind: 'text', index: 2, text: 'Now d.txt.' }])
+  await step()
+  expect(await first.find({ type: 'Text', text: 'Updating b.txt' })).toBeDefined()
+})
+
+test('simple: a call after a longer text does not bring the held work line back', async ($, on) => {
+  const { first, step } = await pausedEdits($, on, [{ kind: 'text', index: 0, text: 'Done.\n\nNow c.txt.' }, { kind: 'tool', index: 1, id: 'e3', name: 'Edit' }])
+  await step()
+  await first.unmount()
+  const redrawn = await mountRow($, 'Edit', patch('+b'), {}, '/p/a.txt', 'e1')
+  expect(await textOf(redrawn, 'e1')).toBe('◼ Used 2 tools  +2')
 })
 
 test('simple: the held work line goes once another row ends the run', async ($, on) => {

@@ -1306,8 +1306,8 @@ export const register: Register = on => {
   // Queued prompts whose submit hooks still run.
   const hooking = new Set<string>()
   let running = false
-  // The main turn's reply text has started to stream; its chat row draws later.
-  let speaking = false
+  // The run above a streaming reply, whose chat row draws later: until then a new call must not bring its work line back.
+  let spoken: Run | undefined
   // A prompt sent while idle starts its own turn, whose first step can land before its row draws.
   let idle: string | undefined
   on('prompt.submit', async ($, e, next) => {
@@ -1774,15 +1774,16 @@ export const register: Register = on => {
   })
 
   on('turn.step', async function* ($, e, next) {
-    if (e.agentId === undefined) { steps++; running = true; speaking = false }
+    if (e.agentId === undefined) { steps++; running = true; spoken = undefined }
     const id = e.agentId && spawned.get(e.agentId)
     if (id && typeof e.effort === 'string') agents.set(id, { ...agents.get(id), effort: e.effort })
     if (e.agentId !== undefined) return yield* next(e)
     const stream = next(e)
+    let said = ''
     for await (const chunk of stream) {
-      if (chunk.kind === 'text' && !speaking && chunk.text.trim()) { speaking = true; $.ui.invalidate('ui.render') }
-      // Text before a call in the same step is a status line, not the reply.
-      else if (chunk.kind === 'tool') speaking = false
+      if (chunk.kind === 'tool') said = ''
+      // One line may be a status sentence before the next call; a line break means the reply.
+      if (chunk.kind === 'text' && current && spoken !== current && (said += chunk.text).trim().includes('\n')) { spoken = current; $.ui.invalidate('ui.render') }
       yield chunk
     }
     return await stream.result
@@ -1915,7 +1916,7 @@ export const register: Register = on => {
     const run = runs.get(ids[0]!)
     const last = run?.order.at(-1)
     return toolRows === 'simple' && !!last && !last.startsWith('finish:') && ids.includes(last)
-      && (isActive || (running && !speaking && shownView === undefined && run === current))
+      && (isActive || (running && run !== spoken && shownView === undefined && run === current))
   }
   // Stores a member's latest props; true for a new member or one whose state moved, which redraws the run's owner.
   const remember = (requestId: string, call: ToolGroupCall) => {
