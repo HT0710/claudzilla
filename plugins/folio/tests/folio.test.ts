@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { cells, doneAt, foldLines, splitAsk, stamp } from '../hooks/prompt'
-import { agentLabel, cutPath, durationText, runText, split, writeTargets } from '../hooks/register'
+import { agentLabel, cutPath, durationText, jumpTo, runText, split, writeTargets } from '../hooks/register'
 
 const text = '━━━━\n\n**TL;DR** x\n\n──\n\n## H\n\n┈┈\n\nmore\n\n```text\n━━━━\n```\n\n━━━━'
 const props = { text, isFirstOfReply: true }
@@ -6951,6 +6951,58 @@ test('a folio row under an unlisted id leaves later sections placing', async ($,
   expect(placed).toEqual([`${sxId('W')}-s1`, `${sxId('W')}-s2`, `${sxId('W')}-s3`])
 })
 
+const sxJump = (on: any) => {
+  const scrolled: unknown[] = []
+  on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
+  on('env.get', (_: any, e: any) => ({ value: e.name === 'CLAUDZILLA_PROBE' ? '1' : undefined }))
+  on('command.register', (_: any, e: any) => ({ value: { command: e.name } }))
+  on('fs.read', () => ({ deny: 'ENOENT' }))
+  on('ui.scroll', (_: any, e: any) => { scrolled.push(e); return { value: {} } })
+  return scrolled
+}
+
+test('folio-jump 3 answers {} once the engine has no window for the row', async ($, on) => {
+  sxJump(on)
+  await sxSetup($, on, undefined, false)
+  await $.session.start(start)
+  for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: 'm', messageCount: 1 } as any));
+  await sxReply($, 'Y', '## A\n\na\n\n## B\n\nb\n\n## C\n\nc\n\n## D\n\nd\n\n**Next:** go')
+  await sxSettle()
+  // shortcut: the harness has no window for a transcript row, so the scroll arguments are not asserted here, assert the scroll call once the harness can reveal a transcript row
+  expect(await $.command.run({ command: 'folio-jump', args: '3' } as any)).toEqual({})
+})
+
+test('folio-jump to a section that does not exist scrolls nowhere', async ($, on) => {
+  const scrolled = sxJump(on)
+  await sxSetup($, on, undefined, false)
+  await $.session.start(start)
+  for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: 'm', messageCount: 1 } as any));
+  await sxReply($, 'Z', '## A\n\na\n\n## B\n\nb\n\n**Next:** go')
+  await sxSettle()
+  await $.command.run({ command: 'folio-jump', args: '3' } as any)
+  expect(scrolled).toEqual([])
+})
+
+test('folio-jump is not registered without CLAUDZILLA_PROBE', async ($, on) => {
+  const names: string[] = []
+  on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
+  on('env.get', () => ({ value: undefined }))
+  on('command.register', (_: any, e: any) => { names.push(e.name); return { value: { command: e.name } } })
+  on('fs.read', () => ({ deny: 'ENOENT' }))
+  await $.session.start(start)
+  expect(names).toEqual(['folio-quote'])
+})
+
+test('folio-jump registers when CLAUDZILLA_PROBE is set', async ($, on) => {
+  const names: string[] = []
+  on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
+  on('env.get', (_: any, e: any) => ({ value: e.name === 'CLAUDZILLA_PROBE' ? '1' : undefined }))
+  on('command.register', (_: any, e: any) => { names.push(e.name); return { value: { command: e.name } } })
+  on('fs.read', () => ({ deny: 'ENOENT' }))
+  await $.session.start(start)
+  expect(names).toEqual(['folio-quote', 'folio-jump'])
+})
+
 test('a new session leaves the ctrl+o view and sections place again', async ($, on) => {
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
   on('env.get', () => ({ value: undefined }))
@@ -6967,4 +7019,23 @@ test('a new session leaves the ctrl+o view and sections place again', async ($, 
   await sxSettle()
   expect(placed).toEqual([`${sxId('X')}-s1`, `${sxId('X')}-s2`])
   expect(await sxShown(ui)).not.toContain('body')
+})
+
+test('jumpTo scrolls to the nth heading row at the window top', async () => {
+  const calls: unknown[] = []
+  const $ = { ui: { scroll: async (a: unknown) => { calls.push(a); return {} } } } as any
+  const id = 'req_CCCCCCCCCCCCCCCCCCCC'
+  const rows = [`${id}-s1`, `${id}-s2`, `${id}-s3`, `${id}-s4`, `${id}-e`].map(r => ({ id: r, heading: r.endsWith('-e') ? undefined : 'H', requestId: `row-${r}`, text: '' }))
+  expect(await jumpTo($, rows, 3)).toBe(true)
+  expect(calls).toEqual([{ to: { requestId: `row-${id}-s3` }, block: 'start' }])
+})
+
+test('jumpTo returns false and never scrolls for the end row, an unplaced row or no rows', async () => {
+  const calls: unknown[] = []
+  const $ = { ui: { scroll: async (a: unknown) => { calls.push(a); return {} } } } as any
+  const rows = [{ id: 'p-s1', heading: 'H', requestId: 'row-p-s1', text: '' }, { id: 'p-s2', heading: 'H', text: '' }, { id: 'p-e', requestId: 'row-p-e', text: '' }]
+  expect(await jumpTo($, rows, 3)).toBe(false)
+  expect(await jumpTo($, rows, 2)).toBe(false)
+  expect(await jumpTo($, undefined, 1)).toBe(false)
+  expect(calls).toEqual([])
 })
