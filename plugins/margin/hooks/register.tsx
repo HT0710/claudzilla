@@ -1949,7 +1949,7 @@ export const register: Register = (on, options) => {
               </Button>
             </Box>
           ) : row === settingsRow ? (
-            <Box key="settings" width={RAIL_COLUMNS - 1}>
+            <Box key="settings" width={RAIL_COLUMNS - 1} hover={{ scope: 'rail' }}>
               <Button key="Settings" plain onPress={() => noSettings($)}>
                 <Text color="claude">{` ${basic ? 's' : ICON.Settings} `}</Text>
               </Button>
@@ -1970,8 +1970,8 @@ export const register: Register = (on, options) => {
         </Box>
       )
     })
-    // The header row and its rule open no widened rail, so an overshoot past the header icons opens nothing over them;
-    // once open, the widened rail still covers them, so Settings widens too. A short pane puts tabs on those rows.
+    // On the header row and its rule only the Settings icon opens the widened rail, so a small overshoot past the header
+    // icons opens nothing over them; once open, the widened rail covers them. A short pane puts tabs on those rows.
     const below = top >= 2 ? 2 : 0
     // Every row paints all WIDE cells, so the body under it stays hidden. Row 0 is the pane's top rule (┬ joins it);
     // the box is open at the bottom and at the right (the pane edge).
