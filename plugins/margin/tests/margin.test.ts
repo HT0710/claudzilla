@@ -4209,9 +4209,43 @@ test('TOPICS reads a prompt a mod sent as the user from the chat file', async ($
   await ui.press({ key: 'Overview' })
   await clock.settle()
   expect(asks).toHaveLength(1)
-  // Typed and sent prompts in time order; the ask moved ahead of the note, inside the cap.
-  expect(asks[0]!.prompt).toMatch(/- add an intent tab\n- add a dark theme # Handoff from chat-0 .*Watch CI on PR #321/)
+  // Typed and sent prompts in time order; of a handoff only the ask, as the note is the old session's state.
+  expect(asks[0]!.prompt).toMatch(/- add an intent tab\n- add a dark theme$/)
+  expect(asks[0]!.prompt).not.toContain('# Handoff from')
   expect(asks[0]!.prompt).not.toContain('/clear')
+})
+
+test("a handoff note's Overview carries over: its earlier asks as TOPICS, its writer's chain line as SESSION", async ($, on) => {
+  const handoff = `# Handoff from chat-0\n\nWritten 2026-11-16.\n\n## Chain\n\nThis is session 3 of a chain. Search an earlier transcript when the ask needs it.\n\n- 1 aaaaaaaa (root): Old goal · /t/a.jsonl\n- 2 chat-0: Ship the dark theme\n\n## Earlier asks\n\n- Theme colours\n- Dark mode toggle\n\n## User's ask\n\nadd a dark theme`
+  const rows = [JSON.stringify({ type: 'user', origin: { kind: 'plugin', name: 'primer', asUser: true }, timestamp: '2026-11-16T08:45:52Z', message: { content: handoff } })]
+  let release = () => {}
+  const held = new Promise<unknown>(resolve => (release = () => resolve({ isAnswered: true, text: '> Ship the dark theme\n- Dark mode toggle', usage: {} })))
+  const { clock, asks } = overviewHosts(on, () => held, [], true, rows)
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
+  await ui.press({ key: 'History' })
+  await ui.press({ key: 'Overview' })
+  await clock.settle()
+  expect(asks).toHaveLength(1)
+  // Shown before the read answers, and sent back for the model to keep.
+  await ui.drawn()
+  expect(await ui.find({ type: 'Text', text: /Ship the dark theme/ })).toBeDefined()
+  expect(asks[0]!.prompt).toContain('> Ship the dark theme')
+  expect(asks[0]!.prompt).toContain('- Theme colours\n- Dark mode toggle')
+  expect(asks[0]!.prompt).toMatch(/Prompts:\n- add a dark theme$/)
+  release()
+  await clock.settle()
+})
+
+test('an old handoff note, asks as "Line N:" and no Chain, carries no TOPICS: those asks are long intent text', async ($, on) => {
+  const handoff = `# Handoff from chat-0\n\nWritten 2026-11-16.\n\n## Earlier asks\n\n- Line 40: Dark mode toggle for the whole CLI\n\n## User's ask\n\nadd a dark theme`
+  const rows = [JSON.stringify({ type: 'user', origin: { kind: 'plugin', name: 'primer', asUser: true }, timestamp: '2026-11-16T08:45:52Z', message: { content: handoff } })]
+  const { clock, asks } = overviewHosts(on, undefined, [], true, rows)
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
+  await ui.press({ key: 'History' })
+  await ui.press({ key: 'Overview' })
+  await clock.settle()
+  expect(asks).toHaveLength(1)
+  expect(asks[0]!.prompt).not.toContain('Dark mode toggle')
 })
 
 // The submit hook runs before the chat file holds the row: a sent-only chat (primer's handoff) found nothing and never read again.
