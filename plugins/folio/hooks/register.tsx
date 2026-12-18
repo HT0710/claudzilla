@@ -1546,6 +1546,22 @@ export const register: Register = on => {
       </Box>
     )
   }
+  // A block of one-line rows, each with a 2-column cell beside it; the cells stay as blank columns when no rail is open.
+  const foldBlock = (elements: Elements['terminal'], frame: Frame | undefined, columns: number, lines: { content: RenderNode; cell: RenderNode }[], margin: number, id: string) => {
+    const { Box } = elements
+    const contents = <Box flexDirection="column">{lines.map(l => l.content)}</Box>
+    const cells = <Box flexDirection="column">{lines.map(l => l.cell)}</Box>
+    if (frame?.open) return framed(elements, frame, columns, contents, lines.length, margin, cells, id)
+    const parted = !!margin && breaks.has(rowBefore.get(id) ?? '')
+    return (
+      <Box flexDirection="column" marginTop={parted ? 2 : margin}>
+        <Box>
+          <Box width={2} flexDirection="column">{lines.map(l => l.cell)}</Box>
+          <Box flexDirection="column" flexGrow={1}>{lines.map(l => l.content)}</Box>
+        </Box>
+      </Box>
+    )
+  }
   // The engine's own row, the blank row it draws on top included, beside a rail as tall as its text wraps.
   // shortcut: the rail ends at 50 rows; raise it once a longer row shows up.
   const onRail = (elements: Elements['terminal'], id: string, columns: number, native: RenderNode, join = true) => {
@@ -1895,9 +1911,12 @@ export const register: Register = on => {
     const worst = state ?? (calls.some(going) ? 'running' : failed ? 'failed' : stopped ? 'stopped' : interrupted ? 'interrupted' : 'done')
     const tail: Piece[] = [...(failed ? [{ text: ' · ' }, { text: `${failed} failed`, color: 'error' }] : []), ...(stopped ? [{ text: ' · ' }, { text: `${stopped} stopped`, color: 'inactive' }] : []),
       ...(interrupted && !failed && !stopped ? [{ text: ' · ' }, { text: 'interrupted', color: 'inactive' }] : [])]
-    const [mark, color] = [isLive && !isLit ? ' ' : isOpen ? '◻' : '◼', stateColour(worst)]
-    const header: Piece[] = [{ text: mark, color }, { text: ' ' }, ...(title ?? [...parts, ...tail])]
-    const counts = add + del ? countPieces(add, del) : []
+    const simple = toolRows === 'simple'
+    const [mark, color] = simple ? [isOpen ? '◻' : isLive && !calls.some(going) ? ' ' : '◼', FAINT] : [isLive && !isLit ? ' ' : isOpen ? '◻' : '◼', stateColour(worst)]
+    const used = calls.filter(c => !going(c)).length
+    const faint = (ps: Piece[]): Piece[] => ps.map(p => ({ ...p, color: FAINT }))
+    const header: Piece[] = [{ text: mark, color }, { text: ' ' }, ...(title ?? (simple ? faint([{ text: `Used ${used} tool${used === 1 ? '' : 's'}` }, ...tail]) : [...parts, ...tail]))]
+    const counts = add + del ? (simple ? faint(countPieces(add, del)) : countPieces(add, del)) : []
     const TREE_INDENT = 4
     // A file row with a diff is the fold's Client, keyed by call and file, so a press shows the diff in margin.
     type Row = { pieces: Piece[]; key?: string; out?: 'first' | 'more' }
@@ -1944,16 +1963,18 @@ export const register: Register = on => {
     const last = rows.findLastIndex(r => r.out !== 'more')
     const frame = frameOf(requestId)
 
-    return framed(elements, frame, columns, (
-      <Box flexDirection="column">
-        <Client key={`fold:${requestId}`} module="./fold.tsx" width="100%" height={1} props={{ pieces: header, tail: counts, lit: LIT }} />
-        {rows.map(({ pieces, key, out }, i) => {
-          const line = [{ text: out === 'more' ? i < last ? '  │ ' : '    ' : i === last ? '  └ ' : '  ├ ', color: 'promptBorder' }, ...pieces]
-          return key ? <Client key={key} module="./fold.tsx" width="100%" height={1} props={{ pieces: line, lit: LIT }} />
-            : <Text wrap="truncate-end">{line.map(({ text, color, bold }) => <Text color={color} bold={bold}>{text}</Text>)}</Text>
-        })}
-      </Box>
-    ), 1 + rows.length, 1, undefined, requestId)
+    const treeRow = ({ pieces, key, out }: Row, i: number) => {
+      const line = [{ text: out === 'more' ? i < last ? '  │ ' : '    ' : i === last ? '  └ ' : '  ├ ', color: 'promptBorder' }, ...pieces]
+      return key ? <Client key={key} module="./fold.tsx" width="100%" height={1} props={{ pieces: line, lit: LIT }} />
+        : <Text wrap="truncate-end">{line.map(({ text, color, bold }) => <Text color={color} bold={bold}>{text}</Text>)}</Text>
+    }
+    const head = <Client key={`fold:${requestId}`} module="./fold.tsx" width="100%" height={1} props={{ pieces: header, tail: counts, lit: LIT }} />
+    if (simple) {
+      const cell = frame?.open ? <Text color="promptBorder">│</Text> : <Text>{' '}</Text>
+      return foldBlock(elements, frame, columns, [head, ...rows.map(treeRow)].map(content => ({ content, cell })), 1, requestId)
+    }
+
+    return framed(elements, frame, columns, <Box flexDirection="column">{head}{rows.map(treeRow)}</Box>, 1 + rows.length, 1, undefined, requestId)
   }
 
   // A run lies in one transcript: an agent's rows must not take in the main chat's.
