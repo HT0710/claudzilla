@@ -1142,8 +1142,11 @@ export const register: Register = on => {
     SKILL = hud.skill
     DIVIDER = shared.tableLine
     const read = await readFolioConfig($, e.cwd)
+    // Rows drawn before this read used the defaults.
+    const moved = hideEditDiff !== read.hide || toolRows !== read.toolRows
     hideEditDiff = read.hide
     toolRows = read.toolRows
+    if (moved) $.ui.invalidate('ui.render')
     root = read.top || e.cwd
     linksOf.clear()
     sectionTrees.clear()
@@ -1227,6 +1230,8 @@ export const register: Register = on => {
   // Queued prompts whose submit hooks still run.
   const hooking = new Set<string>()
   let running = false
+  // The main turn's reply text has started to stream; its chat row draws later.
+  let speaking = false
   // A prompt sent while idle starts its own turn, whose first step can land before its row draws.
   let idle: string | undefined
   on('prompt.submit', async ($, e, next) => {
@@ -1254,7 +1259,12 @@ export const register: Register = on => {
   })
 
   on('turn.complete', async ($, e, next) => {
-    if (e.agentId === undefined) { queued.clear(); delivered.clear(); running = false }
+    if (e.agentId === undefined) {
+      queued.clear()
+      delivered.clear()
+      running = false
+      if (current) $.ui.invalidate('ui.render')
+    }
     return next(e)
   })
 
@@ -1547,17 +1557,17 @@ export const register: Register = on => {
     )
   }
   // A block of one-line rows, each with a 2-column cell beside it; the cells stay as blank columns when no rail is open.
-  const foldBlock = (elements: Elements['terminal'], frame: Frame | undefined, columns: number, lines: { content: RenderNode; cell: RenderNode }[], margin: number, id: string) => {
+  const foldBlock = (elements: Elements['terminal'], frame: Frame | undefined, columns: number, lines: { content: RenderNode; cell: RenderNode }[], id: string) => {
     const { Box } = elements
     const contents = <Box flexDirection="column">{lines.map(l => l.content)}</Box>
     const cells = <Box flexDirection="column">{lines.map(l => l.cell)}</Box>
-    if (frame?.open) return framed(elements, frame, columns, contents, lines.length, margin, cells, id)
-    const parted = !!margin && breaks.has(rowBefore.get(id) ?? '')
+    if (frame?.open) return framed(elements, frame, columns, contents, lines.length, 1, cells, id)
+    const parted = breaks.has(rowBefore.get(id) ?? '')
     return (
-      <Box flexDirection="column" marginTop={parted ? 2 : margin}>
+      <Box flexDirection="column" marginTop={parted ? 2 : 1}>
         <Box>
-          <Box width={2} flexDirection="column">{lines.map(l => l.cell)}</Box>
-          <Box flexDirection="column" flexGrow={1}>{lines.map(l => l.content)}</Box>
+          <Box width={2}>{cells}</Box>
+          <Box flexDirection="column" flexGrow={1}>{contents}</Box>
         </Box>
       </Box>
     )
@@ -1646,9 +1656,9 @@ export const register: Register = on => {
       return join(label, has ? arg : '')
     }
     if (['Read', 'Grep', 'Glob', 'TaskStop', 'SendMessage'].includes(tool)) return join(kindOf(tool)[1], mainArg(input, root, columns))
-    if (tool === 'Bash') return typeof args.description === 'string' && args.description ? args.description : typeof args.command === 'string' && args.command.trim() ? args.command.trim().split('\n')[0]! : 'Running'
+    if (tool === 'Bash') return [args.description, args.command].map(t => (typeof t === 'string' ? t.trim().split('\n')[0]! : '')).find(Boolean) || 'Running'
     if (tool.startsWith('mcp__')) return `Calling ${tool.slice(tool.lastIndexOf('__') + 2)}`
-    return ''
+    return kindOf(tool)[1]
   }
   const workCell = (Text: Elements['terminal']['Text']) => (isLit ? <Text color="claude">◼</Text> : <Text>{' '}</Text>)
   // A finished call that failed draws its own row; a failed write or a call in a fold draws elsewhere.
@@ -1688,10 +1698,18 @@ export const register: Register = on => {
   })
 
   on('turn.step', async function* ($, e, next) {
-    if (e.agentId === undefined) { steps++; running = true }
+    if (e.agentId === undefined) { steps++; running = true; speaking = false }
     const id = e.agentId && spawned.get(e.agentId)
     if (id && typeof e.effort === 'string') agents.set(id, { ...agents.get(id), effort: e.effort })
-    return yield* next(e)
+    if (e.agentId !== undefined) return yield* next(e)
+    const stream = next(e)
+    for await (const chunk of stream) {
+      if (chunk.kind === 'text' && !speaking && chunk.text.trim()) { speaking = true; $.ui.invalidate('ui.render') }
+      // Text before a call in the same step is a status line, not the reply.
+      else if (chunk.kind === 'tool') speaking = false
+      yield chunk
+    }
+    return await stream.result
   })
 
   const tops = new Map<string, string>()
@@ -1815,6 +1833,14 @@ export const register: Register = on => {
     }
     return ids.includes(id) ? { ids, owner: ids[0]!, calls: ids.map(x => members.get(x)!.call) } : undefined
   }
+  // Simple mode, between two calls: the segment holding the run's last call keeps that call's work line. Claude Code flags only
+  // a live group, so the turn's own state covers a run of Edit rows.
+  const isHeld = (ids: string[], isActive = false) => {
+    const run = runs.get(ids[0]!)
+    const last = run?.order.at(-1)
+    return toolRows === 'simple' && !!last && !last.startsWith('finish:') && ids.includes(last)
+      && (isActive || (running && !speaking && shownView === undefined && run === current))
+  }
   // Stores a member's latest props; true for a new member or one whose state moved, which redraws the run's owner.
   const remember = (requestId: string, call: ToolGroupCall) => {
     const id = call.tool_use_id!
@@ -1857,6 +1883,8 @@ export const register: Register = on => {
     // The engine draws a blank row above the line's text, so the rail runs 2 rows.
     if (!calls.length) return framed(elements, frameOf(e.requestId), columns, native, 2, 1, undefined, e.requestId)
     if (!('Client' in elements)) return native
+    // Margin's intent and the hidden tools draw nothing, and place() leaves such a group out of every run.
+    if (!shownCalls(calls).length) return <elements.Box />
     const root = await $.session.root().catch(() => '')
     const known = shownCalls(calls).filter(c => c.tool_use_id)
     // After a reload folio holds no record: the engine's diff gives the counts.
@@ -1875,7 +1903,7 @@ export const register: Register = on => {
       const seg = segmentOf(known[0]!.tool_use_id!)
       if (seg) {
         if (seg.owner !== known[0]!.tool_use_id) return <elements.Box />
-        const isLive = isActive || seg.calls.some(isGoing)
+        const isLive = seg.calls.some(isGoing) || (toolRows === 'simple' ? isHeld(seg.ids, isActive) : isActive)
         if (isLive) {
           blinking.add(e.requestId)
           blink ??= $.clock.every(BLINK_MS, () => toggleBlink(() => $.ui.invalidate('ui.render')))
@@ -1900,12 +1928,19 @@ export const register: Register = on => {
     const Client = 'Client' in elements ? elements.Client : undefined
     if (!Client) return undefined
     const name = namer(root, columns)
-    const changed = calls.flatMap(c => (c.tool_use_id && (bashEdits.get(c.tool_use_id) ?? editOf.get(c.tool_use_id) ?? [])) || [])
+    const going = (c: ToolGroupCall) => c.isRunning && !c.isInterrupted && !c.isErrored
+    const simple = toolRows === 'simple'
+    // In a live run a call with no output yet has not finished, started or not; between calls the last one stays the work shown.
+    const isOpenCall = (c: ToolGroupCall) => going(c) || (isLive && c.output === undefined && !c.isErrored && !c.isInterrupted && !(c as Partial<FinishCall>).finished)
+    // A call joins with an empty input while its input streams: it takes over the work line once it has something to name.
+    const named = calls.filter(c => going(c) || !isOpenCall(c) || Object.keys(c.input ?? {}).length)
+    const run = simple ? named.findLast(isOpenCall) ?? (isLive ? named.at(-1) : undefined) ?? calls.findLast(isOpenCall) : undefined
+    const counted = simple ? calls.filter(c => c !== run && !isOpenCall(c)) : calls
+    const changed = counted.flatMap(c => (c.tool_use_id && (bashEdits.get(c.tool_use_id) ?? editOf.get(c.tool_use_id) ?? [])) || [])
     const add = changed.reduce((sum, c) => sum + c.add, 0)
     const del = changed.reduce((sum, c) => sum + c.del, 0)
     const isOpen = openGroups.has(requestId)
     const kinds = new Map<string, { live: string; noun: string; n: number; going: boolean }>()
-    const going = (c: ToolGroupCall) => c.isRunning && !c.isInterrupted && !c.isErrored
     for (const c of calls) {
       const [done, live, noun] = (c as Partial<FinishCall>).finished ? ['Finished', 'Finished', ''] as const : kindOf(c.tool)
       const kind = kinds.get(`${done}/${noun}`) ?? kinds.set(`${done}/${noun}`, { live, noun, n: 0, going: false }).get(`${done}/${noun}`)!
@@ -1918,20 +1953,18 @@ export const register: Register = on => {
     const edited = kinds.get('Edited/file')
     if (edited) edited.n = new Set(calls.flatMap(c => c.tool === 'Edit' ? [String((c.input as { file_path?: unknown } | undefined)?.file_path)]
       : c.tool === 'Bash' && c.tool_use_id ? (bashEdits.get(c.tool_use_id) ?? []).map(f => f.file) : [])).size
-    const failed = calls.filter(c => c.isErrored).length
-    const stopped = calls.filter(c => (c as Partial<FinishCall>).finished === 'stopped').length
-    const interrupted = calls.some(c => c.isInterrupted)
+    const failed = counted.filter(c => c.isErrored).length
+    const stopped = counted.filter(c => (c as Partial<FinishCall>).finished === 'stopped').length
+    const interrupted = counted.some(c => c.isInterrupted)
     const parts = [...kinds].flatMap(([key, { live, noun, n, going }], i): Piece[] => [...(i ? [{ text: ' · ' }] : []),
       { text: going ? live : key.split('/')[0]!, bold: true }, { text: ' (', color: 'promptBorder' }, { text: String(n), color: 'claude' },
       ...(noun ? [{ text: ` ${noun}${n === 1 ? '' : 's'}` }] : []), { text: ')', color: 'promptBorder' }])
     const worst = state ?? (calls.some(going) ? 'running' : failed ? 'failed' : stopped ? 'stopped' : interrupted ? 'interrupted' : 'done')
     const tail: Piece[] = [...(failed ? [{ text: ' · ' }, { text: `${failed} failed`, color: 'error' }] : []), ...(stopped ? [{ text: ' · ' }, { text: `${stopped} stopped`, color: 'inactive' }] : []),
       ...(interrupted && !failed && !stopped ? [{ text: ' · ' }, { text: 'interrupted', color: 'inactive' }] : [])]
-    const simple = toolRows === 'simple'
-    const run = simple ? calls.findLast(going) : undefined
     const work = run && workText(run.tool, run.input, root, columns)
-    const [mark, color] = simple ? [run ? '┌' : isOpen ? '◻' : isLive && !calls.some(going) ? ' ' : '◼', run ? 'promptBorder' : FAINT] : [isLive && !isLit ? ' ' : isOpen ? '◻' : '◼', stateColour(worst)]
-    const used = calls.filter(c => !going(c)).length
+    const [mark, color] = simple ? [run ? '┌' : isOpen ? '◻' : '◼', run ? 'promptBorder' : FAINT] : [isLive && !isLit ? ' ' : isOpen ? '◻' : '◼', stateColour(worst)]
+    const used = counted.length
     const faint = (ps: Piece[]): Piece[] => ps.map(p => ({ ...p, color: FAINT }))
     const header: Piece[] = [{ text: mark, color }, { text: ' ' }, ...(title ?? (simple ? faint([{ text: `Used ${used} tool${used === 1 ? '' : 's'}` }, ...tail]) : [...parts, ...tail]))]
     const counts = add + del ? (simple ? faint(countPieces(add, del)) : countPieces(add, del)) : []
@@ -1992,7 +2025,7 @@ export const register: Register = on => {
       const lines = [...(used || !run ? [{ content: head, cell }] : []),
         ...(run ? [{ content: <Text wrap="truncate-end" color={MUTED}>{clip(work!, columns - 2)}</Text>, cell: workCell(Text) }] : []),
         ...rows.map((r, i) => ({ content: treeRow(r, i), cell }))]
-      return foldBlock(elements, frame, columns, lines, 1, requestId)
+      return foldBlock(elements, frame, columns, lines, requestId)
     }
 
     return framed(elements, frame, columns, <Box flexDirection="column">{head}{rows.map(treeRow)}</Box>, 1 + rows.length, 1, undefined, requestId)
@@ -2060,6 +2093,12 @@ export const register: Register = on => {
     if (last && corners.has(last) && frameOf(last)?.n === section.n) redraw()
   }
   const place = (redraw: () => void, after: (ms: number, f: () => void) => void, e: any, fresh = false) => {
+    const was = current
+    placeRow(redraw, after, e, fresh)
+    // The run above no longer holds its last call's work line.
+    if (running && was && was !== current) redraw()
+  }
+  const placeRow = (redraw: () => void, after: (ms: number, f: () => void) => void, e: any, fresh = false) => {
     const isHidden = (e.component === 'ToolUse' && (e.props.tool === INTENT_TOOL || HIDDEN_TOOLS.has(e.props.tool)))
       || (e.component === 'ToolGroup' && e.props.calls.length > 0 && e.props.calls.every((c: ToolGroupCall) => c.tool === INTENT_TOOL || HIDDEN_TOOLS.has(c.tool)))
     // The engine's stand-in row is swapped for the real one, which places itself: after a reload it can draw between two rows.
@@ -2833,7 +2872,7 @@ export const register: Register = on => {
       const elements = $.ui.resolve(e)
       if (!('Client' in elements)) return native
       if (seg.owner !== e.requestId) return <elements.Box />
-      const isLive = seg.calls.some(isGoing)
+      const isLive = seg.calls.some(isGoing) || isHeld(seg.ids)
       if (isLive) {
         blinking.add(e.requestId)
         blink ??= $.clock.every(BLINK_MS, () => toggleBlink(() => $.ui.invalidate('ui.render')))
@@ -2843,6 +2882,15 @@ export const register: Register = on => {
     // Where no fold is possible, as off the fullscreen layout, a failed call draws its own row.
     if (!isRunning && failedOf(e.requestId, tool, output, isErrored, isInterrupted)) {
       return failedRow($.ui.resolve(e), e.requestId, call, columns, await $.session.root().catch(() => ''))
+    }
+    // Before the Bash-write branch: a call that already wrote still shows its work line while it runs, and one that has not started shows it too.
+    if (toolRows === 'simple' && e.viewport?.isFullscreen && (isRunning || (running && output === undefined)) && !isErrored && !isInterrupted && isLoneFold(tool, isErrored, isInterrupted)) {
+      const elements = $.ui.resolve(e)
+      const { Text } = elements
+      blinking.add(e.requestId)
+      blink ??= $.clock.every(BLINK_MS, () => toggleBlink(() => $.ui.invalidate('ui.render')))
+      const root = await $.session.root().catch(() => '')
+      return foldBlock(elements, frameOf(e.requestId), columns, [{ content: <Text wrap="truncate-end" color={MUTED}>{clip(workText(tool, input, root, columns), columns - 2)}</Text>, cell: workCell(Text) }], e.requestId)
     }
     const bashEdit = bashEdits.get(e.requestId)?.length ? bashEdits.get(e.requestId) : undefined
     // The root, not cwd(): a shell `cd` moves cwd(), and every row would shift with it.
@@ -2967,7 +3015,7 @@ export const register: Register = on => {
     // Joined with other rows: the run's owner draws the fold, the rest an empty Box.
     if (seg && seg.calls.length > 1) {
       if (seg.owner !== id) return <elements.Box />
-      const isLive = seg.calls.some(isGoing)
+      const isLive = seg.calls.some(isGoing) || isHeld(seg.ids)
       if (isLive) {
         blinking.add(e.requestId)
         blink ??= $.clock.every(BLINK_MS, () => toggleBlink(() => $.ui.invalidate('ui.render')))

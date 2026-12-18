@@ -3023,19 +3023,96 @@ test('simple: an open summary keeps the tree and reads ◻', async ($, on) => {
   expect(await treeOf(first)).toEqual(['  ├ Read (a.txt)', '  └ Updated (b.txt)  +1'])
 })
 
-test('simple: between calls the closed summary has a blank mark', async ($, on) => {
+test('simple: between calls the last call keeps the work line', async ($, on) => {
   native(on)
   await setRows($, on, 'simple')
   const grp = await mountGroup($, 'c1', reads('c2', 'c3'), { isActive: true })
-  expect(await textOf(grp, 'c1')).toBe('  Used 2 tools')
+  expect(await textOf(grp, 'c1')).toBe('┌ Used 1 tool')
+  expect(await grp.find({ type: 'Text', text: 'Reading b.txt' })).toBeDefined()
 })
 
-test('simple: opened between calls reads ◻', async ($, on) => {
+test('simple: between calls the held call keeps its failure and counts out of the summary', async ($, on) => {
   native(on)
   await setRows($, on, 'simple')
-  const grp = await mountGroup($, 'c1', reads('c2', 'c3'), { isActive: true })
-  await click(grp, 'fold:c1')
-  expect(await textOf(grp, 'c1')).toBe('◻ Used 2 tools')
+  const calls = [...reads('c2', 'c3'), call('e1', 'Edit', { file_path: '/p/c.txt' }, { output: patch('+b') })]
+  const grp = await mountGroup($, 'c1', calls, { isActive: true })
+  expect(await textOf(grp, 'c1')).toBe('┌ Used 2 tools')
+  await grp.redraw({ calls, isActive: false, isExpanded: false })
+  expect(await textOf(grp, 'c1')).toBe('◼ Used 3 tools  +1')
+})
+
+test('simple: calls that have not started are not counted', async ($, on) => {
+  native(on)
+  await setRows($, on, 'simple')
+  const [first, second] = reads('r1', 'r2')
+  const waiting = { output: undefined }
+  const grp = await mountGroup($, 'r1', [first, { ...second, ...waiting }, call('r3', 'Read', { file_path: '/p/c.txt' }, waiting)], { isActive: true })
+  expect(await textOf(grp, 'r1')).toBe('┌ Used 1 tool')
+  expect(await grp.find({ type: 'Text', text: 'Reading c.txt' })).toBeDefined()
+})
+
+test("simple: a call with no input yet leaves the last call's work line up", async ($, on) => {
+  native(on)
+  await setRows($, on, 'simple')
+  const grp = await mountGroup($, 'r1', [...reads('r1', 'r2'), call('r3', 'Read', {}, { output: undefined })], { isActive: true })
+  expect(await textOf(grp, 'r1')).toBe('┌ Used 1 tool')
+  expect(await grp.find({ type: 'Text', text: 'Reading b.txt' })).toBeDefined()
+})
+
+// Edits draw as rows of their own, with no live flag: the turn's own steps tell a pause from the end.
+const pausedEdits = async ($: any, on: any, chunks: object[] = []) => {
+  native(on)
+  on('turn.complete', () => ({ text: '' }))
+  on('turn.step', async function* (_: any, e: any) { yield* chunks; return { turnId: e.turnId, index: e.index, answer: '', toolUses: [] } } as any)
+  await setRows($, on, 'simple')
+  const step = async () => { for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: 'm', messageCount: 1 } as any)); }
+  if (!chunks.length) await step()
+  const first = await mountRow($, 'Edit', patch('+b'), {}, '/p/a.txt', 'e1')
+  await mountRow($, 'Edit', patch('+c'), {}, '/p/b.txt', 'e2')
+  return { first, step }
+}
+
+test('simple: between edits the last edit keeps the work line until the turn ends', async ($, on) => {
+  const { first } = await pausedEdits($, on)
+  expect(await textOf(first, 'e1')).toBe('┌ Used 1 tool  +1')
+  expect(await first.find({ type: 'Text', text: 'Updating b.txt' })).toBeDefined()
+  await $.turn.complete({ turnId: 't1', reason: 'answer' } as any)
+  expect(await textOf(first, 'e1')).toBe('◼ Used 2 tools  +2')
+})
+
+test("simple: a lone Edit that has not started draws its work line, not Claude Code's row", async ($, on) => {
+  native(on)
+  const step = mainSteps($, on)
+  await setRows($, on, 'simple')
+  await step()
+  const ui = await mountRow($, 'Edit', undefined, {}, '/p/a.txt', 'e1')
+  expect(await ui.find({ type: 'Text', text: 'Updating a.txt' })).toBeDefined()
+  expect(await nativeText(ui)).toBeUndefined()
+})
+
+test('simple: the held work line goes once the reply starts to stream', async ($, on) => {
+  const { first, step } = await pausedEdits($, on, [{ kind: 'text', index: 0, text: 'Done' }])
+  await step()
+  expect(await textOf(first, 'e1')).toBe('◼ Used 2 tools  +2')
+  expect(await first.find({ type: 'Text', text: 'Updating b.txt' })).toBeUndefined()
+})
+
+test('simple: text before the calls in one step keeps the held work line', async ($, on) => {
+  const { first, step } = await pausedEdits($, on, [{ kind: 'text', index: 0, text: 'Fixing now' }, { kind: 'tool', index: 1, id: 'e2', name: 'Edit' }])
+  await step()
+  expect(await first.find({ type: 'Text', text: 'Updating b.txt' })).toBeDefined()
+})
+
+test('simple: the held work line goes once another row ends the run', async ($, on) => {
+  const { first } = await pausedEdits($, on)
+  await mountRow($, 'Agent', undefined, { isRunning: true, input: { description: 'Fix it', prompt: 'x' } }, '/p/a.txt', 'a1')
+  expect(await textOf(first, 'e1')).toBe('◼ Used 2 tools  +2')
+})
+
+test('simple: a refused Edit ends the hold on the calls above it', async ($, on) => {
+  const { first } = await pausedEdits($, on)
+  await mountRow($, 'Edit', REFUSED, { isErrored: true }, '/p/c.txt', 'e3')
+  expect(await textOf(first, 'e1')).toBe('◼ Used 2 tools  +2')
 })
 
 test('simple: with no frame the rows still reserve 2 columns', async ($, on) => {
@@ -3063,6 +3140,8 @@ for (const [name, tool, input, want] of [
   ['an MCP call', 'mcp__easel__chart', {}, 'Calling chart'],
   ['a message', 'SendMessage', { to: 'nutmeg-owl', message: 'hi' }, 'Sending nutmeg-owl'],
   ['a stop', 'TaskStop', { task_id: 'b1' }, 'Stopping b1'],
+  ['a tool the fold does not know', 'ToolSearch', { query: 'x' }, 'ToolSearch'],
+  ['a blank description', 'Bash', { command: 'npm test', description: ' \n ' }, 'npm test'],
 ] as const) {
   test(`simple: a running ${name} names its work`, async ($, on) => {
     native(on)
@@ -3120,6 +3199,104 @@ test('simple: a long work line is cut with an ellipsis at 40 columns', async ($,
   const text = (await grp.findAll({ type: 'Text' })).map((t: any) => t.text).find((t: string) => t.startsWith('Run '))
   expect(text?.endsWith('…')).toBe(true)
   expect(width(text)).toBeLessThanOrEqual(38)
+})
+
+test('simple: a multi-line description is cut to its first line', async ($, on) => {
+  native(on)
+  await setRows($, on, 'simple')
+  const grp = await mountGroup($, 'g1', [call('c1', 'Bash', { command: 'x', description: '  First line\nsecond line' }, { isRunning: true })])
+  expect(await grp.find({ type: 'Text', text: /second line/ })).toBeUndefined()
+  expect(await grp.find({ type: 'Text', text: 'First line' })).toBeDefined()
+})
+
+for (const mode of ['simple', 'detailed'] as const) {
+  test(`${mode}: a group of only hidden calls draws nothing`, async ($, on) => {
+    native(on)
+    await setRows($, on, mode)
+    const grp = await mountGroup($, 'g1', [call('i1', 'mcp__margin__intent', {})])
+    expect(await grp.find({ type: 'Text', text: /◼|Used|Ran/ })).toBeUndefined()
+    expect(await grp.find({ type: 'Client' })).toBeUndefined()
+  })
+}
+
+test('simple: a lone running Bash that writes keeps its work line after the edits are recorded', async ($, on) => {
+  native(on)
+  bashFs(on, { '/p/a.txt': 'a\n' }, files => (files['/p/a.txt'] = 'a\nb\n'))
+  await startRows($, on)
+  await bash($, 'echo b >> a.txt')
+  const ui = await useRow($, call('b1', 'Bash', { command: 'echo b >> a.txt' }, { isRunning: true, output: undefined }))
+  expect(await ui.find({ type: 'Text', text: 'echo b >> a.txt' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'native' })).toBeUndefined()
+})
+
+test('simple: between calls the held work line keeps blinking', async ($, on) => {
+  native(on)
+  const w = blinks(on)
+  await setRows($, on, 'simple')
+  await mountGroup($, 'r1', [...reads('r1', 'r2')], { isActive: true })
+  const before = w.periods
+  await w.clock.advance(500)
+  expect(w.periods).toBeGreaterThan(before)
+})
+
+test('rows drawn before the config read redraw once it changes toolRows', async ($, on) => {
+  native(on)
+  const w = blinks(on)
+  await setRows($, on, 'detailed')
+  expect(w.periods).toBeGreaterThan(0)
+})
+
+test('simple: a lone running Edit draws its work line, not a dot row', async ($, on) => {
+  native(on)
+  await setRows($, on, 'simple')
+  const ui = await mountRow($, 'Edit', undefined, { isRunning: true, input: { file_path: '/p/a.txt' } }, '/p/a.txt', 'e1')
+  expect(await ui.find({ type: 'Text', text: 'Updating a.txt' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '●' })).toBeUndefined()
+})
+
+test('simple: a lone running Read draws Reading, not a dot', async ($, on) => {
+  native(on)
+  await setRows($, on, 'simple')
+  const ui = await mountRow($, 'Read', undefined, { isRunning: true, input: { file_path: '/p/a.txt' } }, '/p/a.txt', 'r1')
+  expect(await ui.find({ type: 'Text', text: 'Reading a.txt' })).toBeDefined()
+})
+
+test('simple: a lone running Bash draws its description in place of Claude Code\'s row', async ($, on) => {
+  native(on)
+  await setRows($, on, 'simple')
+  const ui = await mountRow($, 'Bash', undefined, { isRunning: true, input: { command: 'npm test', description: 'Run the auth tests' } }, '/p/a.txt', 'b1')
+  expect(await ui.find({ type: 'Text', text: 'Run the auth tests' })).toBeDefined()
+  expect(await nativeText(ui)).toBeUndefined()
+})
+
+test('simple: a running Bash with no command draws Running, never undefined', async ($, on) => {
+  native(on)
+  await setRows($, on, 'simple')
+  const ui = await mountRow($, 'Bash', undefined, { isRunning: true, input: {} }, '/p/a.txt', 'b1')
+  expect(await ui.find({ type: 'Text', text: 'Running' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /undefined/ })).toBeUndefined()
+})
+
+test('simple: a lone running SendMessage names its recipient', async ($, on) => {
+  native(on)
+  await setRows($, on, 'simple')
+  const ui = await mountRow($, 'SendMessage', undefined, { isRunning: true, input: { to: 'nutmeg-owl', message: 'hi' } }, '/p/a.txt', 's1')
+  expect(await ui.find({ type: 'Text', text: 'Sending nutmeg-owl' })).toBeDefined()
+})
+
+test('simple: a running margin intent call draws no work line', async ($, on) => {
+  native(on)
+  await setRows($, on, 'simple')
+  const ui = await mountRow($, 'mcp__margin__intent', undefined, { isRunning: true, input: {} }, '/p/a.txt', 'i1')
+  expect(await ui.find({ type: 'Text', text: /^Calling/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: '◼' })).toBeUndefined()
+})
+
+test('simple: off fullscreen a lone running Edit keeps its dot row', async ($, on) => {
+  native(on)
+  await setRows($, on, 'simple')
+  const ui = await mountRow($, 'Edit', undefined, { isRunning: true, input: { file_path: '/p/a.txt' } }, '/p/a.txt', 'e1', PRINTED)
+  expect(await textOf(ui)).toBe('● Updating (a.txt)')
 })
 
 test('hideEditDiff false wins over toolRows simple', async ($, on) => {
