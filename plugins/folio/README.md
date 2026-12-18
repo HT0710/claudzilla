@@ -8,6 +8,10 @@ It redraws any whole line of `━`, `─` or `┈` outside a code fence, so a li
 
 It also turns a code span holding an existing file path (`path`, `path:line`, `path:line-line` or `path:line:column`) into a link. A relative path is looked up from the session's current folder, then from the repo root, so links still work after Claude runs `cd`. Click opens it on the margin's Explorer tab, or one of this project's notes or memories on the Notes or Memory tab; the terminal's own link click (such as ctrl+click) opens the file; Claude Code itself ignores modifier clicks on it. Commands, flags, directories and missing files stay plain. Needs the fullscreen layout. Without the margin part, a click shows a toast saying so.
 
+`PR #N`, `issue #N` and a code span with only a commit sha become links to their web page. PRs and issues use the `upstream` remote, else `origin`; commits use `origin`, and only once a remote branch there holds them.
+
+GitHub and GitLab get all three links, Codeberg and SourceHut only commits, and any other host none. Folio runs only local git for this, with a 1 second limit per call.
+
 <img src="../../.github/assets/filelink.gif" alt="Clicking auth/token.js:3 in a reply opens the margin's Explorer tab with line 3 marked" width="720">
 
 *Real speed. Click `auth/token.js:3`: the Explorer tab opens on it.*
@@ -30,7 +34,7 @@ A `diff` code block draws as Before and After cards side by side when the chat i
 
 A code block counts as a diff when every non-blank line starts like a diff line and at least one line is removed or added. A line of only `...` or `…` also counts: it marks skipped lines and starts a new hunk, like `@@`. So does a line starting with `#`, such as `# CLAUDE.md`: it names the file, and its text shows above that hunk's cards. Any other code block keeps the code card.
 
-A table in a reply draws with a bold header, faint lines between the rows and no frame, and a column of numbers aligns right. A file path in a cell is a link. A table too wide for the chat draws stacked, one bold `name:` line per column.
+A table in a reply draws with a bold header, faint lines between the rows and no frame, and a column of numbers aligns right. A file path in a cell is a link, and so is a PR, issue or pushed commit. A table too wide for the chat draws stacked, one bold `name:` line per column.
 
 Hover a table to show Copy at the right end of its bottom line; it copies the table as Markdown with its columns padded to line up. The `shared.tableLine` colour sets the row lines. A table with CJK text or emoji keeps Claude Code's own grid.
 
