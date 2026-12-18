@@ -57,3 +57,26 @@ export function numbered(full: string, taken: ReadonlySet<string>): string {
   while (taken.has(`${full}-${n}`)) n++
   return `${full}-${n}`
 }
+
+// primer's handoff note starts with this and puts the user's ask after ASK.
+const NOTE_HEAD = '# Handoff from '
+const ASK = "\n\n## User's ask\n\n"
+// shortcut: misses primer's `@<note file> <ask>` form, sent only when its submit fails; read that file here if the form shows up.
+export const isNote = (text: string) => text.startsWith(NOTE_HEAD)
+
+// The user's words in a prompt: after a handoff note only its ask, none when the note has no ask.
+export function askOf(text: string): string | undefined {
+  if (!isNote(text)) return text
+  const at = text.lastIndexOf(ASK)
+  return at < 0 ? undefined : text.slice(at + ASK.length).trim()
+}
+
+// A handed-off session carries on its parent's work: the parent's name, numbered by its place in the chain.
+// A note with no chain line was written by the chain's root, so its session is the 2nd.
+// The last chain line counts: a compact summary above the Chain section can quote an older one.
+export function chainName(parent: string, note: string): string {
+  const at = note.lastIndexOf(ASK)
+  const n = Number([...(at < 0 ? note : note.slice(0, at)).matchAll(/^This is session (\d+) of a chain\./gm)].at(-1)?.[1] ?? 2)
+  const own = `-${n - 1}`
+  return `${n > 2 && parent.endsWith(own) ? parent.slice(0, -own.length) : parent}-${n}`
+}
