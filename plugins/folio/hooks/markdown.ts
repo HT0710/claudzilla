@@ -10,7 +10,8 @@ const graphemes = new Intl.Segmenter()
 type Style = { bold?: boolean; italic?: boolean; strike?: boolean; code?: boolean; href?: string; file?: string }
 // `whole`: a code span drawn on several rows keeps its full text on each piece.
 export type MdSpan = Style & { text: string; whole?: string }
-export type MdRow = { indent: number; spans: MdSpan[]; line?: 'head' | 'row'; level?: number; quote?: number } | { code: string; language?: string; card?: 'top' | 'body' | 'bottom'; id?: number; copy?: string }
+export type RowEnd = 'wrap' | 'cut' | 'break'
+export type MdRow = { indent: number; spans: MdSpan[]; line?: 'head' | 'row'; level?: number; quote?: number; end?: RowEnd } | { code: string; language?: string; card?: 'top' | 'body' | 'bottom'; id?: number; copy?: string }
 
 // No backtick after the opening ``` : "```foo``` bar" is inline code, not a fence.
 const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})\s*(\S*)/
@@ -107,7 +108,7 @@ const words = (text: string, base: Style, inLink = false) => {
 }
 
 // Packs words into rows `room` wide: glued words stay together, a unit wider than a row is broken.
-const wrap = (text: string, base: Style, room: number, size: (text: string) => number = s => s.length): MdSpan[][] => {
+const wrap = (text: string, base: Style, room: number, size: (text: string) => number = s => s.length, ends?: (RowEnd | undefined)[]): MdSpan[][] => {
   const units: Word[][] = []
   for (const w of words(text, base)) {
     if (w.glue && units.length) units.at(-1)!.push(w)
@@ -123,14 +124,14 @@ const wrap = (text: string, base: Style, room: number, size: (text: string) => n
     else row.push({ ...style, text, link, cid, whole })
     used += size(text)
   }
-  const flush = () => (rows.push(row), (row = []), (used = 0))
+  const flush = (end?: RowEnd) => (rows.push(row), ends?.push(end), (row = []), (used = 0))
   for (const unit of units) {
     if (unit[0]!.text === '\n') {
-      if (row.length) flush()
+      if (row.length) flush('break')
       continue
     }
     const width = unit.reduce((n, w) => n + size(w.text), 0)
-    if (used && used + 1 + width > room) flush()
+    if (used && used + 1 + width > room) flush('wrap')
     if (used) {
       // The space keeps the marks both sides share: emphasis always, code and link only within one span.
       const a = row.at(-1)!, b = unit[0]!
@@ -147,7 +148,7 @@ const wrap = (text: string, base: Style, room: number, size: (text: string) => n
     for (const w of unit) {
       if (used + size(w.text) <= room) { add(w.text, w.style, w.link, w.cid, w.whole); continue }
       for (const { segment: g } of graphemes.segment(w.text)) {
-        if (used && used + size(g) > room) flush()
+        if (used && used + size(g) > room) flush('cut')
         add(g, w.style, w.link, w.cid, w.whole)
       }
     }
@@ -427,10 +428,11 @@ const blockRows = (lines: string[], at: number[], width: number, fit: Fit, list:
     const mark = <T extends MdRow>(row: T): T => (it.q ? { ...row, quote: it.q } : row)
     if (it.bare) return [[mark({ indent: 0, spans: [] }), it.line] as [MdRow, number]]
     if (it.rule) return [[mark({ indent: 0, spans: [{ text: '─'.repeat(room) }], line: 'head' }), it.line] as [MdRow, number]]
-    const wrapped = wrap(it.text, it.style, Math.max(1, room - it.lead - it.marker.length), prose)
+    const ends: (RowEnd | undefined)[] = []
+    const wrapped = wrap(it.text, it.style, Math.max(1, room - it.lead - it.marker.length), prose, ends)
     const box = /^[☐☑]/.test(it.marker)
     const out = (!wrapped.length && box ? [[]] : wrapped).map((spans, i): [MdRow, number] => [
-      mark(i ? { indent: it.lead + it.marker.length, spans } : { indent: it.lead, spans: it.marker ? [{ text: it.marker, ...(!box && { bold: true }) }, ...spans] : spans }),
+      mark({ ...(i ? { indent: it.lead + it.marker.length, spans } : { indent: it.lead, spans: it.marker ? [{ text: it.marker, ...(!box && { bold: true }) }, ...spans] : spans }), ...(ends[i] && { end: ends[i] }) }),
       it.line,
     ])
     if (it.level) for (const [row] of out) (row as { level?: number }).level = it.level
