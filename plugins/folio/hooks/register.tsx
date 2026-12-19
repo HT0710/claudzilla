@@ -298,7 +298,7 @@ async function readFolioConfig($: EngineInterface, cwd: string): Promise<{ hide:
   return { hide, hideAsk, toolRows, top }
 }
 
-type Part = { text: string } | { rule: string } | { code: { lang: string; body: string } } | { table: string } | { list: string; tight?: true }
+type Part = { text: string; head?: true } | { rule: string } | { code: { lang: string; body: string } } | { table: string } | { list: string; tight?: true }
 
 // Splits a reply at frame lines and fenced blocks, outside ``` / ~~~ fences.
 export function split(text: string, lists = true): Part[] {
@@ -364,6 +364,9 @@ export function split(text: string, lists = true): Part[] {
     if (rule) {
       flush()
       parts.push({ rule })
+    } else if (lists && /^###? /.test(line)) {
+      flush()
+      parts.push({ text: line, head: true })
     } else chunk.push(line)
   }
   if (fence) chunk.push(...held)
