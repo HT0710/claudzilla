@@ -823,6 +823,17 @@ test('handoff span: over a picked row', async ($, on) => {
   expect(shown).toEqual(['/claudzilla handoff go on', '/claudzilla handoff go on'])
 })
 
+test('a Run in line under Gives up keeps the card and the handoff suggestion', async ($, on) => {
+  const shown = shownOf(on)
+  const RUN = '### Decision — retry\n\n| # | option | tradeoff |\n|---|---|---|\n| A | no retry | fast |\n| B | retry | +1 dep |\n\n**Recommend: A**\n- **Why:** fast, and nothing is lost.\n- **Gives up:** the retries.\n\n**Run in:** fresh session after /claudzilla handoff, context ~160k → ~40k; loses: the chat.\n\n**Next:** run `/claudzilla handoff go on`'
+  expect(parse(RUN)?.why).toBe('fast, and nothing is lost.')
+  expect(parse(RUN)?.rows.find(row => row.picked)?.id).toBe('A')
+  expect(handoffSpan(RUN)).toBe('/claudzilla handoff go on')
+  await $.turn.complete(done(RUN))
+  await $.prompt.suggest(GUESS)
+  expect(shown).toEqual(['/claudzilla handoff go on', '/claudzilla handoff go on'])
+})
+
 test('handoff span: a say offer before the span keeps its word', async ($, on) => {
   const shown = shownOf(on)
   await $.turn.complete(done('Done.\n\n**Next:** say "go" and I\'ll fix 1A; or run `/claudzilla handoff x` for a fresh session.'))
