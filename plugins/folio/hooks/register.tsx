@@ -892,12 +892,17 @@ function headLine(ui: Elements, column: number): RenderElement {
 // A ref's link and, at press time, the requestId of the row it names.
 type RefResolver = (ref: Ref) => { href: string; target: () => string | undefined } | undefined
 const REF_HREF = 'file:///folio-ref/'
+// A web link in `md`, as folio would draw its rows.
+const webIn = (md: string, width: number) => mdRows(md, width).some(r => 'spans' in r && r.spans.some(sp => !!sp.href))
+// A block folio may draw as rows: a plain paragraph, no list, quote, heading, table or indented code.
+const folioBlock = (b: string, width: number) =>
+  !/^(?: {4}|\t)|^\s*(?:(?:[-*+]|\d+[.)])\s|[>#|])/m.test(b) && mdRows(b, width).every(r => 'spans' in r && !r.quote && !r.level && !r.line && r.spans.length > 0)
 
 async function drawText(
   $: EngineInterface,
   e: RenderInput<'AssistantMessage'>,
   source: string,
-  opts: { first: boolean; indent: number; own: boolean; refs?: RefResolver },
+  opts: { first: boolean; indent: number; own: boolean; refs?: RefResolver; reach?: boolean },
   next: ((e: any) => Promise<RenderElement>) & { signal: AbortSignal },
 ): Promise<RenderElement> {
   const parts = split(source, e.surface === 'terminal')
@@ -913,7 +918,7 @@ async function drawText(
   const found = e.surface === 'terminal' ? await Promise.all(shown.map(text => (text === undefined ? undefined : links($, text)))) : []
   const answered = (text: string | undefined) => !!text && !!opts.refs && findRefs(text).some(r => opts.refs!(r))
   const refText = shown.some((t, i) => 'text' in parts[i]! && answered(t))
-  if (!opts.own && !rules && !codes && !tables && !lists && !heads && !found.some(f => f?.size) && !refText) {
+  if (!opts.own && !rules && !codes && !tables && !lists && !heads && !found.some(f => f?.size) && !refText && !(opts.reach && shown.some(t => !!t && webIn(t, e.viewport?.columns ?? 80)))) {
     note(e.requestId, 'plain', { split: false, reason: 'no frame lines' })
     const whole = await cited(source)
     return next(whole === e.props.text ? e : { ...e, props: { ...e.props, text: whole } })
@@ -921,7 +926,7 @@ async function drawText(
   if (rules) note(e.requestId, 'split', { split: true, rules, chunks: parts.length - rules, columns: e.viewport?.columns ?? 80, first: opts.first })
   else if (tables) note(e.requestId, 'table', { split: false, reason: 'tables', tables, codes })
   else if (lists) note(e.requestId, 'list', { split: false, reason: 'lists', lists, codes })
-  else if (codes || !heads) note(e.requestId, codes ? 'fenced' : 'linked', { split: false, reason: codes ? 'code blocks' : 'file links', codes, links: found.filter(f => f?.size).length })
+  else if (codes || !heads) note(e.requestId, codes ? 'fenced' : 'linked', { split: false, reason: codes ? 'code blocks' : 'links', codes, links: found.filter(f => f?.size).length })
   else note(e.requestId, 'heading', { split: false, reason: 'headings', heads })
   const elements = $.ui.resolve(e)
   const { Box, Text, Markdown, Button, Code, Link } = elements
@@ -1282,6 +1287,7 @@ async function drawText(
         <Box flexDirection="column">
           {parseList(shown[i]!).map((item, k) => {
             const mine = spans.filter(([span]) => item.text.includes(span))
+            const w = Math.max(room - item.textCol, 4)
             const at = new Map<string, { path: string; line?: number } | { target: () => string | undefined }>(mine.map(([, l]) => [l.href, { path: l.path, ...(l.bare && /\.md$/i.test(l.path) ? {} : { line: l.line }) }]))
             const base = mine.length ? linked(item.text, new Map(mine.map(([span, l]) => [span, l.href]))) : item.text
             const text = opts.refs ? linkRefs(base, ref => {
@@ -1295,9 +1301,9 @@ async function drawText(
                 <Box width={item.textCol - item.col}>
                   <Text bold color="text">{item.marker}</Text>
                 </Box>
-                <Box width={Math.max(room - item.textCol, 4)}>
-                  {answered(item.text) ? (
-                    <Box flexDirection="column">{piecesOf(item.text, Math.max(room - item.textCol, 4), `${e.requestId}:${i}:i${k}`, found[i])}</Box>
+                <Box width={w}>
+                  {answered(item.text) || (opts.reach && folioBlock(item.text, w) && (mine.length > 0 || webIn(item.text, w))) ? (
+                    <Box flexDirection="column">{piecesOf(item.text, w, `${e.requestId}:${i}:i${k}`, found[i])}</Box>
                   ) : (
                   <Markdown
                     key={`m:${e.requestId}:${i}:${k}`}
@@ -1324,7 +1330,7 @@ async function drawText(
       let drawn = opts.own ? null : await next({ ...e, props: { ...e.props, text: shown[i]!, isFirstOfReply: isFirst } })
       const chunk = found[i]
       const refHit = answered(shown[i])
-      if (opts.own || chunk?.size || refHit) {
+      if (opts.own || chunk?.size || refHit || (opts.reach && webIn(shown[i]!, columns))) {
         // Drawn by the plugin, the block lacks the engine's blank row above and its bullet.
         const markdown = (md: string, key: string) => {
           const at = new Map<string, { path: string; line?: number } | { target: () => string | undefined }>()
@@ -1353,11 +1359,11 @@ async function drawText(
             />
           )
         }
-        // A plain paragraph with an answered ref draws as folio rows; any other block stays on the engine's Markdown.
+        // A plain paragraph with an answered ref, or with a link when reach is on, draws as folio rows; any other block stays on the engine's Markdown.
         const width = isFirst ? columns - 2 : columns - indent
         const blocks = shown[i]!.split(/\n[ \t]*\n/)
-        const folio = blocks.map(b => refHit && answered(b) && !/^(?: {4}|\t)|^\s*(?:(?:[-*+]|\d+[.)])\s|[>#|])/m.test(b) && mdRows(b, width).every(r => 'spans' in r && !r.quote && !r.level && !r.line && r.spans.length > 0))
-        if (opts.refs && folio.some(Boolean)) {
+        const folio = blocks.map(b => ((refHit && answered(b)) || (opts.reach && (webIn(b, width) || [...(chunk ?? [])].some(([span]) => b.includes(span))))) && folioBlock(b, width))
+        if ((opts.refs || opts.reach) && folio.some(Boolean)) {
           const segments: any[] = []
           let run: string[] = []
           const flush = () => {
@@ -3030,7 +3036,7 @@ export const register: Register = on => {
       let drawn = sectionTrees.get(tree)
       if (!drawn) {
         const refs = refsFor(key)
-        drawn = body ? await drawText($, e as any, body, { first: false, indent: 2, own: true, refs }, next) : <Box />
+        drawn = body ? await drawText($, e as any, body, { first: false, indent: 2, own: true, refs, reach: true }, next) : <Box />
         // A running turn still places rows, so a ref may miss now or point at an earlier reply until its own table places.
         const refMissed = running && findRefs(body).length > 0
         // A path or sha that missed is asked again after MISS_MS, and a code card's Run, Wrap and Hide change outside copy(): neither tree is kept.
@@ -3471,7 +3477,7 @@ export const register: Register = on => {
       placeable.set(key, live && running)
     }
     const cut = live && placeable.get(key) ? cutSections(e.props.text) : undefined
-    const draw = (source: string) => drawText($, e, source, { first: !!e.props.isFirstOfReply, indent: e.props.isFirstOfReply ? 2 : 0, own: false, refs: refsFor(key) }, next)
+    const draw = (source: string) => drawText($, e, source, { first: !!e.props.isFirstOfReply, indent: e.props.isFirstOfReply ? 2 : 0, own: false, refs: refsFor(key), reach: live && !expanded }, next)
     if (!cut) return draw(e.props.text)
     let s = sectionRows.get(key)
     if (!s) {

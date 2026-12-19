@@ -418,6 +418,65 @@ test('a web link in a 44-column stacked table keeps its Link and colour', async 
   expect(await colored(ui, '#5b8fd8')).not.toHaveLength(0)
 })
 
+const fullReply = ($: any, id: string, text: string, extra: object = {}) => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: `req_${id}`,
+  props: { text, isFirstOfReply: true, ...extra }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+
+test('a paragraph with only a file link draws as folio rows', async ($, on) => {
+  files(on, { '/r/a.ts': 'file' })
+  const ui = await fullReply($, 'p1', 'see `a.ts:65`')
+  expect(await ui.find({ type: 'Markdown' })).toBeUndefined()
+  expect(leafText((await colored(ui, '#6cb6a8'))[0])).toBe('a.ts:65')
+})
+
+test('a paragraph with only a web link draws as folio rows, hover claude bold inverse', async ($) => {
+  const ui = await fullReply($, 'p2', 'see https://example.com/docs')
+  expect(await ui.find({ type: 'Markdown' })).toBeUndefined()
+  const node = (await walked(ui)).find((n: any) => n.props?.color === '#5b8fd8')
+  expect(node.hover).toMatchObject({ color: 'claude', bold: true, inverse: true })
+})
+
+test('a list item with a file link or a web link draws as folio rows', async ($, on) => {
+  files(on, { '/r/a.ts': 'file' })
+  const ui = await fullReply($, 'p3', '- see `a.ts:65`\n- see https://example.com/docs')
+  expect(await colored(ui, '#6cb6a8')).toHaveLength(1)
+  const node = (await walked(ui)).find((n: any) => n.props?.color === '#5b8fd8')
+  expect(node.hover).toMatchObject({ color: 'claude', bold: true, inverse: true })
+})
+
+test('a quote, and a list item holding a quote or heading, stay on the engine', async ($, on) => {
+  files(on, { '/r/a.ts': 'file' })
+  const ui = await fullReply($, 'p4', '> see `a.ts:65`\n\n- > see `a.ts:65`\n- # see `a.ts:65`')
+  expect(await ui.find({ type: 'Markdown' })).toBeDefined()
+  expect(await colored(ui, '#6cb6a8')).toHaveLength(0)
+})
+
+test('the ctrl+o view draws no folio paragraphs', async ($, on) => {
+  files(on, { '/r/a.ts': 'file' })
+  // As folio.test.ts:7989 does: ctrl+o comes from a TurnDuration row, since an AssistantMessage has no isExpanded.
+  on('ui.render', { component: 'TurnDuration' }, () => ({ type: 'Text' as const, children: ['turn'] }))
+  await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'TurnDuration', requestId: 'turn-p5',
+    props: { word: 'Cooked', durationMs: 1000, isExpanded: true }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+  const ui = await fullReply($, 'p5', 'see `a.ts:65`')
+  expect(await ui.find({ type: 'Markdown' })).toBeDefined()
+  expect(await colored(ui, '#6cb6a8')).toHaveLength(0)
+})
+
+test('a file link keeps its colour when a ref in the same reply does not resolve', async ($, on) => {
+  files(on, { '/r/a.ts': 'file' })
+  const ui = await fullReply($, 'p6', 'see `a.ts:65` and Fix 9\n\n### Fixes\n\n| # | fix |\n|---|---|\n| **2** | x |')
+  expect(leafText((await colored(ui, '#6cb6a8'))[0])).toBe('a.ts:65')
+})
+
+test('a file link press in a folio paragraph still opens margin', async ($, on) => {
+  const shown: unknown[] = []
+  on('engine.create', async (_$, e, next) => ({ ...(await next(e)), margin: { show: async (a: unknown) => { shown.push(a) } } }))
+  files(on, { '/r/a.ts': 'file' })
+  const ui = await fullReply($, 'p7', 'see `a.ts:65`')
+  const key = (await ui.findAll({ type: 'Button' })).map((b: any) => b.props.key).find((k: string) => k?.startsWith('link:'))
+  await ui.press({ key })
+  expect(shown).toEqual([{ path: '/r/a.ts', line: 65 }])
+})
+
 test('a yes is kept, a no is asked again only after 5 s', async ($, on) => {
   const asked: { sha: string }[] = []
   const w = files(on, {})
@@ -7944,6 +8003,19 @@ const sxMount = ($: any, id: string, columns: number) => $.ui.mount({ plugin: 'f
   props: { id, plugin: 'folio', onScreen: null }, viewport: { columns, rows: 20, isFullscreen: true } })
 const sxDrawn = async (ui: any) => (await ui.findAll({ type: 'Markdown' })).map((n: any) => n.props.text).join('|')
 
+test('a file link keeps its colour when its reply sectioning failed', async ($, on) => {
+  files(on, { '/r/a.ts': 'file' })
+  on('ui.place', () => ({ value: { isPlaced: false, reason: 'no' } }))
+  on('session.messages', () => ({ value: [] }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('turn.step', async function* (_: any, e: any) { return { turnId: e.turnId, index: e.index, answer: '', toolUses: [] } } as any)
+  for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: 'm', messageCount: 1 } as any));
+  await sxReply($, 'S', 'see `a.ts:65`\n\n## A\n\nbody\n\n## B\n\nmore')
+  await sxSettle()
+  const ui = await sxReply($, 'S', 'see `a.ts:65`\n\n## A\n\nbody\n\n## B\n\nmore')
+  expect(await colored(ui, '#6cb6a8')).not.toHaveLength(0)
+})
+
 test('section rows redraw at a new width', async ($, on) => {
   await sxSetup($, on)
   const text = '## A\n\nbody\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n## B\n\nmore\n\n**Next:** go'
@@ -8551,11 +8623,11 @@ test('a section row shows a link that missed on its first draw once the retry is
   await sxReply($, 'V', '## A\n\nsee `a.ts:65`\n\n## B\n\nmore')
   await sxSettle()
   const ui = await sxRow($, `${sxId('V')}-s1`)
-  expect(await sxDrawn(ui)).not.toContain('file:///r/a.ts')
+  expect(await colored(ui, '#6cb6a8')).toHaveLength(0)
   kinds['/r/a.ts'] = 'file'
   await w.advance(5000)
   await ui.redraw()
-  expect(await sxDrawn(ui)).toContain('](file:///r/a.ts#L65)')
+  expect(leafText((await colored(ui, '#6cb6a8'))[0])).toBe('a.ts:65')
 })
 
 test('a section-row list item links a file that missed once the retry is due', async ($, on) => {
@@ -8570,11 +8642,11 @@ test('a section-row list item links a file that missed once the retry is due', a
   await sxReply($, '5', '## A\n\n- see `a.ts:65`\n- other\n\n## B\n\nmore')
   await sxSettle()
   const ui = await sxRow($, `${sxId('5')}-s1`)
-  expect(await sxDrawn(ui)).not.toContain('file:///r/a.ts')
+  expect(await colored(ui, '#6cb6a8')).toHaveLength(0)
   kinds['/r/a.ts'] = 'file'
   await w.advance(5000)
   await ui.redraw()
-  expect(await sxDrawn(ui)).toContain('](file:///r/a.ts#L65)')
+  expect(leafText((await colored(ui, '#6cb6a8'))[0])).toBe('a.ts:65')
 })
 
 test('a section-row list draws its bullets', async ($, on) => {
@@ -8597,13 +8669,13 @@ test('a section row links a PR, and a commit once it is pushed', async ($, on) =
   await sxReply($, 'k', '## A\n\nPR #5 at `908b54be`\n\n## B\n\nmore')
   await sxSettle()
   const ui = await sxRow($, `${sxId('k')}-s1`)
-  const first = await sxDrawn(ui)
-  expect(first).toContain('[PR #5](https://github.com/o/r/pull/5)')
-  expect(first).not.toContain('/commit/')
+  const hrefs = async () => (await ui.findAll({ type: 'Link' })).map((l: any) => l.props.href)
+  expect(await hrefs()).toContain('https://github.com/o/r/pull/5')
+  expect(await hrefs()).not.toContain('https://github.com/o/r/commit/908b54be')
   pushed.push('908b54be')
   await w.advance(5_000)
   await ui.redraw()
-  expect(await sxDrawn(ui)).toContain('[`908b54be`](https://github.com/o/r/commit/908b54be)')
+  expect(await hrefs()).toContain('https://github.com/o/r/commit/908b54be')
 })
 
 test('a folio row under an unlisted id leaves later sections placing', async ($, on) => {
