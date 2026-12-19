@@ -72,6 +72,9 @@ export function framePieces(width: number, arrow: string, label: FramePiece[], e
 export const shouldScroll = (onScreen: { first: number } | null | undefined, rowsAbove: number) =>
   !!onScreen && onScreen.first > rowsAbove
 
+// An open's scroll puts the card's top at the window's top, so it is sent only when the pressed fold row stays in the window.
+export const opensInView = (rowsAbove: number, rows: number | undefined) => rows === undefined || rowsAbove < rows
+
 // A reduce, because Math.max(...lines) throws on a very long list.
 export const widest = (lines: string[]) => lines.reduce((m, l) => Math.max(m, cells(l)), 0)
 
