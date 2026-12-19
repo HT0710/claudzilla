@@ -36,3 +36,9 @@ export function cutSections(text: string): SectionCut | undefined {
     end: join(lines.slice(endAt)),
   }
 }
+
+const lit = (s: string, rows: (line: string) => number) => s.split('\n').filter(l => l.trim()).reduce((n, l) => n + rows(l), 0)
+
+export function foldCount(body: string, held = '', rows: (line: string) => number = () => 1): number {
+  return Math.max(0, lit(body, rows) - lit(held, rows))
+}
