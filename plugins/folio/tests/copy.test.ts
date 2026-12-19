@@ -2,6 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { mdRows } from '../hooks/markdown'
 import { cells } from '../hooks/prompt'
+import { cleanSelection, forgetLines, quoteFill, setLines } from '../hooks/quote'
 
 const ends = (md: string, width: number, prose?: typeof cells) => mdRows(md, width, {}, undefined, prose).map(r => ('spans' in r ? r.end : 'card'))
 
@@ -21,4 +22,118 @@ test('a CJK word cut by cells ends cut and keeps its text', () => {
   const text = (md: string) => mdRows(md, 6, {}, undefined, cells).map(r => ('spans' in r ? r.spans.map(s => s.text).join('') : ''))
   expect(text('中文字符串测试')).toEqual(['中文字', '符串测', '试'])
   expect(ends('中文字符串测试', 6, cells)).toEqual(['cut', 'cut', undefined])
+})
+
+// What piecesOf records for a paragraph drawn at this width.
+const screen = (md: string, width: number) =>
+  mdRows(md, width, {}, undefined, cells).flatMap(r => ('spans' in r ? [{ text: r.spans.map(s => s.text).join(''), end: r.end }] : []))
+
+test('two screen lines of one paragraph join into one line', () => {
+  forgetLines()
+  setLines('r1', [{ text: 'alpha beta', end: 'wrap' }, { text: 'gamma' }])
+  expect(cleanSelection('alpha beta\ngamma')).toBe('alpha beta gamma')
+})
+
+test('a cut line joins with no space', () => {
+  forgetLines()
+  setLines('r1', [{ text: 'https://example.com/a/very/', end: 'cut' }, { text: 'long/path' }])
+  expect(cleanSelection('https://example.com/a/very/\nlong/path')).toBe('https://example.com/a/very/long/path')
+})
+
+test('a hard break keeps its line break', () => {
+  forgetLines()
+  setLines('r1', [{ text: 'one', end: 'break' }, { text: 'two' }])
+  expect(cleanSelection('one\ntwo')).toBe('one\ntwo')
+})
+
+test('list item lines join, two items stay apart', () => {
+  forgetLines()
+  setLines('r1', [{ text: 'first wrapped', end: 'wrap' }, { text: 'more' }, { text: 'second' }])
+  expect(cleanSelection('│ • first wrapped\n│   more\n│ • second')).toBe('- first wrapped more\n- second')
+})
+
+test('a lettered nested list marker joins its wrapped line', () => {
+  forgetLines()
+  setLines('r1', [{ text: 'first wrapped', end: 'wrap' }, { text: 'more' }])
+  expect(cleanSelection('a. first wrapped\n   more')).toBe('a. first wrapped more')
+})
+
+test('a drag ending at the next row start still joins a cut last line', () => {
+  forgetLines()
+  setLines('r1', [{ text: 'first wrapped words', end: 'wrap' }, { text: 'second part' }])
+  expect(cleanSelection('rapped words\nsecond\n')).toBe('rapped words second')
+})
+
+test('two adjacent paragraphs from mdRows join inside each, never across', () => {
+  forgetLines()
+  setLines('r1', [...screen('alpha beta gamma', 9), ...screen('delta epsilon', 9)])
+  expect(cleanSelection('alpha\nbeta\ngamma\ndelta\nepsilon')).toBe('alpha beta gamma\ndelta epsilon')
+})
+
+test('a selection across two rows joins each row and keeps the break', () => {
+  forgetLines()
+  setLines('r1', [{ text: 'alpha beta', end: 'wrap' }, { text: 'gamma' }])
+  setLines('r2', [{ text: 'delta epsilon', end: 'wrap' }, { text: 'zeta' }])
+  expect(cleanSelection('alpha beta\ngamma\ndelta epsilon\nzeta')).toBe('alpha beta gamma\ndelta epsilon zeta')
+})
+
+test('a drag cut partway through the first and last line still joins', () => {
+  forgetLines()
+  setLines('r1', [{ text: 'first wrapped words', end: 'wrap' }, { text: 'second part' }])
+  expect(cleanSelection('rapped words\nsecond')).toBe('rapped words second')
+})
+
+test('text with no record stays as lines', () => {
+  forgetLines()
+  expect(cleanSelection('x\ny')).toBe('x\ny')
+})
+
+test("a code card's lines never join, because nothing records them", () => {
+  forgetLines()
+  setLines('r1', screen('```\necho one\necho two\n```', 40))
+  expect(cleanSelection('│ │ echo one   │\n│ │ echo two   │')).toBe('echo one\necho two')
+})
+
+test('rows without an end never join', () => {
+  forgetLines()
+  setLines('r1', [{ text: 'Mode │ Level' }, { text: 'a │ b' }])
+  expect(cleanSelection('Mode │ Level\na │ b')).toBe('Mode │ Level\na │ b')
+})
+
+test('a redraw replaces the row\'s lines', () => {
+  forgetLines()
+  setLines('r1', [{ text: 'alpha beta', end: 'wrap' }, { text: 'gamma' }])
+  setLines('r1', [{ text: 'alpha', end: 'wrap' }, { text: 'beta gamma' }])
+  expect(cleanSelection('alpha beta\ngamma')).toBe('alpha beta\ngamma')
+})
+
+test('the newest 500 rows keep their joins', () => {
+  forgetLines()
+  for (let i = 0; i <= 500; i++) setLines(`r${i}`, [{ text: `a${i} x`, end: 'wrap' }, { text: `b${i}` }])
+  expect(cleanSelection('a0 x\nb0')).toBe('a0 x\nb0')
+  expect(cleanSelection('a500 x\nb500')).toBe('a500 x b500')
+})
+
+test('alt+q quotes a wrapped paragraph as one line', () => {
+  forgetLines()
+  setLines('r1', [{ text: 'alpha beta', end: 'wrap' }, { text: 'gamma' }])
+  expect(quoteFill('', 'alpha beta\ngamma')).toBe('> alpha beta gamma\n\n')
+})
+
+test('a CJK paragraph wrapped by cells joins back with no space', () => {
+  forgetLines()
+  setLines('r1', screen('中文字符串测试', 6))
+  expect(cleanSelection('中文字\n符串测\n试')).toBe('中文字符串测试')
+})
+
+test('the reply bullet before a paragraph line does not block its join', () => {
+  forgetLines()
+  setLines('r1', [{ text: 'alpha beta', end: 'wrap' }, { text: 'gamma' }])
+  expect(cleanSelection('● alpha beta\ngamma')).toBe('● alpha beta gamma')
+})
+
+test('a blank selected row never joins', () => {
+  forgetLines()
+  setLines('r1', [{ text: 'alpha beta', end: 'wrap' }, { text: 'gamma' }])
+  expect(cleanSelection('alpha beta\n')).toBe('alpha beta')
 })
