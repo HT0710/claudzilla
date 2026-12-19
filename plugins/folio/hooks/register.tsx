@@ -22,6 +22,8 @@ let MUTED = DEFAULTS.shared.muted
 let DIVIDER = DEFAULTS.shared.tableLine
 let CARD = DEFAULTS.shared.prompt
 let REF = DEFAULTS.shared.ref
+let FILE = DEFAULTS.shared.file
+let WEB = DEFAULTS.shared.web
 const PAD = 1
 let SKILL = DEFAULTS.hud.skill
 
@@ -1400,6 +1402,8 @@ export const register: Register = on => {
     MUTED = shared.muted
     CARD = shared.prompt
     REF = shared.ref
+    FILE = shared.file
+    WEB = shared.web
     SKILL = hud.skill
     DIVIDER = shared.tableLine
     const read = await readFolioConfig($, e.cwd)
