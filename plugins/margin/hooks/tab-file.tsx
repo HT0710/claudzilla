@@ -970,9 +970,9 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   })
   const zones: TabDraw['zones'] = []
   const Client = 'Client' in ctx.el ? ctx.el.Client : undefined
-  // `lead`: one guide scope per indent column, null for a blank; `group`: the guide line the pointer on this row lights.
-  // Guide cells are absolute, so a pointer on one reaches the Client below and a press in the indent hits the row;
-  // a folder row's indent sits left of its Client, so there only a lit cell presses.
+  // `lead`: the open folder whose guide line runs in each indent column, null for a blank; `group`: the guide line the pointer on this row lights.
+  // Guide areas are absolute and take the pointer and the press on their 2 cells; the rest of a file row's indent reaches the Client
+  // below, so a press there hits the row. A folder row's indent sits left of its Client, so there only a lit cell presses.
   // `fold`: a folder's arrow, its own Button that folds; the Client, its light and its press start after it.
   const put = (path: string, left: JSX.Element[], right: JSX.Element[], press: () => unknown, lit = false, lead: (string | null)[] = [], group?: string, prefix = '', fold?: { glyph: string; press: () => unknown }) => {
     const key = `x:${prefix}${fileKey(path)}`
@@ -991,31 +991,52 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     const pieces = fold ? left : [pad, ...left]
     const row = Client && <Client key={`row:${key}`} module="./row.tsx" height={1} props={{ left: toPieces(pieces), right: toPieces(right) }} />
     body.push(
-      // Keyed: the guide group is its own scope, and the row's highlight has another on the inner Box, so a lit guide never lights a row.
-      <Box key={key} flexDirection="column" height={1} hover={group ? { scope: group } : undefined} backgroundColor={lit ? LIT : undefined}>
-        <Box flexDirection="column" height={1} hover={fold && Client ? undefined : light}>
+      // Keyed: the guide group and the row's highlight each have their own scope on inner Boxes, so a lit guide never lights a row.
+      <Box key={key} flexDirection="column" height={1} backgroundColor={lit ? LIT : undefined}>
+        <Box flexDirection="column" height={1} hover={Client ? undefined : light}>
           {Client ? (
             <Box flexDirection={fold ? 'row' : 'column'} height={1}>
-              {fold
-                ? [
-                    ...head,
-                    <Box flexGrow={1} flexDirection="column" hover={light}>
-                      {row}
-                    </Box>,
-                  ]
-                : row}
-              {lead.map((scope, c) =>
-                scope ? (
-                  <Box position="absolute" left={c} top={0} width={1} hover={{ scope }}>
-                    <Box display="none" hover={{ scope, display: 'flex' }}>
-                      {/* A lit │ takes the press the Client below would get, so it runs the row's press itself. */}
-                      <Button plain key={`lead:${key}:${c}`} onPress={fold?.press ?? press}>
-                        <Text color={DIMMED}>│</Text>
+              {/* The guide group and the row light sit beside the guide cells, not above them, so a pointer on a guide
+                  shows that one alone and lights no row: its press folds that guide's folder, not this row. */}
+              <Box flexDirection={fold ? 'row' : 'column'} flexGrow={1} height={1} hover={group ? { scope: group } : undefined}>
+                {[
+                  ...head,
+                  <Box flexGrow={1} flexDirection="column" hover={light}>
+                    {row}
+                  </Box>,
+                ]}
+              </Box>
+              {lead.map((folder, c) => {
+                if (!folder) return null
+                const scope = scopeOf(folder)
+                const rail = `${scope}:rail`
+                return (
+                  // The hover area takes the blank on the guide's left too, so a pointer crossing guides never lands on the row between them.
+                  <Box position="absolute" left={c - 1} top={0} width={2} height={1} hover={{ scope }}>
+                    <Box display="none" paddingLeft={1} hover={{ scope, display: 'flex' }}>
+                      {/* A lit │ takes the press the Client below would get, and folds its line's folder. The terminal inverts the
+                          Button under the pointer, so the line's other cells draw inverted with it. */}
+                      <Button
+                        plain
+                        key={`lead:${key}:${c}`}
+                        hover={{ scope: rail }}
+                        onPress={() => {
+                          // The folder's own row may sit above the view; folding from below brings it to the top, as its rows go.
+                          const at = treeRows(place.path, state.expanded, state.listed).findIndex(r => r.path === folder)
+                          if (at >= 0 && at < (state.top ?? 0)) state.top = at
+                          state.expanded.delete(folder)
+                          return update($, file, () => placeOf())
+                        }}
+                      >
+                        <Text color={DIMMED} hover={{ scope: rail, inverse: true }}>
+                          {/* A file row lights its indent too; nested, the │ follows that light but cannot heat it. */}
+                          <Text hover={fold ? undefined : { scope: light.scope, backgroundColor: LIT }}>│</Text>
+                        </Text>
                       </Button>
                     </Box>
                   </Box>
-                ) : null,
-              )}
+                )
+              })}
             </Box>
           ) : (
             <Box justifyContent="space-between" gap={2}>
@@ -1099,7 +1120,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       const folders = guideFolders(r.path, place.path)
       // One cell per indent column: an open folder sits every 2nd column, with its line there; else a blank.
       // The first blank gives a top-level arrow a cell on its left, so every arrow presses on 3 cells.
-      const lead = [null, ...Array.from({ length: r.x }, (_, c) => (c % 2 === 0 && c / 2 < folders.length ? scopeOf(folders[c / 2]!) : null))]
+      const lead = [null, ...Array.from({ length: r.x }, (_, c) => (c % 2 === 0 && c / 2 < folders.length ? folders[c / 2]! : null))]
       const group = r.kind === 'dir' && r.open ? scopeOf(r.path) : folders.length ? scopeOf(folders[folders.length - 1]!) : undefined
       const fold =
         r.kind === 'dir' && !r.empty

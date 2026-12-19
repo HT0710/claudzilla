@@ -1322,14 +1322,14 @@ test('a folder row is an arrow Button that folds, then a row Client that opens i
   expect(await pathText(ui)).toBe('repo/src/lib')
 })
 
-test('an empty folder row has no arrow Button and lights whole, as a file row does', async ($, on) => {
+test('an empty folder row has no arrow Button and lights whole from its Client, as a file row does', async ($, on) => {
   const ui = await explorerRoot($, on, { '/repo': [{ name: 'empty', kind: 'dir' }], '/repo/empty': [] })
   const row = await treeRow(ui, 'empty')
   expect(await ui.find({ key: `fold:x:${fileKey('/repo/empty')}` })).toBeUndefined()
   expect(row.props.props.left.map((x: any) => x.text)).toEqual([' ', ' ', ' ', expect.any(String), ' ', 'empty'])
   const lights = (await ancestors(ui, row.props.key)).filter(n => n.hover?.backgroundColor === LIT)
   expect(lights).toHaveLength(1)
-  expect(lights[0].props.flexGrow).toBeUndefined()
+  expect(lights[0].props.flexGrow).toBe(1)
 })
 
 test('a press on a tree file row opens it, and on a folder arrow toggles it', async ($, on) => {
@@ -3809,8 +3809,11 @@ const guideBoxes = async (ui: any, name: string) => {
     walk([n.children, n.props?.children], [...up, n])
   }
   walk(await ui.drawn(), [])
-  const parent = found.at(-1)
-  return (parent?.children ?? parent?.props?.children ?? []).flat().filter((c: any) => c?.hover?.scope?.startsWith('g:'))
+  for (const parent of found.reverse()) {
+    const cells = (parent?.children ?? parent?.props?.children ?? []).flat().filter((c: any) => c?.hover?.scope?.startsWith('g:') && c.props?.width === 2)
+    if (cells.length) return cells
+  }
+  return []
 }
 
 test('a guide cell carries its folder scope, and unlit it is blank', async ($, on) => {
@@ -3822,41 +3825,83 @@ test('a guide cell carries its folder scope, and unlit it is blank', async ($, o
   const inner = (cell.children ?? cell.props.children).flat()[0]
   expect(inner.props.display).toBe('none')
   expect(inner.hover).toEqual({ scope: scopeOf('/repo/src'), display: 'flex' })
+  // Lit by its line's rail scope, the │ draws inverse, as the terminal draws the Button under the pointer.
+  const button = (inner.children ?? inner.props.children).flat()[0]
+  const glyph = (button.children ?? button.props.children).flat()[0]
+  expect(glyph.hover).toEqual({ scope: `${scopeOf('/repo/src')}:rail`, inverse: true })
   expect(await guideBoxes(ui, 'src')).toEqual([])
-  // Guide cells float over the Client, which owns the whole row including the indent, so a press on an indent cell is a row press.
+  // Guide cells float over the Client, which owns the whole row including the indent, so a press on an indent cell outside a guide area is a row press.
   expect(cell.props.position).toBe('absolute')
   const row = await treeRow(ui, 'a.ts')
   expect(row.props.props.left[0].text).toBe('   ')
+  // On the row's own hover, the shown │ keeps the row light behind it.
+  const light = (await ancestors(ui, row.props.key)).findLast((n: any) => n.hover?.backgroundColor === LIT)
+  const mark = (glyph.children ?? glyph.props.children).flat()[0]
+  expect(mark.hover).toEqual({ scope: light.hover.scope, backgroundColor: LIT })
 })
 
-test('guide cells sit under each open folder: columns 1 and 3 for a file two folders deep', async ($, on) => {
+test('guide cells sit under each open folder: lines in columns 1 and 3 for a file two folders deep, each hovered from the blank on its left', async ($, on) => {
   const ui = await explorerRoot($, on, { '/repo': [{ name: 'src', kind: 'dir' }], '/repo/src': [{ name: 'lib', kind: 'dir' }], '/repo/src/lib': [{ name: 'a.ts', kind: 'file' }] })
   await foldTree(ui, 'src')
   await foldTree(ui, 'lib')
   await ui.drawn()
   const cells = await guideBoxes(ui, 'a.ts')
-  expect(cells.map((c: any) => c.props.left)).toEqual([1, 3])
+  expect(cells.map((c: any) => c.props.left)).toEqual([0, 2])
+  expect(cells.map((c: any) => (c.children ?? c.props.children).flat()[0].props.paddingLeft)).toEqual([1, 1])
   expect(new Set(cells.map((c: any) => c.hover.scope)).size).toBe(2)
 })
 
-test('a press on a lit guide cell on a folder row folds that folder, not its page', async ($, on) => {
+test('a row lights its own guide from its content, not from above its guide cells, so an outer guide cell lights alone', async ($, on) => {
+  const ui = await explorerRoot($, on, { '/repo': [{ name: 'src', kind: 'dir' }], '/repo/src': [{ name: 'lib', kind: 'dir' }], '/repo/src/lib': [{ name: 'a.ts', kind: 'file' }] })
+  await foldTree(ui, 'src')
+  await foldTree(ui, 'lib')
+  await ui.drawn()
+  const row = await treeRow(ui, 'a.ts')
+  // The plugin numbers scopes on its own, so lib's is read off the row's inner guide cell.
+  const lib = (await guideBoxes(ui, 'a.ts')).at(-1).hover.scope
+  expect((await ancestors(ui, row.props.key)).some(n => n.hover?.scope === lib)).toBe(true)
+  const outer = await ancestors(ui, `lead:x:${fileKey('/repo/src/lib/a.ts')}:1`)
+  expect(outer.length).toBeGreaterThan(0)
+  expect(outer.some(n => n.hover?.scope === lib)).toBe(false)
+  // Its press folds src, so a pointer there lights no row either.
+  expect(outer.some(n => n.hover?.backgroundColor === LIT)).toBe(false)
+})
+
+test('a press on a guide whose folder row sits above the view brings that row to the top', async ($, on) => {
+  const files = (p: string) => Array.from({ length: 40 }, (_, i) => ({ name: `${p}${String(i).padStart(2, '0')}.ts`, kind: 'file' as const }))
+  const ui = await explorerRoot($, on, { '/repo': [{ name: 'src', kind: 'dir' }, ...files('g')], '/repo/src': files('f') })
+  await foldTree(ui, 'src')
+  await ui.drawn()
+  await $.ui.scroll({ component: 'Pane', requestId: 'margin', offset: 0, by: 10, bodyRows: 19, contentRows: 19, origin: { kind: 'person' }, pointer: { column: 0, row: 6 } })
+  await ui.redraw()
+  expect(await treeRow(ui, 'src')).toBeUndefined()
+  expect(await treeRow(ui, 'f12.ts')).toBeDefined()
+  await ui.press({ key: `lead:x:${fileKey('/repo/src/f12.ts')}:1` })
+  await ui.drawn()
+  expect(await treeRow(ui, 'f12.ts')).toBeUndefined()
+  expect(await treeRow(ui, 'src')).toBeDefined()
+})
+
+test('a press on a lit guide cell on a folder row folds the folder of that line, not the row', async ($, on) => {
   const ui = await explorerRoot($, on, { '/repo': [{ name: 'src', kind: 'dir' }], '/repo/src': [{ name: 'lib', kind: 'dir' }], '/repo/src/lib': [{ name: 'b.ts', kind: 'file' }] })
   await foldTree(ui, 'src')
   await ui.drawn()
   await ui.press({ key: `lead:x:${fileKey('/repo/src/lib')}:1` })
   await ui.drawn()
-  expect(await treeRow(ui, 'b.ts')).toBeDefined()
+  expect(await treeRow(ui, 'lib')).toBeUndefined()
   expect(await pathText(ui)).toBe('repo')
 })
 
-test('a press on a lit guide cell runs the row press', async ($, on) => {
+test('a press on a lit guide cell on a file row folds the folder of that line, not the file', async ($, on) => {
   const ui = await explorerRoot($, on, { '/repo': [{ name: 'src', kind: 'dir' }], '/repo/src': [{ name: 'a.ts', kind: 'file' }] })
   disk.set('/repo/src/a.ts', { text: 'x\n', mtimeMs: 1 })
   await foldTree(ui, 'src')
   await ui.drawn()
   await ui.press({ key: `lead:x:${fileKey('/repo/src/a.ts')}:1` })
-  await waitFor(() => reads.includes('/repo/src/a.ts'))
-  expect(await pathText(ui)).toContain('a.ts')
+  await ui.drawn()
+  expect(await treeRow(ui, 'a.ts')).toBeUndefined()
+  expect(reads).not.toContain('/repo/src/a.ts')
+  expect(await pathText(ui)).toBe('repo')
 })
 
 test('a file page draws while the git status is still running, then marks the file once it settles', async ($, on) => {
