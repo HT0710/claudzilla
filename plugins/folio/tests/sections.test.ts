@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { cutSections } from '../hooks/sections'
+import { cutSections, foldCount } from '../hooks/sections'
 
 const heads = (t: string) => cutSections(t)?.sections.map((s) => s.heading)
 
@@ -80,4 +80,23 @@ test('a whitespace-only line at an edge is dropped', () => {
     sections: [{ heading: '## A', text: '## A\n\na' }, { heading: '## B', text: '## B\n\nb' }],
     end: '**Next:** go',
   })
+})
+
+test('foldCount counts the non-blank lines a fold hides, fence and table lines included', () => {
+  expect(foldCount('a\n\nb\n```ts\nx\n```')).toBe(5)
+  expect(foldCount('')).toBe(0)
+})
+
+test('held end lines are not counted', () => {
+  expect(foldCount('b\n\n**Next:** go', '**Next:** go')).toBe(1)
+})
+
+test('foldCount sums rows(line) over non-blank lines, less the held ones', () => {
+  const rows = (l: string) => (l === 'long' ? 3 : 1)
+  expect(foldCount('a\nlong\n\nb', '', rows)).toBe(5)
+  expect(foldCount('a\nlong', 'long', rows)).toBe(1)
+})
+
+test('foldCount is never below zero', () => {
+  expect(foldCount('a', 'a\nb')).toBe(0)
 })
