@@ -7522,6 +7522,25 @@ test('a finish row right below the turn line forks its corner', async ($, on) =>
   expect(await turn.find({ type: 'Text', text: '├─ ' })).toBeDefined()
 })
 
+test('a finish row below a prompt cancelled with Esc still forks the turn line above it', async ($, on) => {
+  const turn = await turnThenAgent($, on)
+  // Esc takes the prompt's row off the screen and tells folio nothing.
+  await head($, 'p1')
+  await finish($)
+  await turn.redraw()
+  expect(await turn.find({ type: 'Text', text: '├─ ' })).toBeDefined()
+})
+
+test('a finish row below a live prompt with no rows yet leaves the turn line above it closed', async ($, on) => {
+  const step = mainSteps($, on)
+  const turn = await turnThenAgent($, on)
+  await head($, 'p1')
+  await step()
+  await finish($)
+  await turn.redraw()
+  expect(await turn.find({ type: 'Text', text: '╰─ ' })).toBeDefined()
+})
+
 // The band hears a switch of transcript only after the new view's first rows are placed, as measured live.
 // The engine draws one band, so a test unmounts the old one before the switch: a redraw would replay its view.
 const band = ($: any, id: string, view: object) => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AbovePrompt', requestId: id, props: { view } as any, viewport: VIEW })
