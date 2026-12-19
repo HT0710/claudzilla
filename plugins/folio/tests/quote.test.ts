@@ -149,7 +149,7 @@ const run = ($: Parameters<TestBody>[0]) => $.command.run({ command: 'folio-quot
 test('the session registers /folio-quote, usable while Claude replies', async ($, on) => {
   const seen = host(on, undefined)
   await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
-  expect(seen.registered).toEqual([['folio-quote', true]])
+  expect(seen.registered).toEqual([['folio-quote', true], ['folio-copy', true]])
 })
 
 test('/folio-quote appends the selection under the draft', async ($, on) => {

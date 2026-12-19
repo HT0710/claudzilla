@@ -9,7 +9,7 @@ import { callsSeen, cells as textCells, doneAt, foldLines, framePieces, HIDDEN_T
 import type { ReadText, Scan } from './prompt'
 import { listEnd, listLine, parseList } from './lists'
 import { findRefs, linkRefs, refParts, resolveRef, tablesOf, type Ref, type RefTable } from './refs'
-import { forgetLines, quoteFill, setLines, type ScreenLine } from './quote'
+import { cleanSelection, forgetLines, quoteFill, setLines, type ScreenLine } from './quote'
 import { cutSections, foldCount, headingText, type SectionCut } from './sections'
 import { alignNumeric, isWide, padTable } from './table'
 import { tracer } from './trace'
@@ -1457,6 +1457,7 @@ export const register: Register = on => {
     webOf.clear()
     expanded = false
     await $.command.register({ name: 'folio-quote', description: 'Quote the selected chat text into the prompt', immediate: true })
+    await $.command.register({ name: 'folio-copy', description: 'Copy the selected chat text without the rail or card borders', immediate: true })
     if (await $.env.get('CLAUDZILLA_PROBE').catch(() => undefined)) await $.command.register({ name: 'folio-jump', description: 'Probe: jump to section n of the newest reply', immediate: true })
     // Keys come back in the order first set: the oldest sessions' sections go. A reload keeps its own, however old.
     const own = `sections:${await $.session.id().catch(() => '')}`
@@ -1471,6 +1472,16 @@ export const register: Register = on => {
     const text = quoteFill(draft, picked)
     if (!text) $.ui.toast('folio: select chat text first')
     else if (!(await $.prompt.fill({ text, mode: 'append' })).isFilled) $.ui.toast('folio: could not fill the prompt')
+    return {}
+  })
+
+  on('command.run', { command: ['folio-copy'] }, async $ => {
+    const text = cleanSelection((await $.ui.selection())?.text ?? '')
+    if (!text) $.ui.toast('folio: select chat text first')
+    else {
+      const done = await $.ui.copy({ text })
+      $.ui.toast(done.isCopied ? 'folio: copied' : `folio: copy failed (${done.reason})`)
+    }
     return {}
   })
 
