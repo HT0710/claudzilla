@@ -1236,17 +1236,52 @@ test('a slow pane draw finishes before a newer fast one', async () => {
   const gate = new Promise<void>(resolve => (open = resolve))
   const finished: string[] = []
 
+  const live = new AbortController().signal
   const older = ordered(async () => {
     await gate
     return 'older'
-  }).then(name => finished.push(name))
-  const newer = ordered(async () => 'newer').then(name => finished.push(name))
+  }, live, () => 'stopped').then(name => finished.push(name))
+  const newer = ordered(async () => 'newer', live, () => 'stopped').then(name => finished.push(name))
   // The newer draw has settled by now when nothing holds it back.
   for (let i = 0; i < 10; i++) await Promise.resolve()
   open()
   await Promise.all([older, newer])
 
   expect(finished).toEqual(['older', 'newer'])
+})
+
+test('an abandoned pane draw between two live ones keeps the live ones in order', async () => {
+  let open = () => {}
+  const gate = new Promise<void>(resolve => (open = resolve))
+  const finished: string[] = []
+  const live = new AbortController().signal
+  const gone = new AbortController()
+  gone.abort()
+
+  const older = ordered(async () => {
+    await gate
+    return 'older'
+  }, live, () => 'stopped').then(name => finished.push(name))
+  const abandoned = ordered(() => new Promise<string>(() => {}), gone.signal, () => 'stopped').then(name => finished.push(name))
+  const newer = ordered(async () => 'newer', live, () => 'stopped').then(name => finished.push(name))
+  for (let i = 0; i < 10; i++) await Promise.resolve()
+  open()
+  await Promise.all([older, abandoned, newer])
+
+  expect(finished).toEqual(['stopped', 'older', 'newer'])
+})
+
+test('a stuck pane draw answers once its signal aborts, and holds back no newer draw', async () => {
+  const stop = new AbortController()
+  const finished: string[] = []
+
+  // Never settles, as a draw waiting on an engine call that a fast drag stalled.
+  const stuck = ordered(() => new Promise<string>(() => {}), stop.signal, () => 'stopped').then(name => finished.push(name))
+  const newer = ordered(async () => 'newer', new AbortController().signal, () => 'stopped').then(name => finished.push(name))
+  stop.abort()
+  await Promise.all([stuck, newer])
+
+  expect(finished).toEqual(['stopped', 'newer'])
 })
 
 // The engine drops a draw once a newer one starts, rejecting its git runs; only those are read again
