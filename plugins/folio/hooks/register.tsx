@@ -1388,8 +1388,14 @@ export const register: Register = on => {
   // shortcut: waits 1 s at most; raise it once a slower row shows up below the line.
   on('classic.Stop', async ($, e, next) => {
     const out = await next(e)
+    const limit = new Promise<void>(done => { void $.clock.after(1000, () => done()) })
+    // Stop can run before the reply's first draw, and a cut reply places its rows only from that draw.
+    // shortcut: matches the engine's text exactly; a last message of several text blocks may wait the full second.
+    const text = String((e as any).last_assistant_message ?? '').trim()
+    if (chatLive && cutSections(text) && !drawn.has(text)) await Promise.race([new Promise<void>(done => { drew = t => { if (t === text) done() } }), limit])
+    drew = undefined
     const last = [...sectionRows.values()].map(s => s.last)
-    if (last.length) await Promise.race([Promise.all(last), new Promise<void>(done => { void $.clock.after(1000, () => done()) })])
+    if (last.length) await Promise.race([Promise.all(last), limit])
     return out
   })
 
@@ -1417,7 +1423,7 @@ export const register: Register = on => {
     // A resume can keep the chat on screen with its row ids: those rows redraw only after the next prompt's card, so
     // placed again they would take its join. The rows of another chat place themselves as they draw.
     if (e.reason !== 'resume') {
-      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, sectionRows, placeable, folded]) rows.clear()
+      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, sectionRows, placeable, folded, drawn]) rows.clear()
       redrawAll = () => {}
       corners.clear()
       section = { open: false, n: 0 }
@@ -1510,6 +1516,10 @@ export const register: Register = on => {
   type SectionRow = { id: string; heading?: string; requestId?: string; text: string; held?: string }
   type Sections = { rows: SectionRow[]; failed: boolean; last?: Promise<void>; preamble: string; cut?: SectionCut; blocked: boolean }
   const sectionRows = new Map<string, Sections>()
+  // Reply texts drawn, a Stop waiting for its reply's draw, and whether the chat draws live at all.
+  const drawn = new Set<string>()
+  let drew: ((text: string) => void) | undefined
+  let chatLive = false
   // shortcut: one entry per reply until session.end, an LRU cap
   const placeable = new Map<string, boolean>()
   let lastSectioned: string | undefined
@@ -3202,6 +3212,7 @@ export const register: Register = on => {
   on('ui.render', { component: ['UserMessage', 'AssistantMessage'] }, async ($, e, next) => {
     const columns = e.surface === 'terminal' ? e.viewport?.columns : undefined
     const full = columns && e.viewport?.isFullscreen ? ' full' : ''
+    if (full) chatLive = true
     let sid = ''
     try { if (columns) sid = await $.session.id() } catch {}
     // Keyed by session too: a /clear can go on under a new id with no session.end reaching folio.
@@ -3219,6 +3230,11 @@ export const register: Register = on => {
 
   // A hook's text is fixed when printed; drawn here, the lines follow a resize or a docked pane.
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
+    // Stop resumes only after this run, so it sees the `s.last` set below.
+    const shown = String(e.props.text ?? '').trim()
+    if (drawn.size > 500) drawn.clear()
+    drawn.add(shown)
+    drew?.(shown)
     // A summary block split up would repeat the engine's ` · summary` mark per chunk.
     if (e.props.isSummary) {
       note(e.requestId, 'summary', { split: false, reason: 'summary block' })

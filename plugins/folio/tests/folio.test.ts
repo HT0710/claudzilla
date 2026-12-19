@@ -8077,6 +8077,25 @@ test('the turn ends only after a section row on its way has landed', async ($, o
   expect(placed).toEqual([`${sxId('h')}-s1`, `${sxId('h')}-s2`, `${sxId('h')}-e`])
 })
 
+test('a Stop that runs before the reply first draws waits for its section rows, not for another row', async ($, on) => {
+  on('classic.Stop', () => ({}) as any)
+  const placed = await sxSetup($, on, undefined, true, 30)
+  await sxReply($, '7', 'hi')
+  const text = '## A\n\na\n\n## B\n\nb\n\n**Next:** go'
+  const stop = $.classic.Stop({ stop_hook_active: false, background_tasks: [], last_assistant_message: text } as any)
+  await sxReply($, '7', 'hi')
+  await sxReply($, '6', text)
+  await stop
+  expect(placed).toEqual([`${sxId('6')}-s1`, `${sxId('6')}-s2`, `${sxId('6')}-e`])
+})
+
+test('a Stop waits for no reply draw while no chat draws live', async ($, on) => {
+  on('classic.Stop', () => ({}) as any)
+  await sxSetup($, on)
+  const stop = $.classic.Stop({ stop_hook_active: false, background_tasks: [], last_assistant_message: '## A\n\na\n\n## B\n\nb' } as any)
+  expect(await Promise.race([stop.then(() => 'ended'), sxWait(200).then(() => 'held')])).toBe('ended')
+})
+
 test('a slow section row holds the turn for one second at most', async ($, on) => {
   on('classic.Stop', () => ({}) as any)
   await sxSetup($, on, undefined, true, 900, (_, e) => (e.ms === 1000 ? { value: undefined } : new Promise(() => {})))
