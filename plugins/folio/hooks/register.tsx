@@ -983,12 +983,13 @@ async function drawText(
     return piece
   }
   // A paragraph or list item as rows of pieces; the engine refuses a Button inside a Text, so a pressable row is a Box.
-  // wrap() breaks at any \s, so an answered word ref joins its parts with U+E000, which it keeps whole, and takes its space back after.
-  const glued = (md: string) => (opts.refs ? refParts(md).map(p => (typeof p === 'string' || !opts.refs!(p) ? (typeof p === 'string' ? p : p.text) : p.text.replace(' ', '\uE000'))).join('') : md)
+  // wrap() breaks at any \s, so an answered word ref joins its parts with U+2420, one character it keeps whole, and takes its space back after.
+  // Not a Private Use Area character: tests/glyphs.test.sh keeps those for Nerd Font icons.
+  const glued = (md: string) => (opts.refs ? refParts(md).map(p => (typeof p === 'string' || !opts.refs!(p) ? (typeof p === 'string' ? p : p.text) : p.text.replace(' ', '\u2420'))).join('') : md)
   const piecesOf = (md: string, width: number, base: string, chunk: Chunk) =>
     mdRows(glued(md), width).map((r, n) => {
       if (!('spans' in r)) return null
-      r = { ...r, spans: r.spans.map(sp => ({ ...sp, text: sp.text.replace(/\uE000/g, ' ') })) }
+      r = { ...r, spans: r.spans.map(sp => ({ ...sp, text: sp.text.replace(/\u2420/g, ' ') })) }
       const pressable = pressableRow(r, chunk)
       const piece = pieceOf(`${base}:${n}`, chunk, pressable)
       const pad = r.indent ? <Text>{' '.repeat(r.indent)}</Text> : null
