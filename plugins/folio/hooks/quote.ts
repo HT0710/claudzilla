@@ -17,7 +17,7 @@ export function cleanSelection(text: string): string {
     const at = pair ? [start, line.length - pair.length + start].find(n => n > 0 && /^│ [→ ] │/.test(line.slice(n))) : undefined
     // Spaces for the middle sides keep the columns.
     const row = at ? `${line.slice(0, at)}  ${line[at + 2]}  ${line.slice(at + 5)}` : line
-    return [unmark(row.replace(/ *│$/, '').replace(LEFT, ''))]
+    return [unmark(row.replace(/ *│$/, '').replace(/ ╌{3,} \d+ lines?$/, '').replace(LEFT, ''))]
   })
   const indent = rows.reduce((least, row) => (row ? Math.min(least, row.search(/[^ ]/)) : least), Infinity)
   return rows.map(row => row.slice(indent)).join('\n').replace(/^\n+|\n+$/g, '')

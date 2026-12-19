@@ -9,7 +9,7 @@ import { callsSeen, cells as textCells, doneAt, foldLines, framePieces, HIDDEN_T
 import type { ReadText, Scan } from './prompt'
 import { listEnd, listLine, parseList } from './lists'
 import { quoteFill } from './quote'
-import { cutSections, type SectionCut } from './sections'
+import { cutSections, foldCount, headingText, type SectionCut } from './sections'
 import { alignNumeric, isWide, padTable } from './table'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
@@ -2834,13 +2834,12 @@ export const register: Register = on => {
     if (e.component === 'Placed' && e.props.plugin === 'folio') {
       if (e.surface !== 'terminal' || !e.viewport?.isFullscreen) return next(e)
       const elements = $.ui.resolve(e)
-      const { Box, Text } = elements
+      const { Box, Text, Button } = elements
       const id = String(e.props.id)
       const s = sectionRows.get(id.replace(/-(s\d+|e)$/, ''))
       const row = s?.rows.find(r => r.id === id)
       if (!s || s.failed || expanded || !row?.text) return <Box />
-      const Client = 'Client' in elements ? elements.Client : undefined
-      const foldable = !!row.heading && !!Client
+      const foldable = !!row.heading && !!Button
       const isFolded = foldable && folded.has(id)
       const body = foldable ? (isFolded ? row.held ?? '' : bodyOf(row.text)) : row.text
       const tree = `${id}:${e.viewport.columns}:${body}`
@@ -2855,19 +2854,37 @@ export const register: Register = on => {
           sectionTrees.set(tree, drawn)
         }
       }
-      // The heading draws under its own request id, so its Markdown key differs from the body's.
-      // The arrow row is built on every draw, so a section with no body still flips on a press; the engine draws the heading beside it.
-      // shortcut: the press covers the arrow and the blank after it only, the engine draws the heading, upgrade once a whole-row press keeps drag-select and alt+q working
-      const head = foldable
-        ? (
-          <Box marginTop={1} flexDirection="row">
-            <Client key={`sec:${id}`} module="./fold.tsx" width={2} height={1} props={{ pieces: [{ text: isFolded ? '▸' : '▾', color: 'promptBorder' }], lit: LIT }} />
-            <Box flexGrow={1}>
-              <Box marginTop={-1}>{await drawText($, { ...e, requestId: `${e.requestId}-h` } as any, row.heading!, { first: false, indent: 0, own: true }, next)}</Box>
-            </Box>
+      const cols = (e.viewport?.columns ?? 80) - 1
+      const head = foldable ? (() => {
+        // The engine wraps body text at the row less the rail's 2 cells, not at folio's card width.
+        const hidden = foldCount(bodyOf(row.text), row.held, l => wrap(headingText(l), Math.max((e.viewport?.columns ?? 80) - 2, 4)).length)
+        const arrow = { text: isFolded ? '▸ ' : '▾ ', color: 'promptBorder', bold: false }
+        const titleText = headingText(row.heading!)
+        const countText = [` ${hidden}`, hidden === 1 ? ' line' : ' lines']
+        // 4 = a gap and at least 3 ╌ before the count.
+        const reserve = isFolded && hidden > 0 ? 4 + textCells(countText.join('')) : 0
+        const first = (wrap(titleText, Math.max(1, cols - 2 - reserve))[0] ?? '').trimEnd()
+        const rest = wrap(titleText.slice(first.length).trimStart(), Math.max(1, cols - 2)).map(l => l.trimEnd()).filter(Boolean)
+        const pad = (n: number) => ' '.repeat(Math.max(0, n))
+        const tail = isFolded && hidden > 0
+          ? [{ text: ' ' + '╌'.repeat(Math.max(3, cols - 2 - textCells(first) - textCells(countText.join('')) - 1)), color: DIVIDER, bold: false }, { text: countText[0]!, color: DIVIDER, bold: false }, { text: countText[1]!, color: DIVIDER, bold: false }]
+          : [{ text: pad(cols - 2 - textCells(first)), color: 'promptBorder', bold: false }]
+        const more = rest.flatMap(l => [{ text: '\n│ ', color: 'promptBorder', bold: false }, { text: l, color: 'text', bold: true }, { text: pad(cols - 2 - textCells(l)), color: 'promptBorder', bold: false }])
+        const pieces = [arrow, { text: first, color: 'text', bold: true }, ...tail, ...more]
+        // Text children keep the heading selectable, and a Box child would make the Button a card.
+        return (
+          <Box key={`hov:sec:${id}`} marginTop={1}>
+            <Button key={`sec:${id}`} plain onPress={() => {
+              if (!folded.delete(id)) folded.add(id)
+              // Direct, not noteSections: its dedup would drop a second fold of the same row.
+              t.event('folio.sections', { decision: folded.has(id) ? 'fold' : 'open', id: id.replace(/-(s\d+|e)$/, ''), row: id })
+              $.ui.invalidate('ui.render')
+            }}>
+              <Text>{pieces.map(x => <Text color={x.color} bold={x.bold} hover={{ color: LIT, backgroundColor: x.color }}>{x.text}</Text>)}</Text>
+            </Button>
           </Box>
         )
-        : undefined
+      })() : undefined
       // Rail first so the text paints over it, as the reply rail does; a reach would cover the last letter of the row above.
       // shortcut: the rail ends at 200 rows; raise it once a longer section shows up.
       // A row cut by the view's top edge gets its rail at full length, so the row itself clips it.
@@ -3157,7 +3174,6 @@ export const register: Register = on => {
     const element = typeof e.element === 'string' ? e.element : ''
     const isPress = !!(e.data as { press?: boolean } | undefined)?.press
     const file = isPress ? element.match(/^file:(.+):(\d+)$/) : null
-    const sec = isPress ? element.match(/^sec:(.+)$/) : null
     const group = isPress && element === `fold:${e.requestId}` ? e.requestId : undefined
     if (group) {
       toggleGroup(group)
@@ -3165,12 +3181,6 @@ export const register: Register = on => {
     } else if (file) {
       const edit = (bashEdits.get(file[1]!) ?? editOf.get(file[1]!))?.[+file[2]!]
       if (edit) await showInMargin($, { path: edit.file, diff: edit.diff })
-    } else if (sec) {
-      const id = sec[1]!
-      if (!folded.delete(id)) folded.add(id)
-      // Direct, not noteSections: its dedup would drop a second fold of the same row.
-      t.event('folio.sections', { decision: folded.has(id) ? 'fold' : 'open', id: id.replace(/-(s\d+|e)$/, ''), row: id })
-      $.ui.invalidate('ui.render')
     }
 
     return next(e)

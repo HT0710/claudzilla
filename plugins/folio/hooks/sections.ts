@@ -42,3 +42,11 @@ const lit = (s: string, rows: (line: string) => number) => s.split('\n').filter(
 export function foldCount(body: string, held = '', rows: (line: string) => number = () => 1): number {
   return Math.max(0, lit(body, rows) - lit(held, rows))
 }
+
+// The heading's text as folio draws it: code spans kept literally, links and paired emphasis reduced to their text.
+// shortcut: an underscore pair inside a word and an escaped star read as emphasis, and single `_x_` emphasis and a closing `##` stay raw, and a double-backtick code span or an image (`![a](u)`) draws wrong too, so such a heading draws wrong; follow CommonMark's emphasis rules once one shows up.
+export function headingText(heading: string): string {
+  return heading
+    .replace(/^#+\s*/, '')
+    .replace(/`([^`]*)`|\[([^\]]*)\]\([^)]*\)|(\*{1,3}|~~|__)(?=\S)(.+?)(?<=\S)\3/g, (_, code, link, _m, em) => code ?? link ?? em)
+}
