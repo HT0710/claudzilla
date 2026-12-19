@@ -34,7 +34,7 @@ export const linkRefs = (text: string, href: (ref: Ref) => string | undefined): 
     })
     .join('')
 
-// The `#` tables of `text`, each named by the nearest `##` or `###` heading above it.
+// The tables of `text`, each named by the nearest `##` or `###` heading above it.
 export function tablesOf(text: string): RefTable[] {
   const tables: RefTable[] = []
   let fence = ''
@@ -62,7 +62,7 @@ export function tablesOf(text: string): RefTable[] {
     const first = line.split('|')[1]!.replace(/\*/g, '').trim()
     if (table) {
       if (!/^[-: ]*$/.test(first)) table.cells.push(first)
-    } else if (name && first === '#') {
+    } else if (name) {
       table = { name, cells: [] }
       tables.push(table)
     }
