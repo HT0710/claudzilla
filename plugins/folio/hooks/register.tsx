@@ -2916,6 +2916,9 @@ export const register: Register = on => {
           </Box>
         )
       })() : undefined
+      // An open section's body takes the heading's line in its own blank row, as in the live draw; a rule or `---` opener gets none.
+      const first = body.split('\n', 1)[0]!
+      const underLine = foldable && !isFolded && !!body && !first.startsWith('---') && !RULE.test(first)
       // Rail first so the text paints over it, as the reply rail does; a reach would cover the last letter of the row above.
       // shortcut: the rail ends at 200 rows; raise it once a longer section shows up.
       // A row cut by the view's top edge gets its rail at full length, so the row itself clips it.
@@ -2923,7 +2926,8 @@ export const register: Register = on => {
         <Box flexDirection="column" overflow="hidden">
           <Box position="absolute" top={0} bottom={0} width={1} overflow="hidden"><Text color="promptBorder">{Array(200).fill('│').join('\n')}</Text></Box>
           {head}
-          {drawn}
+          {underLine ? headLine(elements, 2) : null}
+          {underLine && !first.startsWith('|') ? <Box marginTop={-1}>{drawn}</Box> : drawn}
         </Box>
       )
       // A bare reply draws no row of its own, so its first section reaches up over the prompt's engine rows instead.
