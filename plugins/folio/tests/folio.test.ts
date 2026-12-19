@@ -8781,7 +8781,7 @@ test('folio-jump is not registered without CLAUDZILLA_PROBE', async ($, on) => {
   on('command.register', (_: any, e: any) => { names.push(e.name); return { value: { command: e.name } } })
   on('fs.read', () => ({ deny: 'ENOENT' }))
   await $.session.start(start)
-  expect(names).toEqual(['folio-quote'])
+  expect(names).toEqual(['folio-quote', 'folio-copy'])
 })
 
 test('folio-jump registers when CLAUDZILLA_PROBE is set', async ($, on) => {
@@ -8791,7 +8791,7 @@ test('folio-jump registers when CLAUDZILLA_PROBE is set', async ($, on) => {
   on('command.register', (_: any, e: any) => { names.push(e.name); return { value: { command: e.name } } })
   on('fs.read', () => ({ deny: 'ENOENT' }))
   await $.session.start(start)
-  expect(names).toEqual(['folio-quote', 'folio-jump'])
+  expect(names).toEqual(['folio-quote', 'folio-copy', 'folio-jump'])
 })
 
 const REF = 'file:///folio-ref/'
@@ -9267,4 +9267,30 @@ test('a ref in a list item links to its row', async ($, on) => {
   const ui = await refRow($, `${R}-s1`)
   expect(await refBtns(ui)).toEqual(['Fix 2'])
   await refGo(ui)
+})
+
+// One string per row of the paragraph: the innermost column Box of several rows holding it.
+const paragraphRows = async (ui: any) => {
+  const boxes = (await ui.findAll({ type: 'Box' })).filter((n: any) => n.props.flexDirection === 'column' && n.children.length > 1 && str(n).includes('alpha beta'))
+  const inner = boxes.sort((a: any, b: any) => str(a).length - str(b).length)[0]
+  return inner.children.map(str)
+}
+
+test('a section drawn again from the tree cache records its lines', async ($, on) => {
+  const copies: string[] = []
+  let picked = ''
+  on('ui.selection', () => ({ value: { text: picked } }) as any)
+  on('ui.copy', (_: any, e: any) => { copies.push(e.text); return { value: { isCopied: true } } as any })
+  await sxSetup($, on)
+  sxFresh()
+  const para = 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma https://example.com/x tau upsilon phi chi psi omega'
+  await sxReply($, '0', `## A\n\n${para}\n\n## B\n\nmore\n\n**Next:** go`)
+  await sxSettle()
+  const s1 = `${sxId('0')}-s1`
+  const first = await paragraphRows(await sxRow($, s1, 84))
+  await sxRow($, s1, 60)
+  await sxRow($, s1, 84)
+  picked = first.join('\n')
+  await $.command.run({ command: 'folio-copy' } as any)
+  expect(copies).toEqual([para])
 })

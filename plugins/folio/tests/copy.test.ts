@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, test, type TestBody } from 'claude-code/testing'
 
 import { mdRows } from '../hooks/markdown'
 import { cells } from '../hooks/prompt'
@@ -136,4 +136,37 @@ test('a blank selected row never joins', () => {
   forgetLines()
   setLines('r1', [{ text: 'alpha beta', end: 'wrap' }, { text: 'gamma' }])
   expect(cleanSelection('alpha beta\n')).toBe('alpha beta')
+})
+
+// The person's selection; a copy the host refuses carries the reason.
+function host(on: Parameters<TestBody>[1], picked: string | undefined, copied = true) {
+  const seen = { copies: [] as string[], toasts: [] as string[] }
+  on('ui.selection', () => ({ value: picked === undefined ? undefined : { text: picked } }) as any)
+  on('ui.copy', (_, e: any) => { seen.copies.push(e.text); return { value: copied ? { isCopied: true } : { isCopied: false, reason: 'no clipboard' } } as any })
+  on('ui.toast', (_, e: any) => { seen.toasts.push(e.text); return { value: undefined } as any })
+  return seen
+}
+const runCopy = ($: Parameters<TestBody>[0]) => $.command.run({ command: 'folio-copy' } as any)
+
+test('/folio-copy copies the cleaned selection and says copied', async ($, on) => {
+  forgetLines()
+  const seen = host(on, '│ alpha beta\n│ gamma')
+  await runCopy($)
+  expect(seen.copies).toEqual(['alpha beta\ngamma'])
+  expect(seen.toasts).toEqual(['folio: copied'])
+})
+
+test('/folio-copy with nothing selected copies nothing', async ($, on) => {
+  forgetLines()
+  const seen = host(on, undefined)
+  await runCopy($)
+  expect(seen.copies).toEqual([])
+  expect(seen.toasts).toEqual(['folio: select chat text first'])
+})
+
+test('/folio-copy says why when the copy is refused', async ($, on) => {
+  forgetLines()
+  const seen = host(on, 'a', false)
+  await runCopy($)
+  expect(seen.toasts).toEqual(['folio: copy failed (no clipboard)'])
 })
