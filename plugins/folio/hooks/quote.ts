@@ -1,7 +1,7 @@
 // A card's top, output or bottom edge, also when the drag cut off one end. A box drawn inside a card still has the card's side in front, and a grid table's rule has a ┼.
 const EDGE = /^[^│┼]*─[╮╯┤]$|^[╰├]─[^┼]*─[╯┤]$|^╰─+$/
-// The rail and a card's left side; a prompt card stands off the rail, after spaces. A blank row has no space after them once its right side goes.
-const LEFT = /^(?: +│(?: |$)|(?:│(?: |$)){1,2})/
+// The rail, a heading's fold arrow and a card's left side; a prompt card stands off the rail, after spaces. A blank row has no space after them once its right side goes.
+const LEFT = /^(?: +│(?: |$)|[▾▸](?: |$)|(?:│(?: |$)){1,2})/
 const ARROW = '│ → │'
 
 /** The selection without folio's rail and card borders. */

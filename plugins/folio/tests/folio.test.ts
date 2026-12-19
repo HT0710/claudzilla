@@ -7685,7 +7685,8 @@ test('non-lead section rows sit 2 columns in beside a rail, with no reach', asyn
     const ui = await sxRow($, id)
     if (id.endsWith('-s2')) expect((await ui.find({ type: 'Text', text: /^━+$/ }))?.text.length).toBe(80)
     expect((await ui.findAll({ type: 'Box' })).some((n: any) => n.props.position === 'absolute')).toBe(true)
-    expect((await ui.findAll({ type: 'Box' })).some((n: any) => n.props.marginTop < 0)).toBe(false)
+    // The head row's one wrapper cancels the heading's own blank row.
+    expect((await ui.findAll({ type: 'Box' })).filter((n: any) => n.props.marginTop < 0).length).toBe(id.endsWith('-s2') ? 1 : 0)
   }
 })
 
@@ -7705,7 +7706,9 @@ test('a section row draws its own text', async ($, on) => {
   await sxSetup($, on)
   await sxReply($, 'O', '## A\n\nbody\n\n## B\n\nmore')
   await sxSettle()
-  const drawn = await sxDrawn(await sxRow($, `${sxId('O')}-s2`))
+  const ui = await sxRow($, `${sxId('O')}-s2`)
+  const drawn = await sxDrawn(ui)
+  expect(await textOf(ui, `sec:${sxId('O')}-s2`)).toBe('▾')
   expect(drawn).toContain('## B')
   expect(drawn).toContain('more')
   expect(drawn).not.toContain('body')
@@ -7717,20 +7720,26 @@ test('a resume keeps section rows, and a clear drops them', async ($, on) => {
   await sxSetup($, on)
   await sxReply($, 'a', 'lead\n\n## A\n\nbody\n\n## B\n\nmore\n\n## C\n\nmore\n\n## D\n\nmore')
   await sxSettle()
-  expect(await sxDrawn(await sxRow($, `${sxId('a')}-s2`))).toContain('## B')
+  const key = `sec:${sxId('a')}-s2`
+  let ui = await sxRow($, `${sxId('a')}-s2`)
+  expect(await sxDrawn(ui)).toContain('## B')
+  expect(await textOf(ui, key)).toBe('▾')
   await $.session.end({ reason: 'resume' } as any)
-  expect(await sxDrawn(await sxRow($, `${sxId('a')}-s2`))).toContain('## B')
+  ui = await sxRow($, `${sxId('a')}-s2`)
+  expect(await sxDrawn(ui)).toContain('## B')
+  expect(await textOf(ui, key)).toBe('▾')
   await $.session.end({ reason: 'clear' } as any)
   expect(await sxDrawn(await sxRow($, `${sxId('a')}-s2`))).toBe('')
   expect(await sxShown(await sxReply($, 'a', 'lead\n\n## A\n\nbody\n\n## B\n\nmore\n\n## C\n\nmore\n\n## D\n\nmore'))).toContain('## B')
 })
 
-test('a bare reply row leaves the first section drawing the bullet', async ($, on) => {
+test('a bare reply row shows the arrow where the bullet was', async ($, on) => {
   await sxSetup($, on)
   await sxReply($, 'P', '## A\n\nbody\n\n## B\n\nmore')
   await sxSettle()
   const ui = await sxRow($, `${sxId('P')}-s1`)
-  expect(await ui.find({ type: 'Text', text: '● ' })).toBeDefined()
+  expect(await textOf(ui, `sec:${sxId('P')}-s1`)).toBe('▾')
+  expect(await ui.find({ type: 'Text', text: '● ' })).toBeUndefined()
   expect(await sxDrawn(await sxRow($, `${sxId('P')}-s2`))).toContain('more')
   expect(await (await sxRow($, `${sxId('P')}-s2`)).find({ type: 'Text', text: '● ' })).toBeUndefined()
 })
@@ -7796,10 +7805,62 @@ test('Run armed in a section row shows its label on the redraw', async ($, on) =
   await sxReply($, 'b', '## A\n\nbody\n\n## B\n\n```bash\necho hi\n```')
   await sxSettle()
   const ui = await sxRow($, `${sxId('b')}-s2`)
-  expect((await ui.find({ key: `run:row-${sxId('b')}-s2:1` }))?.text).toBe('▶ Run')
-  await ui.press({ key: `run:row-${sxId('b')}-s2:1` })
+  expect((await ui.find({ key: `run:row-${sxId('b')}-s2:0` }))?.text).toBe('▶ Run')
+  await ui.press({ key: `run:row-${sxId('b')}-s2:0` })
   await ui.redraw()
-  expect((await ui.find({ key: `run:row-${sxId('b')}-s2:1` }))?.text).toBe('▶ Run? click again')
+  expect((await ui.find({ key: `run:row-${sxId('b')}-s2:0` }))?.text).toBe('▶ Run? click again')
+})
+
+test('a section heading is a fold row: ▾ beside the engine-drawn title', async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, 'l', '## A\n\nbody\n\n## B\n\nmore')
+  await sxSettle()
+  const ui = await sxRow($, `${sxId('l')}-s2`)
+  expect(await textOf(ui, `sec:${sxId('l')}-s2`)).toBe('▾')
+  expect(await sxDrawn(ui)).toContain('more')
+  expect(await sxDrawn(ui)).toContain('## B')
+})
+
+test('a heading with inline code draws through Markdown', async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, 'm', '## A\n\nbody\n\n## Use `x` here\n\nmore')
+  await sxSettle()
+  expect(await sxDrawn(await sxRow($, `${sxId('m')}-s2`))).toContain('## Use `x` here')
+})
+
+test('a heading row keeps the blank row above it', async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, 'n', '## A\n\nbody\n\n## B\n\nmore')
+  await sxSettle()
+  const boxes = await (await sxRow($, `${sxId('n')}-s2`)).findAll({ type: 'Box' })
+  const holder = boxes.find((b: any) => b.children?.some((k: any) => k.props?.key === `sec:${sxId('n')}-s2`))
+  expect(holder?.props.marginTop).toBe(1)
+})
+
+test('a long heading keeps its arrow in one row', async ($, on) => {
+  await sxSetup($, on)
+  const heading = '## ' + 'word '.repeat(30)
+  await sxReply($, 'o', `## A\n\nbody\n\n${heading.trim()}\n\nmore`)
+  await sxSettle()
+  const ui = await sxRow($, `${sxId('o')}-s2`)
+  expect(await textOf(ui, `sec:${sxId('o')}-s2`)).toBe('▾')
+  expect(await sxDrawn(ui)).toContain(heading.trim())
+})
+
+test('a section with no body draws its heading row alone', async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, 'p', '## A\n\na\n\n## B')
+  await sxSettle()
+  const ui = await sxRow($, `${sxId('p')}-s2`)
+  expect(await textOf(ui, `sec:${sxId('p')}-s2`)).toBe('▾')
+  expect(await sxDrawn(ui)).toBe('## B')
+})
+
+test('the end row has no fold row', async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, 'q', '## A\n\na\n\n## B\n\nb\n\n**Next:** go')
+  await sxSettle()
+  expect(await (await sxRow($, `${sxId('q')}-e`)).find({ key: `sec:${sxId('q')}-e` })).toBeUndefined()
 })
 
 test('a TurnDuration from another surface leaves section rows drawing', async ($, on) => {
@@ -7907,7 +7968,7 @@ test('a section row shows a link that missed on its first draw once the retry is
   kinds['/r/a.ts'] = 'file'
   await w.advance(5000)
   await ui.redraw()
-  expect((await ui.find({ type: 'Markdown' }))?.props.text).toContain('](file:///r/a.ts#L65)')
+  expect(await sxDrawn(ui)).toContain('](file:///r/a.ts#L65)')
 })
 
 test('a section row links a PR, and a commit once it is pushed', async ($, on) => {

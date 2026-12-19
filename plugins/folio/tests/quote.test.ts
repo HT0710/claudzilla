@@ -26,6 +26,11 @@ test('table rows lose the rail and the shared indent, rules keep no indent', () 
   expect(last).toBe(` ${P3.split('\n').at(-1)!.slice(4)}`)
 })
 
+test('a fold arrow in the rail goes like the rail', () => {
+  expect(cleanSelection('│ a\n▾ B\n│ b')).toBe('a\nB\nb')
+  expect(cleanSelection('│ a\n▸ B\n│ b')).toBe('a\nB\nb')
+})
+
 test('code card rows lose both edges and the rail', () => {
   expect(cleanSelection(P4)).toBe('echo "caveman: ultracave"\necho "ponytail: ultra"\necho "tools: none run"')
 })
