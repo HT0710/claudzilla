@@ -342,10 +342,80 @@ test("a table cell links a PR and Copy keeps Claude's text", async ($, on) => {
   await $.session.start(start)
   const ui = await mount($, 'w2', { text: '| # | ref |\n|---|---|\n| 1 | PR #696 `908b54be` |', isFirstOfReply: true })
   expect((await ui.find({ type: 'Link' }))?.props.href).toBe('https://github.com/o/r/pull/696')
-  expect((await ui.find({ type: 'Text', text: /^908b54be$/ }))?.props.color).toBe('permission')
+  expect((await colored(ui, '#5b8fd8')).map(leafText)).toContain('908b54be')
   await ui.press({ key: 'copy:table:w2:0' })
   expect(copies.join('')).toContain('PR #696')
   expect(copies.join('')).not.toContain('](')
+})
+
+const cellReply = ($: any, cell: string, columns = 84, requestId = 'req_cell') => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId,
+  props: { text: `| # | ref |\n|---|---|\n| 1 | ${cell} |`, isFirstOfReply: true }, viewport: { columns, rows: 20 } })
+// find/findAll results carry no hover; a node reached by walking a found Box's children does.
+const walked = async (ui: any): Promise<any[]> => {
+  const all = (n: any): any[] => (n.children ?? []).flatMap((c: any) => typeof c === 'string' ? [] : [c, ...all(c)])
+  return (await ui.findAll({ type: 'Box' })).flatMap(all)
+}
+const scopesOf = async (ui: any) => (await walked(ui)).map((n: any) => n.hover?.scope).filter(Boolean)
+
+test('a file link cell draws shared.file with the claude bold hover', async ($, on) => {
+  files(on, { '/r/a.ts': 'file' })
+  const ui = await cellReply($, '`a.ts:65`', 84, 'c1')
+  const t = (await colored(ui, '#6cb6a8'))[0]
+  expect(leafText(t)).toBe('a.ts:65')
+  const node = (await walked(ui)).find((n: any) => n.props?.color === '#6cb6a8' && leafText(n) === 'a.ts:65')
+  expect(node.hover).toMatchObject({ color: 'claude', bold: true })
+})
+
+test('a web link cell draws shared.web around a Link, and a code-span text takes it too', async ($) => {
+  const ui = await cellReply($, 'https://example.com/docs', 84, 'c2')
+  expect((await colored(ui, '#5b8fd8'))).not.toHaveLength(0)
+  const node = (await walked(ui)).find((n: any) => n.props?.color === '#5b8fd8')
+  expect(node.hover).toMatchObject({ color: 'claude', bold: true, inverse: true })
+  expect((await ui.find({ type: 'Link' }))?.props.href).toBe('https://example.com/docs')
+  const code = await cellReply($, '[`x`](https://example.com/x)', 84, 'c3')
+  expect(leafText((await colored(code, '#5b8fd8'))[0])).toBe('x')
+  expect((await colored(code, 'permission')).map(leafText)).not.toContain('x')
+})
+
+test('a palette override of shared.file and shared.web reaches the cell colours', async ($, on) => {
+  files(on, { '/r/a.ts': 'file' })
+  configured(on, { '/cfg/claudzilla.json': JSON.stringify({ palette: { shared: { file: '#112233', web: '#445566' } } }) })
+  await $.session.start(start)
+  const ui = await cellReply($, '`/r/a.ts:65` https://example.com/docs', 84, 'c4')
+  expect(await colored(ui, '#112233')).toHaveLength(1)
+  expect(await colored(ui, '#445566')).toHaveLength(1)
+})
+
+test('a long request id keeps every hover scope within 64 characters', async ($) => {
+  const ui = await cellReply($, 'https://example.com/docs', 84, 'r'.repeat(60))
+  const scopes = await scopesOf(ui)
+  expect(scopes.length).toBeGreaterThan(0)
+  expect(scopes.every((s: string) => s.length <= 64)).toBe(true)
+  expect(await ui.find({ type: 'Link' })).toBeDefined()
+})
+
+test('two links to one URL keep separate hover scopes', async ($) => {
+  const ui = await cellReply($, '[a](https://example.com/a) [b](https://example.com/a)', 84, 'c5')
+  expect(await ui.findAll({ type: 'Link' })).toHaveLength(2)
+  // Repeat visits of one nested node collapse in the Set.
+  expect(new Set(await scopesOf(ui)).size).toBe(2)
+})
+
+test('a URL wider than its column wraps, and each piece links the whole URL', async ($) => {
+  const url = `https://example.com/${'x'.repeat(120)}`
+  const hrefs = (await (await cellReply($, url, 84, 'c6')).findAll({ type: 'Link' })).map((l: any) => l.props.href)
+  expect(hrefs.length).toBeGreaterThan(1)
+  expect(hrefs.every((h: string) => h === url)).toBe(true)
+})
+
+test('a web link in a 44-column stacked table keeps its Link and colour', async ($) => {
+  // Four short columns past 44 cells in total, none long enough to share the room, so the table stacks.
+  const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: 'c7',
+    props: { text: '| a | b | c | d |\n|---|---|---|---|\n| aaaaaaaaaaaaaaaaaaaa | bbbbbbbbbbbbbbbbbbbb | cccccccccccccccccccc | https://example.com/docs |', isFirstOfReply: true },
+    viewport: { columns: 44, rows: 20 } })
+  expect(await ui.find({ type: 'Text', text: 'a:' })).toBeDefined()
+  expect((await ui.find({ type: 'Link' }))?.props.href).toBe('https://example.com/docs')
+  expect(await colored(ui, '#5b8fd8')).not.toHaveLength(0)
 })
 
 test('a yes is kept, a no is asked again only after 5 s', async ($, on) => {

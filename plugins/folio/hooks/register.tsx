@@ -934,8 +934,8 @@ async function drawText(
   type Chunk = (typeof found)[number]
   type Row = Extract<MdRow, { spans: unknown }>
   const plainSpan = (sp: Row['spans'][number]) => !sp.code && !sp.href
-  const pressableRow = (r: Row, chunk: Chunk) => r.spans.some(sp => (sp.code && chunk?.has(sp.whole ?? sp.text)) || (plainSpan(sp) && answered(sp.text)))
-  // Draws a row's spans: a ref or file link is a Button, an href a Link, the rest Text. `base` keeps each key unique per drawn row.
+  const pressableRow = (r: Row, chunk: Chunk) => r.spans.some(sp => (sp.code && chunk?.has(sp.whole ?? sp.text)) || !!sp.href || (plainSpan(sp) && answered(sp.text)))
+  // Draws a row's spans: a ref or file link is a Button, a web link a hover-scoped Text holding a Link, the rest Text. `base` keeps each key unique per drawn row.
   // The engine refuses a key or hover scope past 64 characters and draws the row empty, so a long one keeps its head and takes a hash of the whole.
   const capKey = (key: string) => {
     if (key.length <= 64) return key
@@ -943,7 +943,7 @@ async function drawText(
     for (let c = 0; c < key.length; c++) h = Math.imul(h ^ key.charCodeAt(c), 0x01000193)
     return `${key.slice(0, 54)}~${(h >>> 0).toString(36)}`
   }
-  const pieceOf = (base: string, chunk: Chunk, pressable: boolean) => {
+  const pieceOf = (base: string, chunk: Chunk) => {
     const piece = (sp: Row['spans'][number], k: number): any => {
       if (plainSpan(sp) && answered(sp.text)) {
         return refParts(sp.text).map((part, m) => {
@@ -965,17 +965,19 @@ async function drawText(
         const target = { path: l.path, ...(l.bare && /\.md$/i.test(l.path) ? {} : { line: l.line }) }
         return (
           <Button key={key} plain hover={hover} onPress={() => showInMargin($, target)}>
-            <Text color="permission" hover={hover} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
+            <Text color={FILE} hover={hover} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
           </Button>
         )
       }
-      const link = sp.href ? (
-        <Link href={sp.href}>
-          <Text color={sp.code ? 'permission' : undefined} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
-        </Link>
-      ) : null
-      // A Link is inline: in a Box row it sits in its own Text.
-      if (link) return pressable ? <Text>{link}</Text> : link
+      if (sp.href) {
+        // A Text in a Text cannot heat its hover, so a web link is one Text holding the Link; its row is a Box.
+        const key = capKey(`web:${base}:${k}`)
+        return (
+          <Text key={key} color={WEB} hover={{ ...HOT, inverse: true, scope: key }} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>
+            <Link href={sp.href}>{sp.text}</Link>
+          </Text>
+        )
+      }
       return sp.code ? (
         <Text color="permission" bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
       ) : (
@@ -993,7 +995,7 @@ async function drawText(
       if (!('spans' in r)) return null
       r = { ...r, spans: r.spans.map(sp => ({ ...sp, text: sp.text.replace(/\u2420/g, ' ') })) }
       const pressable = pressableRow(r, chunk)
-      const piece = pieceOf(`${base}:${n}`, chunk, pressable)
+      const piece = pieceOf(`${base}:${n}`, chunk)
       const pad = r.indent ? <Text>{' '.repeat(r.indent)}</Text> : null
       return pressable ? <Box key={capKey(`${base}:${n}`)}>{pad}{r.spans.map(piece)}</Box> : <Text key={capKey(`${base}:${n}`)}>{pad}{r.spans.map(piece)}</Text>
     })
@@ -1253,7 +1255,7 @@ async function drawText(
             if (!asGrid && r.line === 'row') return <Text key={`div:${e.requestId}:${i}:${n}`}>{lead}{edge('─'.repeat(r.spans.reduce((w, sp) => w + sp.text.length, 0)), DIVIDER)}</Text>
             const pad = r.indent ? <Text>{' '.repeat(2 + r.indent)}</Text> : lead
             const pressable = pressableRow(r, chunk)
-            const piece = pieceOf(`${e.requestId}:${i}:${n}`, chunk, pressable)
+            const piece = pieceOf(`${e.requestId}:${i}:${n}`, chunk)
             // The engine refuses a Button inside a Text, so a row with a pressable span is a Box of pieces.
             return pressable ? (
               <Box>
