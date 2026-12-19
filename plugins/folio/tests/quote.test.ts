@@ -162,3 +162,22 @@ test('/folio-quote says when the prompt refuses the fill', async ($, on) => {
   await run($)
   expect(seen.toasts).toEqual(['folio: could not fill the prompt'])
 })
+
+test('alt+q turns list bullets back into dashes and keeps the indent', () => {
+  expect(cleanSelection('│ • first\n│   ◦ nested\n│ 1. one')).toBe('- first\n  - nested\n1. one')
+})
+
+test('a bullet inside a row, or a letter marker, is left as it is', () => {
+  expect(cleanSelection('│ a • b')).toBe('a • b')
+  expect(cleanSelection('│ a. letter')).toBe('a. letter')
+})
+
+test('a list-led first row loses its dot with the bullet', () => {
+  expect(cleanSelection('● • first\n• second')).toBe('- first\n- second')
+  expect(cleanSelection('●  • first\n│  • second')).toBe('- first\n- second')
+  expect(cleanSelection('● text')).toBe('● text')
+})
+
+test('an empty bullet row cleans to a dash', () => {
+  expect(cleanSelection('│ •')).toBe('-')
+})
