@@ -602,7 +602,7 @@ test('a folded section draws no line', async ($, on) => {
   await click(await sxRow($, s1), `sec:${s1}`)
   await sxSettle()
   const ui = await sxRow($, s1)
-  expect(await textOf(ui, `sec:${s1}`)).toBe('▸')
+  expect(await textOf(ui, `sec:${s1}`)).toMatch(/^▸ /)
   expect(await sxLine(ui)).toBe(0)
 })
 
@@ -614,7 +614,7 @@ test('a section with an empty body, or a body that opens with ---, draws no line
   await sxSettle()
   for (const t of ['0', '8']) {
     const ui = await sxRow($, `${sxId(t)}-s2`)
-    expect(await sxDrawn(ui)).toContain('## B')
+    expect(await textOf(ui, `sec:${sxId(t)}-s2`)).toMatch(/^▾ B /)
     expect(await sxLine(ui)).toBe(0)
   }
 })
@@ -625,7 +625,7 @@ test('a section whose body opens with ---- draws no line', async ($, on) => {
   await sxReply($, '0', '## A\n\nbody\n\n## B\n----\nmore\n\n**Next:** go')
   await sxSettle()
   const ui = await sxRow($, `${sxId('0')}-s2`)
-  expect(await sxDrawn(ui)).toContain('## B')
+  expect(await textOf(ui, `sec:${sxId('0')}-s2`)).toMatch(/^▾ B /)
   expect(await sxLine(ui)).toBe(0)
 })
 
@@ -635,7 +635,7 @@ test('a section whose body opens with a rule part draws no line', async ($, on) 
   await sxReply($, '0', '## A\n\nbody\n\n## B\n━━━━\n\nmore')
   await sxSettle()
   const ui = await sxRow($, `${sxId('0')}-s2`)
-  expect(await sxDrawn(ui)).toContain('## B')
+  expect(await textOf(ui, `sec:${sxId('0')}-s2`)).toMatch(/^▾ B /)
   expect(await sxLine(ui)).toBe(0)
 })
 
@@ -646,7 +646,7 @@ test('a body that opens with a table draws its line and no body -1 Box', async (
   await sxSettle()
   const ui = await sxRow($, `${sxId('0')}-s2`)
   expect(await sxLine(ui)).toBe(1)
-  expect(await sxLifted(ui)).toBe(1)
+  expect(await sxLifted(ui)).toBe(0)
 })
 
 const headDraw = async ($: any, on: any, id: string, text: string, isFirstOfReply = false) => {
