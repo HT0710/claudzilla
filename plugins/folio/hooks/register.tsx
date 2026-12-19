@@ -405,6 +405,9 @@ const SHOWN = 20
 const CAP = 4_000_000
 // Blocks whose output Hide took off the card; the block still counts as run.
 const hidden = new Set<string>()
+// shortcut: folds reset on /reload-plugins, keep them once a plugin can store state across reloads
+// Section row ids (`<prefix>-s<n>`) that are folded.
+const folded = new Set<string>()
 // Blocks whose long lines wrap instead of cutting; kept across Run again and resizes.
 const wrapped = new Set<string>()
 
@@ -1369,7 +1372,7 @@ export const register: Register = on => {
     // A resume can keep the chat on screen with its row ids: those rows redraw only after the next prompt's card, so
     // placed again they would take its join. The rows of another chat place themselves as they draw.
     if (e.reason !== 'resume') {
-      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, sectionRows, placeable]) rows.clear()
+      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, sectionRows, placeable, folded]) rows.clear()
       redrawAll = () => {}
       corners.clear()
       section = { open: false, n: 0 }
@@ -1459,7 +1462,7 @@ export const register: Register = on => {
   const replies = new Set<string>()
   const replyOf = new Map<string, number>()
   // By reply prefix; the end row is last, with no heading.
-  type SectionRow = { id: string; heading?: string; requestId?: string; text: string }
+  type SectionRow = { id: string; heading?: string; requestId?: string; text: string; held?: string }
   type Sections = { rows: SectionRow[]; failed: boolean; last?: Promise<void>; preamble: string; cut?: SectionCut; blocked: boolean }
   const sectionRows = new Map<string, Sections>()
   // shortcut: one entry per reply until session.end, an LRU cap
@@ -1487,6 +1490,7 @@ export const register: Register = on => {
       const texts = last ? cut.sections.slice(i).map(x => x.text) : [cut.sections[i]?.text ?? '']
       if (last && !hasEnd && cut.end) texts.push(cut.end)
       set(r, texts.join('\n\n'))
+      r.held = last && !hasEnd && cut.end ? cut.end : undefined
     })
     if (hasEnd) {
       set(s.rows[s.rows.length - 1]!, cut.end)
@@ -2775,7 +2779,9 @@ export const register: Register = on => {
       const row = s?.rows.find(r => r.id === id)
       if (!s || s.failed || expanded || !row?.text) return <Box />
       const Client = 'Client' in elements ? elements.Client : undefined
-      const body = row.heading && Client ? bodyOf(row.text) : row.text
+      const foldable = !!row.heading && !!Client
+      const isFolded = foldable && folded.has(id)
+      const body = foldable ? (isFolded ? row.held ?? '' : bodyOf(row.text)) : row.text
       const tree = `${id}:${e.viewport.columns}:${body}`
       let drawn = sectionTrees.get(tree)
       if (!drawn) {
@@ -2791,12 +2797,12 @@ export const register: Register = on => {
       // The heading draws under its own request id, so its Markdown key differs from the body's.
       // The arrow row is built on every draw, so a section with no body still flips on a press; the engine draws the heading beside it.
       // shortcut: the press covers the arrow and the blank after it only, the engine draws the heading, upgrade once a whole-row press keeps drag-select and alt+q working
-      const head = row.heading && Client
+      const head = foldable
         ? (
           <Box marginTop={1} flexDirection="row">
-            <Client key={`sec:${id}`} module="./fold.tsx" width={2} height={1} props={{ pieces: [{ text: '▾', color: 'promptBorder' }], lit: LIT }} />
+            <Client key={`sec:${id}`} module="./fold.tsx" width={2} height={1} props={{ pieces: [{ text: isFolded ? '▸' : '▾', color: 'promptBorder' }], lit: LIT }} />
             <Box flexGrow={1}>
-              <Box marginTop={-1}>{await drawText($, { ...e, requestId: `${e.requestId}-h` } as any, row.heading, { first: false, indent: 0, own: true }, next)}</Box>
+              <Box marginTop={-1}>{await drawText($, { ...e, requestId: `${e.requestId}-h` } as any, row.heading!, { first: false, indent: 0, own: true }, next)}</Box>
             </Box>
           </Box>
         )
@@ -3091,6 +3097,7 @@ export const register: Register = on => {
     const isPress = !!(e.data as { press?: boolean } | undefined)?.press
     const file = isPress ? element.match(/^file:(.+):(\d+)$/) : null
     const rail = isPress ? element.match(/^rail([LR]):(.+)$/) : null
+    const sec = isPress ? element.match(/^sec:(.+)$/) : null
     // A handoff's ask fold opens apart from its note fold; a rail folds its own group.
     const group = !isPress ? undefined : element === `fold:${e.requestId}` ? e.requestId
       : rail && (rail[2] === e.requestId || rail[2] === `ask:${e.requestId}`) ? rail[2] : undefined
@@ -3100,6 +3107,12 @@ export const register: Register = on => {
     } else if (file) {
       const edit = (bashEdits.get(file[1]!) ?? editOf.get(file[1]!))?.[+file[2]!]
       if (edit) await showInMargin($, { path: edit.file, diff: edit.diff })
+    } else if (sec) {
+      const id = sec[1]!
+      if (!folded.delete(id)) folded.add(id)
+      // Direct, not noteSections: its dedup would drop a second fold of the same row.
+      t.event('folio.sections', { decision: folded.has(id) ? 'fold' : 'open', id: id.replace(/-(s\d+|e)$/, ''), row: id })
+      $.ui.invalidate('ui.render')
     }
 
     return next(e)

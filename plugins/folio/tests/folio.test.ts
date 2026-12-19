@@ -7811,6 +7811,150 @@ test('Run armed in a section row shows its label on the redraw', async ($, on) =
   expect((await ui.find({ key: `run:row-${sxId('b')}-s2:0` }))?.text).toBe('▶ Run? click again')
 })
 
+test('a press on a heading folds its section, and a second press opens it', async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, 'r', '## A\n\na\n\n## B\n\nbody-b\n\n## C\n\nc')
+  await sxSettle()
+  const s2 = `${sxId('r')}-s2`
+  await click(await sxRow($, s2), `sec:${s2}`)
+  await sxSettle()
+  expect(await textOf(await sxRow($, s2), `sec:${s2}`)).toBe('▸')
+  expect(await sxDrawn(await sxRow($, s2))).toBe('## B')
+  await click(await sxRow($, s2), `sec:${s2}`)
+  await sxSettle()
+  expect(await sxDrawn(await sxRow($, s2))).toContain('body-b')
+  expect(await textOf(await sxRow($, s2), `sec:${s2}`)).toBe('▾')
+})
+
+test("a bare reply's first section folds to ▸ with no bullet", async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, 's', '## A\n\nbody\n\n## B\n\nmore')
+  await sxSettle()
+  const s1 = `${sxId('s')}-s1`
+  await click(await sxRow($, s1), `sec:${s1}`)
+  await sxSettle()
+  const ui = await sxRow($, s1)
+  expect(await textOf(ui, `sec:${s1}`)).toBe('▸')
+  expect(await ui.find({ type: 'Text', text: '● ' })).toBeUndefined()
+  expect(await sxDrawn(ui)).toBe('## A')
+})
+
+test('a folded section that holds end lines still draws them', async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, 't', '## A\n\na\n\n## B\n\nb-body\n\n*caveat*')
+  await sxSettle()
+  const s2 = `${sxId('t')}-s2`
+  await click(await sxRow($, s2), `sec:${s2}`)
+  await sxSettle()
+  const drawn = await sxDrawn(await sxRow($, s2))
+  expect(drawn).toContain('*caveat*')
+  expect(drawn).not.toContain('b-body')
+})
+
+test('a folded section keeps folding while its text grows', async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, 'u', '## A\n\na\n\n## B\n\nb-body')
+  await sxSettle()
+  const s2 = `${sxId('u')}-s2`
+  await click(await sxRow($, s2), `sec:${s2}`)
+  await sxReply($, 'u', '## A\n\na\n\n## B\n\nb-body\n\nmore-body')
+  await sxSettle()
+  const ui = await sxRow($, s2)
+  expect(await sxDrawn(ui)).toBe('## B')
+  expect(await textOf(ui, `sec:${s2}`)).toBe('▸')
+})
+
+test('a row with several headings folds as one, arrow on its first heading only', async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, 'x', '## A\n\na\n\n## B\n\nb')
+  await sxSettle()
+  await $.ui.mount({ plugin: 'herald', surface: 'terminal', component: 'Placed', requestId: 'herald-fold', props: { id: 'x', plugin: 'herald' }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+  await sxReply($, 'x', '## A\n\na\n\n## B\n\nb\n\n## C\n\nc-body')
+  await sxSettle()
+  const s2 = `${sxId('x')}-s2`
+  await click(await sxRow($, s2), `sec:${s2}`)
+  await sxSettle()
+  let ui = await sxRow($, s2)
+  expect(await textOf(ui, `sec:${s2}`)).toBe('▸')
+  expect(await sxDrawn(ui)).not.toContain('c-body')
+  expect(await sxDrawn(ui)).not.toContain('## C')
+  await click(ui, `sec:${s2}`)
+  await sxSettle()
+  ui = await sxRow($, s2)
+  expect(await sxDrawn(ui)).toContain('## C')
+  expect((await ui.findAll({ type: 'Client' })).filter((n: any) => String(n.key ?? n.props?.key).startsWith('sec:')).length).toBe(1)
+})
+
+test('a fold and an open are traced', async ($, on) => {
+  const rows = sink(on, 'folio')
+  await sxSetup($, on)
+  await sxReply($, 'y', '## A\n\na\n\n## B\n\nb')
+  await sxSettle()
+  const s2 = `${sxId('y')}-s2`
+  await click(await sxRow($, s2), `sec:${s2}`)
+  await click(await sxRow($, s2), `sec:${s2}`)
+  await $.session.end({ reason: 'other' } as any)
+  const seen = rows().filter(r => r.event === 'folio.sections').map(r => r.data.decision)
+  expect(seen).toContain('fold')
+  expect(seen).toContain('open')
+})
+
+test('a clear drops the folds', async ($, on) => {
+  // The harness fails a $.session.end call that nothing answers.
+  on('session.end', () => ({ sessionId: 's1' }))
+  await sxSetup($, on)
+  const text = 'lead\n\n## A\n\na\n\n## B\n\nb-body\n\n## C\n\nc'
+  await sxReply($, 'z', text)
+  await sxSettle()
+  const s2 = `${sxId('z')}-s2`
+  await click(await sxRow($, s2), `sec:${s2}`)
+  await sxSettle()
+  expect(await textOf(await sxRow($, s2), `sec:${s2}`)).toBe('▸')
+  await $.session.end({ reason: 'clear' } as any)
+  for await (const _ of $.turn.step({ turnId: 't2', index: 0, model: 'm', messageCount: 1 } as any));
+  await sxReply($, 'z', text)
+  await sxSettle()
+  expect(await textOf(await sxRow($, s2), `sec:${s2}`)).toBe('▾')
+})
+
+test('a heading press never scrolls', async ($, on) => {
+  const scrolled = sxJump(on)
+  await sxSetup($, on)
+  await sxReply($, '1', '## A\n\na\n\n## B\n\nb')
+  await sxSettle()
+  const s2 = `${sxId('1')}-s2`
+  await click(await sxRow($, s2), `sec:${s2}`)
+  await sxSettle()
+  expect(scrolled).toEqual([])
+})
+
+test('the opening lines and the end row never fold', async ($, on) => {
+  await sxSetup($, on)
+  const reply = await sxReply($, '2', 'TL;DR: x\n\n## A\n\na\n\n## B\n\nb\n\n**Next:** go')
+  await sxSettle()
+  for (const n of [1, 2]) {
+    const id = `${sxId('2')}-s${n}`
+    await click(await sxRow($, id), `sec:${id}`)
+  }
+  await sxSettle()
+  expect(await sxShown(reply)).toContain('TL;DR')
+  const end = await sxRow($, `${sxId('2')}-e`)
+  expect(await sxDrawn(end)).toContain('Next')
+  expect(await end.find({ key: `sec:${sxId('2')}-e` })).toBeUndefined()
+})
+
+test("a fold in one reply leaves another reply's section open", async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, '3', '## A\n\na\n\n## B\n\nb')
+  await sxReply($, '4', '## A\n\na\n\n## B\n\nb')
+  await sxSettle()
+  const g = `${sxId('3')}-s2`
+  await click(await sxRow($, g), `sec:${g}`)
+  await sxSettle()
+  const h = `${sxId('4')}-s2`
+  expect(await textOf(await sxRow($, h), `sec:${h}`)).toBe('▾')
+})
+
 test('a section heading is a fold row: ▾ beside the engine-drawn title', async ($, on) => {
   await sxSetup($, on)
   await sxReply($, 'l', '## A\n\nbody\n\n## B\n\nmore')
