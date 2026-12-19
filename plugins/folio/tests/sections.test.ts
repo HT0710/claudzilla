@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { cutSections, foldCount } from '../hooks/sections'
+import { cutSections, foldCount, headingText } from '../hooks/sections'
 
 const heads = (t: string) => cutSections(t)?.sections.map((s) => s.heading)
 
@@ -99,4 +99,14 @@ test('foldCount sums rows(line) over non-blank lines, less the held ones', () =>
 
 test('foldCount is never below zero', () => {
   expect(foldCount('a', 'a\nb')).toBe(0)
+})
+
+test('headingText gives the heading text folio draws', () => {
+  expect(headingText('## 2 * 3')).toBe('2 * 3')
+  expect(headingText('## Glob `*.ts` files')).toBe('Glob *.ts files')
+  expect(headingText('## Glob *.ts and *.js')).toBe('Glob *.ts and *.js')
+  expect(headingText('## An *italic* and **bold** ~~gone~~ __u__ word')).toBe('An italic and bold gone u word')
+  expect(headingText('## See [docs](https://x.y) now')).toBe('See docs now')
+  expect(headingText('## Use `[a](b)` here')).toBe('Use [a](b) here')
+  expect(headingText('### Fix')).toBe('Fix')
 })

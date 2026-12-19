@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { cells, doneAt, foldFill, foldLines, framePieces, opensInView, shouldScroll, splitAsk, stamp } from '../hooks/prompt'
+import { DEFAULTS } from '../hooks/palette'
 import { agentLabel, cutPath, durationText, jumpTo, runText, split, writeTargets } from '../hooks/register'
 
 const text = '━━━━\n\n**TL;DR** x\n\n──\n\n## H\n\n┈┈\n\nmore\n\n```text\n━━━━\n```\n\n━━━━'
@@ -7556,6 +7557,8 @@ test('off the fullscreen layout a lone failed Read still draws its failed row', 
 
 // A turn is running (the gate), placement answers with `answer`, and the reply draws as its text.
 async function sxSetup($: any, on: any, answer: (id: string) => object = id => ({ isPlaced: true, requestId: `row-${id}` }), running = true, delay = 0, clock: (_: any, e: any) => any = () => new Promise(() => {})) {
+  sxMounted.clear()
+  sxRows.clear()
   const placed: string[] = []
   on('clock.after', clock)
   on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
@@ -7730,8 +7733,7 @@ test('non-lead section rows sit 2 columns in beside a rail, with no reach', asyn
     const ui = await sxRow($, id)
     if (id.endsWith('-s2')) expect((await ui.find({ type: 'Text', text: /^━+$/ }))?.text.length).toBe(80)
     expect((await ui.findAll({ type: 'Box' })).some((n: any) => n.props.position === 'absolute')).toBe(true)
-    // The head row's one wrapper cancels the heading's own blank row.
-    expect((await ui.findAll({ type: 'Box' })).filter((n: any) => n.props.marginTop < 0).length).toBe(id.endsWith('-s2') ? 1 : 0)
+    expect((await ui.findAll({ type: 'Box' })).filter((n: any) => n.props.marginTop < 0).length).toBe(0)
   }
 })
 
@@ -7753,8 +7755,8 @@ test('a section row draws its own text', async ($, on) => {
   await sxSettle()
   const ui = await sxRow($, `${sxId('O')}-s2`)
   const drawn = await sxDrawn(ui)
-  expect(await textOf(ui, `sec:${sxId('O')}-s2`)).toBe('▾')
-  expect(drawn).toContain('## B')
+  expect(await textOf(ui, `sec:${sxId('O')}-s2`)).toMatch(/^▾ B /)
+  expect(drawn).not.toContain('## B')
   expect(drawn).toContain('more')
   expect(drawn).not.toContain('body')
 })
@@ -7767,12 +7769,10 @@ test('a resume keeps section rows, and a clear drops them', async ($, on) => {
   await sxSettle()
   const key = `sec:${sxId('a')}-s2`
   let ui = await sxRow($, `${sxId('a')}-s2`)
-  expect(await sxDrawn(ui)).toContain('## B')
-  expect(await textOf(ui, key)).toBe('▾')
+  expect(await textOf(ui, key)).toMatch(/^▾ B /)
   await $.session.end({ reason: 'resume' } as any)
   ui = await sxRow($, `${sxId('a')}-s2`)
-  expect(await sxDrawn(ui)).toContain('## B')
-  expect(await textOf(ui, key)).toBe('▾')
+  expect(await textOf(ui, key)).toMatch(/^▾ B /)
   await $.session.end({ reason: 'clear' } as any)
   expect(await sxDrawn(await sxRow($, `${sxId('a')}-s2`))).toBe('')
   expect(await sxShown(await sxReply($, 'a', 'lead\n\n## A\n\nbody\n\n## B\n\nmore\n\n## C\n\nmore\n\n## D\n\nmore'))).toContain('## B')
@@ -7783,7 +7783,7 @@ test('a bare reply row shows the arrow where the bullet was', async ($, on) => {
   await sxReply($, 'P', '## A\n\nbody\n\n## B\n\nmore')
   await sxSettle()
   const ui = await sxRow($, `${sxId('P')}-s1`)
-  expect(await textOf(ui, `sec:${sxId('P')}-s1`)).toBe('▾')
+  expect(await textOf(ui, `sec:${sxId('P')}-s1`)).toMatch(/^▾ /)
   expect(await ui.find({ type: 'Text', text: '● ' })).toBeUndefined()
   expect(await sxDrawn(await sxRow($, `${sxId('P')}-s2`))).toContain('more')
   expect(await (await sxRow($, `${sxId('P')}-s2`)).find({ type: 'Text', text: '● ' })).toBeUndefined()
@@ -7863,12 +7863,12 @@ test('a press on a heading folds its section, and a second press opens it', asyn
   const s2 = `${sxId('r')}-s2`
   await click(await sxRow($, s2), `sec:${s2}`)
   await sxSettle()
-  expect(await textOf(await sxRow($, s2), `sec:${s2}`)).toBe('▸')
-  expect(await sxDrawn(await sxRow($, s2))).toBe('## B')
+  expect(await textOf(await sxRow($, s2), `sec:${s2}`)).toMatch(/^▸ /)
+  expect(await sxDrawn(await sxRow($, s2))).toBe('')
   await click(await sxRow($, s2), `sec:${s2}`)
   await sxSettle()
   expect(await sxDrawn(await sxRow($, s2))).toContain('body-b')
-  expect(await textOf(await sxRow($, s2), `sec:${s2}`)).toBe('▾')
+  expect(await textOf(await sxRow($, s2), `sec:${s2}`)).toMatch(/^▾ /)
 })
 
 test("a bare reply's first section folds to ▸ with no bullet", async ($, on) => {
@@ -7879,9 +7879,9 @@ test("a bare reply's first section folds to ▸ with no bullet", async ($, on) =
   await click(await sxRow($, s1), `sec:${s1}`)
   await sxSettle()
   const ui = await sxRow($, s1)
-  expect(await textOf(ui, `sec:${s1}`)).toBe('▸')
+  expect(await textOf(ui, `sec:${s1}`)).toMatch(/^▸ /)
   expect(await ui.find({ type: 'Text', text: '● ' })).toBeUndefined()
-  expect(await sxDrawn(ui)).toBe('## A')
+  expect(await sxDrawn(ui)).toBe('')
 })
 
 test('a folded section that holds end lines still draws them', async ($, on) => {
@@ -7905,8 +7905,8 @@ test('a folded section keeps folding while its text grows', async ($, on) => {
   await sxReply($, 'u', '## A\n\na\n\n## B\n\nb-body\n\nmore-body')
   await sxSettle()
   const ui = await sxRow($, s2)
-  expect(await sxDrawn(ui)).toBe('## B')
-  expect(await textOf(ui, `sec:${s2}`)).toBe('▸')
+  expect(await sxDrawn(ui)).toBe('')
+  expect(await textOf(ui, `sec:${s2}`)).toMatch(/^▸ /)
 })
 
 test('a row with several headings folds as one, arrow on its first heading only', async ($, on) => {
@@ -7920,14 +7920,126 @@ test('a row with several headings folds as one, arrow on its first heading only'
   await click(await sxRow($, s2), `sec:${s2}`)
   await sxSettle()
   let ui = await sxRow($, s2)
-  expect(await textOf(ui, `sec:${s2}`)).toBe('▸')
+  expect(await textOf(ui, `sec:${s2}`)).toMatch(/^▸ /)
   expect(await sxDrawn(ui)).not.toContain('c-body')
   expect(await sxDrawn(ui)).not.toContain('## C')
   await click(ui, `sec:${s2}`)
   await sxSettle()
   ui = await sxRow($, s2)
   expect(await sxDrawn(ui)).toContain('## C')
-  expect((await ui.findAll({ type: 'Client' })).filter((n: any) => String(n.key ?? n.props?.key).startsWith('sec:')).length).toBe(1)
+  expect((await ui.findAll({ type: 'Button' })).filter((n: any) => String(n.key ?? n.props?.key).startsWith('sec:')).length).toBe(1)
+})
+
+const sxFold = async ($: any, on: any, tag: string, reply: string) => {
+  await sxSetup($, on)
+  await sxReply($, tag, reply)
+  await sxSettle()
+  const s2 = `${sxId(tag)}-s2`
+  await click(await sxRow($, s2), `sec:${s2}`)
+  await sxSettle()
+  return { s2, ui: await sxRow($, s2) }
+}
+
+test('a folded heading ends in a fill and its hidden line count', async ($, on) => {
+  const { s2, ui } = await sxFold($, on, '8', '## A\n\na\n\n## B\n\nb-body\n\nmore-body')
+  expect((await textOf(ui, `sec:${s2}`)).split('\n')[0]).toMatch(/^▸ B ╌{3,} 2 lines$/)
+  const texts = await ui.findAll({ type: 'Text' })
+  for (const part of [/^ ╌{3,}$|^╌{3,}$/, /^ 2$/, /^ lines$/]) {
+    const t = texts.find((n: any) => part.test(String(n.text)))
+    expect(t?.props.color).toBe(DEFAULTS.shared.tableLine)
+  }
+})
+
+test('a folded paragraph counts its rows at the body width', async ($, on) => {
+  const para = 'word '.repeat(40).trim()
+  const { s2 } = await sxFold($, on, 'P', `## A\n\na\n\n## B\n\n${para}`)
+  expect((await textOf(await sxRow($, s2, 84), `sec:${s2}`)).split('\n')[0]).toMatch(/ 3 lines$/)
+  expect((await textOf(await sxRow($, s2, 44), `sec:${s2}`)).split('\n')[0]).toMatch(/ 5 lines$/)
+})
+
+test('a folded section at 72 columns: 70 cells fill one row', async ($, on) => {
+  const { s2 } = await sxFold($, on, 'Y', `## A\n\na\n\n## B\n\n${'x'.repeat(70)}`)
+  expect((await textOf(await sxRow($, s2, 72), `sec:${s2}`)).split('\n')[0]).toMatch(/ 1 line$/)
+})
+
+test('a folded section at 72 columns: 71 cells take two rows', async ($, on) => {
+  const { s2 } = await sxFold($, on, 'Z', `## A\n\na\n\n## B\n\n${'x'.repeat(71)}`)
+  expect((await textOf(await sxRow($, s2, 72), `sec:${s2}`)).split('\n')[0]).toMatch(/ 2 lines$/)
+})
+
+test('a folded section at 72 columns: a 92-word paragraph takes 7 rows', async ($, on) => {
+  const { s2 } = await sxFold($, on, 'W', `## A\n\na\n\n## B\n\n${'word '.repeat(92).trim()}`)
+  expect((await textOf(await sxRow($, s2, 72), `sec:${s2}`)).split('\n')[0]).toMatch(/ 7 lines$/)
+})
+
+test('a folded link line counts the rows of its shown text', async ($, on) => {
+  const { s2, ui } = await sxFold($, on, 'L', `## A\n\na\n\n## B\n\nsee [docs](https://${'x'.repeat(200)})`)
+  expect((await textOf(ui, `sec:${s2}`)).split('\n')[0]).toMatch(/ 1 line$/)
+})
+
+test('one hidden line reads 1 line', async ($, on) => {
+  const { s2, ui } = await sxFold($, on, '9', '## A\n\na\n\n## B\n\nb')
+  expect((await textOf(ui, `sec:${s2}`)).split('\n')[0]).toMatch(/ 1 line$/)
+})
+
+test('an open heading has no fill', async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, '0', '## A\n\na\n\n## B\n\nb')
+  await sxSettle()
+  const s2 = `${sxId('0')}-s2`
+  const text = await textOf(await sxRow($, s2), `sec:${s2}`)
+  expect(text).not.toContain('╌')
+  expect(text.split('\n')[0]).toMatch(/^▾ B {2,}$/)
+})
+
+test('a folded section with nothing hidden has no fill', async ($, on) => {
+  const { s2, ui } = await sxFold($, on, '_', '## A\n\na\n\n## B')
+  const text = await textOf(ui, `sec:${s2}`)
+  expect(text).not.toContain('╌')
+  expect(text).not.toContain('line')
+})
+
+const heads = ['## ' + 'word '.repeat(30), '## ' + '見出し'.repeat(20), '## see ' + 'x'.repeat(120)]
+
+test('every heading row is as wide as the chat, open and folded', async ($, on) => {
+  await sxSetup($, on)
+  for (const heading of heads) {
+    const tag = 'D'
+    await sxReply($, tag, `## A\n\na\n\n${heading.trim()}\n\nbody`)
+    await sxSettle()
+    const s2 = `${sxId(tag)}-s2`
+    for (const folded of [false, true]) {
+      if (folded) await click(await sxRow($, s2), `sec:${s2}`)
+      const rows = (await textOf(await sxRow($, s2), `sec:${s2}`)).split('\n')
+      for (const row of rows) expect(cells(row)).toBe(83)
+      for (const row of rows.slice(1)) expect(row.startsWith('│ ')).toBe(true)
+    }
+  }
+})
+
+test('a folded long heading keeps the count on its first row', async ($, on) => {
+  const { s2, ui } = await sxFold($, on, 'N', `## A\n\na\n\n${heads[0]!.trim()}\n\nb-body\n\nmore-body`)
+  const rows = (await textOf(ui, `sec:${s2}`)).split('\n')
+  expect(rows[0]).toMatch(/ 2 lines$/)
+  for (const row of rows.slice(1)) expect(row).not.toContain('╌')
+})
+
+test('every heading piece lights under the pointer', async ($, on) => {
+  const { s2, ui } = await sxFold($, on, 'B', '## A\n\na\n\n## B\n\nb-body\n\nmore-body')
+  await litLabels(ui, `sec:${s2}`)
+  await click(ui, `sec:${s2}`)
+  await sxSettle()
+  await litLabels(await sxRow($, s2), `sec:${s2}`)
+})
+
+test('a heading draws its text, not its Markdown', async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, 'C', '## A\n\na\n\n## Glob `*.ts` and [docs](https://x.y)\n\nbody')
+  await sxSettle()
+  const s2 = `${sxId('C')}-s2`
+  const ui = await sxRow($, s2)
+  expect((await textOf(ui, `sec:${s2}`)).split('\n')[0]).toMatch(/^▾ Glob \*\.ts and docs /)
+  expect((await ui.findAll({ type: 'Text' })).find((n: any) => String(n.text).startsWith('Glob'))?.props.bold).toBe(true)
 })
 
 test('a fold and an open are traced', async ($, on) => {
@@ -7954,12 +8066,12 @@ test('a clear drops the folds', async ($, on) => {
   const s2 = `${sxId('z')}-s2`
   await click(await sxRow($, s2), `sec:${s2}`)
   await sxSettle()
-  expect(await textOf(await sxRow($, s2), `sec:${s2}`)).toBe('▸')
+  expect(await textOf(await sxRow($, s2), `sec:${s2}`)).toMatch(/^▸ /)
   await $.session.end({ reason: 'clear' } as any)
   for await (const _ of $.turn.step({ turnId: 't2', index: 0, model: 'm', messageCount: 1 } as any));
   await sxReply($, 'z', text)
   await sxSettle()
-  expect(await textOf(await sxRow($, s2), `sec:${s2}`)).toBe('▾')
+  expect(await textOf(await sxRow($, s2), `sec:${s2}`)).toMatch(/^▾ /)
 })
 
 test('a heading press never scrolls', async ($, on) => {
@@ -7997,24 +8109,23 @@ test("a fold in one reply leaves another reply's section open", async ($, on) =>
   await click(await sxRow($, g), `sec:${g}`)
   await sxSettle()
   const h = `${sxId('4')}-s2`
-  expect(await textOf(await sxRow($, h), `sec:${h}`)).toBe('▾')
+  expect(await textOf(await sxRow($, h), `sec:${h}`)).toMatch(/^▾ /)
 })
 
-test('a section heading is a fold row: ▾ beside the engine-drawn title', async ($, on) => {
+test('a section heading is a fold row: ▾ beside its title', async ($, on) => {
   await sxSetup($, on)
   await sxReply($, 'l', '## A\n\nbody\n\n## B\n\nmore')
   await sxSettle()
   const ui = await sxRow($, `${sxId('l')}-s2`)
-  expect(await textOf(ui, `sec:${sxId('l')}-s2`)).toBe('▾')
+  expect(await textOf(ui, `sec:${sxId('l')}-s2`)).toMatch(/^▾ B /)
   expect(await sxDrawn(ui)).toContain('more')
-  expect(await sxDrawn(ui)).toContain('## B')
 })
 
-test('a heading with inline code draws through Markdown', async ($, on) => {
+test('a heading with inline code draws its code as plain text', async ($, on) => {
   await sxSetup($, on)
   await sxReply($, 'm', '## A\n\nbody\n\n## Use `x` here\n\nmore')
   await sxSettle()
-  expect(await sxDrawn(await sxRow($, `${sxId('m')}-s2`))).toContain('## Use `x` here')
+  expect(await textOf(await sxRow($, `${sxId('m')}-s2`), `sec:${sxId('m')}-s2`)).toMatch(/^▾ Use x here /)
 })
 
 test('a heading row keeps the blank row above it', async ($, on) => {
@@ -8026,14 +8137,15 @@ test('a heading row keeps the blank row above it', async ($, on) => {
   expect(holder?.props.marginTop).toBe(1)
 })
 
-test('a long heading keeps its arrow in one row', async ($, on) => {
+test('a long heading wraps under its arrow', async ($, on) => {
   await sxSetup($, on)
   const heading = '## ' + 'word '.repeat(30)
   await sxReply($, 'o', `## A\n\nbody\n\n${heading.trim()}\n\nmore`)
   await sxSettle()
   const ui = await sxRow($, `${sxId('o')}-s2`)
-  expect(await textOf(ui, `sec:${sxId('o')}-s2`)).toBe('▾')
-  expect(await sxDrawn(ui)).toContain(heading.trim())
+  const rows = (await textOf(ui, `sec:${sxId('o')}-s2`)).split('\n')
+  expect(rows[0]).toMatch(/^▾ word /)
+  expect(rows.length).toBeGreaterThan(1)
 })
 
 test('a section with no body draws its heading row alone', async ($, on) => {
@@ -8041,8 +8153,8 @@ test('a section with no body draws its heading row alone', async ($, on) => {
   await sxReply($, 'p', '## A\n\na\n\n## B')
   await sxSettle()
   const ui = await sxRow($, `${sxId('p')}-s2`)
-  expect(await textOf(ui, `sec:${sxId('p')}-s2`)).toBe('▾')
-  expect(await sxDrawn(ui)).toBe('## B')
+  expect(await textOf(ui, `sec:${sxId('p')}-s2`)).toMatch(/^▾ /)
+  expect(await sxDrawn(ui)).toBe('')
 })
 
 test('the end row has no fold row', async ($, on) => {

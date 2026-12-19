@@ -31,6 +31,15 @@ test('a fold arrow in the rail goes like the rail', () => {
   expect(cleanSelection('│ a\n▸ B\n│ b')).toBe('a\nB\nb')
 })
 
+test('a folded heading quotes without its fill and count', () => {
+  expect(cleanSelection('│ a\n▸ Fix ╌╌╌╌ 2 lines\n│ b')).toBe('a\nFix\nb')
+  expect(cleanSelection('│ a\n▸ Fix ╌╌╌╌ 1 line\n│ b')).toBe('a\nFix\nb')
+})
+
+test('a body row with ╌ mid-line is left as it is', () => {
+  expect(cleanSelection('│ a ╌╌╌╌ 2 lines here\n│ b')).toBe('a ╌╌╌╌ 2 lines here\nb')
+})
+
 test('code card rows lose both edges and the rail', () => {
   expect(cleanSelection(P4)).toBe('echo "caveman: ultracave"\necho "ponytail: ultra"\necho "tools: none run"')
 })
