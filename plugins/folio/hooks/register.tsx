@@ -7,6 +7,7 @@ import { layoutOf, pairWidths, parseDiff, type Hunk as DiffHunk } from './diff'
 import { DEFAULTS, readPalette } from './palette'
 import { callsSeen, cells as textCells, doneAt, foldLines, framePieces, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, newScan, opensInView, rowLines, sentAt, shouldScroll, splitAsk, stamp, stopsSeen, tidy, unpaste, widest, wrap } from './prompt'
 import type { ReadText, Scan } from './prompt'
+import { listEnd, listLine, parseList } from './lists'
 import { quoteFill } from './quote'
 import { cutSections, type SectionCut } from './sections'
 import { alignNumeric, isWide, padTable } from './table'
@@ -297,10 +298,10 @@ async function readFolioConfig($: EngineInterface, cwd: string): Promise<{ hide:
   return { hide, hideAsk, toolRows, top }
 }
 
-type Part = { text: string } | { rule: string } | { code: { lang: string; body: string } } | { table: string }
+type Part = { text: string } | { rule: string } | { code: { lang: string; body: string } } | { table: string } | { list: string; tight?: true }
 
 // Splits a reply at frame lines and fenced blocks, outside ``` / ~~~ fences.
-export function split(text: string): Part[] {
+export function split(text: string, lists = true): Part[] {
   const parts: Part[] = []
   let chunk: string[] = []
   let fence = ''
@@ -333,6 +334,17 @@ export function split(text: string): Part[] {
     } else if (fence) open.body.push(line.slice(Math.min(pad, line.search(/\S|$/))))
     if (fence) {
       held.push(line)
+      continue
+    }
+    const item = lists ? listLine(line) : undefined
+    // A number past 1 after a text line is prose that wraps, not a list start.
+    if (item && (!/^\d/.test(item.mark) || parseInt(item.mark, 10) === 1 || !chunk.at(-1)?.trim())) {
+      const end = listEnd(lines, i, j => RULE.test(lines[j]!) || /^\s*(`{3,}|~{3,})/.test(lines[j]!) || (lines[j]!.startsWith('|') && !!tableAt(lines, j)))
+      const prev = chunk.at(-1)
+      const tight = !!prev?.trim() && !/^ {0,3}#{1,6}(\s|$)/.test(prev)
+      flush()
+      parts.push({ list: lines.slice(i, end).join('\n'), ...(tight && { tight: true as const }) })
+      i = end - 1
       continue
     }
     if (line.startsWith('|') && tableAt(lines, i)) {
@@ -858,22 +870,24 @@ async function drawText(
   opts: { first: boolean; indent: number; own: boolean },
   next: ((e: any) => Promise<RenderElement>) & { signal: AbortSignal },
 ): Promise<RenderElement> {
-  const parts = split(source)
+  const parts = split(source, e.surface === 'terminal')
   const rules = parts.filter(p => 'rule' in p).length
   const codes = parts.filter(p => 'code' in p).length
   const tables = parts.filter(p => 'table' in p).length
+  const lists = parts.filter(p => 'list' in p).length
   const cited = (text: string) => (e.surface === 'terminal' ? citeText($, text, next.signal) : text)
   // Each text or table as drawn. A table is aligned first, so a sha cell still counts as a number.
-  const shown = await Promise.all(parts.map(p => ('text' in p ? cited(p.text) : 'table' in p ? cited(alignNumeric(p.table)) : undefined)))
+  const shown = await Promise.all(parts.map(p => ('text' in p ? cited(p.text) : 'table' in p ? cited(alignNumeric(p.table)) : 'list' in p ? cited(p.list) : undefined)))
   // Only the fullscreen terminal hands a plain click on a link to the plugin.
   const found = e.surface === 'terminal' ? await Promise.all(shown.map(text => (text === undefined ? undefined : links($, text)))) : []
-  if (!opts.own && !rules && !codes && !tables && !found.some(f => f?.size)) {
+  if (!opts.own && !rules && !codes && !tables && !lists && !found.some(f => f?.size)) {
     note(e.requestId, 'plain', { split: false, reason: 'no frame lines' })
     const whole = await cited(source)
     return next(whole === e.props.text ? e : { ...e, props: { ...e.props, text: whole } })
   }
   if (rules) note(e.requestId, 'split', { split: true, rules, chunks: parts.length - rules, columns: e.viewport?.columns ?? 80, first: opts.first })
   else if (tables) note(e.requestId, 'table', { split: false, reason: 'tables', tables, codes })
+  else if (lists) note(e.requestId, 'list', { split: false, reason: 'lists', lists, codes })
   else note(e.requestId, codes ? 'fenced' : 'linked', { split: false, reason: codes ? 'code blocks' : 'file links', codes, links: found.filter(f => f?.size).length })
   const { Box, Text, Markdown, Button, Code, Link } = $.ui.resolve(e)
   // The engine indents only the block that draws the bullet, so later chunks take its two columns here.
@@ -1176,6 +1190,37 @@ async function drawText(
       )
       // A reply that opens with a table carries its bullet beside it, so no row text paints over the rail at column 0.
       rows.push(isFirst ? <Box><Box marginTop={1}><Text color="text">● </Text></Box>{tableBox}</Box> : tableBox)
+      isFirst = false
+    } else if ('list' in p) {
+      if (!opts.own) await next({ ...e, props: { ...e.props, text: shown[i]!, isFirstOfReply: isFirst } })
+      const spans = [...(found[i] ?? [])]
+      const column = (
+        <Box flexDirection="column">
+          {parseList(shown[i]!).map((item, k) => {
+            const mine = spans.filter(([span]) => item.text.includes(span))
+            const at = new Map(mine.map(([, l]) => [l.href, { path: l.path, ...(l.bare && /\.md$/i.test(l.path) ? {} : { line: l.line }) }]))
+            return (
+              <Box key={`li:${e.requestId}:${i}:${k}`} paddingLeft={item.col} marginTop={item.blank ? 1 : 0}>
+                <Box width={item.textCol - item.col}>
+                  <Text bold color="text">{item.marker}</Text>
+                </Box>
+                <Box width={Math.max(room - item.textCol, 4)}>
+                  <Markdown
+                    key={`m:${e.requestId}:${i}:${k}`}
+                    text={mine.length ? linked(item.text, new Map(mine.map(([span, l]) => [span, l.href]))) : item.text}
+                    pressableLinks={[...at.keys()].slice(0, 256)}
+                    onLinkPress={async link => {
+                      const target = at.get(link.href)
+                      if (target) await showInMargin($, target)
+                    }}
+                  />
+                </Box>
+              </Box>
+            )
+          })}
+        </Box>
+      )
+      rows.push(isFirst ? <Box marginTop={1}><Text color="text">● </Text>{column}</Box> : <Box paddingLeft={indent} marginTop={p.tight ? 0 : 1}>{column}</Box>)
       isFirst = false
     } else {
       // Awaited on a linked chunk too: hooks beneath (panel's in-view tracking) still see it.
@@ -2787,7 +2832,7 @@ export const register: Register = on => {
       if (!drawn) {
         drawn = body ? await drawText($, e as any, body, { first: false, indent: 2, own: true }, next) : <Box />
         // A path or sha that missed is asked again after MISS_MS, and a code card's Run, Wrap and Hide change outside copy(): neither tree is kept.
-        const missed = split(body).some(p => 'code' in p || ('text' in p ? hasUnlinked(p.text) : 'table' in p && hasUnlinked(alignNumeric(p.table))))
+        const missed = split(body).some(p => 'code' in p || ('text' in p ? hasUnlinked(p.text) : 'list' in p ? hasUnlinked(p.list) : 'table' in p && hasUnlinked(alignNumeric(p.table))))
         // A draw cut short may lack links the next one has.
         if (!missed && !next.signal.aborted) {
           if (sectionTrees.size > 500) sectionTrees.clear()
