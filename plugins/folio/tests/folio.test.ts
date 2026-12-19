@@ -8630,14 +8630,14 @@ test('a prose ref and a Picks ref link to their section rows', async ($, on) => 
   expect(await refHrefs(await refRow($, `${R}-e`))).toEqual([`${REF}${R}-s3`])
 })
 
-test('a table-cell ref is a Button keyed to its row', async ($, on) => {
+test('a table-cell ref is a Button keyed to its drawing row', async ($, on) => {
   await sxSetup($, on)
   const R = sxId('d')
   await refReply($, 'd', `## Overview\n\n| # | what |\n|---|---|\n| 1 | Fix 2 |\n\n${refFixes}`)
   await sxSettle()
   const ui = await refRow($, `${R}-s1`)
   const button = (await ui.findAll({ type: 'Button' })).find((b: any) => b.text === 'Fix 2')
-  expect(button?.props.key.startsWith(`ref:${R}-s2:`)).toBe(true)
+  expect(button?.props.key.startsWith(`ref:row-${R}-s1:`)).toBe(true)
 })
 
 test('a table cell keeps its text around a ref', async ($, on) => {
@@ -8649,7 +8649,7 @@ test('a table cell keeps its text around a ref', async ($, on) => {
     const ui = await refRow($, `${R}-s1`, columns)
     expect(await ui.find({ type: 'Text', text: 'see ' })).toBeDefined()
     const button = (await ui.findAll({ type: 'Button' })).find((b: any) => b.text === 'Finding 2')
-    expect(button?.props.key.startsWith(`ref:${R}-s2:`)).toBe(true)
+    expect(button?.props.key.startsWith(`ref:row-${R}-s1:`)).toBe(true)
     await ui.unmount()
   }
 })
@@ -8698,7 +8698,7 @@ test('a ref in a reply with a refused section draws plain, and so does a later r
   expect(await refHrefs(Q)).toEqual([])
 })
 
-// shortcut: the harness has no window for a transcript row, so these press tests cannot see the scroll call; scrollToRow's own tests do.
+// shortcut: the harness has no window for a transcript row, so these press tests cannot see the scroll call; scrollToRow's own tests do, assert the scroll once the harness can reveal a transcript row.
 test('a press on a folded target scrolls and leaves it folded', async ($, on) => {
   await sxSetup($, on)
   const R = sxId('m')
@@ -8962,4 +8962,32 @@ test('a list on a desktop surface passes its text to the engine', async ($, on) 
   const ui = await mount($, 'd11', { text: '- one' }, 'desktop')
   expect(seen).toContain('- one')
   expect(await ui.find({ type: 'Text', text: '•' })).toBeUndefined()
+})
+
+test('an unplaced table blocks an older reply\'s table', async ($, on) => {
+  await sxSetup($, on)
+  await refReply($, 'u', `## Fixes\n\n${refTable(['1', '2'])}\n\n## Filler\n\nx`)
+  await sxSettle()
+  const v = await refReply($, 'v', `### Fixes\n\n${refTable(['1', '2'])}\n\nsee Fix 2`)
+  await sxSettle()
+  expect(await refHrefs(v)).toEqual([])
+})
+
+test('a failed reply\'s table blocks an older reply\'s table', async ($, on) => {
+  await sxSetup($, on, id => (id.startsWith(sxId('k')) && id.endsWith('-s2') ? { isPlaced: false, reason: 'no' } : { isPlaced: true, requestId: `row-${id}` }))
+  await refReply($, 'l', `## Fixes\n\n${refTable(['1', '2'])}\n\n## Filler\n\nx`)
+  await sxSettle()
+  await refReply($, 'k', `## Fixes\n\n${refTable(['1'])}\n\n## Filler\n\nx`)
+  await sxSettle()
+  const z = await refReply($, 'z', 'see Fix 2')
+  await sxSettle()
+  expect(await refHrefs(z)).toEqual([])
+})
+
+test('a ref in a list item links to its row', async ($, on) => {
+  await sxSetup($, on)
+  const R = sxId('e')
+  await refReply($, 'e', `## Notes\n\n- **Why:** Fix 2 beats the rest\n\n${refFixes}`)
+  await sxSettle()
+  expect(await refHrefs(await refRow($, `${R}-s1`))).toEqual([`${REF}${R}-s2`])
 })

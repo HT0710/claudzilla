@@ -51,7 +51,7 @@ export function tablesOf(text: string): RefTable[] {
     }
     if (fence) continue
     if (/^#{2,3}\s/.test(line)) {
-      name = line.match(HEADING)?.[1]?.replace(/\s+/g, ' ') ?? ''
+      name = line.replace(/\*/g, '').match(HEADING)?.[1]?.replace(/\s+/g, ' ') ?? ''
       table = undefined
       continue
     }
