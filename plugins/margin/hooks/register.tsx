@@ -937,13 +937,17 @@ const paneDraw = async ($: EngineInterface) => {
 // newer one, the terminal dropped every click on the pane until the next redraw. A draw that never
 // settled would hold back the ones after it.
 let lastDraw: Promise<unknown> = Promise.resolve()
-export const ordered = <T,>(draw: () => Promise<T>) => {
+const STOPPED = Symbol('stopped')
+export const ordered = <T,>(draw: () => Promise<T>, signal: AbortSignal, stopped: () => T) => {
   const before = lastDraw
-  const result = draw().finally(() => before)
-  lastDraw = result.catch(err => {
+  // An abandoned draw answers now, so it holds back no newer one: a hook that ignores its signal twice gets margin unloaded.
+  const stop = new Promise<typeof STOPPED>(resolve => (signal.aborted ? resolve(STOPPED) : signal.addEventListener('abort', () => resolve(STOPPED), { once: true })))
+  const result = Promise.race([draw().finally(() => before), stop]).then(out => (out === STOPPED ? stopped() : out))
+  // The next draw still waits for this one's elders: an abandoned draw answers early, but must not let a live one jump ahead.
+  lastDraw = Promise.all([before, result.catch(err => {
     t.error('pane.draw.rejected', err)
     return undefined
-  })
+  })])
   return result
 }
 // Settles once no pane draw runs: a redraw started during one drops it, and the reads it awaits.
@@ -2038,5 +2042,8 @@ export const register: Register = (on, options) => {
         </Box>
       </Box>
     )
+  }, next.signal, () => {
+    const { Box } = $.ui.resolve(e)
+    return <Box />
   }))
 }
