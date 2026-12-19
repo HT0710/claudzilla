@@ -16,9 +16,9 @@ test('findRefs: code spans, fences, links and URLs stay plain', () => {
   expect(findRefs('`Fix 2` [Fix 2](file:///a) https://x/Fix 2\n\n```\n1B\n```')).toEqual([])
 })
 
-test('tablesOf: # tables under their heading; fenced and non-# tables skipped', () => {
+test('tablesOf: tables under their heading, # column or not; fenced tables skipped', () => {
   expect(tablesOf('### Fixes\n\n| # | fix |\n|---|---|\n| **2** | x |')).toEqual([{ name: 'Fixes', cells: ['2'] }])
-  expect(tablesOf('### Fixes\n\n| n | fix |\n|---|---|\n| 2 | x |\n\n```\n### Ghost\n| # | a |\n|---|---|\n| 3 | x |\n```')).toEqual([])
+  expect(tablesOf('### Fixes\n\n| n | fix |\n|---|---|\n| 2 | x |\n\n```\n### Ghost\n| # | a |\n|---|---|\n| 3 | x |\n```')).toEqual([{ name: 'Fixes', cells: ['2'] }])
   expect(tablesOf('### Decision 1 — retry\n\n| **#** | **option** |\n|---|---|\n| **A** | no |\n| **B** | yes |')).toEqual([
     { name: 'Decision 1', cells: ['A', 'B'] },
   ])
