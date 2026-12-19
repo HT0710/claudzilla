@@ -1576,6 +1576,11 @@ export const register: Register = on => {
   let prevRow: string | undefined
   // The ctrl+o view is open: folio's section rows draw nothing there and the reply draws whole.
   let expanded = false
+  // A reply cut into section rows with no text above its first heading.
+  const isBare = (key: string) => {
+    const s = sectionRows.get(key)
+    return !!s && !s.failed && !expanded && !s.preamble && s.rows.length > 0
+  }
   // The first row drawn after a reload or resume: nothing records the row above it, but the rail runs through the gap.
   let reopenedAt: string | undefined
   // The turn line drawn since the last placed row, and the turn lines a framed row hangs right below: their corner forks.
@@ -2888,11 +2893,22 @@ export const register: Register = on => {
       // Rail first so the text paints over it, as the reply rail does; a reach would cover the last letter of the row above.
       // shortcut: the rail ends at 200 rows; raise it once a longer section shows up.
       // A row cut by the view's top edge gets its rail at full length, so the row itself clips it.
-      return (
+      const own = (
         <Box flexDirection="column" overflow="hidden">
           <Box position="absolute" top={0} bottom={0} width={1} overflow="hidden"><Text color="promptBorder">{Array(200).fill('│').join('\n')}</Text></Box>
           {head}
           {drawn}
+        </Box>
+      )
+      // A bare reply draws no row of its own, so its first section reaches up over the prompt's engine rows instead.
+      const key = id.replace(/-(s\d+|e)$/, '')
+      const prompt = id.endsWith('-s1') && isBare(key) ? [...promptReply].find(([, r]) => r.slice(0, ID_PREFIX) === key)?.[0] : undefined
+      const imgs = prompt ? promptHeight(prompt, e.viewport.columns ?? 80) : 0
+      if (!imgs) return own
+      return (
+        <Box flexDirection="column" marginTop={-imgs}>
+          {Array.from({ length: imgs }, () => <Text color="promptBorder">│</Text>)}
+          {own}
         </Box>
       )
     }
@@ -2996,6 +3012,7 @@ export const register: Register = on => {
     }
     if (!imgs) return out
     joinNote('reply', prompt!, { row: e.requestId, imgs })
+    if (isBare(e.requestId.slice(0, ID_PREFIX))) return out
     const { Box, Text } = $.ui.resolve(e)
     return (
       <Box flexDirection="column" marginTop={-imgs}>

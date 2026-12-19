@@ -7789,6 +7789,33 @@ test('a bare reply row shows the arrow where the bullet was', async ($, on) => {
   expect(await (await sxRow($, `${sxId('P')}-s2`)).find({ type: 'Text', text: '● ' })).toBeUndefined()
 })
 
+// An image prompt, then its turn starts, as a prompt drawn mid-turn would be a queued one.
+const sxImagePrompt = async ($: any, on: any) => {
+  nativePrompt(on)
+  await sxSetup($, on, undefined, false)
+  await prompt($, 'look [Image #2]')
+  for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: 'm', messageCount: 1 } as any));
+}
+
+test("a bare reply's first section paints the rail over the prompt's engine rows", async ($, on) => {
+  await sxImagePrompt($, on)
+  await sxReply($, '8', '## A\n\nbody\n\n## B\n\nmore')
+  await sxSettle()
+  const s1 = await sxRow($, `${sxId('8')}-s1`)
+  expect(await sxDrawn(s1)).toContain('body')
+  expect(await gaps(s1)).toEqual({ marginTop: -1, gaps: 1 })
+  expect(await gaps(await sxRow($, `${sxId('8')}-s2`))).toEqual({ marginTop: undefined, gaps: 0 })
+})
+
+test('a section row after a lead reaches over no engine rows', async ($, on) => {
+  await sxImagePrompt($, on)
+  await sxReply($, '9', 'lead\n\n## A\n\nbody\n\n## B\n\nmore')
+  await sxSettle()
+  const s1 = await sxRow($, `${sxId('9')}-s1`)
+  expect(await sxDrawn(s1)).toContain('body')
+  expect(await gaps(s1)).toEqual({ marginTop: undefined, gaps: 0 })
+})
+
 test('the ctrl+o view draws the reply whole and no section row', async ($, on) => {
   on('ui.render', { component: 'TurnDuration' }, () => ({ type: 'Text' as const, children: ['turn'] }))
   await sxSetup($, on)
