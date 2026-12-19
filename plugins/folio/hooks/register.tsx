@@ -2556,39 +2556,45 @@ export const register: Register = on => {
       }
       return [...kept, ...tail]
     }
-    const lit = (key: string, { head, tail }: { head: Piece[]; tail: Piece[] }, onPress: () => void) => (
-      <Box key={`hov:${key}`} width={w}>
-        <Button key={key} plain onPress={onPress}>
-          <Text>{fit(head, tail).map(x => <Text color={x.color} hover={{ color: LIT, backgroundColor: x.color }}>{x.text}</Text>)}</Text>
+    // The outer Text lights a fold's every row and rail with `lit`, through the fold's shared group; under the pointer the inner hover wins, so the inverted Button shows the same look.
+    const lit = (key: string, group: string, pieces: Piece[], onPress: () => void, width = w) => (
+      <Box key={`hov:${key}`} width={width}>
+        <Button key={key} plain hover={{ scope: `frame:${group}` }} onPress={onPress}>
+          <Text hover={{ scope: `frame:${group}`, backgroundColor: LIT }}>{pieces.map(x => <Text color={x.color} hover={{ color: LIT, backgroundColor: x.color }}>{x.text}</Text>)}</Text>
         </Button>
       </Box>
     )
     const foldRow = (key: string, n: number, isOpen: boolean, rowsAbove: number) => {
       const { head, tail } = isOpen ? framePieces(w, '▾', [{ text: 'fold', color: 'promptBorder' }], '▾') : framePieces(w, '▸', label(n), '◂')
-      return lit(key, { head, tail }, () => {
+      return lit(key, key.startsWith('ask:') ? key : id, fit(head, tail), () => {
         toggleGroup(key.startsWith('ask:') ? key : id)
         $.ui.invalidate('ui.render')
         // A chat at its end follows the bottom as the card grows; a scroll stops that.
         if (!isOpen && opensInView(rowsAbove, e.viewport?.rows)) void $.ui.scroll({ to: { requestId: id }, block: 'nearest' }).catch(() => undefined)
       })
     }
-    const opened = (group: string, rows: string[]) => Client && rows.length > 0 && (
-      <Box flexDirection="row">
-        <Client key={`railL:${group}`} module="./rail.tsx" width={1} height={rows.length} props={{ n: rows.length }} />
-        <Box width={w - 2} flexDirection="column" paddingX={PAD}>{rows.map(l => <Text color={CARD}>{l || ' '}</Text>)}</Box>
-        <Client key={`railR:${group}`} module="./rail.tsx" width={1} height={rows.length} props={{ n: rows.length }} />
-      </Box>
-    )
     // The press folds and scrolls in one call: a scroll sent later is refused.
     const onScreen = e.props.onScreen && typeof e.props.onScreen === 'object' ? e.props.onScreen : null
+    const foldBack = (group: string, rowsAbove: number) => () => {
+      const moves = shouldScroll(onScreen, rowsAbove)
+      toggleGroup(group)
+      $.ui.invalidate('ui.render')
+      if (moves) void $.ui.scroll({ to: { requestId: id }, block: 'nearest' }).catch(() => undefined)
+    }
+    const opened = (group: string, rows: string[], rowsAbove: number) => {
+      if (!rows.length) return false
+      const rail = (side: string) => lit(`rail${side}:${group}`, group, [{ text: rows.map(() => '╎').join('\n'), color: 'promptBorder' }], foldBack(group, rowsAbove), 1)
+      return (
+        <Box flexDirection="row">
+          {rail('L')}
+          <Box width={w - 2} flexDirection="column" paddingX={PAD}>{rows.map(l => <Text color={CARD}>{l || ' '}</Text>)}</Box>
+          {rail('R')}
+        </Box>
+      )
+    }
     const closing = (group: string, rowsAbove: number) => {
       const { head, tail } = framePieces(w, '▴', [{ text: 'fold', color: 'promptBorder' }], '▴')
-      return lit(`close:${group}`, { head, tail }, () => {
-        const moves = shouldScroll(onScreen, rowsAbove)
-        toggleGroup(group)
-        $.ui.invalidate('ui.render')
-        if (moves) void $.ui.scroll({ to: { requestId: id }, block: 'nearest' }).catch(() => undefined)
-      })
+      return lit(`close:${group}`, group, fit(head, tail), foldBack(group, rowsAbove))
     }
     const noteDrawn = (open ? after.length + 1 : (fold?.rest ?? after).length)
     const copyKey = `copy:${id}`
@@ -2621,11 +2627,11 @@ export const register: Register = on => {
           <Text color="promptBorder">{'╭' + '─'.repeat(w - 2) + '╮'}</Text>
           {before.map(row)}
           {fold && foldRow(`fold:${id}`, fold.n, open, before.length + 3)}
-          {open ? opened(id, after) : (fold?.rest ?? after).map(row)}
+          {open ? opened(id, after, before.length + 3) : (fold?.rest ?? after).map(row)}
           {open && fold && closing(id, before.length + 3)}
           {ask?.rows.map(row)}
           {ask && ask.n > 0 && foldRow(`ask:${id}`, ask.n, askOpen, before.length + (fold ? 1 : 0) + noteDrawn + ask.rows.length + 3)}
-          {askOpen && ask && opened(`ask:${id}`, ask.rest)}
+          {askOpen && ask && opened(`ask:${id}`, ask.rest, before.length + (fold ? 1 : 0) + noteDrawn + ask.rows.length + 3)}
           {askOpen && ask && ask.n > 0 && closing(`ask:${id}`, before.length + (fold ? 1 : 0) + noteDrawn + ask.rows.length + 3)}
         </Box>
         {bottom}
@@ -3151,11 +3157,8 @@ export const register: Register = on => {
     const element = typeof e.element === 'string' ? e.element : ''
     const isPress = !!(e.data as { press?: boolean } | undefined)?.press
     const file = isPress ? element.match(/^file:(.+):(\d+)$/) : null
-    const rail = isPress ? element.match(/^rail([LR]):(.+)$/) : null
     const sec = isPress ? element.match(/^sec:(.+)$/) : null
-    // A handoff's ask fold opens apart from its note fold; a rail folds its own group.
-    const group = !isPress ? undefined : element === `fold:${e.requestId}` ? e.requestId
-      : rail && (rail[2] === e.requestId || rail[2] === `ask:${e.requestId}`) ? rail[2] : undefined
+    const group = isPress && element === `fold:${e.requestId}` ? e.requestId : undefined
     if (group) {
       toggleGroup(group)
       $.ui.invalidate('ui.render')
