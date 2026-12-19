@@ -688,6 +688,8 @@ const SWITCH_MS = 50
 const linksOf = new Map<string, Map<string, Link>>()
 // Each section row's drawn tree by row, width and text, so a redraw on scroll is cheap; a tree with a missed span or a code block is not kept, as its buttons change.
 const sectionTrees = new Map<string, RenderElement>()
+// The text after a section's heading line, leading blank lines dropped; '' when none.
+const bodyOf = (text: string) => (text.includes('\n') ? text.slice(text.indexOf('\n') + 1).replace(/^(\s*\n)+/, '') : '')
 // Whether a remote branch of origin holds a sha, one run per sha: a no drops out after MISS_MS to ask again, a yes or a timeout stays.
 const answers = new Map<string, Promise<boolean | undefined>>()
 // Each chunk's text with its PRs, issues and commits linked; one with an unlinked sha drops out after MISS_MS.
@@ -1458,7 +1460,7 @@ export const register: Register = on => {
   const replyOf = new Map<string, number>()
   // By reply prefix; the end row is last, with no heading.
   type SectionRow = { id: string; heading?: string; requestId?: string; text: string }
-  type Sections = { rows: SectionRow[]; failed: boolean; last?: Promise<void>; bare: boolean; first: boolean; preamble: string; cut?: SectionCut; blocked: boolean }
+  type Sections = { rows: SectionRow[]; failed: boolean; last?: Promise<void>; preamble: string; cut?: SectionCut; blocked: boolean }
   const sectionRows = new Map<string, Sections>()
   // shortcut: one entry per reply until session.end, an LRU cap
   const placeable = new Map<string, boolean>()
@@ -2766,32 +2768,46 @@ export const register: Register = on => {
     // Folio's own section rows: no reopen, break or prevRow write, so they never mark a foreign row.
     if (e.component === 'Placed' && e.props.plugin === 'folio') {
       if (e.surface !== 'terminal' || !e.viewport?.isFullscreen) return next(e)
-      const { Box, Text } = $.ui.resolve(e)
+      const elements = $.ui.resolve(e)
+      const { Box, Text } = elements
       const id = String(e.props.id)
       const s = sectionRows.get(id.replace(/-(s\d+|e)$/, ''))
       const row = s?.rows.find(r => r.id === id)
       if (!s || s.failed || expanded || !row?.text) return <Box />
-      // A bare reply row draws nothing, so the first section carries its bullet and indent.
-      const lead = s.bare && id.endsWith('-s1')
-      const first = lead && s.first
-      const tree = `${id}:${e.viewport.columns}:${first ? 'f' : ''}:${row.text}`
+      const Client = 'Client' in elements ? elements.Client : undefined
+      const body = row.heading && Client ? bodyOf(row.text) : row.text
+      const tree = `${id}:${e.viewport.columns}:${body}`
       let drawn = sectionTrees.get(tree)
       if (!drawn) {
-        drawn = await drawText($, e as any, row.text, { first, indent: 2, own: true }, next)
+        drawn = body ? await drawText($, e as any, body, { first: false, indent: 2, own: true }, next) : <Box />
         // A path or sha that missed is asked again after MISS_MS, and a code card's Run, Wrap and Hide change outside copy(): neither tree is kept.
-        const missed = split(row.text).some(p => 'code' in p || ('text' in p ? hasUnlinked(p.text) : 'table' in p && hasUnlinked(alignNumeric(p.table))))
+        const missed = split(body).some(p => 'code' in p || ('text' in p ? hasUnlinked(p.text) : 'table' in p && hasUnlinked(alignNumeric(p.table))))
         // A draw cut short may lack links the next one has.
         if (!missed && !next.signal.aborted) {
           if (sectionTrees.size > 500) sectionTrees.clear()
           sectionTrees.set(tree, drawn)
         }
       }
+      // The heading draws under its own request id, so its Markdown key differs from the body's.
+      // The arrow row is built on every draw, so a section with no body still flips on a press; the engine draws the heading beside it.
+      // shortcut: the press covers the arrow and the blank after it only, the engine draws the heading, upgrade once a whole-row press keeps drag-select and alt+q working
+      const head = row.heading && Client
+        ? (
+          <Box marginTop={1} flexDirection="row">
+            <Client key={`sec:${id}`} module="./fold.tsx" width={2} height={1} props={{ pieces: [{ text: '▾', color: 'promptBorder' }], lit: LIT }} />
+            <Box flexGrow={1}>
+              <Box marginTop={-1}>{await drawText($, { ...e, requestId: `${e.requestId}-h` } as any, row.heading, { first: false, indent: 0, own: true }, next)}</Box>
+            </Box>
+          </Box>
+        )
+        : undefined
       // Rail first so the text paints over it, as the reply rail does; a reach would cover the last letter of the row above.
       // shortcut: the rail ends at 200 rows; raise it once a longer section shows up.
       // A row cut by the view's top edge gets its rail at full length, so the row itself clips it.
       return (
         <Box flexDirection="column" overflow="hidden">
           <Box position="absolute" top={0} bottom={0} width={1} overflow="hidden"><Text color="promptBorder">{Array(200).fill('│').join('\n')}</Text></Box>
+          {head}
           {drawn}
         </Box>
       )
@@ -3162,7 +3178,7 @@ export const register: Register = on => {
     let s = sectionRows.get(key)
     if (!s) {
       if (sectionRows.size > 500) sectionRows.clear()
-      sectionRows.set(key, s = { rows: [], failed: false, bare: false, first: false, preamble: '', blocked: false })
+      sectionRows.set(key, s = { rows: [], failed: false, preamble: '', blocked: false })
       noteSections(key, 'cut', { sections: cut.sections.length, bare: !cut.preamble })
     }
     if (s.failed) {
@@ -3171,8 +3187,6 @@ export const register: Register = on => {
     }
     s.cut = cut
     s.preamble = cut.preamble
-    s.bare = !cut.preamble
-    s.first = !!e.props.isFirstOfReply
     if (expanded) return draw(e.props.text)
     // A row that is neither this reply nor one of its own rows landed after it: later text joins the last row.
     if (!s.blocked && prevRow && prevRow !== e.requestId && !s.rows.some(r => r.requestId === prevRow)) {
