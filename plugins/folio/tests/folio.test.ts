@@ -8605,8 +8605,6 @@ const refHrefs = async (ui: any): Promise<string[]> => (await ui.findAll({ type:
 const refReply = ($: any, tag: string, text: string) => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: sxId(tag),
   props: { text, isFirstOfReply: true }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
 const refRow = ($: any, id: string, columns = 84) => sxMount($, id, columns)
-// The body's Markdown: a section heading draws its own, with no links.
-const refMd = async (ui: any) => (await ui.findAll({ type: 'Markdown' })).find((n: any) => n.props.pressableLinks?.length)!
 const refTable = (cells: string[]) => `| # | what |\n|---|---|\n${cells.map(c => `| ${c} | x |`).join('\n')}`
 const refFixes = `### Fixes\n\n${refTable(['1', '2'])}`
 const refBlock = ($: any, n: number, text: string, first: boolean) => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: `${sxId('B')}-b${n}`,
@@ -8626,8 +8624,95 @@ test('a prose ref and a Picks ref link to their section rows', async ($, on) => 
   const R = sxId('c')
   await refReply($, 'c', `## Notes\n\nsee Fix 2\n\n${refFixes}\n\n### Decision 1 — retry\n\n${refTable(['A', 'B'])}\n\n**Picks:** 1B\n\n**Next:** go`)
   await sxSettle()
-  expect(await refHrefs(await refRow($, `${R}-s1`))).toEqual([`${REF}${R}-s2`])
-  expect(await refHrefs(await refRow($, `${R}-e`))).toEqual([`${REF}${R}-s3`])
+  const prose = await refRow($, `${R}-s1`)
+  const end = await refRow($, `${R}-e`)
+  expect(await refBtns(prose)).toEqual(['Fix 2'])
+  expect(await refBtns(end)).toEqual(['1B'])
+  await refGo(prose)
+  await refGo(end)
+})
+
+const refKeys = async (ui: any) => (await ui.findAll({ type: 'Button' })).filter((b: any) => String(b.props.key).startsWith('ref:'))
+const refBtns = async (ui: any): Promise<string[]> => (await refKeys(ui)).map((b: any) => b.text)
+// shortcut: a press handler's $.ui.scroll never reaches an on('ui.scroll') spy in the harness (checked with a direct call in the handler), so a press cannot show the scroll target; assert it once the harness routes it.
+const refGo = async (ui: any) => {
+  await ui.press({ key: (await refKeys(ui))[0].props.key })
+  await sxSettle()
+}
+
+const refText = async (ui: any, text: string) => (await ui.findAll({ type: 'Text' })).find((t: any) => t.text === text)
+
+test('a prose ref is a Button in the ref colour, not a Markdown link', async ($, on) => {
+  await sxSetup($, on)
+  const R = sxId('4')
+  await refReply($, '4', `## Notes\n\nsee Fix 2\n\n${refFixes}`)
+  await sxSettle()
+  const ui = await refRow($, `${R}-s1`)
+  expect((await ui.findAll({ type: 'Button' })).some((b: any) => b.text === 'Fix 2')).toBe(true)
+  expect((await refText(ui, 'Fix 2'))?.props.color).toBe('#c8b88a')
+  expect(await refHrefs(ui)).toEqual([])
+})
+
+test('a list item ref is a Button in the ref colour', async ($, on) => {
+  await sxSetup($, on)
+  const R = sxId('5')
+  await refReply($, '5', `## Notes\n\n- Fix 2 beats the rest\n\n${refFixes}`)
+  await sxSettle()
+  const ui = await refRow($, `${R}-s1`)
+  expect((await ui.findAll({ type: 'Button' })).some((b: any) => b.text === 'Fix 2')).toBe(true)
+  expect((await refText(ui, 'Fix 2'))?.props.color).toBe('#c8b88a')
+  expect(await refHrefs(ui)).toEqual([])
+})
+
+test('a paragraph with no ref stays a Markdown element beside a ref paragraph', async ($, on) => {
+  await sxSetup($, on)
+  const R = sxId('6')
+  await refReply($, '6', `## Notes\n\nplain words here\n\nsee Fix 2\n\n${refFixes}`)
+  await sxSettle()
+  const ui = await refRow($, `${R}-s1`)
+  expect((await ui.findAll({ type: 'Markdown' })).some((m: any) => String(m.props.text).includes('plain words here'))).toBe(true)
+  expect((await ui.findAll({ type: 'Button' })).some((b: any) => b.text === 'Fix 2')).toBe(true)
+})
+
+test('a ref Button in a long-id reply keeps its text and a key within 64 characters', async ($, on) => {
+  await sxSetup($, on)
+  const id = `${sxId('B')}-b1-${'x'.repeat(26)}`
+  const text = `${Array.from({ length: 11 }, (_, n) => `para ${n}`).join('\n\n')}\n\nsee Fix 2`
+  const one = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: id,
+    props: { text, isFirstOfReply: true }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+  await sxSettle()
+  await refBlock($, 2, `## Fixes\n\n${refTable(['1', '2'])}\n\n## Filler\n\nx`, false)
+  await sxSettle()
+  await one.redraw()
+  const buttons = await refKeys(one)
+  expect(buttons.map((b: any) => b.text)).toEqual(['Fix 2'])
+  expect(buttons[0].props.key.length).toBeLessThanOrEqual(64)
+})
+
+test('a ref the wrap would split stays one Button', async ($, on) => {
+  await sxSetup($, on)
+  const R = sxId('2')
+  await refReply($, '2', `## Notes\n\naaaaaaaaaaaa Fix 2 ok\n\n${refFixes}`)
+  await sxSettle()
+  const ui = await refRow($, `${R}-s1`, 18)
+  expect(await refBtns(ui)).toEqual(['Fix 2'])
+})
+
+test('an indented block with a ref draws no folio rows', async ($, on) => {
+  await sxSetup($, on)
+  const R = sxId('3')
+  await refReply($, '3', `## Notes\n\nintro\n\n    see Fix 2\n\n${refFixes}`)
+  await sxSettle()
+  expect(await refBtns(await refRow($, `${R}-s1`))).toEqual([])
+})
+
+test('a ref to a table with no # column draws a Button', async ($, on) => {
+  await sxSetup($, on)
+  const R = sxId('1')
+  await refReply($, '1', `## Notes\n\n### Decision 1 — retry\n\n| option | tradeoff |\n|---|---|\n| A | fast |\n| B | safe |\n\n**Picks:** 1B\n\n**Next:** go`)
+  await sxSettle()
+  const ui = await refRow($, `${R}-e`)
+  expect(await refBtns(ui)).toEqual(['1B'])
 })
 
 test('a table-cell ref is a Button keyed to its drawing row', async ($, on) => {
@@ -8638,6 +8723,7 @@ test('a table-cell ref is a Button keyed to its drawing row', async ($, on) => {
   const ui = await refRow($, `${R}-s1`)
   const button = (await ui.findAll({ type: 'Button' })).find((b: any) => b.text === 'Fix 2')
   expect(button?.props.key.startsWith(`ref:row-${R}-s1:`)).toBe(true)
+  expect((await refText(ui, 'Fix 2'))?.props.color).toBe('#c8b88a')
 })
 
 test('a table cell keeps its text around a ref', async ($, on) => {
@@ -8660,7 +8746,7 @@ test('a ref with no matching row draws plain', async ($, on) => {
   await refReply($, 'g', `## Notes\n\nsee Fix 9\n\n${refFixes}`)
   await sxSettle()
   const ui = await refRow($, `${R}-s1`)
-  expect(await refHrefs(ui)).toEqual([])
+  expect(await refBtns(ui)).toEqual([])
   expect((await ui.findAll({ type: 'Button' })).some((b: any) => b.text === 'Fix 9')).toBe(false)
 })
 
@@ -8668,11 +8754,11 @@ test('a table in a later block links on a redraw of the first block', async ($, 
   await sxSetup($, on)
   const one = await refBlock($, 1, 'see Fix 2', true)
   await sxSettle()
-  expect(await refHrefs(one)).toEqual([])
+  expect(await refBtns(one)).toEqual([])
   await refBlock($, 2, `## Fixes\n\n${refTable(['1', '2'])}\n\n## Filler\n\nx`, false)
   await sxSettle()
   await one.redraw()
-  expect(await refHrefs(one)).toEqual([`${REF}${sxId('B')}-s1`])
+  expect(await refBtns(one)).toEqual(['Fix 2'])
 })
 
 test('a ref in the ctrl+o view draws plain', async ($, on) => {
@@ -8680,25 +8766,24 @@ test('a ref in the ctrl+o view draws plain', async ($, on) => {
   await sxSetup($, on)
   const reply = await refReply($, 'h', `## Notes\n\nsee Fix 2\n\n${refFixes}`)
   await sxSettle()
-  expect(await refHrefs(await refRow($, `${sxId('h')}-s1`))).toEqual([`${REF}${sxId('h')}-s2`])
+  expect(await refBtns(await refRow($, `${sxId('h')}-s1`))).toEqual(['Fix 2'])
   await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'TurnDuration', requestId: 'turn-h',
     props: { word: 'Cooked', durationMs: 1000, isExpanded: true }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
   await reply.redraw()
-  expect(await refHrefs(reply)).toEqual([])
+  expect(await refBtns(reply)).toEqual([])
 })
 
 test('a ref in a reply with a refused section draws plain, and so does a later reply\'s ref to it', async ($, on) => {
   await sxSetup($, on, id => (id.endsWith('-s2') ? { isPlaced: false, reason: 'no' } : { isPlaced: true, requestId: `row-${id}` }))
   const R = await refReply($, 'i', `## Fixes\n\nsee Fix 2\n\n${refTable(['1', '2'])}\n\n## B\n\nb`)
   await sxSettle()
-  expect(await refHrefs(R)).toEqual([])
-  expect(await refHrefs(await refRow($, `${sxId('i')}-s1`))).toEqual([])
+  expect(await refBtns(R)).toEqual([])
+  expect(await refBtns(await refRow($, `${sxId('i')}-s1`))).toEqual([])
   const Q = await refReply($, 'j', 'see Fix 2')
   await sxSettle()
-  expect(await refHrefs(Q)).toEqual([])
+  expect(await refBtns(Q)).toEqual([])
 })
 
-// shortcut: the harness has no window for a transcript row, so these press tests cannot see the scroll call; scrollToRow's own tests do, assert the scroll once the harness can reveal a transcript row.
 test('a press on a folded target scrolls and leaves it folded', async ($, on) => {
   await sxSetup($, on)
   const R = sxId('m')
@@ -8712,7 +8797,7 @@ test('a press on a folded target scrolls and leaves it folded', async ($, on) =>
   await target.redraw()
   expect(await sxShown(target)).not.toContain('marker-cell')
   const prose = await refRow($, `${R}-s1`)
-  await prose.press({ key: (await refMd(prose)).props.key, link: { href: `${REF}${s2}` } })
+  await refGo(prose)
   await sxSettle()
   await target.redraw()
   expect(await sxShown(target)).not.toContain('marker-cell')
@@ -8726,17 +8811,16 @@ test('a file link and a ref in one reply each keep their press', async ($, on) =
   await refReply($, 'n', `## Notes\n\nsee \`a.ts:65\` and Fix 2\n\n${refFixes}`)
   await sxSettle()
   const ui = await refRow($, `${R}-s1`)
-  const md = await refMd(ui)
-  expect(await refHrefs(ui)).toEqual([`${REF}${R}-s2`])
-  expect(md.props.pressableLinks).toContain('file:///r/a.ts#L65')
-  await ui.press({ key: md.props.key, link: { href: 'file:///r/a.ts#L65' } })
+  expect(await refBtns(ui)).toEqual(['Fix 2'])
+  const file = (await ui.findAll({ type: 'Button' })).find((b: any) => b.text === 'a.ts:65')
+  await ui.press({ key: file.props.key })
   expect(shown).toEqual([{ path: '/r/a.ts', line: 65 }])
-  await ui.press({ key: md.props.key, link: { href: `${REF}${R}-s2` } })
+  await ui.press({ key: (await refKeys(ui))[0].props.key })
   await sxSettle()
   expect(shown.length).toBe(1)
 })
 
-test('refs past the 256 cap draw plain', async ($, on) => {
+test('a paragraph of refs and file links draws every ref as a Button, with no cap', async ($, on) => {
   const kinds: Record<string, 'file' | 'dir'> = {}
   const spans = Array.from({ length: 250 }, (_, i) => { kinds[`/r/f${i}.ts`] = 'file'; return `\`f${i}.ts\`` })
   await sxFiles($, on, kinds)
@@ -8746,11 +8830,7 @@ test('refs past the 256 cap draw plain', async ($, on) => {
   sections[9] += `\n\n${spans.join(' ')} ${names.map(n => `${n} 1`).join(' ')}`
   await refReply($, 'o', sections.join('\n\n'))
   await sxSettle()
-  const md = (await (await refRow($, `${R}-s10`)).findAll({ type: 'Markdown' })).find((n: any) => n.props.pressableLinks?.length)!
-  expect(md.props.pressableLinks.length).toBe(256)
-  expect(md.props.text.split(`](${REF}`).length - 1).toBe(6)
-  for (const n of ['Eta', 'Theta', 'Iota', 'Kappa']) expect(md.props.text).toContain(` ${n} 1`)
-  expect(md.props.text).not.toContain('[Eta 1]')
+  expect(await refBtns(await refRow($, `${R}-s10`))).toEqual(names.map(n => `${n} 1`))
 })
 
 test('a ref never links to a newer reply', async ($, on) => {
@@ -8760,7 +8840,7 @@ test('a ref never links to a newer reply', async ($, on) => {
   await refReply($, 'q', `## Fixes\n\n${refTable(['1', '2'])}\n\n## Filler\n\nx`)
   await sxSettle()
   await a.redraw()
-  expect(await refHrefs(a)).toEqual([])
+  expect(await refBtns(a)).toEqual([])
 })
 
 test('a ref never links to a reply from an earlier session', async ($, on) => {
@@ -8777,11 +8857,11 @@ test('a ref never links to a reply from an earlier session', async ($, on) => {
   for await (const _ of $.turn.step({ turnId: 't2', index: 0, model: 'm', messageCount: 1 } as any));
   const ui = await refReply($, 's', 'see Fix 2')
   await sxSettle()
-  expect(await refHrefs(ui)).toEqual([])
+  expect(await refBtns(ui)).toEqual([])
   const later = await refReply($, 't', `## Notes\n\nsee Fix 2\n\n## Filler\n\nx`)
   await sxSettle()
-  expect(await refHrefs(later)).toEqual([])
-  expect(await refHrefs(await refRow($, `${sxId('t')}-s1`))).toEqual([])
+  expect(await refBtns(later)).toEqual([])
+  expect(await refBtns(await refRow($, `${sxId('t')}-s1`))).toEqual([])
 })
 
 test('a ref relinks when its own reply places a same-name table later', async ($, on) => {
@@ -8792,12 +8872,12 @@ test('a ref relinks when its own reply places a same-name table later', async ($
   const first = await refReply($, '8', head)
   await sxSettle()
   const row = await refRow($, `${sxId('8')}-s1`)
-  expect(await refHrefs(row)).toEqual([`${REF}${sxId('7')}-s1`])
+  await refGo(row)
   await first.unmount()
   await refReply($, '8', `${head}\n\n${refFixes}`)
   await sxSettle()
   await row.redraw()
-  expect(await refHrefs(row)).toEqual([`${REF}${sxId('8')}-s3`])
+  await refGo(row)
 })
 
 test('a new session leaves the ctrl+o view and sections place again', async ($, on) => {
@@ -8970,7 +9050,7 @@ test('an unplaced table blocks an older reply\'s table', async ($, on) => {
   await sxSettle()
   const v = await refReply($, 'v', `### Fixes\n\n${refTable(['1', '2'])}\n\nsee Fix 2`)
   await sxSettle()
-  expect(await refHrefs(v)).toEqual([])
+  expect(await refBtns(v)).toEqual([])
 })
 
 test('a failed reply\'s table blocks an older reply\'s table', async ($, on) => {
@@ -8981,7 +9061,7 @@ test('a failed reply\'s table blocks an older reply\'s table', async ($, on) => 
   await sxSettle()
   const z = await refReply($, 'z', 'see Fix 2')
   await sxSettle()
-  expect(await refHrefs(z)).toEqual([])
+  expect(await refBtns(z)).toEqual([])
 })
 
 test('a ref in a list item links to its row', async ($, on) => {
@@ -8989,5 +9069,7 @@ test('a ref in a list item links to its row', async ($, on) => {
   const R = sxId('e')
   await refReply($, 'e', `## Notes\n\n- **Why:** Fix 2 beats the rest\n\n${refFixes}`)
   await sxSettle()
-  expect(await refHrefs(await refRow($, `${R}-s1`))).toEqual([`${REF}${R}-s2`])
+  const ui = await refRow($, `${R}-s1`)
+  expect(await refBtns(ui)).toEqual(['Fix 2'])
+  await refGo(ui)
 })

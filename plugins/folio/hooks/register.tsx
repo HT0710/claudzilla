@@ -21,6 +21,7 @@ let FAINT = DEFAULTS.shared.faint
 let MUTED = DEFAULTS.shared.muted
 let DIVIDER = DEFAULTS.shared.tableLine
 let CARD = DEFAULTS.shared.prompt
+let REF = DEFAULTS.shared.ref
 const PAD = 1
 let SKILL = DEFAULTS.hud.skill
 
@@ -928,6 +929,71 @@ async function drawText(
   const room = Math.max(columns - indent - 2, 4)
   const rows = []
   let isFirst = opts.first
+  type Chunk = (typeof found)[number]
+  type Row = Extract<MdRow, { spans: unknown }>
+  const plainSpan = (sp: Row['spans'][number]) => !sp.code && !sp.href
+  const pressableRow = (r: Row, chunk: Chunk) => r.spans.some(sp => (sp.code && chunk?.has(sp.whole ?? sp.text)) || (plainSpan(sp) && answered(sp.text)))
+  // Draws a row's spans: a ref or file link is a Button, an href a Link, the rest Text. `base` keeps each key unique per drawn row.
+  // The engine refuses a key or hover scope past 64 characters and draws the row empty, so a long one keeps its head and takes a hash of the whole.
+  const capKey = (key: string) => {
+    if (key.length <= 64) return key
+    let h = 0x811c9dc5
+    for (let c = 0; c < key.length; c++) h = Math.imul(h ^ key.charCodeAt(c), 0x01000193)
+    return `${key.slice(0, 54)}~${(h >>> 0).toString(36)}`
+  }
+  const pieceOf = (base: string, chunk: Chunk, pressable: boolean) => {
+    const piece = (sp: Row['spans'][number], k: number): any => {
+      if (plainSpan(sp) && answered(sp.text)) {
+        return refParts(sp.text).map((part, m) => {
+          const hit = typeof part === 'string' ? undefined : opts.refs!(part)
+          if (typeof part === 'string' || !hit) return piece({ ...sp, text: typeof part === 'string' ? part : part.text }, k * 100 + m)
+          const key = capKey(`ref:${base}:${k}:${m}`)
+          const hover = { ...HOT, scope: key }
+          return (
+            <Button key={key} plain hover={hover} onPress={() => void scrollToRow($, hit.target())}>
+              <Text color={REF} hover={hover} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{part.text}</Text>
+            </Button>
+          )
+        })
+      }
+      const l = sp.code ? chunk?.get(sp.whole ?? sp.text) : undefined
+      if (l) {
+        const key = capKey(`link:${base}:${k}`)
+        const hover = { ...HOT, scope: key }
+        const target = { path: l.path, ...(l.bare && /\.md$/i.test(l.path) ? {} : { line: l.line }) }
+        return (
+          <Button key={key} plain hover={hover} onPress={() => showInMargin($, target)}>
+            <Text color="permission" hover={hover} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
+          </Button>
+        )
+      }
+      const link = sp.href ? (
+        <Link href={sp.href}>
+          <Text color={sp.code ? 'permission' : undefined} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
+        </Link>
+      ) : null
+      // A Link is inline: in a Box row it sits in its own Text.
+      if (link) return pressable ? <Text>{link}</Text> : link
+      return sp.code ? (
+        <Text color="permission" bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
+      ) : (
+        <Text bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
+      )
+    }
+    return piece
+  }
+  // A paragraph or list item as rows of pieces; the engine refuses a Button inside a Text, so a pressable row is a Box.
+  // wrap() breaks at any \s, so an answered word ref joins its parts with U+E000, which it keeps whole, and takes its space back after.
+  const glued = (md: string) => (opts.refs ? refParts(md).map(p => (typeof p === 'string' || !opts.refs!(p) ? (typeof p === 'string' ? p : p.text) : p.text.replace(' ', '\uE000'))).join('') : md)
+  const piecesOf = (md: string, width: number, base: string, chunk: Chunk) =>
+    mdRows(glued(md), width).map((r, n) => {
+      if (!('spans' in r)) return null
+      r = { ...r, spans: r.spans.map(sp => ({ ...sp, text: sp.text.replace(/\uE000/g, ' ') })) }
+      const pressable = pressableRow(r, chunk)
+      const piece = pieceOf(`${base}:${n}`, chunk, pressable)
+      const pad = r.indent ? <Text>{' '.repeat(r.indent)}</Text> : null
+      return pressable ? <Box key={capKey(`${base}:${n}`)}>{pad}{r.spans.map(piece)}</Box> : <Text key={capKey(`${base}:${n}`)}>{pad}{r.spans.map(piece)}</Text>
+    })
   const copyButton = (k: string, text: string) => (
     <Button key={k} plain onPress={p => void copy($, k, text, p.surface).catch(() => undefined)}>
       <Text color={copied.has(k) ? 'success' : 'text'}>{copied.has(k) ? '✓ Copied' : '⧉ Copy'}</Text>
@@ -1183,46 +1249,8 @@ async function drawText(
             // The stacked form's row line sits at the text, as wide as markdown.ts drew it.
             if (!asGrid && r.line === 'row') return <Text key={`div:${e.requestId}:${i}:${n}`}>{lead}{edge('─'.repeat(r.spans.reduce((w, sp) => w + sp.text.length, 0)), DIVIDER)}</Text>
             const pad = r.indent ? <Text>{' '.repeat(2 + r.indent)}</Text> : lead
-            const plainSpan = (sp: (typeof r.spans)[number]) => !sp.code && !sp.href
-            const pressable = r.spans.some(sp => (sp.code && chunk?.has(sp.whole ?? sp.text)) || (plainSpan(sp) && answered(sp.text)))
-            const piece = (sp: (typeof r.spans)[number], k: number): any => {
-              if (plainSpan(sp) && answered(sp.text)) {
-                return refParts(sp.text).map((part, m) => {
-                  const hit = typeof part === 'string' ? undefined : opts.refs!(part)
-                  if (typeof part === 'string' || !hit) return piece({ ...sp, text: typeof part === 'string' ? part : part.text }, k * 100 + m)
-                  const key = `ref:${e.requestId}:${i}:${n}:${k}:${m}`
-                  const hover = { ...HOT, scope: key }
-                  return (
-                    <Button key={key} plain hover={hover} onPress={() => void scrollToRow($, hit.target())}>
-                      <Text color="permission" hover={hover} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{part.text}</Text>
-                    </Button>
-                  )
-                })
-              }
-              const l = sp.code ? chunk?.get(sp.whole ?? sp.text) : undefined
-              if (l) {
-                const key = `link:${e.requestId}:${i}:${n}:${k}`
-                const hover = { ...HOT, scope: key }
-                const target = { path: l.path, ...(l.bare && /\.md$/i.test(l.path) ? {} : { line: l.line }) }
-                return (
-                  <Button key={key} plain hover={hover} onPress={() => showInMargin($, target)}>
-                    <Text color="permission" hover={hover} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
-                  </Button>
-                )
-              }
-              const link = sp.href ? (
-                <Link href={sp.href}>
-                  <Text color={sp.code ? 'permission' : undefined} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
-                </Link>
-              ) : null
-              // A Link is inline: in a Box row it sits in its own Text.
-              if (link) return pressable ? <Text>{link}</Text> : link
-              return sp.code ? (
-                <Text color="permission" bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
-              ) : (
-                <Text bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
-              )
-            }
+            const pressable = pressableRow(r, chunk)
+            const piece = pieceOf(`${e.requestId}:${i}:${n}`, chunk, pressable)
             // The engine refuses a Button inside a Text, so a row with a pressable span is a Box of pieces.
             return pressable ? (
               <Box>
@@ -1263,6 +1291,9 @@ async function drawText(
                   <Text bold color="text">{item.marker}</Text>
                 </Box>
                 <Box width={Math.max(room - item.textCol, 4)}>
+                  {answered(item.text) ? (
+                    <Box flexDirection="column">{piecesOf(item.text, Math.max(room - item.textCol, 4), `${e.requestId}:${i}:i${k}`, found[i])}</Box>
+                  ) : (
                   <Markdown
                     key={`m:${e.requestId}:${i}:${k}`}
                     text={text}
@@ -1274,6 +1305,7 @@ async function drawText(
                       else await showInMargin($, target)
                     }}
                   />
+                  )}
                 </Box>
               </Box>
             )
@@ -1288,22 +1320,23 @@ async function drawText(
       const chunk = found[i]
       const refHit = answered(shown[i])
       if (opts.own || chunk?.size || refHit) {
-        // A line makes margin show a .md as source; a bare .md link wants its rendered view.
-        const at = new Map<string, { path: string; line?: number } | { target: () => string | undefined }>([...(chunk?.values() ?? [])].map(l => [l.href, { path: l.path, ...(l.bare && /\.md$/i.test(l.path) ? {} : { line: l.line }) }]))
-        // The cap counts file links and refs together; refs to one row share a href.
-        const base = chunk?.size ? linked(shown[i]!, new Map([...chunk].map(([span, l]) => [span, l.href]))) : shown[i]!
-        const text = opts.refs ? linkRefs(base, ref => {
-          const hit = opts.refs!(ref)
-          if (!hit || (at.size >= 256 && !at.has(hit.href))) return undefined
-          at.set(hit.href, { target: hit.target })
-          return hit.href
-        }) : base
         // Drawn by the plugin, the block lacks the engine's blank row above and its bullet.
-        drawn = (
-          <Box marginTop={1}>
-            {isFirst ? <Text color="text">● </Text> : null}
+        const markdown = (md: string, key: string) => {
+          const at = new Map<string, { path: string; line?: number } | { target: () => string | undefined }>()
+          const mine = [...(chunk ?? [])].filter(([span]) => md.includes(span))
+          // A line makes margin show a .md as source; a bare .md link wants its rendered view.
+          // The cap counts file links and refs together; refs to one row share a href.
+          for (const [, l] of mine) at.set(l.href, { path: l.path, ...(l.bare && /\.md$/i.test(l.path) ? {} : { line: l.line }) })
+          const base = mine.length ? linked(md, new Map(mine.map(([span, l]) => [span, l.href]))) : md
+          const text = opts.refs ? linkRefs(base, ref => {
+            const hit = opts.refs!(ref)
+            if (!hit || (at.size >= 256 && !at.has(hit.href))) return undefined
+            at.set(hit.href, { target: hit.target })
+            return hit.href
+          }) : base
+          return (
             <Markdown
-              key={`m:${e.requestId}:${i}`}
+              key={key}
               text={text}
               pressableLinks={[...at.keys()].slice(0, 256)}
               onLinkPress={async link => {
@@ -1313,8 +1346,41 @@ async function drawText(
                 else await showInMargin($, target)
               }}
             />
-          </Box>
-        )
+          )
+        }
+        // A plain paragraph with an answered ref draws as folio rows; any other block stays on the engine's Markdown.
+        const width = isFirst ? columns - 2 : columns - indent
+        const blocks = shown[i]!.split(/\n[ \t]*\n/)
+        const folio = blocks.map(b => refHit && answered(b) && !/^(?: {4}|\t)|^\s*(?:(?:[-*+]|\d+[.)])\s|[>#|])/m.test(b) && mdRows(b, width).every(r => 'spans' in r && !r.quote && !r.level && !r.line && r.spans.length > 0))
+        if (opts.refs && folio.some(Boolean)) {
+          const segments: any[] = []
+          let run: string[] = []
+          const flush = () => {
+            if (run.length) segments.push(markdown(run.join('\n\n'), capKey(`m:${e.requestId}:${i}:${segments.length}`)))
+            run = []
+          }
+          blocks.forEach((b, bi) => {
+            if (!folio[bi]) return void run.push(b)
+            flush()
+            segments.push(<Box key={capKey(`p:${e.requestId}:${i}:${bi}`)} flexDirection="column">{piecesOf(b, width, `${e.requestId}:${i}:b${bi}`, chunk)}</Box>)
+          })
+          flush()
+          drawn = (
+            <Box marginTop={1}>
+              {isFirst ? <Text color="text">● </Text> : null}
+              <Box flexDirection="column">
+                {segments.map((seg, n) => <Box key={capKey(`s:${e.requestId}:${i}:${n}`)} marginTop={n ? 1 : 0}>{seg}</Box>)}
+              </Box>
+            </Box>
+          )
+        } else {
+          drawn = (
+            <Box marginTop={1}>
+              {isFirst ? <Text color="text">● </Text> : null}
+              {markdown(shown[i]!, `m:${e.requestId}:${i}`)}
+            </Box>
+          )
+        }
       }
       rows.push(isFirst ? drawn : lift(<Box paddingLeft={indent}>{drawn}</Box>))
       isFirst = false
@@ -1332,6 +1398,7 @@ export const register: Register = on => {
     FAINT = shared.faint
     MUTED = shared.muted
     CARD = shared.prompt
+    REF = shared.ref
     SKILL = hud.skill
     DIVIDER = shared.tableLine
     const read = await readFolioConfig($, e.cwd)
