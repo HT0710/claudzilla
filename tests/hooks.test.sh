@@ -183,15 +183,23 @@ check "compact: missing transcript silent" silent cn "$TMP/nope.jsonl"
 check "compact: 0 turns it off" silent cn "$TX"
 rm -rf .claude
 : > "$TX"; usage "$TX" 60000 100000; out=$(cn "$TX")
-check "baton: on by default, row text" has "$out" 'same job, fresh session after /claudzilla handoff'
+check "baton: on by default, Run in text" has "$out" '**Run in:**'
 printf '{"experimental":{"baton":false}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 out=$(cn "$TX")
-check_eq "baton: off, no row text" 0 "$(grep -c 'same job, fresh session after /claudzilla handoff' <<<"$out")"
+check_eq "baton: off, no Run in text" 0 "$(grep -cF '**Run in:**' <<<"$out")"
 check "baton: off, Compact lists handoff" has "$out" '- `/claudzilla handoff`: the same work continues and the next step needs only the last few turns'
 printf '{"experimental":{"baton":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 out=$(cn "$TX")
-check "baton: row label" has "$out" 'same job, fresh session after /claudzilla handoff'
-check "baton: row cell" has "$out" 'context ~160k → ~40k'
+check "baton: Run in fresh form" has "$out" '**Run in:** fresh session after /claudzilla handoff, context ~160k → ~40k; loses:'
+check "baton: Run in this-session form" has "$out" '**Run in:** this session, because '
+check_eq "baton: no row label" 0 "$(grep -cF 'same job, fresh session' <<<"$out")"
+check "baton: Run in after a blank line" has "$out" 'after a blank line'
+check "baton: no option combines" has "$out" 'no option combines a work choice with a fresh session'
+check "baton: ask orders the recommended option" has "$out" 'Its ask orders the recommended option'
+check "baton: another option picked, handoff Next" has "$out" 'When the user picks another work option, the next reply gives the handoff Next with an ask that orders that option'
+check "baton: another option, only after the fresh form" has "$out" 'that orders that option, if the Run in line named a fresh session'
+check "baton: this-session reason is about where" has "$out" 'Its reason names what the next step needs from this chat, never why the pick is the better option'
+check "baton: fresh form ends with the handoff Next" has "$out" 'A reply with the fresh form ends with the handoff Next, never a say offer'
 check "baton: loses line" has "$out" 'loses:'
 check "baton: chained note clause" has "$out" 'built from an earlier note'
 check "baton: recommend rule" has "$out" 'only when a plan, a ledger or commits hold what the next step needs'
@@ -217,21 +225,22 @@ check "baton: marker, step before run on the Next line" silent cn "$TX"
 check "baton: marker ignores a handoff span with no ask" has "$(cn "$TX")" '**Compact — optional:**'
 : > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"done\\n**Next:** say \"go\" and I'"'"'ll fix 1A; or run `/claudzilla handoff x`"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
 check "baton: marker ignores a handoff span after a say offer" has "$(cn "$TX")" '**Compact — optional:**'
-: > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"| same job, fresh session after /claudzilla handoff | x |"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
-check "baton: marker, row cell" silent cn "$TX"
-: > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"|  **same job, fresh session after /claudzilla handoff**  | x |"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
-check "baton: marker, padded bold row cell" silent cn "$TX"
-: > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"| `same job, fresh session after /claudzilla handoff` | x |"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
-check "baton: marker, backticked row cell" silent cn "$TX"
 : > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"| fresh session | context ~160k → ~40k | x |"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
 check "baton: marker, tradeoff cell only" silent cn "$TX"
-: > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{"new_string":"| same job, fresh session after /claudzilla handoff |"}}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
-check "baton: marker ignores a tool input holding the row cell" has "$(cn "$TX")" '**Compact — optional:**'
+: > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{"new_string":"**Run in:** this session, because x"}}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
+check "baton: marker ignores a tool input holding a Run in line" has "$(cn "$TX")" '**Compact — optional:**'
 : > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{"new_string":"a\\n**Next:** run `/claudzilla handoff x`"}}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
 check "baton: marker ignores an escaped-newline Next in a tool input" has "$(cn "$TX")" '**Compact — optional:**'
 : > "$TX"; usage "$TX" 60000 100000; mkdir -p .claude; printf '{"rulesGuard":{"compactNudge":0}}' > .claude/claudzilla.local.json
 check "baton: 0 turns it off" silent cn "$TX"
 rm -rf .claude
+: > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"Decision\\n\\n**Run in:** this session, because the screens are live."}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
+check "baton: this-session Run in, next reply silent" silent cn "$TX"
+check_eq "baton: Run in gap, no new offer" 0 "$(grep -cF '**Run in:** this session, because ' <<<"$(cn "$TX")")"
+: > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"Decision\\n\\n**Run in:** fresh session after /claudzilla handoff, context ~160k → ~40k; loses: the chat."}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
+check "baton: fresh Run in, next reply silent" silent cn "$TX"
+: > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"done\\n> **Run in:** this session, because it is live."}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
+check "baton: quoted Run in is no offer" has "$(cn "$TX")" '**Compact — optional:**'
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
 # --- PostToolUse ---
