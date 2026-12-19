@@ -1,9 +1,11 @@
 // Markdown as one-row pieces any capped or scrolled list can hold: rows of styled spans, and fence lines for the
 // engine's `Code`. Draws headings, lists, task boxes, quotes, rules, front matter, nested bold, italic (* or _), strikethrough,
 // code spans, links, autolinks, backslash escapes, fences and tables; anything else as text.
-// shortcut: widths count characters, not cells; CJK and emoji take two. Upgrade: string-width.
+// shortcut: widths count characters unless the caller passes a prose counter; tables always count characters, so folio sends CJK and emoji tables to the engine. Upgrade: count cells in table widths too.
 
 import { markerOf } from './lists'
+
+const graphemes = new Intl.Segmenter()
 
 type Style = { bold?: boolean; italic?: boolean; strike?: boolean; code?: boolean; href?: string; file?: string }
 // `whole`: a code span drawn on several rows keeps its full text on each piece.
@@ -105,7 +107,7 @@ const words = (text: string, base: Style, inLink = false) => {
 }
 
 // Packs words into rows `room` wide: glued words stay together, a unit wider than a row is broken.
-const wrap = (text: string, base: Style, room: number): MdSpan[][] => {
+const wrap = (text: string, base: Style, room: number, size: (text: string) => number = s => s.length): MdSpan[][] => {
   const units: Word[][] = []
   for (const w of words(text, base)) {
     if (w.glue && units.length) units.at(-1)!.push(w)
@@ -119,7 +121,7 @@ const wrap = (text: string, base: Style, room: number): MdSpan[][] => {
     const last = row.at(-1)
     if (last && same(last, style) && last.link === link && last.cid === cid) last.text += text
     else row.push({ ...style, text, link, cid, whole })
-    used += text.length
+    used += size(text)
   }
   const flush = () => (rows.push(row), (row = []), (used = 0))
   for (const unit of units) {
@@ -127,7 +129,7 @@ const wrap = (text: string, base: Style, room: number): MdSpan[][] => {
       if (row.length) flush()
       continue
     }
-    const width = unit.reduce((n, w) => n + w.text.length, 0)
+    const width = unit.reduce((n, w) => n + size(w.text), 0)
     if (used && used + 1 + width > room) flush()
     if (used) {
       // The space keeps the marks both sides share: emphasis always, code and link only within one span.
@@ -142,13 +144,13 @@ const wrap = (text: string, base: Style, room: number): MdSpan[][] => {
       if (link) (style.href = a.href), (style.file = a.file)
       add(' ', style, link, cid, cid ? a.whole : undefined)
     }
-    for (const w of unit)
-      for (let rest = w.text; rest; ) {
-        if (used >= room) flush()
-        const piece = rest.slice(0, room - used)
-        add(piece, w.style, w.link, w.cid, w.whole)
-        rest = rest.slice(piece.length)
+    for (const w of unit) {
+      if (used + size(w.text) <= room) { add(w.text, w.style, w.link, w.cid, w.whole); continue }
+      for (const { segment: g } of graphemes.segment(w.text)) {
+        if (used && used + size(g) > room) flush()
+        add(g, w.style, w.link, w.cid, w.whole)
       }
+    }
   }
   if (row.length) flush()
   // A code span on several rows: each piece keeps the whole text, so a file lookup finds it.
@@ -360,7 +362,7 @@ const listItem = (list: Lists, item: RegExpExecArray, line: string) => {
 }
 
 // One block's rows, each with the source line it starts at: a fence's lines as code; else headings, list items and paragraphs, each wrapped.
-const blockRows = (lines: string[], at: number[], width: number, fit: Fit, list: Lists): [MdRow, number][] => {
+const blockRows = (lines: string[], at: number[], width: number, fit: Fit, list: Lists, prose?: (text: string) => number): [MdRow, number][] => {
   const fence = FENCE.exec(lines[0]!)
   if (fence) {
     endList(list)
@@ -387,11 +389,11 @@ const blockRows = (lines: string[], at: number[], width: number, fit: Fit, list:
     endList(list)
     const cut = lines.findIndex(l => RULE.test(l))
     if (cut < 0) return tableRows(lines, at, width, fit)
-    return [...blockRows(lines.slice(0, cut), at.slice(0, cut), width, fit, list), ...blockRows(lines.slice(cut), at.slice(cut), width, fit, list)]
+    return [...blockRows(lines.slice(0, cut), at.slice(0, cut), width, fit, list, prose), ...blockRows(lines.slice(cut), at.slice(cut), width, fit, list, prose)]
   }
   // A table may start mid-block, right under a paragraph.
   const start = lines.findIndex((_, i) => i > 0 && tableAt(lines, i))
-  if (start > 0) return [...blockRows(lines.slice(0, start), at.slice(0, start), width, fit, list), ...blockRows(lines.slice(start), at.slice(start), width, fit, list)]
+  if (start > 0) return [...blockRows(lines.slice(0, start), at.slice(0, start), width, fit, list, prose), ...blockRows(lines.slice(start), at.slice(start), width, fit, list, prose)]
   const items: { lead: number; marker: string; text: string; style: Style; line: number; hard?: string; level?: number; rule?: boolean; bare?: boolean; q: number }[] = []
   lines.forEach((raw, k) => {
     let line = raw
@@ -425,7 +427,7 @@ const blockRows = (lines: string[], at: number[], width: number, fit: Fit, list:
     const mark = <T extends MdRow>(row: T): T => (it.q ? { ...row, quote: it.q } : row)
     if (it.bare) return [[mark({ indent: 0, spans: [] }), it.line] as [MdRow, number]]
     if (it.rule) return [[mark({ indent: 0, spans: [{ text: '─'.repeat(room) }], line: 'head' }), it.line] as [MdRow, number]]
-    const wrapped = wrap(it.text, it.style, Math.max(1, room - it.lead - it.marker.length))
+    const wrapped = wrap(it.text, it.style, Math.max(1, room - it.lead - it.marker.length), prose)
     const box = /^[☐☑]/.test(it.marker)
     const out = (!wrapped.length && box ? [[]] : wrapped).map((spans, i): [MdRow, number] => [
       mark(i ? { indent: it.lead + it.marker.length, spans } : { indent: it.lead, spans: it.marker ? [{ text: it.marker, ...(!box && { bold: true }) }, ...spans] : spans }),
@@ -440,7 +442,7 @@ const blockRows = (lines: string[], at: number[], width: number, fit: Fit, list:
 // Rows of `md` at `width`: blocks split at blank lines, never inside a fence, a blank row between those that draw.
 // An HTML comment reads as blank, as GitHub hides it. Only one that opens a line: mid-line it stays text.
 // `lines[i]` is row i's source line index; a blank row between blocks takes the row above's.
-export function mdLayout(md: string, width: number, fit: Fit = {}, cells?: (text: string) => number): { rows: MdRow[]; lines: number[] } {
+export function mdLayout(md: string, width: number, fit: Fit = {}, cells?: (text: string) => number, prose?: (text: string) => number): { rows: MdRow[]; lines: number[] } {
   const blocks: { lines: string[]; at: number[] }[] = []
   let cur: string[] = []
   let at: number[] = []
@@ -489,7 +491,7 @@ export function mdLayout(md: string, width: number, fit: Fit = {}, cells?: (text
   end()
   const list: Lists = { stack: [], runs: new Map(), q: 0 }
   for (const block of blocks) {
-    const got = blockRows(block.lines, block.at, width, fit, list)
+    const got = blockRows(block.lines, block.at, width, fit, list, prose)
     if (!got.length) continue
     // An H2 rule already separates it from the block below.
     const last = rows.at(-1)
@@ -503,7 +505,7 @@ export function mdLayout(md: string, width: number, fit: Fit = {}, cells?: (text
   return { rows, lines }
 }
 
-export const mdRows = (md: string, width: number, fit: Fit = {}, cells?: (text: string) => number): MdRow[] => mdLayout(md, width, fit, cells).rows
+export const mdRows = (md: string, width: number, fit: Fit = {}, cells?: (text: string) => number, prose?: (text: string) => number): MdRow[] => mdLayout(md, width, fit, cells, prose).rows
 
 // The first row of the last item or block starting at or above source line `line`.
 export function mdTopFor(lines: readonly number[], line: number): number {

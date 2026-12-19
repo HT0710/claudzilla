@@ -987,7 +987,7 @@ async function drawText(
   // Not a Private Use Area character: tests/glyphs.test.sh keeps those for Nerd Font icons.
   const glued = (md: string) => (opts.refs ? refParts(md).map(p => (typeof p === 'string' || !opts.refs!(p) ? (typeof p === 'string' ? p : p.text) : p.text.replace(' ', '\u2420'))).join('') : md)
   const piecesOf = (md: string, width: number, base: string, chunk: Chunk) =>
-    mdRows(glued(md), width).map((r, n) => {
+    mdRows(glued(md), width, {}, undefined, textCells).map((r, n) => {
       if (!('spans' in r)) return null
       r = { ...r, spans: r.spans.map(sp => ({ ...sp, text: sp.text.replace(/\u2420/g, ' ') })) }
       const pressable = pressableRow(r, chunk)
