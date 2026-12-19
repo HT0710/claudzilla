@@ -1444,6 +1444,7 @@ export const register: Register = on => {
     idle = undefined
     resumed = undefined
     turnAbove = undefined
+    promptTurn = undefined
     switching.length = 0
     current = undefined
     // A resume can keep the chat on screen with its row ids: those rows redraw only after the next prompt's card, so
@@ -1613,6 +1614,8 @@ export const register: Register = on => {
   let turnAbove: string | undefined
   const turnLines = new Set<string>()
   const turnForks = new Set<string>()
+  // The last prompt row and the turn line it took, for a prompt cancelled with Esc before any row drew below it.
+  let promptTurn: [row: string, turn: string] | undefined
   let redrawAll = () => {}
   const frameOf = (id: string) => frames.get(id) ?? runs.get(id)?.frame
   // Each member's latest props, by tool_use_id, and the row that draws it: the fold's calls come from here.
@@ -1635,7 +1638,8 @@ export const register: Register = on => {
   // A row takes the turn line's mark only in the main view: an agent's view is another transcript.
   const takeTurn = (finish: boolean, after: (ms: number, f: () => void) => void) => {
     const inAgent = shownView !== undefined
-    const took = inAgent ? undefined : turnAbove
+    // Esc takes a cancelled prompt's row off the screen with no signal for the row: with no turn running, a finish row right below it hangs under the turn line it took.
+    const took = inAgent ? undefined : turnAbove ?? (finish && !running && promptTurn && promptTurn[0] === lastRow ? promptTurn[1] : undefined)
     if (!inAgent) turnAbove = undefined
     const row = { took, finish, inAgent }
     switching.push(row)
@@ -1875,8 +1879,7 @@ export const register: Register = on => {
   })
 
   on('turn.step', async function* ($, e, next) {
-    if (e.agentId === undefined) { steps++; running = true; spoken = undefined }
-    const id = e.agentId && spawned.get(e.agentId)
+    if (e.agentId === undefined) { steps++; running = true; spoken = undefined }    const id = e.agentId && spawned.get(e.agentId)
     if (id && typeof e.effort === 'string') agents.set(id, { ...agents.get(id), effort: e.effort })
     if (e.agentId !== undefined) return yield* next(e)
     const stream = next(e)
@@ -2288,6 +2291,7 @@ export const register: Register = on => {
     }
     placed.add(e.requestId)
     const turn = takeTurn(isNotice(e), after)
+    if (turn && e.component === 'UserMessage' && e.props.origin?.kind === 'composer') promptTurn = [e.requestId, turn]
     if (e.component === 'AssistantMessage') {
       if (replies.size > 500) replies.clear()
       replies.add(e.requestId)
