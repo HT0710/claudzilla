@@ -9,7 +9,7 @@ import { callsSeen, cells as textCells, doneAt, foldLines, framePieces, HIDDEN_T
 import type { ReadText, Scan } from './prompt'
 import { listEnd, listLine, parseList } from './lists'
 import { findRefs, linkRefs, refParts, resolveRef, tablesOf, type Ref, type RefTable } from './refs'
-import { quoteFill } from './quote'
+import { forgetLines, quoteFill, setLines, type ScreenLine } from './quote'
 import { cutSections, foldCount, headingText, type SectionCut } from './sections'
 import { alignNumeric, isWide, padTable } from './table'
 import { tracer } from './trace'
@@ -738,7 +738,7 @@ const SWITCH_MS = 50
 // Each chunk's links by text, so a redraw asks the engine nothing; a chunk with a missed span drops out after MISS_MS to ask again.
 const linksOf = new Map<string, Map<string, Link>>()
 // Each section row's drawn tree by row, width and text, so a redraw on scroll is cheap; a tree with a missed span or a code block is not kept, as its buttons change.
-const sectionTrees = new Map<string, RenderElement>()
+const sectionTrees = new Map<string, { drawn: RenderElement; lines: ScreenLine[] }>()
 // The text after a section's heading line, leading blank lines dropped; '' when none.
 const bodyOf = (text: string) => (text.includes('\n') ? text.slice(text.indexOf('\n') + 1).replace(/^(\s*\n)+/, '') : '')
 // Whether a remote branch of origin holds a sha, one run per sha: a no drops out after MISS_MS to ask again, a yes or a timeout stays.
@@ -927,7 +927,7 @@ async function drawText(
   $: EngineInterface,
   e: RenderInput<'AssistantMessage'>,
   source: string,
-  opts: { first: boolean; indent: number; own: boolean; refs?: RefResolver; reach?: boolean },
+  opts: { first: boolean; indent: number; own: boolean; refs?: RefResolver; reach?: boolean; into: ScreenLine[] },
   next: ((e: any) => Promise<RenderElement>) & { signal: AbortSignal },
 ): Promise<RenderElement> {
   const parts = split(source, e.surface === 'terminal')
@@ -1020,8 +1020,10 @@ async function drawText(
   // wrap() breaks at any \s, so an answered word ref joins its parts with U+2420, one character it keeps whole, and takes its space back after.
   // Not a Private Use Area character: tests/glyphs.test.sh keeps those for Nerd Font icons.
   const glued = (md: string) => (opts.refs ? refParts(md).map(p => (typeof p === 'string' || !opts.refs!(p) ? (typeof p === 'string' ? p : p.text) : p.text.replace(' ', '\u2420'))).join('') : md)
-  const piecesOf = (md: string, width: number, base: string, chunk: Chunk) =>
-    mdRows(glued(md), width, {}, undefined, textCells).map((r, n) => {
+  const piecesOf = (md: string, width: number, base: string, chunk: Chunk) => {
+    const rows = mdRows(glued(md), width, {}, undefined, textCells)
+    opts.into.push(...rows.flatMap(r => ('spans' in r ? [{ text: r.spans.map(s => s.text).join('').replace(/\u2420/g, ' '), end: r.end }] : [])))
+    return rows.map((r, n) => {
       if (!('spans' in r)) return null
       r = { ...r, spans: r.spans.map(sp => ({ ...sp, text: sp.text.replace(/\u2420/g, ' ') })) }
       const pressable = pressableRow(r, chunk)
@@ -1029,6 +1031,7 @@ async function drawText(
       const pad = r.indent ? <Text>{' '.repeat(r.indent)}</Text> : null
       return pressable ? <Box key={capKey(`${base}:${n}`)}>{pad}{r.spans.map(piece)}</Box> : <Text key={capKey(`${base}:${n}`)}>{pad}{r.spans.map(piece)}</Text>
     })
+  }
   const copyButton = (k: string, text: string) => (
     <Button key={k} plain onPress={p => void copy($, k, text, p.surface).catch(() => undefined)}>
       <Text color={copied.has(k) ? 'success' : 'text'}>{copied.has(k) ? '✓ Copied' : '⧉ Copy'}</Text>
@@ -1448,6 +1451,7 @@ export const register: Register = on => {
     root = read.top || e.cwd
     linksOf.clear()
     sectionTrees.clear()
+    forgetLines()
     repo.clear()
     answers.clear()
     webOf.clear()
@@ -3063,10 +3067,12 @@ export const register: Register = on => {
       const isFolded = foldable && folded.has(id)
       const body = foldable ? (isFolded ? row.held ?? '' : bodyOf(row.text)) : row.text
       const tree = `${id}:${e.viewport.columns}:${body}`
-      let drawn = sectionTrees.get(tree)
+      const hit = sectionTrees.get(tree)
+      let drawn = hit?.drawn
+      const lines: ScreenLine[] = hit?.lines ?? []
       if (!drawn) {
         const refs = refsFor(key)
-        drawn = body ? await drawText($, e as any, body, { first: false, indent: 2, own: true, refs, reach: true }, next) : <Box />
+        drawn = body ? await drawText($, e as any, body, { first: false, indent: 2, own: true, refs, reach: true, into: lines }, next) : <Box />
         // A running turn still places rows, so a ref may miss now or point at an earlier reply until its own table places.
         const refMissed = running && findRefs(body).length > 0
         // A path or sha that missed is asked again after MISS_MS, and a code card's Run, Wrap and Hide change outside copy(): neither tree is kept.
@@ -3074,9 +3080,10 @@ export const register: Register = on => {
         // A draw cut short may lack links the next one has.
         if (!missed && !refMissed && !next.signal.aborted) {
           if (sectionTrees.size > 500) sectionTrees.clear()
-          sectionTrees.set(tree, drawn)
+          sectionTrees.set(tree, { drawn, lines })
         }
       }
+      if (!next.signal.aborted) setLines(id, lines)
       const cols = (e.viewport?.columns ?? 80) - 1
       const head = foldable ? (() => {
         // The engine wraps body text at the row less the rail's 2 cells, not at folio's card width.
@@ -3516,7 +3523,12 @@ export const register: Register = on => {
       placeable.set(key, live && running)
     }
     const cut = live && placeable.get(key) ? cutSections(e.props.text) : undefined
-    const draw = (source: string) => drawText($, e, source, { first: !!e.props.isFirstOfReply, indent: e.props.isFirstOfReply ? 2 : 0, own: false, refs: refsFor(key), reach: live && !expanded }, next)
+    const draw = async (source: string) => {
+      const into: ScreenLine[] = []
+      const drawn = await drawText($, e, source, { first: !!e.props.isFirstOfReply, indent: e.props.isFirstOfReply ? 2 : 0, own: false, refs: refsFor(key), reach: live && !expanded, into }, next)
+      if (!next.signal.aborted) setLines(e.requestId, into)
+      return drawn
+    }
     if (!cut) return draw(e.props.text)
     let s = sectionRows.get(key)
     if (!s) {
