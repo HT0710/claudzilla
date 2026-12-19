@@ -202,7 +202,7 @@ check "baton: this-session reason is about where" has "$out" 'Its reason names w
 check "baton: fresh form ends with the handoff Next" has "$out" 'A reply with the fresh form ends with the handoff Next, never a say offer'
 check "baton: loses line" has "$out" 'loses:'
 check "baton: chained note clause" has "$out" 'built from an earlier note'
-check "baton: recommend rule" has "$out" 'only when a plan, a ledger or commits hold what the next step needs'
+check "baton: recommend rule" has "$out" 'Use the fresh form when a plan, a ledger or commits hold what the next step needs'
 check "baton: inline case" has "$out" 'With no Decision in the reply'
 check "baton: Next form" has "$out" '**Next:** run `/claudzilla handoff <ask>`'
 check "baton: handoff runs now" has "$out" 'nothing between **Next:** and run: the handoff happens now, and any wait (CI, the user'"'"'s word) goes inside the ask'
@@ -216,7 +216,8 @@ check_eq "baton: Compact list drops handoff" 0 "$(grep -cF -- '- `/claudzilla ha
 check "baton: handoff only as the Next" has "$out" "never as the Compact line's command"
 check "baton: not right after an offer" has "$out" 'never on the reply right after a Baton offer or a Compact line'
 check "baton: weak basis" has "$out" 'An uncommitted diff, a memory file or a draft only in this chat is no basis'
-check "baton: no row on chat-only facts" has "$out" 'When the next step needs anything only this chat holds'
+check "baton: fresh when chat-only facts fit the ask" has "$out" 'fit in the handoff ask'
+check "baton: this session otherwise" has "$out" 'Otherwise use the this-session form, such as when the next step needs an uncommitted diff'
 : > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"done\\n**Next:** run `/claudzilla handoff go`"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
 check "baton: marker, handoff Next" silent cn "$TX"
 : > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"done\\n**Next:** paste the brief, then run `/claudzilla handoff go`"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
