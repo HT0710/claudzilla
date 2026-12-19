@@ -8,6 +8,7 @@ import { DEFAULTS, readPalette } from './palette'
 import { callsSeen, cells as textCells, doneAt, foldLines, framePieces, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, newScan, opensInView, rowLines, sentAt, shouldScroll, splitAsk, stamp, stopsSeen, tidy, unpaste, widest, wrap } from './prompt'
 import type { ReadText, Scan } from './prompt'
 import { listEnd, listLine, parseList } from './lists'
+import { findRefs, linkRefs, refParts, resolveRef, tablesOf, type Ref, type RefTable } from './refs'
 import { quoteFill } from './quote'
 import { cutSections, foldCount, headingText, type SectionCut } from './sections'
 import { alignNumeric, isWide, padTable } from './table'
@@ -274,7 +275,11 @@ export function cutPath(path: string, max: number) {
 
 // Top level because the hooks loader refuses a `$` passed to a closure function; a transcript row reveals only on the person's input.
 export async function jumpTo($: EngineInterface, rows: { id: string; heading?: string; requestId?: string }[] | undefined, n: number): Promise<boolean> {
-  const requestId = rows?.find(r => r.heading !== undefined && r.id.endsWith(`-s${n}`))?.requestId
+  return scrollToRow($, rows?.find(r => r.heading !== undefined && r.id.endsWith(`-s${n}`))?.requestId)
+}
+
+// Nothing awaits before the scroll: the engine honours a chat-row scroll only inside the press call.
+export async function scrollToRow($: EngineInterface, requestId: string | undefined): Promise<boolean> {
   if (!requestId) return false
   const moved = await $.ui.scroll({ to: { requestId }, block: 'start' }).catch(() => ({ deny: 'failed' }))
   return !('deny' in moved)
@@ -881,11 +886,15 @@ function headLine(ui: Elements, column: number): RenderElement {
   )
 }
 
+// A ref's link and, at press time, the requestId of the row it names.
+type RefResolver = (ref: Ref) => { href: string; target: () => string | undefined } | undefined
+const REF_HREF = 'file:///folio-ref/'
+
 async function drawText(
   $: EngineInterface,
   e: RenderInput<'AssistantMessage'>,
   source: string,
-  opts: { first: boolean; indent: number; own: boolean },
+  opts: { first: boolean; indent: number; own: boolean; refs?: RefResolver },
   next: ((e: any) => Promise<RenderElement>) & { signal: AbortSignal },
 ): Promise<RenderElement> {
   const parts = split(source, e.surface === 'terminal')
@@ -899,7 +908,9 @@ async function drawText(
   const shown = await Promise.all(parts.map(p => ('text' in p ? cited(p.text) : 'table' in p ? cited(alignNumeric(p.table)) : 'list' in p ? cited(p.list) : undefined)))
   // Only the fullscreen terminal hands a plain click on a link to the plugin.
   const found = e.surface === 'terminal' ? await Promise.all(shown.map(text => (text === undefined ? undefined : links($, text)))) : []
-  if (!opts.own && !rules && !codes && !tables && !lists && !heads && !found.some(f => f?.size)) {
+  const answered = (text: string | undefined) => !!text && !!opts.refs && findRefs(text).some(r => opts.refs!(r))
+  const refText = shown.some((t, i) => 'text' in parts[i]! && answered(t))
+  if (!opts.own && !rules && !codes && !tables && !lists && !heads && !found.some(f => f?.size) && !refText) {
     note(e.requestId, 'plain', { split: false, reason: 'no frame lines' })
     const whole = await cited(source)
     return next(whole === e.props.text ? e : { ...e, props: { ...e.props, text: whole } })
@@ -1172,8 +1183,22 @@ async function drawText(
             // The stacked form's row line sits at the text, as wide as markdown.ts drew it.
             if (!asGrid && r.line === 'row') return <Text key={`div:${e.requestId}:${i}:${n}`}>{lead}{edge('─'.repeat(r.spans.reduce((w, sp) => w + sp.text.length, 0)), DIVIDER)}</Text>
             const pad = r.indent ? <Text>{' '.repeat(2 + r.indent)}</Text> : lead
-            const pressable = r.spans.some(sp => sp.code && chunk?.has(sp.whole ?? sp.text))
-            const piece = (sp: (typeof r.spans)[number], k: number) => {
+            const plainSpan = (sp: (typeof r.spans)[number]) => !sp.code && !sp.href
+            const pressable = r.spans.some(sp => (sp.code && chunk?.has(sp.whole ?? sp.text)) || (plainSpan(sp) && answered(sp.text)))
+            const piece = (sp: (typeof r.spans)[number], k: number): any => {
+              if (plainSpan(sp) && answered(sp.text)) {
+                return refParts(sp.text).map((part, m) => {
+                  const hit = typeof part === 'string' ? undefined : opts.refs!(part)
+                  if (typeof part === 'string' || !hit) return piece({ ...sp, text: typeof part === 'string' ? part : part.text }, k * 100 + m)
+                  const key = `ref:${hit.href.slice(REF_HREF.length)}:${i}:${n}:${k}:${m}`
+                  const hover = { ...HOT, scope: key }
+                  return (
+                    <Button key={key} plain hover={hover} onPress={() => void scrollToRow($, hit.target())}>
+                      <Text color="permission" hover={hover} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{part.text}</Text>
+                    </Button>
+                  )
+                })
+              }
               const l = sp.code ? chunk?.get(sp.whole ?? sp.text) : undefined
               if (l) {
                 const key = `link:${e.requestId}:${i}:${n}:${k}`
@@ -1252,21 +1277,31 @@ async function drawText(
       // Awaited on a linked chunk too: hooks beneath (panel's in-view tracking) still see it.
       let drawn = opts.own ? null : await next({ ...e, props: { ...e.props, text: shown[i]!, isFirstOfReply: isFirst } })
       const chunk = found[i]
-      if (opts.own || chunk?.size) {
+      const refHit = answered(shown[i])
+      if (opts.own || chunk?.size || refHit) {
         // A line makes margin show a .md as source; a bare .md link wants its rendered view.
-        const at = new Map([...(chunk?.values() ?? [])].map(l => [l.href, { path: l.path, ...(l.bare && /\.md$/i.test(l.path) ? {} : { line: l.line }) }]))
+        const at = new Map<string, { path: string; line?: number } | { target: () => string | undefined }>([...(chunk?.values() ?? [])].map(l => [l.href, { path: l.path, ...(l.bare && /\.md$/i.test(l.path) ? {} : { line: l.line }) }]))
+        // The cap counts file links and refs together; refs to one row share a href.
+        const base = chunk?.size ? linked(shown[i]!, new Map([...chunk].map(([span, l]) => [span, l.href]))) : shown[i]!
+        const text = opts.refs ? linkRefs(base, ref => {
+          const hit = opts.refs!(ref)
+          if (!hit || (at.size >= 256 && !at.has(hit.href))) return undefined
+          at.set(hit.href, { target: hit.target })
+          return hit.href
+        }) : base
         // Drawn by the plugin, the block lacks the engine's blank row above and its bullet.
         drawn = (
           <Box marginTop={1}>
             {isFirst ? <Text color="text">● </Text> : null}
             <Markdown
               key={`m:${e.requestId}:${i}`}
-              text={chunk?.size ? linked(shown[i]!, new Map([...chunk].map(([span, l]) => [span, l.href]))) : shown[i]!}
+              text={text}
               pressableLinks={[...at.keys()].slice(0, 256)}
               onLinkPress={async link => {
                 const target = at.get(link.href)
                 if (!target) return
-                await showInMargin($, target)
+                if ('target' in target) await scrollToRow($, target.target())
+                else await showInMargin($, target)
               }}
             />
           </Box>
@@ -1439,7 +1474,7 @@ export const register: Register = on => {
     // A /clear or resume goes on under a new session id, which needs its own cols file.
     wroteColumns = ''
     transcriptPath = ''
-    for (const rows of [queued, delivered, unsure, rescans, hooking]) rows.clear()
+    for (const rows of [queued, delivered, unsure, rescans, hooking, refOrder]) rows.clear()
     running = false
     idle = undefined
     resumed = undefined
@@ -1543,6 +1578,25 @@ export const register: Register = on => {
   type SectionRow = { id: string; heading?: string; requestId?: string; text: string; held?: string }
   type Sections = { rows: SectionRow[]; failed: boolean; last?: Promise<void>; preamble: string; cut?: SectionCut; blocked: boolean }
   const sectionRows = new Map<string, Sections>()
+  // Reply keys in first-draw order: a ref reaches back only to replies drawn before its own.
+  const refOrder = new Set<string>()
+  const replyTables = (key: string): (RefTable & { key: string; row: string })[] => {
+    const s = sectionRows.get(key)
+    if (!s || s.failed) return []
+    return s.rows.filter(r => r.heading !== undefined).flatMap(r => tablesOf(r.text).map(t => ({ ...t, key, row: r.id })))
+  }
+  // The reply's own tables first, then earlier replies' newest first; none in the ctrl+o view or a failed reply.
+  const refsFor = (key: string): RefResolver | undefined => {
+    if (expanded || sectionRows.get(key)?.failed) return undefined
+    const order = [...refOrder]
+    const at = order.indexOf(key)
+    const search = [key, ...(at < 0 ? [] : order.slice(0, at).reverse())].map(replyTables)
+    return ref => {
+      const hit = resolveRef(ref, search)
+      if (!hit) return undefined
+      return { href: REF_HREF + hit.row, target: () => sectionRows.get(hit.key)?.rows.find(r => r.id === hit.row)?.requestId }
+    }
+  }
   // Reply texts drawn, a Stop waiting for its reply's draw, and whether the chat draws live at all.
   const drawn = new Set<string>()
   let drew: ((text: string) => void) | undefined
@@ -2871,7 +2925,8 @@ export const register: Register = on => {
       const elements = $.ui.resolve(e)
       const { Box, Text, Button } = elements
       const id = String(e.props.id)
-      const s = sectionRows.get(id.replace(/-(s\d+|e)$/, ''))
+      const key = id.replace(/-(s\d+|e)$/, '')
+      const s = sectionRows.get(key)
       const row = s?.rows.find(r => r.id === id)
       if (!s || s.failed || expanded || !row?.text) return <Box />
       const foldable = !!row.heading && !!Button
@@ -2880,11 +2935,14 @@ export const register: Register = on => {
       const tree = `${id}:${e.viewport.columns}:${body}`
       let drawn = sectionTrees.get(tree)
       if (!drawn) {
-        drawn = body ? await drawText($, e as any, body, { first: false, indent: 2, own: true }, next) : <Box />
+        const refs = refsFor(key)
+        drawn = body ? await drawText($, e as any, body, { first: false, indent: 2, own: true, refs }, next) : <Box />
+        // A running turn still places rows, so a ref that misses now may hit on the next draw.
+        const refMissed = running && findRefs(body).some(r => !refs?.(r))
         // A path or sha that missed is asked again after MISS_MS, and a code card's Run, Wrap and Hide change outside copy(): neither tree is kept.
         const missed = split(body).some(p => 'code' in p || ('text' in p ? hasUnlinked(p.text) : 'list' in p ? hasUnlinked(p.list) : 'table' in p && hasUnlinked(alignNumeric(p.table))))
         // A draw cut short may lack links the next one has.
-        if (!missed && !next.signal.aborted) {
+        if (!missed && !refMissed && !next.signal.aborted) {
           if (sectionTrees.size > 500) sectionTrees.clear()
           sectionTrees.set(tree, drawn)
         }
@@ -2935,7 +2993,6 @@ export const register: Register = on => {
         </Box>
       )
       // A bare reply draws no row of its own, so its first section reaches up over the prompt's engine rows instead.
-      const key = id.replace(/-(s\d+|e)$/, '')
       const prompt = id.endsWith('-s1') && isBare(key) ? [...promptReply].find(([, r]) => r.slice(0, ID_PREFIX) === key)?.[0] : undefined
       const imgs = prompt ? promptHeight(prompt, e.viewport.columns ?? 80) : 0
       if (!imgs) return own
@@ -3305,13 +3362,15 @@ export const register: Register = on => {
       return next(e)
     }
     const key = e.requestId.slice(0, ID_PREFIX)
+    if (refOrder.size > 500) refOrder.clear()
+    refOrder.add(key)
     const live = e.surface === 'terminal' && !!e.viewport?.isFullscreen
     if (!placeable.has(key)) {
       if (placeable.size > 500) placeable.clear()
       placeable.set(key, live && running)
     }
     const cut = live && placeable.get(key) ? cutSections(e.props.text) : undefined
-    const draw = (source: string) => drawText($, e, source, { first: !!e.props.isFirstOfReply, indent: e.props.isFirstOfReply ? 2 : 0, own: false }, next)
+    const draw = (source: string) => drawText($, e, source, { first: !!e.props.isFirstOfReply, indent: e.props.isFirstOfReply ? 2 : 0, own: false, refs: refsFor(key) }, next)
     if (!cut) return draw(e.props.text)
     let s = sectionRows.get(key)
     if (!s) {
