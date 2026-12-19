@@ -1190,7 +1190,7 @@ async function drawText(
                 return refParts(sp.text).map((part, m) => {
                   const hit = typeof part === 'string' ? undefined : opts.refs!(part)
                   if (typeof part === 'string' || !hit) return piece({ ...sp, text: typeof part === 'string' ? part : part.text }, k * 100 + m)
-                  const key = `ref:${hit.href.slice(REF_HREF.length)}:${i}:${n}:${k}:${m}`
+                  const key = `ref:${e.requestId}:${i}:${n}:${k}:${m}`
                   const hover = { ...HOT, scope: key }
                   return (
                     <Button key={key} plain hover={hover} onPress={() => void scrollToRow($, hit.target())}>
@@ -1249,7 +1249,14 @@ async function drawText(
         <Box flexDirection="column">
           {parseList(shown[i]!).map((item, k) => {
             const mine = spans.filter(([span]) => item.text.includes(span))
-            const at = new Map(mine.map(([, l]) => [l.href, { path: l.path, ...(l.bare && /\.md$/i.test(l.path) ? {} : { line: l.line }) }]))
+            const at = new Map<string, { path: string; line?: number } | { target: () => string | undefined }>(mine.map(([, l]) => [l.href, { path: l.path, ...(l.bare && /\.md$/i.test(l.path) ? {} : { line: l.line }) }]))
+            const base = mine.length ? linked(item.text, new Map(mine.map(([span, l]) => [span, l.href]))) : item.text
+            const text = opts.refs ? linkRefs(base, ref => {
+              const hit = opts.refs!(ref)
+              if (!hit || (at.size >= 256 && !at.has(hit.href))) return undefined
+              at.set(hit.href, { target: hit.target })
+              return hit.href
+            }) : base
             return (
               <Box key={`li:${e.requestId}:${i}:${k}`} paddingLeft={item.col} marginTop={item.blank ? 1 : 0}>
                 <Box width={item.textCol - item.col}>
@@ -1258,11 +1265,13 @@ async function drawText(
                 <Box width={Math.max(room - item.textCol, 4)}>
                   <Markdown
                     key={`m:${e.requestId}:${i}:${k}`}
-                    text={mine.length ? linked(item.text, new Map(mine.map(([span, l]) => [span, l.href]))) : item.text}
+                    text={text}
                     pressableLinks={[...at.keys()].slice(0, 256)}
                     onLinkPress={async link => {
                       const target = at.get(link.href)
-                      if (target) await showInMargin($, target)
+                      if (!target) return
+                      if ('target' in target) await scrollToRow($, target.target())
+                      else await showInMargin($, target)
                     }}
                   />
                 </Box>
@@ -1474,7 +1483,7 @@ export const register: Register = on => {
     // A /clear or resume goes on under a new session id, which needs its own cols file.
     wroteColumns = ''
     transcriptPath = ''
-    for (const rows of [queued, delivered, unsure, rescans, hooking, refOrder]) rows.clear()
+    for (const rows of [queued, delivered, unsure, rescans, hooking, refOrder, replyText]) rows.clear()
     running = false
     idle = undefined
     resumed = undefined
@@ -1580,21 +1589,32 @@ export const register: Register = on => {
   const sectionRows = new Map<string, Sections>()
   // Reply keys in first-draw order: a ref reaches back only to replies drawn before its own.
   const refOrder = new Set<string>()
-  const replyTables = (key: string): (RefTable & { key: string; row: string })[] => {
+  // Each reply's block texts by block id, so a table that never placed still counts; bounded and cleared like refOrder.
+  const replyText = new Map<string, Map<string, string>>()
+  // Every table of the reply in document order; `row` only when it sits in a placed section row.
+  const replyTables = (key: string): (RefTable & { key: string; row?: string })[] => {
     const s = sectionRows.get(key)
-    if (!s || s.failed) return []
-    return s.rows.filter(r => r.heading !== undefined).flatMap(r => tablesOf(r.text).map(t => ({ ...t, key, row: r.id })))
+    const sig = (t: RefTable) => `${t.name}\0${t.cells.join('\0')}`
+    const placed = !s || s.failed ? [] : s.rows.filter(r => r.heading !== undefined).flatMap(r => tablesOf(r.text).map(t => ({ sig: sig(t), row: r.id })))
+    return [...(replyText.get(key)?.values() ?? [])].flatMap(tablesOf).map(t => {
+      const i = placed.findIndex(p => p.sig === sig(t))
+      return { ...t, key, row: i < 0 ? undefined : placed.splice(i, 1)[0]!.row }
+    })
   }
   // The reply's own tables first, then earlier replies' newest first; none in the ctrl+o view or a failed reply.
   const refsFor = (key: string): RefResolver | undefined => {
     if (expanded || sectionRows.get(key)?.failed) return undefined
-    const order = [...refOrder]
-    const at = order.indexOf(key)
-    const search = [key, ...(at < 0 ? [] : order.slice(0, at).reverse())].map(replyTables)
+    let search: ReturnType<typeof replyTables>[] | undefined
     return ref => {
+      if (!search) {
+        const order = [...refOrder]
+        const at = order.indexOf(key)
+        search = [key, ...(at < 0 ? [] : order.slice(0, at).reverse())].map(replyTables)
+      }
       const hit = resolveRef(ref, search)
-      if (!hit) return undefined
-      return { href: REF_HREF + hit.row, target: () => sectionRows.get(hit.key)?.rows.find(r => r.id === hit.row)?.requestId }
+      const row = hit?.row
+      if (!hit || !row) return undefined
+      return { href: REF_HREF + row, target: () => sectionRows.get(hit.key)?.rows.find(r => r.id === row)?.requestId }
     }
   }
   // Reply texts drawn, a Stop waiting for its reply's draw, and whether the chat draws live at all.
@@ -3362,8 +3382,15 @@ export const register: Register = on => {
       return next(e)
     }
     const key = e.requestId.slice(0, ID_PREFIX)
-    if (refOrder.size > 500) refOrder.clear()
+    if (!refOrder.has(key) && refOrder.size >= 500) {
+      const oldest = refOrder.values().next().value!
+      refOrder.delete(oldest)
+      replyText.delete(oldest)
+    }
     refOrder.add(key)
+    let blocks = replyText.get(key)
+    if (!blocks) replyText.set(key, (blocks = new Map()))
+    blocks.set(e.requestId, e.props.text)
     const live = e.surface === 'terminal' && !!e.viewport?.isFullscreen
     if (!placeable.has(key)) {
       if (placeable.size > 500) placeable.clear()

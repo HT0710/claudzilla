@@ -58,5 +58,9 @@ test('linkRefs: links the refs the callback answers, not code', () => {
 })
 
 test('tablesOf: an unnamed heading ends the earlier name', () => {
-  expect(tablesOf('## Findings\n\n### **Fixes**\n\n| # | fix |\n|---|---|\n| 2 | x |')).toEqual([])
+  expect(tablesOf('## Findings\n\n### 2 things\n\n| # | fix |\n|---|---|\n| 2 | x |')).toEqual([])
+})
+
+test('tablesOf: a bold heading names its table', () => {
+  expect(tablesOf('### **Fixes**\n\n| # | fix |\n|---|---|\n| 1 | x |')).toEqual([{ name: 'Fixes', cells: ['1'] }])
 })
