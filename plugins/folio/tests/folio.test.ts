@@ -580,6 +580,73 @@ test('a ## or ### line outside a fence is its own heading part', () => {
   expect(split('- a\n## H\nb')).toEqual([{ list: '- a' }, { text: '## H', head: true }, { text: 'b' }])
 })
 
+const headDraw = async ($: any, on: any, id: string, text: string, isFirstOfReply = false) => {
+  if (!headDraw.on.has(on)) {
+    headDraw.on.add(on)
+    on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
+  }
+  const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: id,
+    props: { text, isFirstOfReply }, viewport: { columns: 44, rows: 20 } })
+  const lines = (await ui.findAll({ type: 'Text' })).filter((t: any) => t.text === '─'.repeat(400) && t.props.color === '#263240')
+  const holders = (await ui.findAll({ type: 'Box' })).filter((b: any) => b.props.height === 1 && b.props.paddingLeft !== undefined && b.text === '─'.repeat(400))
+  const lifted = (await ui.findAll({ type: 'Box' })).filter((b: any) => b.props.marginTop === -1)
+  return { ui, lines, holders, lifted }
+}
+
+headDraw.on = new WeakSet<object>()
+
+test('a heading with text after it draws the line at the text\'s indent, and the text sits in a -1 Box', async ($, on) => {
+  const { lines, holders, lifted } = await headDraw($, on, 'h1', 'a\n\n## H\n\nb')
+  expect(lines.length).toBe(1)
+  expect(holders[0]?.props.paddingLeft).toBe(0)
+  expect(lifted.length).toBe(1)
+})
+
+test('a reply that opens with a heading puts its line at column 2', async ($, on) => {
+  const { lines, holders } = await headDraw($, on, 'h2', '## H\n\nb', true)
+  expect(lines.length).toBe(1)
+  expect(holders[0]?.props.paddingLeft).toBe(2)
+})
+
+test('a heading with nothing after it, with another heading, with a rule part or with a --- line draws no line', async ($, on) => {
+  for (const [n, text] of ['## H', '## H\n\n## I', '## H\n━━━━\n\nb', '## H\n---\nb'].entries()) {
+    const { lines } = await headDraw($, on, `h3${n}`, text)
+    expect(lines.length).toBe(0)
+  }
+  for (const [n, text] of ['## H', '## H\n---\nb'].entries()) {
+    const { ui } = await headDraw($, on, `h4${n}`, text)
+    // The engine's draw alone: the split path wraps each part in a Box.
+    expect(await ui.find({ type: 'Text', text })).toBeDefined()
+    expect((await ui.findAll({ type: 'Box' })).length).toBe(0)
+  }
+})
+
+test('a diff fence after a heading gets the line and one -1 Box', async ($, on) => {
+  const { lines, lifted } = await headDraw($, on, 'h5', '## H\n\n```diff\n-a\n+b\n```')
+  expect(lines.length).toBe(1)
+  expect(lifted.length).toBe(1)
+})
+
+test('a table after a heading draws the line and no -1 Box', async ($, on) => {
+  const { lines, lifted } = await headDraw($, on, 'h6', '## H\n\n| x | y |\n| - | - |\n| 1 | 2 |')
+  expect(lines.length).toBe(1)
+  expect(lifted.length).toBe(0)
+})
+
+test('a paragraph after a heading keeps its -1 Box when a table comes later', async ($, on) => {
+  const { lines, lifted } = await headDraw($, on, 'h7', '## H\n\nbody\n\n| x |\n| - |')
+  expect(lines.length).toBe(1)
+  expect(lifted.length).toBe(1)
+})
+
+test('a wide-glyph table, or a table row with no separator yet, keeps the gap', async ($, on) => {
+  for (const [n, text] of ['## H\n\n| 中 | y |\n| - | - |', '## H\n\n| x | y |'].entries()) {
+    const { lines, lifted } = await headDraw($, on, `h8${n}`, text)
+    expect(lines.length).toBe(1)
+    expect(lifted.length).toBe(0)
+  }
+})
+
 test('a CRLF list is one list part', () => {
   expect(split('- a\r\n- b\r\n- c')).toEqual([{ list: '- a\r\n- b\r\n- c' }])
 })

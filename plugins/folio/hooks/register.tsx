@@ -866,6 +866,21 @@ function hasUnlinked(text: string): boolean {
   return mentions(shown).some(m => !linksOf.get(shown)?.has(m.span))
 }
 
+// Whether the part after a heading takes the heading's line: not a rule, not another heading, not nothing.
+const drawsLine = (next?: Part) => !!next && !('rule' in next) && !('head' in next) && !('text' in next && next.text.startsWith('---'))
+
+// The line under a heading, drawn in the blank row the part after it opens with; `column` is that part's indent.
+function headLine(ui: Elements, column: number): RenderElement {
+  const { Box, Text } = ui
+  return (
+    <Box paddingLeft={column} height={1}>
+      <Box width={1} flexGrow={1} height={1} overflow="hidden">
+        <Text color={DIVIDER}>{'─'.repeat(400)}</Text>
+      </Box>
+    </Box>
+  )
+}
+
 async function drawText(
   $: EngineInterface,
   e: RenderInput<'AssistantMessage'>,
@@ -878,12 +893,13 @@ async function drawText(
   const codes = parts.filter(p => 'code' in p).length
   const tables = parts.filter(p => 'table' in p).length
   const lists = parts.filter(p => 'list' in p).length
+  const heads = parts.filter((p, i) => 'head' in p && drawsLine(parts[i + 1])).length
   const cited = (text: string) => (e.surface === 'terminal' ? citeText($, text, next.signal) : text)
   // Each text or table as drawn. A table is aligned first, so a sha cell still counts as a number.
   const shown = await Promise.all(parts.map(p => ('text' in p ? cited(p.text) : 'table' in p ? cited(alignNumeric(p.table)) : 'list' in p ? cited(p.list) : undefined)))
   // Only the fullscreen terminal hands a plain click on a link to the plugin.
   const found = e.surface === 'terminal' ? await Promise.all(shown.map(text => (text === undefined ? undefined : links($, text)))) : []
-  if (!opts.own && !rules && !codes && !tables && !lists && !found.some(f => f?.size)) {
+  if (!opts.own && !rules && !codes && !tables && !lists && !heads && !found.some(f => f?.size)) {
     note(e.requestId, 'plain', { split: false, reason: 'no frame lines' })
     const whole = await cited(source)
     return next(whole === e.props.text ? e : { ...e, props: { ...e.props, text: whole } })
@@ -891,8 +907,10 @@ async function drawText(
   if (rules) note(e.requestId, 'split', { split: true, rules, chunks: parts.length - rules, columns: e.viewport?.columns ?? 80, first: opts.first })
   else if (tables) note(e.requestId, 'table', { split: false, reason: 'tables', tables, codes })
   else if (lists) note(e.requestId, 'list', { split: false, reason: 'lists', lists, codes })
-  else note(e.requestId, codes ? 'fenced' : 'linked', { split: false, reason: codes ? 'code blocks' : 'file links', codes, links: found.filter(f => f?.size).length })
-  const { Box, Text, Markdown, Button, Code, Link } = $.ui.resolve(e)
+  else if (codes || !heads) note(e.requestId, codes ? 'fenced' : 'linked', { split: false, reason: codes ? 'code blocks' : 'file links', codes, links: found.filter(f => f?.size).length })
+  else note(e.requestId, 'heading', { split: false, reason: 'headings', heads })
+  const elements = $.ui.resolve(e)
+  const { Box, Text, Markdown, Button, Code, Link } = elements
   // The engine indents only the block that draws the bullet, so later chunks take its two columns here.
   const { indent } = opts
   const columns = e.viewport?.columns ?? 80
@@ -1009,6 +1027,10 @@ async function drawText(
     return out
   }
   for (const [i, p] of parts.entries()) {
+    // The part after a heading takes its line in its own blank row; a table keeps that row, so the line sits above it.
+    const under = i > 0 && 'head' in parts[i - 1]! && drawsLine(p)
+    if (under) rows.push(headLine(elements, indent))
+    const lift = (row: any) => (under && !('table' in p) && !('text' in p && p.text.startsWith('|')) ? <Box marginTop={-1}>{row}</Box> : row)
     if ('rule' in p) {
       rows.push(
         <Box paddingLeft={indent} marginTop={1}>
@@ -1019,7 +1041,8 @@ async function drawText(
       const { lang, body } = p.code
       const hunks = parseDiff(lang, body)
       if (hunks) {
-        rows.push(...diffRows(`${e.requestId}:${i}`, hunks, isFirst))
+        const drawn = diffRows(`${e.requestId}:${i}`, hunks, isFirst)
+        rows.push(...(under ? [<Box marginTop={-1} flexDirection="column">{drawn}</Box>] : drawn))
         isFirst = false
         continue
       }
@@ -1101,7 +1124,7 @@ async function drawText(
         </Box>
       )
       // A reply that opens with a block carries its bullet on the card, not on the next text.
-      rows.push(isFirst ? <Box marginTop={1}><Text color="text">● </Text>{card}</Box> : <Box marginLeft={indent} marginTop={1}>{card}</Box>)
+      rows.push(isFirst ? <Box marginTop={1}><Text color="text">● </Text>{card}</Box> : lift(<Box marginLeft={indent} marginTop={1}>{card}</Box>))
       isFirst = false
     } else if ('table' in p) {
       // The chat has no sideways scroll, so long columns take the whole room, not margin's cap; columns stand 3 to 6 cells apart, the wider the chat the wider the gap.
@@ -1223,7 +1246,7 @@ async function drawText(
           })}
         </Box>
       )
-      rows.push(isFirst ? <Box marginTop={1}><Text color="text">● </Text>{column}</Box> : <Box paddingLeft={indent} marginTop={p.tight ? 0 : 1}>{column}</Box>)
+      rows.push(isFirst ? <Box marginTop={1}><Text color="text">● </Text>{column}</Box> : lift(<Box paddingLeft={indent} marginTop={p.tight ? 0 : 1}>{column}</Box>))
       isFirst = false
     } else {
       // Awaited on a linked chunk too: hooks beneath (panel's in-view tracking) still see it.
@@ -1249,7 +1272,7 @@ async function drawText(
           </Box>
         )
       }
-      rows.push(isFirst ? drawn : <Box paddingLeft={indent}>{drawn}</Box>)
+      rows.push(isFirst ? drawn : lift(<Box paddingLeft={indent}>{drawn}</Box>))
       isFirst = false
     }
   }
