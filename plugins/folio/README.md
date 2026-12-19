@@ -54,6 +54,8 @@ Tool rows sit 2 columns in, and a `│` rail runs down the left edge from your p
 
 In the fullscreen layout, the rail ends in the turn's duration line: `╰─ ✻ Crunched for 1m 29s · done 2:48 am ───`. When a background agent or command finishes after the turn, or a Monitor event comes in, and its row lands right below the line, the corner turns into a fork, `├─`, and the rail runs on to that row. The done time is read from the session transcript, so a resumed chat still shows when the turn ended. Hover the line or the turn's last reply text to show Copy at the line's right end. It puts that reply on the clipboard as Claude wrote it, Markdown included, and reads `✓ Copied` for 2 seconds. While the turn waits for background agents or workflows, the line reads `╰┄◌ Waiting on 2 agents ┄┄┄` instead. When a done row lands right below it, the corner turns into a fork, `├┄`, and the rail runs on to that row. Under ctrl+o it keeps Claude Code's own form. In this layout `md-display.pl` leaves out the heavy line under a TL;DR reply, because the duration line closes it.
 
+In the fullscreen layout, each heading of a reply with two or more `##` sections shows `▾` in the rail. Click the arrow to fold the section to its heading, which then shows `▸`, and click again to open it. The reply's opening lines and its `**Next:**` lines never fold. Folds reset on `/reload-plugins` and on `/clear`.
+
 <img src="../../.github/assets/fold.png" alt="A turn on the rail: folded Ran and Edited rows, a named subagent row marked done, and the reply between them" width="647">
 
 *One turn: tool runs fold onto the rail, and a subagent gets its own row with its name, model and any effort, then its time when done.*
