@@ -563,12 +563,21 @@ test('a tilde fence and a fence in a list item are blocks too', () => {
 test('a list block is its own part, outside fences', () => {
   expect(split('Steps:\n- a\n- b')).toEqual([{ text: 'Steps:' }, { list: '- a\n- b', tight: true }])
   expect(split('Steps:\n\n- a')).toEqual([{ text: 'Steps:' }, { list: '- a' }])
-  expect(split('### Steps\n- a')).toEqual([{ text: '### Steps' }, { list: '- a' }])
+  expect(split('### Steps\n- a')).toEqual([{ text: '### Steps', head: true }, { list: '- a' }])
   expect(split('- a\n\nafter')).toEqual([{ list: '- a' }, { text: 'after' }])
   expect(split('- a\nwrapped')).toEqual([{ list: '- a\nwrapped' }])
   expect(split('**Next:** go\n\n---\n- a')).toEqual([{ text: '**Next:** go\n\n---' }, { list: '- a', tight: true }])
   expect(split('Notes\n2. x')).toEqual([{ text: 'Notes\n2. x' }])
   expect(split('- a', false)).toEqual([{ text: '- a' }])
+})
+
+test('a ## or ### line outside a fence is its own heading part', () => {
+  expect(split('a\n## H\nb')).toEqual([{ text: 'a' }, { text: '## H', head: true }, { text: 'b' }])
+  expect(split('a\n### H\n\nb')).toEqual([{ text: 'a' }, { text: '### H', head: true }, { text: 'b' }])
+  expect(split('# H\n#### I')).toEqual([{ text: '# H\n#### I' }])
+  expect(split('```md\na\n## H\n```')).toEqual([{ code: { lang: 'md', body: 'a\n## H' } }])
+  expect(split('a\n## H\nb', false)).toEqual([{ text: 'a\n## H\nb' }])
+  expect(split('- a\n## H\nb')).toEqual([{ list: '- a' }, { text: '## H', head: true }, { text: 'b' }])
 })
 
 test('a CRLF list is one list part', () => {
