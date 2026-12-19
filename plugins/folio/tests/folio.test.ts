@@ -1787,7 +1787,7 @@ test("the ask's rails are as tall as its opened rows, and the note's are gone wh
   setup(on)
   const ui = await prompt($, NOTE + ASK + numbered(14), 80, HANDOFF)
   await click(ui, 'ask:p1')
-  expect((await ui.find({ key: 'railL:ask:p1' }))?.props.height).toBe(4)
+  expect(await railRows(ui, 'railL:ask:p1')).toBe(4)
   expect(await ui.find({ key: 'railL:p1' })).toBeUndefined()
 })
 
@@ -1844,12 +1844,42 @@ test("a folded card's fold row is as wide as the card border", async ($, on) => 
   await frame(ui, 'p1', '▸', '◂')
 })
 
-test('an opened card has a ╎ rail on each side, as tall as its rows', async ($, on) => {
+const railRows = async (ui: any, key: string) => {
+  const rail = await ui.find({ type: 'Button', key })
+  return rail ? leafText(rail).split('\n').length : undefined
+}
+
+test('an opened card has a ╎ rail Button on each side, as tall as its rows', async ($, on) => {
   setup(on)
   const ui = await prompt($, numbered(13))
   await click(ui, 'fold:p1')
-  expect((await ui.find({ key: 'railL:p1' }))?.props.height).toBe(3)
-  expect((await ui.find({ key: 'railR:p1' }))?.props.height).toBe(3)
+  expect(await railRows(ui, 'railL:p1')).toBe(3)
+  expect(await railRows(ui, 'railR:p1')).toBe(3)
+  expect(leafText((await ui.find({ type: 'Button', key: 'railL:p1' }))!)).toBe('╎\n╎\n╎')
+})
+
+// Every part of one open fold holds a Text lit by the fold's shared hover group.
+const frameLit = async (ui: any, key: string, scope: string) => {
+  const all = (n: any): any[] => (n.children ?? []).flatMap((c: any) => typeof c === 'string' ? [] : [c, ...all(c)])
+  const lit = all((await ui.find({ type: 'Button', key }))!).filter((t: any) => t.hover?.scope === scope)
+  expect(lit.length).toBeGreaterThan(0)
+  for (const t of lit) expect(t.hover).toEqual({ scope, backgroundColor: '#0f1c28' })
+}
+
+test("an open fold's rows and rails light together", async ($, on) => {
+  setup(on)
+  const ui = await prompt($, numbered(13))
+  await click(ui, 'fold:p1')
+  for (const key of ['fold:p1', 'close:p1', 'railL:p1', 'railR:p1']) await frameLit(ui, key, 'frame:p1')
+})
+
+test("a handoff's note and ask folds light apart", async ($, on) => {
+  setup(on)
+  const ui = await prompt($, NOTE + ASK + numbered(14), 80, HANDOFF)
+  await click(ui, 'fold:p1')
+  await click(ui, 'ask:p1')
+  for (const key of ['fold:p1', 'close:p1', 'railL:p1', 'railR:p1']) await frameLit(ui, key, 'frame:p1')
+  for (const key of ['ask:p1', 'close:ask:p1', 'railL:ask:p1', 'railR:ask:p1']) await frameLit(ui, key, 'frame:ask:p1')
 })
 
 test('a press on either rail folds an opened card', async ($, on) => {
@@ -1903,7 +1933,7 @@ test("one press on a handoff's ask fold toggles once", async ($, on) => {
   setup(on)
   const ui = await prompt($, NOTE + ASK + numbered(14), 80, HANDOFF)
   await ui.press({ key: 'ask:p1' })
-  expect((await ui.find({ key: 'railL:ask:p1' }))?.props.height).toBe(4)
+  expect(await railRows(ui, 'railL:ask:p1')).toBe(4)
   await ui.press({ key: 'ask:p1' })
   expect(await ui.find({ key: 'railL:ask:p1' })).toBeUndefined()
 })
@@ -1932,7 +1962,7 @@ test('a blank line in an opened card draws a space, so it keeps its row beside t
   setup(on)
   const ui = await prompt($, [...numbered(10).split('\n'), '', 'x', 'y'].join('\n'))
   await click(ui, 'fold:p1')
-  expect((await ui.find({ key: 'railL:p1' }))?.props.height).toBe(3)
+  expect(await railRows(ui, 'railL:p1')).toBe(3)
   expect((await texts(ui)).slice(10)).toEqual([' ', 'x', 'y'])
 })
 
