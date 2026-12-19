@@ -3,6 +3,8 @@
 // code spans, links, autolinks, backslash escapes, fences and tables; anything else as text.
 // shortcut: widths count characters, not cells; CJK and emoji take two. Upgrade: string-width.
 
+import { markerOf } from './lists'
+
 type Style = { bold?: boolean; italic?: boolean; strike?: boolean; code?: boolean; href?: string; file?: string }
 // `whole`: a code span drawn on several rows keeps its full text on each piece.
 export type MdSpan = Style & { text: string; whole?: string }
@@ -329,10 +331,39 @@ const tableRows = (lines: string[], at: number[], width: number, { max = MAX, ga
 // The marker that ends a row: two trailing spaces, or an odd run of backslashes (an even run is an escaped backslash).
 const hard = (raw: string) => (/ {2,}$/.test(raw) ? ' ' : /(?<!\\)(?:\\\\)*\\$/.test(raw) ? '\\' : '')
 
+// The open list's levels and counts, kept across blocks: a loose list's items sit in blocks of their own.
+type Lists = { stack: { src: number; textCol: number }[]; runs: Map<number, { ordered: boolean; n: number }>; q: number }
+const endList = (list: Lists) => {
+  list.stack.length = 0
+  list.runs.clear()
+}
+// A leading tab counts as 4 columns, as in folio's lists.
+const indentOf = (line: string) => /^\s*/.exec(line)![0].replace(/\t/g, '    ').length
+
+// An item's marker and column, as folio draws reply lists: a level stands 1 cell in from the text above it.
+const listItem = (list: Lists, item: RegExpExecArray, line: string) => {
+  const { stack, runs } = list
+  const lead = indentOf(line)
+  while (stack.length && stack.at(-1)!.src > lead) stack.pop()
+  const depth = stack.length + 1
+  for (const d of [...runs.keys()]) if (d > depth) runs.delete(d)
+  const ordered = /\d/.test(item[2]![0]!)
+  let run = runs.get(depth)
+  if (!run || run.ordered !== ordered) run = { ordered, n: ordered ? parseInt(item[2]!, 10) : 0 }
+  else if (ordered) run.n++
+  runs.set(depth, run)
+  const task = /^\[([ xX])\](\s|$)/.exec(item[3]!)
+  const marker = task ? (task[1] === ' ' ? '☐' : '☑') : markerOf(depth, ordered, run.n, item[2]!.slice(-1))
+  const col = (stack.at(-1)?.textCol ?? 0) + 1
+  stack.push({ src: lead + line.length - item[1]!.length - item[3]!.length, textCol: col + marker.length + 1 })
+  return { col, marker: `${marker} `, text: task ? item[3]!.slice(task[0].length) : item[3]! }
+}
+
 // One block's rows, each with the source line it starts at: a fence's lines as code; else headings, list items and paragraphs, each wrapped.
-const blockRows = (lines: string[], at: number[], width: number, fit: Fit): [MdRow, number][] => {
+const blockRows = (lines: string[], at: number[], width: number, fit: Fit, list: Lists): [MdRow, number][] => {
   const fence = FENCE.exec(lines[0]!)
   if (fence) {
+    endList(list)
     const body = lines.slice(1)
     if (body.length && closes(fence[1]!, body.at(-1)!)) body.pop()
     if (!body.length) return []
@@ -353,34 +384,41 @@ const blockRows = (lines: string[], at: number[], width: number, fit: Fit): [MdR
     ]
   }
   if (tableAt(lines, 0)) {
+    endList(list)
     const cut = lines.findIndex(l => RULE.test(l))
     if (cut < 0) return tableRows(lines, at, width, fit)
-    return [...blockRows(lines.slice(0, cut), at.slice(0, cut), width, fit), ...blockRows(lines.slice(cut), at.slice(cut), width, fit)]
+    return [...blockRows(lines.slice(0, cut), at.slice(0, cut), width, fit, list), ...blockRows(lines.slice(cut), at.slice(cut), width, fit, list)]
   }
   // A table may start mid-block, right under a paragraph.
   const start = lines.findIndex((_, i) => i > 0 && tableAt(lines, i))
-  if (start > 0) return [...blockRows(lines.slice(0, start), at.slice(0, start), width, fit), ...blockRows(lines.slice(start), at.slice(start), width, fit)]
+  if (start > 0) return [...blockRows(lines.slice(0, start), at.slice(0, start), width, fit, list), ...blockRows(lines.slice(start), at.slice(start), width, fit, list)]
   const items: { lead: number; marker: string; text: string; style: Style; line: number; hard?: string; level?: number; rule?: boolean; bare?: boolean; q: number }[] = []
   lines.forEach((raw, k) => {
     let line = raw
     let q = 0
     for (let m; (m = /^\s*>\s?/.exec(line)); q++) line = line.slice(m[0].length)
+    if (q !== list.q) endList(list), (list.q = q)
     const heading = /^(#{1,6})\s+(.*)$/.exec(line)
     const item = ITEM.exec(line)
     const last = items.at(-1)
     if (q && !line.trim()) items.push({ lead: 0, marker: '', text: '', style: {}, line: at[k]!, bare: true, q })
-    else if (RULE.test(line)) items.push({ lead: 0, marker: '', text: '', style: {}, line: at[k]!, rule: true, q })
-    else if (heading) items.push({ lead: 0, marker: '', text: heading[2]!, style: { bold: true }, line: at[k]!, level: heading[1]!.length, q })
+    else if (RULE.test(line)) endList(list), items.push({ lead: 0, marker: '', text: '', style: {}, line: at[k]!, rule: true, q })
+    else if (heading) endList(list), items.push({ lead: 0, marker: '', text: heading[2]!, style: { bold: true }, line: at[k]!, level: heading[1]!.length, q })
     else if (item) {
-      const task = /^\[([ xX])\](\s|$)/.exec(item[3]!)
-      if (task) items.push({ lead: item[1]!.length, marker: task[1] === ' ' ? '☐ ' : '☑ ', text: item[3]!.slice(task[0].length), style: {}, line: at[k]!, hard: hard(line), q })
-      else items.push({ lead: item[1]!.length, marker: `${item[2]} `, text: item[3]!, style: {}, line: at[k]!, hard: hard(line), q })
+      const { col, marker, text } = listItem(list, item, line)
+      items.push({ lead: col, marker, text, style: {}, line: at[k]!, hard: hard(line), q })
     } else if (last && !last.style.bold && !last.rule && !last.bare && (!q || q === last.q)) {
       // A space break keeps one space and a backslash break keeps its `\`, so `words()` can tell them apart.
       if (last.hard) last.text = last.hard === ' ' ? last.text.replace(/ +$/, ' ') : last.text
       last.text += `${last.hard ? '\n' : ' '}${line.trimStart()}`
       last.hard = hard(line)
-    } else items.push({ lead: 0, marker: '', text: line.trimStart(), style: {}, line: at[k]!, hard: hard(line), q })
+    } else {
+      // An indented paragraph belongs to the item whose text it lines up under; one at the margin ends the list.
+      const indent = indentOf(line)
+      if (!indent) endList(list)
+      const lead = [...list.stack].reverse().find(s => s.src <= indent)?.textCol ?? 0
+      items.push({ lead, marker: '', text: line.trimStart(), style: {}, line: at[k]!, hard: hard(line), q })
+    }
   })
   return items.flatMap(it => {
     const room = Math.max(1, width - 2 * it.q)
@@ -388,8 +426,9 @@ const blockRows = (lines: string[], at: number[], width: number, fit: Fit): [MdR
     if (it.bare) return [[mark({ indent: 0, spans: [] }), it.line] as [MdRow, number]]
     if (it.rule) return [[mark({ indent: 0, spans: [{ text: '─'.repeat(room) }], line: 'head' }), it.line] as [MdRow, number]]
     const wrapped = wrap(it.text, it.style, Math.max(1, room - it.lead - it.marker.length))
-    const out = (!wrapped.length && /^[☐☑]/.test(it.marker) ? [[]] : wrapped).map((spans, i): [MdRow, number] => [
-      mark(i ? { indent: it.lead + it.marker.length, spans } : { indent: it.lead, spans: it.marker ? [{ text: it.marker }, ...spans] : spans }),
+    const box = /^[☐☑]/.test(it.marker)
+    const out = (!wrapped.length && box ? [[]] : wrapped).map((spans, i): [MdRow, number] => [
+      mark(i ? { indent: it.lead + it.marker.length, spans } : { indent: it.lead, spans: it.marker ? [{ text: it.marker, ...(!box && { bold: true }) }, ...spans] : spans }),
       it.line,
     ])
     if (it.level) for (const [row] of out) (row as { level?: number }).level = it.level
@@ -448,8 +487,9 @@ export function mdLayout(md: string, width: number, fit: Fit = {}, cells?: (text
     else end()
   })
   end()
+  const list: Lists = { stack: [], runs: new Map(), q: 0 }
   for (const block of blocks) {
-    const got = blockRows(block.lines, block.at, width, fit)
+    const got = blockRows(block.lines, block.at, width, fit, list)
     if (!got.length) continue
     // An H2 rule already separates it from the block below.
     const last = rows.at(-1)

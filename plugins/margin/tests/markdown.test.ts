@@ -34,12 +34,41 @@ test('paragraphs wrap at the width with words whole, a long word broken, a blank
   expect(texts('aaa bbb ccc\nddd\n\nabcdefghij', 8)).toEqual(['aaa bbb', 'ccc ddd', '', 'abcdefgh', 'ij'])
 })
 
-test('headings bold with their level; H1 and H2 get a rule; list items hang under their text; nested lists keep their indent', () => {
+test('headings bold with their level; H1 and H2 get a rule; list items hang under their text; a child stands 1 cell past its parent text', () => {
   expect(mdRows('## Hi there', 80)).toEqual([
     { indent: 0, spans: [{ text: 'Hi there', bold: true }], level: 2 },
     { indent: 0, spans: [{ text: '─'.repeat(80) }], line: 'row' },
   ])
-  expect(texts('- aaa bbb ccc\n  ddd\n  - eee\n1. fff', 9)).toEqual(['- aaa bbb', '  ccc ddd', '  - eee', '1. fff'])
+  expect(texts('- aaa bbb ccc\n  ddd\n  - eee\n1. fff', 11)).toEqual([' • aaa bbb', '   ccc ddd', '    ◦ eee', ' 1. fff'])
+})
+
+test('list markers go by depth, bold: • ◦ ▪ unordered, 1. a. i. ordered', () => {
+  expect(mdRows('- a', 9)).toEqual([{ indent: 1, spans: [{ text: '• ', bold: true }, { text: 'a' }] }])
+  expect(texts('- a\n  - b\n    - c\n      - d', 40)).toEqual([' • a', '    ◦ b', '       ▪ c', '          ▪ d'])
+  expect(texts('1. a\n2. b\n   1. x\n   2. y\n      1. p\n      2. q', 40)).toEqual([' 1. a', ' 2. b', '     a. x', '     b. y', '         i. p', '         ii. q'])
+  expect(texts('3) a\n3) b', 40)).toEqual([' 3) a', ' 4) b'])
+})
+
+test('a loose list keeps its depth and count across blank lines; a paragraph ends the list', () => {
+  expect(texts('- a\n\n  - b\n\n  - c\n\n- d', 40)).toEqual([' • a', '', '    ◦ b', '', '    ◦ c', '', ' • d'])
+  expect(texts('1. a\n\n   1. x\n\n   2. y', 40)).toEqual([' 1. a', '', '     a. x', '', '     b. y'])
+  expect(texts('- a\n  - b\n\npara\n\n  - c', 40)).toEqual([' • a', '    ◦ b', '', 'para', '', ' • c'])
+})
+
+test('a heading, fence or quote change ends the list', () => {
+  expect(texts('- a\n  - b\n\n### H\n\n  - c', 40)).toEqual([' • a', '    ◦ b', '', '', 'H', '', ' • c'])
+  expect(texts('- a\n  - b\n\n```\nx\n```\n\n  - c', 40)).toEqual([' • a', '    ◦ b', '', 'code:x', '', ' • c'])
+  expect(texts('> - a\n>   - b\n\n  - c', 40)).toEqual([' • a', '    ◦ b', '', ' • c'])
+})
+
+test('an indented paragraph keeps the list open and hangs under its item text', () => {
+  expect(texts('- a\n\n  more\n\n- b', 40)).toEqual([' • a', '', '   more', '', ' • b'])
+  expect(texts('- a\n  - b\n\n  more\n\n  - c', 40)).toEqual([' • a', '    ◦ b', '', '   more', '', '    ◦ c'])
+  expect(texts('  more', 40)).toEqual(['more'])
+})
+
+test('a leading tab in a list counts as 4 columns', () => {
+  expect(texts('- a\n\t- b\n\t\t- c', 40)).toEqual([' • a', '    ◦ b', '       ▪ c'])
 })
 
 test('a heading wraps, and its rule sits under the last row', () => {
@@ -446,7 +475,7 @@ test('a --- line right under a table is a rule row, not a body row', () => {
 test('a thematic break draws a full-width rule row, whatever its marker', () => {
   expect(texts('---\n***\n___\n- - -\n* * *', 5)).toEqual(Array(5).fill('─'.repeat(5)))
   expect(mdRows('---', 6)).toEqual([{ indent: 0, spans: [{ text: '─'.repeat(6) }], line: 'head' }])
-  expect(texts('- -', 8)).toEqual(['- -'])
+  expect(texts('- -', 8)).toEqual([' • -'])
 })
 
 test('a rule takes no line under it; a rule under text starts its own row', () => {
@@ -621,7 +650,7 @@ test('a code span drawn on two rows keeps its text as whole on each piece', () =
 
 test('two trailing spaces end a row, in a list item too', () => {
   expect(texts('aaa  \nbbb', 80)).toEqual(['aaa', 'bbb'])
-  expect(texts('- aaa  \n  bbb', 80)).toEqual(['- aaa', '  bbb'])
+  expect(texts('- aaa  \n  bbb', 80)).toEqual([' • aaa', '   bbb'])
   expect(mdLayout('aaa  \nbbb', 80).lines).toEqual([0, 0])
 })
 
@@ -637,7 +666,7 @@ test('a mark spans a break', () => {
 })
 
 test('no break before a new item, a heading or the block end', () => {
-  expect(texts('aaa  \n- bbb', 80)).toEqual(['aaa', '- bbb'])
+  expect(texts('aaa  \n- bbb', 80)).toEqual(['aaa', ' • bbb'])
   expect(texts('# Head  \naaa', 80)).toEqual(['Head', '─'.repeat(80), 'aaa'])
   expect(texts('aaa\nbbb  ', 80)).toEqual(['aaa bbb'])
   expect(texts('aaa\\', 80)).toEqual(['aaa\\'])
@@ -666,7 +695,7 @@ test('quote rows wrap inside their bars at a narrow width', () => {
 })
 
 test('a list, heading or rule inside a quote keeps its own row shape', () => {
-  expect(mdRows('> - a', 9)).toEqual([{ indent: 0, spans: [{ text: '- ' }, { text: 'a' }], quote: 1 }])
+  expect(mdRows('> - a', 9)).toEqual([{ indent: 1, spans: [{ text: '• ', bold: true }, { text: 'a' }], quote: 1 }])
   expect(mdRows('> # T', 9)).toEqual([
     { indent: 0, spans: [{ text: 'T', bold: true }], level: 1, quote: 1 },
     { indent: 0, spans: [{ text: '─'.repeat(7) }], line: 'row', quote: 1 },
@@ -674,11 +703,11 @@ test('a list, heading or rule inside a quote keeps its own row shape', () => {
   expect(mdRows('> ---', 9)).toEqual([{ indent: 0, spans: [{ text: '─'.repeat(7) }], line: 'head', quote: 1 }])
 })
 
-test('the space after > is optional; a nested list keeps its indent inside a quote', () => {
+test('the space after > is optional; a nested list keeps its depth inside a quote', () => {
   expect(mdRows('>b', 9)).toEqual([{ indent: 0, spans: [{ text: 'b' }], quote: 1 }])
   expect(mdRows('> - a\n>   - b', 9)).toEqual([
-    { indent: 0, spans: [{ text: '- ' }, { text: 'a' }], quote: 1 },
-    { indent: 2, spans: [{ text: '- ' }, { text: 'b' }], quote: 1 },
+    { indent: 1, spans: [{ text: '• ', bold: true }, { text: 'a' }], quote: 1 },
+    { indent: 4, spans: [{ text: '◦ ', bold: true }, { text: 'b' }], quote: 1 },
   ])
 })
 
@@ -704,14 +733,14 @@ test('a > line after a plain line starts a new item', () => {
 })
 
 test('a task item draws its box in place of the list marker, and its text is not struck', () => {
-  expect(texts('- [ ] buy\n- [x] done\n1. [X] ok', 20)).toEqual(['☐ buy', '☑ done', '☑ ok'])
-  expect(mdRows('- [x] done', 20)).toEqual([{ indent: 0, spans: [{ text: '☑ ' }, { text: 'done' }] }])
-  expect(mdRows('- [x](https://a)', 40)).toEqual([{ indent: 0, spans: [{ text: '- ' }, { text: 'x', href: 'https://a' }] }])
+  expect(texts('- [ ] buy\n- [x] done\n1. [X] ok', 20)).toEqual([' ☐ buy', ' ☑ done', ' ☑ ok'])
+  expect(mdRows('- [x] done', 20)).toEqual([{ indent: 1, spans: [{ text: '☑ ' }, { text: 'done' }] }])
+  expect(mdRows('- [x](https://a)', 40)).toEqual([{ indent: 1, spans: [{ text: '• ', bold: true }, { text: 'x', href: 'https://a' }] }])
 })
 
 test('a task item with no text still draws its box', () => {
-  expect(mdRows('- [ ]', 20)).toEqual([{ indent: 0, spans: [{ text: '☐ ' }] }])
-  expect(mdRows('> - [x]', 20)).toEqual([{ indent: 0, spans: [{ text: '☑ ' }], quote: 1 }])
+  expect(mdRows('- [ ]', 20)).toEqual([{ indent: 1, spans: [{ text: '☐ ' }] }])
+  expect(mdRows('> - [x]', 20)).toEqual([{ indent: 1, spans: [{ text: '☑ ' }], quote: 1 }])
 })
 
 test('a fence wraps each line to the width less its frame; the card maps to its fence lines, closed or not', () => {
