@@ -56,3 +56,7 @@ test('linkRefs: links the refs the callback answers, not code', () => {
   const href = (ref: { text: string }) => (ref.text === 'Fix 2' ? 'file:///x' : undefined)
   expect(linkRefs('see Fix 2 and Fix 9 `Fix 2`', href)).toBe('see [Fix 2](file:///x) and Fix 9 `Fix 2`')
 })
+
+test('tablesOf: an unnamed heading ends the earlier name', () => {
+  expect(tablesOf('## Findings\n\n### **Fixes**\n\n| # | fix |\n|---|---|\n| 2 | x |')).toEqual([])
+})
