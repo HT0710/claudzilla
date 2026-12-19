@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
-import { ages, clock, disk, hold, mountPane, open, setup, statusOut, tree, treeRow, waitFor } from './explorer-helpers'
+import { ages, clock, disk, hold, mountPane, open, props, setup, statusOut, store, tree, treeRow, waitFor } from './explorer-helpers'
+import { draw } from '../hooks/tab-file'
 
 const hostOk = (on: any) => on('tool.call', () => ({ result: { stdout: '', stderr: '' } }) as any)
 const piecesOf = async (ui: any, name: string) => ((await treeRow(ui, name)).props.props.right as { text: string }[])
@@ -76,4 +77,31 @@ test('runs that land while the folder draw waits on an older draw redraw the new
   await p2
   await settle()
   expect([await ageCell(ui, 'new.ts'), await markCell(ui, 'new.ts')]).toEqual(['now', '?'])
+})
+
+// A drag draws dozens of pages and abandons the older ones; each restart marks every other live draw stale, so an abandoned draw must stop instead of restarting.
+test('folder draws abandoned by a drag do not restart each other forever', async ($, on) => {
+  hostOk(on)
+  await setup($, on)
+  tree.set('/repo/drag', [{ name: 'a.ts', kind: 'file' }])
+  open({ path: '/repo/drag', kind: 'folder' })
+  // The test client has no state, fs, process or session; this stands for the plugin's engine `$`.
+  const fail = { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
+  const plugin = {
+    state: { get: async (a: any) => ({ value: store.get(a.key) }), set: async () => ({}) },
+    session: { root: async () => '/repo', cwd: async () => '/repo', id: async () => 'chat-1' },
+    fs: { list: async (path: string) => (tree.get(path) ?? []).map(x => ({ ...x, size: 0, mtimeMs: 0, isLink: false })), stat: async () => ({ kind: 'dir', size: 0, mtimeMs: 0, isLink: false }), read: async () => '' },
+    process: { run: async () => fail },
+    clock: { now: async () => 0, after: () => 0 },
+    env: { get: async () => '/home/me' },
+  } as any
+  const el = { Box: 'Box', Button: 'Button', Text: 'Text', Input: 'Input' } as any
+  const ctx = (signal: AbortSignal) => ({ props: { ...props, scroll: { offset: 0, bodyRows: 19 } }, signal, el, pick: async () => {}, setModal: async () => {} }) as any
+  const gone = new AbortController()
+  gone.abort()
+  const abandoned = draw(plugin, ctx(gone.signal))
+  const live = draw(plugin, ctx(new AbortController().signal))
+  const [a, l] = await Promise.race([Promise.all([abandoned, live]), new Promise<never>((_, no) => setTimeout(() => no(new Error('draws restart each other')), 3000))])
+  expect(a.trace).toEqual({ abandoned: true })
+  expect(l.trace.abandoned).toBeUndefined()
 })

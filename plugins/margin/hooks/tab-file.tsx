@@ -1011,8 +1011,10 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     const n = folders.begin()
     // A newer draw or a move since the awaits: this page is old, so draw the current one instead.
     const stale = () => !folders.isLatest(n) || current(state.nav).path !== place.path
+    // An abandoned draw stops: a restart marks every other draw stale, and a drag's dozens would restart each other for good.
+    const restart = () => (ctx.signal.aborted ? { body: <Box />, zones: [], trace: { abandoned: true } } : draw($, ctx))
     if (!state.listed.has(place.path)) state.listed.set(place.path, await listDir($, place.path))
-    if (stale()) return draw($, ctx)
+    if (stale()) return restart()
     let all = treeRows(place.path, state.expanded, state.listed)
     const hits = state.names?.text ? state.names.rows : undefined
     while (!hits) {
@@ -1020,16 +1022,16 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       const todo = all.slice(top, top + codeRows).filter(r => r.kind === 'dir' && !state.listed.has(r.path))
       if (!todo.length) break
       await Promise.all(todo.map(async r => void state.listed.set(r.path, await listDir($, r.path))))
-      if (stale()) return draw($, ctx)
+      if (stale()) return restart()
       all = treeRows(place.path, state.expanded, state.listed)
     }
     const inRoot = !!state.root && (place.path === state.root || place.path.startsWith(`${state.root}/`))
     // Once marks have been drawn, a running status keeps them and redraws when it lands; the first draw waits.
     const marks = inRoot ? await statusFor($, state.root!, ctx.signal, lastMarks ? place.path : undefined) : undefined
-    if (stale()) return draw($, ctx)
+    if (stale()) return restart()
     const scan = hits ? undefined : await scanFor($, place.path, ctx.signal)
     const now = await $.clock.now()
-    if (stale()) return draw($, ctx)
+    if (stale()) return restart()
     // A file's letter, or a closed folder's dot.
     const markOf = (path: string, kind: 'file' | 'dir', open = false): JSX.Element[] => {
       const letter = kind === 'file' ? marks?.files.get(path) : open ? undefined : marks?.folders.get(path)
