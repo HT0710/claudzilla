@@ -12,7 +12,7 @@ It also turns a code span holding an existing file path (`path`, `path:line`, `p
 
 GitHub and GitLab get all three links, Codeberg and SourceHut only commits, and any other host none. Folio runs only local git for this, with a 1 second limit per call.
 
-Ref links: `Fix 2`, `Group 2` or `1B` in prose, table cells or the `**Picks:**` line links to its table; a press scrolls there. An unmatched ref stays plain. Needs the folio part and the fullscreen terminal.
+Ref links: `Fix 2`, `Group 2` or `1B` in prose, table cells or the `**Picks:**` line links to its table; a press scrolls there. An unmatched ref stays plain. Needs the folio part and the fullscreen terminal. The `shared.ref` colour sets a ref's colour.
 
 <img src="../../.github/assets/filelink.gif" alt="Clicking auth/token.js:3 in a reply opens the margin's Explorer tab with line 3 marked" width="720">
 
