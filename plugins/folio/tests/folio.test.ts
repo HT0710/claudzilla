@@ -556,7 +556,22 @@ test('a fence inside a longer fence stays in its block', () => {
 
 test('a tilde fence and a fence in a list item are blocks too', () => {
   expect(split('~~~sh\nls\n~~~')).toEqual([{ code: { lang: 'sh', body: 'ls' } }])
-  expect(split('- step\n\n  ```bash\n  ls\n    -la\n  ```')).toEqual([{ text: '- step' }, { code: { lang: 'bash', body: 'ls\n  -la' } }])
+  expect(split('- step\n\n  ```bash\n  ls\n    -la\n  ```')).toEqual([{ list: '- step' }, { code: { lang: 'bash', body: 'ls\n  -la' } }])
+})
+
+test('a list block is its own part, outside fences', () => {
+  expect(split('Steps:\n- a\n- b')).toEqual([{ text: 'Steps:' }, { list: '- a\n- b', tight: true }])
+  expect(split('Steps:\n\n- a')).toEqual([{ text: 'Steps:' }, { list: '- a' }])
+  expect(split('### Steps\n- a')).toEqual([{ text: '### Steps' }, { list: '- a' }])
+  expect(split('- a\n\nafter')).toEqual([{ list: '- a' }, { text: 'after' }])
+  expect(split('- a\nwrapped')).toEqual([{ list: '- a\nwrapped' }])
+  expect(split('**Next:** go\n\n---\n- a')).toEqual([{ text: '**Next:** go\n\n---' }, { list: '- a', tight: true }])
+  expect(split('Notes\n2. x')).toEqual([{ text: 'Notes\n2. x' }])
+  expect(split('- a', false)).toEqual([{ text: '- a' }])
+})
+
+test('a CRLF list is one list part', () => {
+  expect(split('- a\r\n- b\r\n- c')).toEqual([{ list: '- a\r\n- b\r\n- c' }])
 })
 
 test('a fence line with text after it does not close the block', () => {
@@ -8115,6 +8130,33 @@ test('a section row shows a link that missed on its first draw once the retry is
   expect(await sxDrawn(ui)).toContain('](file:///r/a.ts#L65)')
 })
 
+test('a section-row list item links a file that missed once the retry is due', async ($, on) => {
+  const kinds: Record<string, 'file' | 'dir'> = {}
+  const w = files(on, kinds)
+  on('ui.place', (_: any, e: any) => ({ value: { isPlaced: true, requestId: `row-${e.id}` } }))
+  on('session.root', () => ({ value: '/r' }))
+  on('session.messages', () => ({ value: [] }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('turn.step', async function* (_: any, e: any) { return { turnId: e.turnId, index: e.index, answer: '', toolUses: [] } } as any)
+  for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: 'm', messageCount: 1 } as any));
+  await sxReply($, '5', '## A\n\n- see `a.ts:65`\n- other\n\n## B\n\nmore')
+  await sxSettle()
+  const ui = await sxRow($, `${sxId('5')}-s1`)
+  expect(await sxDrawn(ui)).not.toContain('file:///r/a.ts')
+  kinds['/r/a.ts'] = 'file'
+  await w.advance(5000)
+  await ui.redraw()
+  expect(await sxDrawn(ui)).toContain('](file:///r/a.ts#L65)')
+})
+
+test('a section-row list draws its bullets', async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, 'U', '## A\n\n- a\n- b\n\n## B\n\nmore')
+  await sxSettle()
+  const ui = await sxRow($, `${sxId('U')}-s1`)
+  expect((await ui.findAll({ type: 'Text', text: '•' })).length).toBe(2)
+})
+
 test('a section row links a PR, and a commit once it is pushed', async ($, on) => {
   const pushed: string[] = []
   const w = files(on, {})
@@ -8270,4 +8312,81 @@ test('shouldScroll asks for a scroll only when the top fold row is above the win
   expect(shouldScroll({ first: 2 }, 11)).toBe(false)
   expect(shouldScroll({ first: 11 }, 11)).toBe(false)
   expect(shouldScroll({ first: 20 }, 11)).toBe(true)
+})
+
+test('a bullet per depth, no bare dash', async ($) => {
+  const ui = await mount($, 'd1', { text: '- a\n  - b\n    - c' })
+  expect(await ui.find({ type: 'Text', text: '•' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '◦' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '▪' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '-' })).toBeUndefined()
+})
+
+test('a list marker is bold and in the text colour', async ($) => {
+  const ui = await mount($, 'd2', { text: '- one' })
+  expect((await ui.find({ type: 'Text', text: '•' }))?.props).toMatchObject({ bold: true, color: 'text' })
+})
+
+test('numbers draw by kind and depth', async ($) => {
+  const ui = await mount($, 'd3', { text: '1. one\n2. two\n   1. nested' })
+  expect(await ui.find({ type: 'Text', text: '1.' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '2.' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'a.' })).toBeDefined()
+})
+
+test('a list-led reply draws its dot and the first bullet', async ($) => {
+  const ui = await mount($, 'd4', { text: '- one', isFirstOfReply: true })
+  expect(await ui.find({ type: 'Text', text: '● ' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '•' })).toBeDefined()
+})
+
+test('a lone dash draws its bullet and does not throw', async ($) => {
+  const ui = await mount($, 'd5', { text: '-' })
+  expect(await ui.find({ type: 'Text', text: '•' })).toBeDefined()
+})
+
+test('a loose item gets one blank row above it', async ($) => {
+  const loose = await mount($, 'd6', { text: '- a\n\n- b' })
+  const tight = await mount($, 'd7', { text: '- a\n- b' })
+  expect((await loose.findAll({ type: 'Box' })).filter(b => b.props.marginTop === 1).length).toBe(2)
+  expect((await tight.findAll({ type: 'Box' })).filter(b => b.props.marginTop === 1).length).toBe(1)
+})
+
+test('a list right under a text line has no blank row above it', async ($) => {
+  const tight = await mount($, 'tl1', { text: 'Intro:\n- a' })
+  const spaced = await mount($, 'tl2', { text: 'Intro:\n\n- a' })
+  expect((await tight.findAll({ type: 'Box' })).filter(b => b.props.marginTop === 1).length).toBe(0)
+  expect((await spaced.findAll({ type: 'Box' })).filter(b => b.props.marginTop === 1).length).toBe(1)
+})
+
+test('a kind change stays one list with no blank row', async ($) => {
+  const ui = await mount($, 'd8', { text: '1. a\n- b' })
+  expect(await ui.find({ type: 'Text', text: '1.' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '•' })).toBeDefined()
+  expect((await ui.findAll({ type: 'Box' })).filter(b => b.props.marginTop === 1).length).toBe(1)
+})
+
+test('a nested item at 44 columns sits at its parent text column and wraps at its own width', async ($) => {
+  // Not a first reply: indent 0, room = max(44 - 0 - 2, 4) = 42, child col 4, textCol 6, width max(42 - 6, 4) = 36.
+  const ui = await mount($, 'd9', { text: '- one\n  - nested' })
+  const boxes = await ui.findAll({ type: 'Box' })
+  expect(boxes.some(b => b.props.paddingLeft === 4)).toBe(true)
+  expect(boxes.some(b => b.props.width === 36)).toBe(true)
+})
+
+test('item links stay on their own item', async ($, on) => {
+  files(on, { '/r/a.ts': 'file' })
+  const ui = await mount($, 'd10', { text: '- see `a.ts:65`\n- other' })
+  const first = await ui.find({ type: 'Markdown', text: /\]\(file:\/\/\/r\/a\.ts#L65\)/ })
+  const second = await ui.find({ type: 'Markdown', text: 'other' })
+  expect(first?.props.pressableLinks).toEqual(['file:///r/a.ts#L65'])
+  expect(second?.props.pressableLinks).toEqual([])
+})
+
+test('a list on a desktop surface passes its text to the engine', async ($, on) => {
+  const seen: string[] = []
+  on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => (seen.push(e.props.text), { type: 'Text' as const, children: [e.props.text] }))
+  const ui = await mount($, 'd11', { text: '- one' }, 'desktop')
+  expect(seen).toContain('- one')
+  expect(await ui.find({ type: 'Text', text: '•' })).toBeUndefined()
 })

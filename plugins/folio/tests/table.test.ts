@@ -48,7 +48,7 @@ test('a table inside a fence stays code', () => {
 })
 
 test('an indented or quoted table stays text', () => {
-  expect(split('- item\n\n  | a |\n  |---|\n  | 1 |')).toEqual([{ text: '- item\n\n  | a |\n  |---|\n  | 1 |' }])
+  expect(split('- item\n\n  | a |\n  |---|\n  | 1 |')).toEqual([{ list: '- item' }, { text: '  | a |\n  |---|\n  | 1 |' }])
   expect(split('> | a |\n> |---|\n> | 1 |')).toEqual([{ text: '> | a |\n> |---|\n> | 1 |' }])
 })
 
