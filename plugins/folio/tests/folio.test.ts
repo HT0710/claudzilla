@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { cells, doneAt, foldFill, foldLines, framePieces, shouldScroll, splitAsk, stamp } from '../hooks/prompt'
+import { cells, doneAt, foldFill, foldLines, framePieces, opensInView, shouldScroll, splitAsk, stamp } from '../hooks/prompt'
 import { agentLabel, cutPath, durationText, jumpTo, runText, split, writeTargets } from '../hooks/register'
 
 const text = '━━━━\n\n**TL;DR** x\n\n──\n\n## H\n\n┈┈\n\nmore\n\n```text\n━━━━\n```\n\n━━━━'
@@ -8049,6 +8049,14 @@ test('framePieces joins to the width, the label centred and the end arrow last',
 test('framePieces at 17 columns keeps the label whole', () => {
   const f = framePieces(17, '▸', [{ text: '3 more lines' }], '◂')
   expect([...f.head, ...f.tail].map(p => p.text).join('')).toBe('▸ 3 more lines ╌◂')
+})
+
+// shortcut: the harness has no window for a transcript row, so the open press's scroll call is not asserted, assert it once the harness can reveal a transcript row
+test('opensInView scrolls an open only when the pressed fold row stays in the window', () => {
+  expect(opensInView(13, 30)).toBe(true)
+  expect(opensInView(13, undefined)).toBe(true)
+  expect(opensInView(30, 30)).toBe(false)
+  expect(opensInView(45, 30)).toBe(false)
 })
 
 test('shouldScroll asks for a scroll only when the top fold row is above the window', () => {

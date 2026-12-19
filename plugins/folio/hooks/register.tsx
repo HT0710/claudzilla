@@ -5,7 +5,7 @@ import { href, linked, mentions } from './mentions'
 import { citeLinks, pagesOf, shared, shas, type Pages } from './web'
 import { layoutOf, pairWidths, parseDiff, type Hunk as DiffHunk } from './diff'
 import { DEFAULTS, readPalette } from './palette'
-import { callsSeen, cells as textCells, doneAt, foldLines, framePieces, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, newScan, rowLines, sentAt, shouldScroll, splitAsk, stamp, stopsSeen, tidy, unpaste, widest, wrap } from './prompt'
+import { callsSeen, cells as textCells, doneAt, foldLines, framePieces, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, newScan, opensInView, rowLines, sentAt, shouldScroll, splitAsk, stamp, stopsSeen, tidy, unpaste, widest, wrap } from './prompt'
 import type { ReadText, Scan } from './prompt'
 import { quoteFill } from './quote'
 import { cutSections, type SectionCut } from './sections'
@@ -2502,11 +2502,13 @@ export const register: Register = on => {
         </Button>
       </Box>
     )
-    const foldRow = (key: string, n: number, isOpen: boolean) => {
+    const foldRow = (key: string, n: number, isOpen: boolean, rowsAbove: number) => {
       const { head, tail } = isOpen ? framePieces(w, '▾', [{ text: 'fold', color: 'promptBorder' }], '▾') : framePieces(w, '▸', label(n), '◂')
       return lit(key, { head, tail }, () => {
         toggleGroup(key.startsWith('ask:') ? key : id)
         $.ui.invalidate('ui.render')
+        // A chat at its end follows the bottom as the card grows; a scroll stops that.
+        if (!isOpen && opensInView(rowsAbove, e.viewport?.rows)) void $.ui.scroll({ to: { requestId: id }, block: 'nearest' }).catch(() => undefined)
       })
     }
     const opened = (group: string, rows: string[]) => Client && rows.length > 0 && (
@@ -2557,11 +2559,11 @@ export const register: Register = on => {
         <Box flexDirection="column" marginLeft={off} hover={{ scope: copyKey }}>
           <Text color="promptBorder">{'╭' + '─'.repeat(w - 2) + '╮'}</Text>
           {before.map(row)}
-          {fold && foldRow(`fold:${id}`, fold.n, open)}
+          {fold && foldRow(`fold:${id}`, fold.n, open, before.length + 3)}
           {open ? opened(id, after) : (fold?.rest ?? after).map(row)}
           {open && fold && closing(id, before.length + 3)}
           {ask?.rows.map(row)}
-          {ask && ask.n > 0 && foldRow(`ask:${id}`, ask.n, askOpen)}
+          {ask && ask.n > 0 && foldRow(`ask:${id}`, ask.n, askOpen, before.length + (fold ? 1 : 0) + noteDrawn + ask.rows.length + 3)}
           {askOpen && ask && opened(`ask:${id}`, ask.rest)}
           {askOpen && ask && ask.n > 0 && closing(`ask:${id}`, before.length + (fold ? 1 : 0) + noteDrawn + ask.rows.length + 3)}
         </Box>
