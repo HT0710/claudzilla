@@ -8784,6 +8784,22 @@ test('a ref never links to a reply from an earlier session', async ($, on) => {
   expect(await refHrefs(await refRow($, `${sxId('t')}-s1`))).toEqual([])
 })
 
+test('a ref relinks when its own reply places a same-name table later', async ($, on) => {
+  await sxSetup($, on)
+  await refReply($, '7', `## Fixes\n\n${refTable(['1', '2'])}\n\n## Filler\n\nx`)
+  await sxSettle()
+  const head = '## Notes\n\nsee Fix 2\n\n## Other\n\nx'
+  const first = await refReply($, '8', head)
+  await sxSettle()
+  const row = await refRow($, `${sxId('8')}-s1`)
+  expect(await refHrefs(row)).toEqual([`${REF}${sxId('7')}-s1`])
+  await first.unmount()
+  await refReply($, '8', `${head}\n\n${refFixes}`)
+  await sxSettle()
+  await row.redraw()
+  expect(await refHrefs(row)).toEqual([`${REF}${sxId('8')}-s3`])
+})
+
 test('a new session leaves the ctrl+o view and sections place again', async ($, on) => {
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
   on('env.get', () => ({ value: undefined }))

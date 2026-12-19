@@ -2937,8 +2937,8 @@ export const register: Register = on => {
       if (!drawn) {
         const refs = refsFor(key)
         drawn = body ? await drawText($, e as any, body, { first: false, indent: 2, own: true, refs }, next) : <Box />
-        // A running turn still places rows, so a ref that misses now may hit on the next draw.
-        const refMissed = running && findRefs(body).some(r => !refs?.(r))
+        // A running turn still places rows, so a ref may miss now or point at an earlier reply until its own table places.
+        const refMissed = running && findRefs(body).length > 0
         // A path or sha that missed is asked again after MISS_MS, and a code card's Run, Wrap and Hide change outside copy(): neither tree is kept.
         const missed = split(body).some(p => 'code' in p || ('text' in p ? hasUnlinked(p.text) : 'list' in p ? hasUnlinked(p.list) : 'table' in p && hasUnlinked(alignNumeric(p.table))))
         // A draw cut short may lack links the next one has.
