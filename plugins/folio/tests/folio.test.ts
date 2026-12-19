@@ -7805,6 +7805,9 @@ test("a bare reply's first section paints the rail over the prompt's engine rows
   expect(await sxDrawn(s1)).toContain('body')
   expect(await gaps(s1)).toEqual({ marginTop: -1, gaps: 1 })
   expect(await gaps(await sxRow($, `${sxId('8')}-s2`))).toEqual({ marginTop: undefined, gaps: 0 })
+  // The empty reply row leaves the reach to s1, so the rail is not drawn twice.
+  const reply = await sxReply($, '8', '## A\n\nbody\n\n## B\n\nmore')
+  expect((await reply.findAll({ type: 'Box' })).some((b: any) => b.props.marginTop === -1)).toBe(false)
 })
 
 test('a section row after a lead reaches over no engine rows', async ($, on) => {
@@ -7814,6 +7817,8 @@ test('a section row after a lead reaches over no engine rows', async ($, on) => 
   const s1 = await sxRow($, `${sxId('9')}-s1`)
   expect(await sxDrawn(s1)).toContain('body')
   expect(await gaps(s1)).toEqual({ marginTop: undefined, gaps: 0 })
+  const reply = await sxReply($, '9', 'lead\n\n## A\n\nbody\n\n## B\n\nmore')
+  expect((await reply.findAll({ type: 'Box' })).some((b: any) => b.props.marginTop === -1)).toBe(true)
 })
 
 test('the ctrl+o view draws the reply whole and no section row', async ($, on) => {
