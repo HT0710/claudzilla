@@ -9301,9 +9301,14 @@ const tfTurn = async ($: any, tag: string, props: object = {}) => {
     props: { text: 'ask', origin: { kind: 'composer' } }, viewport: TF_VIEW })
   await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: `req_${tag}reply`,
     props: { text: 'body', isFirstOfReply: true }, viewport: TF_VIEW })
-  return mountTurn($, `turn-${tag}`, props, TF_VIEW)
+  const line = await mountTurn($, `turn-${tag}`, props, TF_VIEW)
+  await tfSettle()
+  return line
 }
-const tfOn = (on: any) => { engineTurn(on); return mock.clock(on, { now: 0 }) }
+let tfClock: ReturnType<typeof mock.clock> | undefined
+const tfOn = (on: any) => { engineTurn(on); return tfClock = mock.clock(on, { now: 0 }) }
+// The close and the turn line's arming wait on the clock: fire them, then let the redraw land.
+const tfSettle = async () => { await tfClock?.advance(0); await sxSettle() }
 const tfReply = (on: any, tag: string) => transcript(on, `/t/${tag}.jsonl`, [
   { type: 'assistant', uuid: 'r1', message: { content: [{ type: 'text', text: `reply ${tag}` }] } },
   { type: 'system', subtype: 'turn_duration', uuid: `turn-${tag}`, timestamp: '1970-01-01T00:00:00.000Z', durationMs: 3000 },
@@ -9372,4 +9377,302 @@ test('a waiting turn line has Fold', async ($, on) => {
   expect((await tfWrapper(ui, 'turnfold:turn-tf4')).props.display).toBe('none')
   expect(await ui.find({ type: 'Text', text: '⧉ Copy' })).toBeUndefined()
   expect(await ui.find({ type: 'Text', text: ' │' })).toBeUndefined()
+})
+
+const tfMount = ($: any, component: string, requestId: string, props: object) =>
+  $.ui.mount({ plugin: 'folio', surface: 'terminal', component, requestId, props, viewport: TF_VIEW })
+const tfCard = ($: any, id: string, text = 'ask') => tfMount($, 'UserMessage', id, { text, origin: { kind: 'composer' } })
+const tfNote = ($: any, id: string) => tfMount($, 'UserMessage', id, { text: 'n', origin: { kind: 'task-notification' }, isExpanded: false, task: { toolUseId: 'a1', status: 'completed' } })
+const tfReplyRow = ($: any, id: string, text: string) => tfMount($, 'AssistantMessage', id, { text, isFirstOfReply: true })
+// The engine's rows under folio: each draws a Text, so a row folded away is the one with none.
+const tfEngine = (on: any, clock = true) => {
+  native(on)
+  on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
+  on('ui.render', { component: 'UserMessage' }, () => ({ type: 'Text' as const, children: ['native'] }))
+  on('ui.render', { component: 'CommandOutput' }, () => ({ type: 'Text' as const, children: ['command'] }))
+  engineTurn(on)
+  tfClock = clock ? mock.clock(on, { now: 0 }) : undefined
+}
+const tfShown = async (ui: any) => (await ui.findAll({ type: 'Text' })).length > 0 || (await ui.findAll({ type: 'Markdown' })).length > 0
+const tfBlank = async (ui: any) => !(await tfShown(ui))
+const tfFolds = async (ui: any) => !!(await ui.find({ type: 'Text', text: '▴ Fold' }))
+const tfPress = async (ui: any, id: string, ...rows: any[]) => {
+  await click(ui, `turnfold:${id}`)
+  for (const r of [ui, ...rows]) await r.redraw()
+}
+
+test('a folded turn hides its replies, tool rows, tool results and section rows', async ($, on) => {
+  tfEngine(on, false)
+  on('clock.every', () => ({ value: undefined }))
+  await sxSetup($, on, undefined, true, 0, () => ({ value: undefined }))
+  await tfCard($, 'req_t1card')
+  const reply = await sxReply($, 'A', 'lead\n\n## A\n\nbody\n\n## B\n\nmore')
+  await tfSettle()
+  const section = await sxRow($, `${sxId('A').slice(0, 24)}-s1`)
+  const group = await mountGroup($, 'g1', reads('c2', 'c3'), {}, 84)
+  const use = await tfMount($, 'ToolUse', 'u1', { tool_use_id: 'u1', tool: 'TodoWrite', input: {}, output: {}, isRunning: false, isErrored: false, isInterrupted: false })
+  const result = await tfMount($, 'ToolResult', 'r1', { tool_use_id: 'u1', tool: 'TodoWrite', output: {}, isErrored: false })
+  const note = await tfNote($, 'n1')
+  const line = await mountTurn($, 'turn-T', {}, TF_VIEW)
+  await tfSettle()
+  await section.redraw()
+  const rows = [reply, group, use, result, note]
+  for (const r of rows) expect(await tfShown(r)).toBe(true)
+  expect(await sxDrawn(section)).not.toBe('')
+  await tfPress(line, 'turn-T', ...rows, section)
+  for (const r of rows) expect(await tfBlank(r)).toBe(true)
+  expect(await sxDrawn(section)).toBe('')
+})
+
+test('a folded turn keeps its card, its sent-time row, its closing line and the │ above it', async ($, on) => {
+  tfEngine(on)
+  const card = await tfCard($, 'req_t2card')
+  await tfReplyRow($, 'req_t2reply', 'body')
+  const line = await mountTurn($, 'turn-t2', {}, TF_VIEW)
+  await tfSettle()
+  await tfPress(line, 'turn-t2', card)
+  expect((await card.findAll({ type: 'Text' })).map((t: any) => t.text).join('')).toContain('ask')
+  expect((await line.findAll({ type: 'Text' })).map((t: any) => t.text).join('')).toContain('✻')
+  expect(await line.find({ type: 'Text', text: '│' })).toBeDefined()
+})
+
+test('a composer prompt sent mid-turn hides with its turn', async ($, on) => {
+  tfEngine(on)
+  const card = await tfCard($, 'req_t3card')
+  await tfReplyRow($, 'req_t3reply', 'body')
+  const mid = await tfCard($, 'req_t3mid', 'again')
+  expect(await tfShown(mid)).toBe(true)
+  const line = await mountTurn($, 'turn-t3', {}, TF_VIEW)
+  await tfSettle()
+  await tfPress(line, 'turn-t3', mid, card)
+  expect(await tfBlank(mid)).toBe(true)
+  expect(await tfShown(card)).toBe(true)
+})
+
+test('a task-notification row placed after the closing line hides with the turn, and the line draws ╰─', async ($, on) => {
+  tfEngine(on)
+  await tfCard($, 'req_t4card')
+  await tfReplyRow($, 'req_t4reply', 'body')
+  const line = await mountTurn($, 'turn-t4', {}, TF_VIEW)
+  await tfSettle()
+  const note = await tfNote($, 'n4')
+  await tfSettle()
+  expect(await line.find({ type: 'Text', text: '├─ ' })).toBeDefined()
+  expect(await tfShown(note)).toBe(true)
+  await tfPress(line, 'turn-t4', note)
+  expect(await tfBlank(note)).toBe(true)
+  expect(await line.find({ type: 'Text', text: '╰─ ' })).toBeDefined()
+  expect(await line.find({ type: 'Text', text: '├─ ' })).toBeUndefined()
+})
+
+test('a reply triggered by an agent notification opens its own turn', async ($, on) => {
+  tfEngine(on)
+  await tfCard($, 'req_t5card')
+  const first = await tfReplyRow($, 'req_t5first', 'first')
+  const a = await mountTurn($, 'turn-t5a', {}, TF_VIEW)
+  await tfSettle()
+  const note = await tfNote($, 'n5')
+  const second = await tfReplyRow($, 'req_t5second', 'second')
+  const b = await mountTurn($, 'turn-t5b', {}, TF_VIEW)
+  await tfSettle()
+  expect(await tfFolds(b)).toBe(true)
+  await tfPress(a, 'turn-t5a', first, note, second)
+  expect(await tfBlank(first)).toBe(true)
+  expect(await tfBlank(note)).toBe(true)
+  expect(await tfShown(second)).toBe(true)
+  await tfPress(b, 'turn-t5b', second)
+  expect(await tfBlank(second)).toBe(true)
+  expect(await tfShown(b)).toBe(true)
+})
+
+test("another turn's rows still draw", async ($, on) => {
+  tfEngine(on)
+  await tfCard($, 'req_t6acard')
+  const a = await tfReplyRow($, 'req_t6areply', 'first')
+  const lineA = await mountTurn($, 'turn-t6a', {}, TF_VIEW)
+  await tfSettle()
+  await tfCard($, 'req_t6bcard')
+  const b = await tfReplyRow($, 'req_t6breply', 'second')
+  await mountTurn($, 'turn-t6b', {}, TF_VIEW)
+  await tfSettle()
+  await tfPress(lineA, 'turn-t6a', a, b)
+  expect(await tfBlank(a)).toBe(true)
+  expect(await tfShown(b)).toBe(true)
+})
+
+test('the expanded view and the view off fullscreen show a folded turn whole', async ($, on) => {
+  tfEngine(on)
+  await tfCard($, 'req_t7card')
+  const reply = await tfReplyRow($, 'req_t7reply', 'body')
+  const line = await mountTurn($, 'turn-t7', {}, TF_VIEW)
+  await tfSettle()
+  await tfPress(line, 'turn-t7', reply)
+  expect(await tfBlank(reply)).toBe(true)
+  await reply.unmount()
+  const off = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: 'req_t7reply',
+    props: { text: 'body', isFirstOfReply: true }, viewport: { columns: 84, rows: 20, isFullscreen: false } })
+  expect(await tfShown(off)).toBe(true)
+  await off.unmount()
+  const again = await tfReplyRow($, 'req_t7reply', 'body')
+  expect(await tfBlank(again)).toBe(true)
+  await mountTurn($, 'turn-t7x', { isExpanded: true }, TF_VIEW)
+  await tfSettle()
+  await again.redraw()
+  expect(await tfShown(again)).toBe(true)
+})
+
+test('a CommandOutput row in a folded turn still draws', async ($, on) => {
+  tfEngine(on)
+  await tfCard($, 'req_t8card')
+  await tfReplyRow($, 'req_t8reply', 'body')
+  const out = await tfMount($, 'CommandOutput', 'req_t8out', { text: 'x' })
+  const line = await mountTurn($, 'turn-t8', {}, TF_VIEW)
+  await tfSettle()
+  await tfPress(line, 'turn-t8', out)
+  expect(await tfShown(out)).toBe(true)
+})
+
+test('a reload opens every folded turn', async ($, on) => {
+  tfEngine(on)
+  sink(on, 'folio')
+  await tfCard($, 'req_t9card')
+  const reply = await tfReplyRow($, 'req_t9reply', 'body')
+  const line = await mountTurn($, 'turn-t9', {}, TF_VIEW)
+  await tfSettle()
+  await tfPress(line, 'turn-t9', reply)
+  expect(await tfBlank(reply)).toBe(true)
+  await $.session.end({ reason: 'other' })
+  await reply.redraw()
+  expect(await tfShown(reply)).toBe(true)
+})
+
+test('a closing line drawn before its rows takes them', async ($, on) => {
+  tfEngine(on)
+  const line = await mountTurn($, 'turn-t10', {}, TF_VIEW)
+  await tfCard($, 'req_t10card')
+  const reply = await tfReplyRow($, 'req_t10reply', 'body')
+  await tfSettle()
+  await tfPress(line, 'turn-t10', reply)
+  expect(await tfBlank(reply)).toBe(true)
+})
+
+test('a turn with no row folio can hide gets no Fold', async ($, on) => {
+  tfEngine(on)
+  await tfCard($, 'req_t11card')
+  const line = await mountTurn($, 'turn-t11', {}, TF_VIEW)
+  await tfSettle()
+  expect(await tfFolds(line)).toBe(false)
+})
+
+test('a closing line with no composer card gets no Fold', async ($, on) => {
+  tfEngine(on)
+  await tfReplyRow($, 'req_t12reply', 'body')
+  const line = await mountTurn($, 'turn-t12', {}, TF_VIEW)
+  await tfSettle()
+  expect(await tfFolds(line)).toBe(false)
+})
+
+test('Fold shows after the close, without another redraw', async ($, on) => {
+  tfEngine(on)
+  const line = await tfTurn($, 'tf13')
+  await tfSettle()
+  expect(await tfFolds(line)).toBe(true)
+})
+
+test('a composer card after a waiting line opens a new turn', async ($, on) => {
+  tfEngine(on)
+  const line = await tfTurn($, 'tw1', { waitingFor: { agents: [{}], workflows: 0 } })
+  await tfSettle()
+  await tfCard($, 'req_tw2card')
+  const second = await tfReplyRow($, 'req_tw2reply', 'second')
+  await tfPress(line, 'turn-tw1', second)
+  expect(await tfShown(second)).toBe(true)
+})
+
+test('a folded waiting line draws ╰┄ after a finish row lands below it', async ($, on) => {
+  tfEngine(on)
+  const line = await tfTurn($, 'tw3', { waitingFor: { agents: [{}], workflows: 0 } })
+  await tfPress(line, 'turn-tw3')
+  const note = await tfNote($, 'n15')
+  await tfSettle()
+  expect(await tfBlank(note)).toBe(true)
+  expect((await line.findAll({ type: 'Box' })).some((b: any) => b.text.startsWith('╰┄'))).toBe(true)
+  expect((await line.findAll({ type: 'Box' })).some((b: any) => b.text.startsWith('├┄'))).toBe(false)
+})
+
+test('a burst of turns keeps each turn its own rows', async ($, on) => {
+  tfEngine(on)
+  const card1 = await tfCard($, 'req_b1card')
+  const reply1 = await tfReplyRow($, 'req_b1reply', 'first')
+  const line1 = await mountTurn($, 'turn-b1', {}, TF_VIEW)
+  const card2 = await tfCard($, 'req_b2card')
+  const reply2 = await tfReplyRow($, 'req_b2reply', 'second')
+  const line2 = await mountTurn($, 'turn-b2', {}, TF_VIEW)
+  await tfSettle()
+  expect(await tfFolds(line2)).toBe(true)
+  await tfPress(line1, 'turn-b1', reply1, reply2, card1, card2)
+  expect(await tfBlank(reply1)).toBe(true)
+  expect(await tfShown(card2)).toBe(true)
+  expect(await tfShown(reply2)).toBe(true)
+})
+
+test('a burst with each closing line first takes each turn its own rows', async ($, on) => {
+  tfEngine(on)
+  const line1 = await mountTurn($, 'turn-l1', {}, TF_VIEW)
+  await tfCard($, 'req_l1card')
+  const reply1 = await tfReplyRow($, 'req_l1reply', 'first')
+  const line2 = await mountTurn($, 'turn-l2', {}, TF_VIEW)
+  await tfCard($, 'req_l2card')
+  const reply2 = await tfReplyRow($, 'req_l2reply', 'second')
+  await tfSettle()
+  await tfPress(line1, 'turn-l1', reply1, reply2)
+  expect(await tfBlank(reply1)).toBe(true)
+  expect(await tfShown(reply2)).toBe(true)
+  expect(await tfFolds(line2)).toBe(true)
+})
+
+test('a prompt card after an agent notification gets its own turn and Fold', async ($, on) => {
+  tfEngine(on)
+  await tfCard($, 'req_c1card')
+  await tfReplyRow($, 'req_c1reply', 'first')
+  await mountTurn($, 'turn-c1', {}, TF_VIEW)
+  await tfSettle()
+  await tfNote($, 'nc1')
+  const card = await tfCard($, 'req_c2card')
+  const reply = await tfReplyRow($, 'req_c2reply', 'second')
+  const line = await mountTurn($, 'turn-c2', {}, TF_VIEW)
+  await tfSettle()
+  await tfPress(line, 'turn-c2', reply, card)
+  expect(await tfBlank(reply)).toBe(true)
+  expect(await tfShown(card)).toBe(true)
+})
+
+test('a prompt card after a card-less turn closes that turn first', async ($, on) => {
+  tfEngine(on)
+  await tfCard($, 'req_d0card')
+  await tfReplyRow($, 'req_d0reply', 'zero')
+  await mountTurn($, 'turn-d0', {}, TF_VIEW)
+  await tfSettle()
+  await tfNote($, 'nd0')
+  const reply1 = await tfReplyRow($, 'req_d1reply', 'first')
+  const line1 = await mountTurn($, 'turn-d1', {}, TF_VIEW)
+  const card2 = await tfCard($, 'req_d2card')
+  const reply2 = await tfReplyRow($, 'req_d2reply', 'second')
+  const line2 = await mountTurn($, 'turn-d2', {}, TF_VIEW)
+  await tfSettle()
+  expect(await tfFolds(line2)).toBe(true)
+  await tfPress(line1, 'turn-d1', reply1, reply2, card2)
+  expect(await tfShown(reply2)).toBe(true)
+  expect(await tfShown(card2)).toBe(true)
+})
+
+test('a line still pending at a resume still closes', async ($, on) => {
+  tfEngine(on)
+  sink(on, 'folio')
+  await tfCard($, 'req_r1card')
+  await tfReplyRow($, 'req_r1reply', 'body')
+  const line = await mountTurn($, 'turn-r1', {}, TF_VIEW)
+  await $.session.end({ reason: 'resume' })
+  await tfSettle()
+  expect(await tfFolds(line)).toBe(true)
 })
