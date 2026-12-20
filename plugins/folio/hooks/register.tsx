@@ -1495,6 +1495,12 @@ export const register: Register = on => {
   // What the start card adds to the engine's props, read once per session id: /clear starts a new one with no session.start.
   let started: Start = { version: '' }
   let readFor: string | undefined
+  on('ui.render', { component: ['AssistantMessage', 'ToolGroup', 'ToolUse', 'ToolResult', 'UserMessage', 'Placed'] }, async ($, e, next) => {
+    const out = await next(e)
+    if (!hideNow(e)) return out
+    const { Box } = $.ui.resolve(e)
+    return <Box />
+  })
   on('ui.render', { component: 'Welcome' }, async ($, e) => {
     const id = await $.session.id()
     if (readFor !== id) {
@@ -1613,13 +1619,20 @@ export const register: Register = on => {
     resumed = undefined
     turnAbove = undefined
     promptTurn = undefined
+    // A line still waiting for its close would never close again on a resume, which keeps `closed`.
+    closePending()
+    open = undefined
+    pending = undefined
+    noteSince = false
+    afterClose = undefined
+    lateTail = false
     switching.length = 0
     current = undefined
     // A resume can keep the chat on screen with its row ids: those rows redraw only after the next prompt's card, so
     // placed again they would take its join. The rows of another chat place themselves as they draw.
     kept = undefined
     if (e.reason !== 'resume') {
-      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, foldedTurns, sectionRows, placeable, folded, drawn]) rows.clear()
+      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, foldedTurns, turnOfRow, turnRows, turnCard, closed, followUps, sectionRows, placeable, folded, drawn]) rows.clear()
       redrawAll = () => {}
       corners.clear()
       section = { open: false, n: 0 }
@@ -1814,6 +1827,39 @@ export const register: Register = on => {
   const turnLines = new Set<string>()
   const turnForks = new Set<string>()
   const foldedTurns = new Set<string>()
+  // Per closing line: the rows a fold hides (and by row id the line they belong to), its prompt card, and the agent follow-up turns, which have none.
+  const turnOfRow = new Map<string, string>()
+  const turnRows = new Map<string, string[]>()
+  const turnCard = new Map<string, string>()
+  const closed = new Set<string>()
+  const followUps = new Set<string>()
+  // The turn taking rows now; after its line closes it, a finish row still joins it as a late row, until another row opens the next turn.
+  let open: { rows: string[]; card?: string; followUp: boolean } | undefined
+  let afterClose: string | undefined
+  let lateTail = false
+  // The closing line drawn but not yet closed, and whether a finish row placed since: a burst of turns closes each at its own edge.
+  let pending: { id: string; run: () => void } | undefined
+  let noteSince = false
+  const closePending = () => {
+    const p = pending
+    pending = undefined
+    noteSince = false
+    p?.run()
+  }
+  // A prompt sent mid-turn and a finish row fold with their turn; a bash or plugin message stays.
+  const isTurnMessage = (e: any) => e.component !== 'UserMessage' || e.props.origin?.kind === 'composer' || e.props.origin?.kind === 'task-notification'
+  const hideNow = (e: any) => {
+    if (!foldedTurns.size || e.surface !== 'terminal' || !e.viewport?.isFullscreen || expanded || e.requestId === 'placeholder' || !isTurnMessage(e)) return false
+    let line: string | undefined
+    if (e.component === 'Placed') {
+      if (e.props.plugin !== 'folio') return false
+      line = turnOfRow.get(String(e.props.id).replace(/-(s\d+|e)$/, ''))
+    } else if (e.component === 'ToolResult') {
+      const row = [...callIds].find(([, ids]) => ids.includes(e.props.tool_use_id))?.[0]
+      line = row ? turnOfRow.get(row) : undefined
+    } else line = turnOfRow.get(e.requestId)
+    return !!line && foldedTurns.has(line)
+  }
   // The last prompt row and the turn line it took, for a prompt cancelled with Esc before any row drew below it.
   let promptTurn: [row: string, turn: string] | undefined
   let redrawAll = () => {}
@@ -2490,6 +2536,25 @@ export const register: Register = on => {
       return
     }
     placed.add(e.requestId)
+    const kind = e.component === 'UserMessage' ? e.props.origin?.kind : undefined
+    if (pending && (noteSince && kind !== 'task-notification' || kind === 'composer' && (open?.card || open?.rows.length))) {
+      const afterNote = noteSince
+      closePending()
+      lateTail = afterNote
+    }
+    if (!open && afterClose && kind === 'task-notification') {
+      const rows = turnRows.get(afterClose)
+      if (rows && !rows.length) redraw()
+      rows?.push(e.requestId)
+      turnOfRow.set(e.requestId, afterClose)
+      lateTail = true
+    } else {
+      if (pending && kind === 'task-notification') noteSince = true
+      open ??= { rows: [], followUp: lateTail && kind !== 'composer' }
+      lateTail = false
+      if (kind === 'composer' && !open.card) open.card = e.requestId
+      else if (isTurnMessage(e)) open.rows.push(e.requestId)
+    }
     const turn = takeTurn(isNotice(e), after)
     if (turn && e.component === 'UserMessage' && e.props.origin?.kind === 'composer') promptTurn = [e.requestId, turn]
     if (e.component === 'AssistantMessage') {
@@ -2976,6 +3041,28 @@ export const register: Register = on => {
       const turn = e.requestId
       void $.clock.after(0, () => { if (prevRow === before) turnAbove = turn })
     }
+    // Closed on the first draw in any form, a beat later so rows placed in the same burst join it.
+    if (e.surface === 'terminal' && !closed.has(e.requestId)) {
+      const id = e.requestId
+      closed.add(id)
+      closePending()
+      const run = () => {
+        const turn = open
+        open = undefined
+        turnRows.set(id, turn?.rows ?? [])
+        for (const row of turn?.rows ?? []) {
+          turnOfRow.set(row, id)
+          turnOfRow.set(row.slice(0, ID_PREFIX), id)
+        }
+        if (turn?.card) turnCard.set(id, turn.card)
+        if (turn?.followUp) followUps.add(id)
+        afterClose = id
+        lateTail = false
+        $.ui.invalidate('ui.render')
+      }
+      pending = { id, run }
+      void $.clock.after(0, () => { if (pending?.id === id) closePending() })
+    }
     const line = await next(e)
     if (e.surface !== 'terminal' || !e.viewport?.isFullscreen || e.props.isExpanded) return line
     const wait = e.props.waitingFor
@@ -2984,7 +3071,7 @@ export const register: Register = on => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const foldKey = `turnfold:${e.requestId}`
     const isFolded = foldedTurns.has(e.requestId)
-    const foldBox = (
+    const foldBox = !(turnCard.has(e.requestId) || followUps.has(e.requestId)) || !turnRows.get(e.requestId)?.length ? null : (
       <Box {...(isFolded ? {} : { display: 'none', hover: { display: 'flex', scope: group } })}>
         <Text>{' '}</Text>
         <Button key={foldKey} plain onPress={() => {
@@ -3003,7 +3090,7 @@ export const register: Register = on => {
         <Box flexDirection="column" hover={{ scope: group }}>
           <Text color="promptBorder">│</Text>
           <Box>
-            <Text color="promptBorder">{turnForks.has(e.requestId) ? '├┄' : '╰┄'}</Text>
+            <Text color="promptBorder">{!isFolded && turnForks.has(e.requestId) ? '├┄' : '╰┄'}</Text>
             <Text color="claude">◌</Text>
             <Text color="inactive"> Waiting on </Text>
             {counts.flatMap(([n, noun], i) => [
@@ -3058,7 +3145,7 @@ export const register: Register = on => {
       <Box flexDirection="column" hover={{ scope: group }}>
         <Text color="promptBorder">│</Text>
         <Box>
-          <Text color="promptBorder">{turnForks.has(id) ? '├─ ' : '╰─ '}</Text>
+          <Text color="promptBorder">{!isFolded && turnForks.has(id) ? '├─ ' : '╰─ '}</Text>
           {/* shortcut: the props carry no budget or hidden-messages count, so a line showing them loses them; keep the engine's line once one shows. */}
           <Text color="inactive">{`✻ ${e.props.word} for ${durationText(e.props.durationMs)}${done ? ` · done ${done}` : ''} `}</Text>
           <Box width={1} flexGrow={1} height={1} overflow="hidden">
