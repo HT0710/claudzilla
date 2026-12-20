@@ -21,11 +21,12 @@ const RELEASES = {
   baton: { since: "1.10", defaultSince: "1.13" },
   bursar: { since: "1.11", defaultSince: null },
   vigil: { since: "1.12", defaultSince: null },
+  stylus: { since: "1.13", defaultSince: null },
 };
 // Subagents pay for every spawn, so only these reach them; each gets its own SessionStart string, under the 10,000-char cap.
 const SUBAGENT = new Set(["bursar"]);
 // Own SessionStart string keeps the main one under the 10,000-char cap; never reaches subagents.
-const OWN = new Set(["vigil"]);
+const OWN = new Set(["vigil", "stylus"]);
 
 export function enabled() {
   try {
