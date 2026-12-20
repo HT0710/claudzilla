@@ -9363,6 +9363,22 @@ test('a table that ends the reply splits when Stop marks it ended', async ($, on
   expect(placed).toEqual([rtId('P', 's1'), rtId('P', 's2'), rtId('P', 's2t1'), rtId('P', 's2t2')])
 })
 
+test('Stop waits for every row of a whole first reply, past the store read', async ($, on) => {
+  on('classic.Stop', () => ({}) as any)
+  mock.store(on)
+  on('session.id', async () => { await sxWait(30); return { value: 's1' } })
+  const placed = await sxSetup($, on, undefined, true, 5)
+  await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'u1', props: { text: 'hi' }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+  await sxSettle()
+  const text = `### F\n\n${refTable(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'])}\n\n## N\n\nnote`
+  const stop = $.classic.Stop({ stop_hook_active: false, background_tasks: [], last_assistant_message: text } as any)
+  await sxReply($, 'P', text)
+  await stop
+  const atStop = placed.length
+  await sxWait(400)
+  expect(`${atStop}/${placed.length}`).toBe('12/12')
+})
+
 test('after a reload a Stop-split table keeps its rows', async ($, on) => {
   on('classic.Stop', () => ({}) as any)
   on('session.end', () => ({ sessionId: 's1' }))
