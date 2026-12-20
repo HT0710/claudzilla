@@ -84,7 +84,7 @@ check "stylus rule: a declined note write is not retried" grep -qF 'do not retry
 check "stylus rule: Write when replaces the unasked limit" grep -qF 'replaces CLAUDE.md' "$REPO/claude/experimental/stylus.md"
 check "stylus rule: the after-write italic line" grep -qF '*stylus:' "$REPO/claude/experimental/stylus.md"
 check "stylus rule: writes use the Write or Edit tool, never Bash" grep -qF 'never Bash' "$REPO/claude/experimental/stylus.md"
-check "stylus rule: delete with rm on that one file" grep -qF '`rm` on that one file' "$REPO/claude/experimental/stylus.md"
+check "stylus rule: delete moves that one file to the trash, never rm" grep -qF '`mv` that one file to `.trash/' "$REPO/claude/experimental/stylus.md"
 check "stylus rule: check the index first" grep -qF 'Check the index first' "$REPO/claude/experimental/stylus.md"
 check "stylus rule: never write a secret" grep -qF 'Never write a secret' "$REPO/claude/experimental/stylus.md"
 check "stylus rule: no repo paths or machine names" bash -c '[ -f "$1" ] && ! grep -Eq "roadmap|how-i-work|/home/|claude/CLAUDE" "$1"' _ "$REPO/claude/experimental/stylus.md"
