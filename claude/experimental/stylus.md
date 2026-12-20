@@ -4,7 +4,7 @@ Claude keeps short-term notes for the current task. An index of them loads at se
 
 A note holds facts the work needs after the chat is gone, and what the user must not miss.
 
-**What a note is:** about 10 facts. Overwrite it, never append. Its first line is the fact the user most needs, then a blank line.
+**What a note is:** about 10 facts. Overwrite it, never append. Its first line is the fact the user most needs, standing alone with no heading and no `- `, then a blank line.
 
 **Layout:** plain text, no Markdown. Group facts under short CAPS headings with a blank line between groups, only the groups that apply, such as WAITING ON, DECIDED, FACTS, NEXT. One fact per `- ` line, under about 80 characters; details go on an indented line below it.
 

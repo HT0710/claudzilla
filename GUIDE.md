@@ -655,7 +655,7 @@ An experimental feature is new behaviour that may change or be removed. Most are
   - **Re-grade:** Claude re-checks each Important finding from these Haiku agents. A finding with no broken requirement and no shown wrong behavior becomes Minor and is noted, not fixed.
   - **Cost:** it may start more subagents. A saving has not been measured yet.
   - **Proven when:** the cost per completed task drops while the pass rate stays the same, measured over real sessions.
-- **Stylus** (`stylus`): off by default; run `/claudzilla experimental stylus on`. Claude keeps short-term notes for the current task as `.txt` files in `.claude/notes/`, and an index of them loads at session start and after a compact. When Vigil is on, it adds a change line when a note changes outside the session. Note writes use Claude Code's own permission prompt, and its session-wide `.claude` option also opens the project's other `.claude/` files, such as settings and hooks, to edits for that session.
+- **Stylus** (`stylus`): off by default; run `/claudzilla experimental stylus on`. Claude keeps short-term notes for the current task as `.txt` files in `.claude/notes/`, and an index of them loads at session start and after a compact. Each typed prompt also gets a one-line reminder to write a note when the reply leaves something the user must not miss. When Vigil is on, it adds a change line when a note changes outside the session. Note writes use Claude Code's own permission prompt, and its session-wide `.claude` option also opens the project's other `.claude/` files, such as settings and hooks, to edits for that session.
 
 ### Shortcuts
 <!-- topic: keys -->
