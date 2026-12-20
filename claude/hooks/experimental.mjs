@@ -99,7 +99,18 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
       const text = ["SubagentStart", "SessionStart"].includes(event)
         ? features().filter((f) => (SUBAGENT.has(f.id) || (event === "SessionStart" && OWN.has(f.id))) && f.on && f.text).map((f) => f.text).join("\n\n")
         : "";
-      if (text) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } }));
+      let rest = text;
+      if (event === "SessionStart" && isOn("stylus")) {
+        try {
+          let input = {};
+          try { if (!process.stdin.isTTY) input = JSON.parse(readFileSync(0, "utf8")); } catch { /* no input */ }
+          if (!input || typeof input !== "object") input = {};
+          const { folderFor, indexText } = await import("./notes.mjs");
+          const idx = indexText(folderFor(input.transcript_path, input.cwd ?? process.cwd()), Date.now(), 10000 - text.length - 2);
+          rest = text ? `${text}\n\n${idx}` : idx;
+        } catch { /* keep the rule text */ }
+      }
+      if (rest) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: rest } }));
     } catch { /* never fail a spawn */ }
   } else {
     try {
