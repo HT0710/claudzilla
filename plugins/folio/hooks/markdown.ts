@@ -427,7 +427,7 @@ const blockRows = (lines: string[], at: number[], width: number, fit: Fit, list:
     const room = Math.max(1, width - 2 * it.q)
     const mark = <T extends MdRow>(row: T): T => (it.q ? { ...row, quote: it.q } : row)
     if (it.bare) return [[mark({ indent: 0, spans: [] }), it.line] as [MdRow, number]]
-    if (it.rule) return [[mark({ indent: 0, spans: [{ text: '─'.repeat(room) }], line: 'head' }), it.line] as [MdRow, number]]
+    if (it.rule) return [[mark({ indent: 0, spans: [{ text: '─'.repeat(room) }], line: 'row' }), it.line] as [MdRow, number]]
     const ends: (RowEnd | undefined)[] = []
     const wrapped = wrap(it.text, it.style, Math.max(1, room - it.lead - it.marker.length), prose, ends)
     const box = /^[☐☑]/.test(it.marker)
