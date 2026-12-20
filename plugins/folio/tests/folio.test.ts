@@ -8085,6 +8085,59 @@ test('a resume keeps section rows, and a clear drops them', async ($, on) => {
   expect(await sxShown(await sxReply($, 'a', 'lead\n\n## A\n\nbody\n\n## B\n\nmore\n\n## C\n\nmore\n\n## D\n\nmore'))).toContain('## B')
 })
 
+// A reload empties folio's memory and keeps the session id and the store; a clear under the same id stands in for it.
+const sxReload = async ($: any) => $.session.end({ reason: 'clear' } as any)
+
+test('after a reload a placed reply draws its section rows again and keeps its folds', async ($, on) => {
+  on('session.end', () => ({ sessionId: 's1' }))
+  on('session.id', () => ({ value: 's1' }))
+  mock.store(on)
+  const placed = await sxSetup($, on)
+  const text = '## A\n\na\n\n## B\n\nbody-b\n\n## C\n\nc'
+  await sxReply($, 'q', text)
+  await sxSettle()
+  const s1 = `${sxId('q')}-s1`
+  const s2 = `${sxId('q')}-s2`
+  await click(await sxRow($, s2), `sec:${s2}`)
+  await sxSettle()
+  await sxReload($)
+  expect(await sxShown(await sxReply($, 'q', text))).not.toContain('body-b')
+  await sxSettle()
+  expect(await textOf(await sxRow($, s1), `sec:${s1}`)).toMatch(/^▾ A/)
+  expect(await textOf(await sxRow($, s2), `sec:${s2}`)).toMatch(/^▸ B/)
+  expect(await sxDrawn(await sxRow($, s2))).toBe('')
+  expect(placed).toEqual([s1, s2, `${sxId('q')}-s3`])
+})
+
+test('after a reload a ref links to a placed table again', async ($, on) => {
+  on('session.end', () => ({ sessionId: 's1' }))
+  on('session.id', () => ({ value: 's1' }))
+  mock.store(on)
+  await sxSetup($, on)
+  const text = `## Fixes\n\n${refTable(['1', '2'])}\n\n## Filler\n\nx`
+  const first = await refReply($, 'u', text)
+  await sxSettle()
+  await sxReload($)
+  await first.unmount()
+  await refReply($, 'u', text)
+  await sxSettle()
+  expect(await refBtns(await refReply($, 'w', 'see Fix 2'))).toEqual(['Fix 2'])
+})
+
+test('a session start keeps saved sections for its own and the newest 50 other sessions only', async ($, on) => {
+  configured(on, {})
+  on('command.register', (_: any, e: any) => ({ value: { command: e.name } }))
+  // A long session reloaded after 51 newer ones started: its own key is the oldest.
+  on('session.id', () => ({ value: 's0' }))
+  const store = new Map<string, unknown>([['open', true], ...Array.from({ length: 52 }, (_, i) => [`sections:s${i}`, {}] as const)])
+  on('store.keys', () => ({ value: [...store.keys()] }))
+  on('store.delete', (_: any, e: any) => { store.delete(e.key); return { value: undefined } })
+  await $.session.start(start)
+  const keys = [...store.keys()]
+  expect(keys.length).toBe(52)
+  expect(keys.slice(0, 3)).toEqual(['open', 'sections:s0', 'sections:s2'])
+})
+
 test('a bare reply row shows the arrow where the bullet was', async ($, on) => {
   await sxSetup($, on)
   await sxReply($, 'P', '## A\n\nbody\n\n## B\n\nmore')

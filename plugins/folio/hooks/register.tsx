@@ -428,9 +428,34 @@ const SHOWN = 20
 const CAP = 4_000_000
 // Blocks whose output Hide took off the card; the block still counts as run.
 const hidden = new Set<string>()
-// shortcut: folds reset on /reload-plugins, keep them once a plugin can store state across reloads
-// Section row ids (`<prefix>-s<n>`) that are folded.
+// Section row ids (`<prefix>-s<n>`) that are folded; kept in the store with the placed rows.
 const folded = new Set<string>()
+// Sessions whose placed section rows the store keeps.
+const KEPT_SESSIONS = 50
+// The session's placed section rows and folds, in the store so a /reload-plugins draws them again; read once per session.
+type KeptRow = { id: string; heading?: string; requestId?: string }
+type Kept = { key: string; value: { rows: Record<string, KeptRow[]>; folded: string[] } }
+let kept: Promise<Kept | undefined> | undefined
+function keptState($: EngineInterface): Promise<Kept | undefined> {
+  return kept ??= $.session.id().then(async id => {
+    const key = `sections:${id}`
+    const value = ((await $.store.get(key)) ?? { rows: {}, folded: [] }) as Kept['value']
+    for (const row of value.folded) folded.add(row)
+    return { key, value }
+  }).catch(() => undefined)
+}
+// Saves the folds, and a reply's placed rows when given.
+async function keep($: EngineInterface, key?: string, rows?: KeptRow[]) {
+  const k = await keptState($)
+  if (!k) return
+  if (key && rows) {
+    k.value.rows[key] = rows.map(({ id, heading, requestId }) => ({ id, heading, requestId }))
+    const keys = Object.keys(k.value.rows)
+    if (keys.length > 500) delete k.value.rows[keys[0]!]
+  }
+  k.value.folded = [...folded]
+  await $.store.set(k.key, k.value).catch(() => undefined)
+}
 // Blocks whose long lines wrap instead of cutting; kept across Run again and resizes.
 const wrapped = new Set<string>()
 
@@ -1429,6 +1454,10 @@ export const register: Register = on => {
     expanded = false
     await $.command.register({ name: 'folio-quote', description: 'Quote the selected chat text into the prompt', immediate: true })
     if (await $.env.get('CLAUDZILLA_PROBE').catch(() => undefined)) await $.command.register({ name: 'folio-jump', description: 'Probe: jump to section n of the newest reply', immediate: true })
+    // Keys come back in the order first set: the oldest sessions' sections go. A reload keeps its own, however old.
+    const own = `sections:${await $.session.id().catch(() => '')}`
+    const saved = (await $.store.keys().catch(() => [])).filter(key => key.startsWith('sections:') && key !== own)
+    await Promise.all(saved.slice(0, -KEPT_SESSIONS).map(key => $.store.delete(key).catch(() => undefined)))
     return next(e)
   })
 
@@ -1573,6 +1602,7 @@ export const register: Register = on => {
     current = undefined
     // A resume can keep the chat on screen with its row ids: those rows redraw only after the next prompt's card, so
     // placed again they would take its join. The rows of another chat place themselves as they draw.
+    kept = undefined
     if (e.reason !== 'resume') {
       for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, sectionRows, placeable, folded, drawn]) rows.clear()
       redrawAll = () => {}
@@ -3069,6 +3099,7 @@ export const register: Register = on => {
           <Box key={`hov:sec:${id}`} marginTop={1}>
             <Button key={`sec:${id}`} plain onPress={() => {
               if (!folded.delete(id)) folded.add(id)
+              void keep($)
               // Direct, not noteSections: its dedup would drop a second fold of the same row.
               t.event('folio.sections', { decision: folded.has(id) ? 'fold' : 'open', id: id.replace(/-(s\d+|e)$/, ''), row: id })
               $.ui.invalidate('ui.render')
@@ -3472,6 +3503,14 @@ export const register: Register = on => {
     if (!blocks) replyText.set(key, (blocks = new Map()))
     blocks.set(e.requestId, e.props.text)
     const live = e.surface === 'terminal' && !!e.viewport?.isFullscreen
+    // After a reload the placed rows still stand: take them back, with no new placement.
+    if (live && !placeable.has(key) && !sectionRows.has(key)) {
+      const rows = (await keptState($))?.value.rows[key]
+      if (rows?.length && !sectionRows.has(key)) {
+        placeable.set(key, true)
+        sectionRows.set(key, { rows: rows.map(r => ({ ...r, text: '' })), failed: false, preamble: '', blocked: true })
+      }
+    }
     if (!placeable.has(key)) {
       if (placeable.size > 500) placeable.clear()
       placeable.set(key, live && running)
@@ -3529,6 +3568,7 @@ export const register: Register = on => {
           break
         }
         sec.rows.push({ id, heading, requestId: placed.requestId, text: '' })
+        void keep($, key, sec.rows)
         lastSectioned = key
         noteSections(key, 'placed', { row: id, requestId: placed.requestId })
         added = true
