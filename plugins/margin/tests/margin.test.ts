@@ -5721,7 +5721,7 @@ test('an answer closes the steps but agent rows keep their own marks', async ($,
   await turnEnd($)
   await ui.drawn()
   expect(await countText(ui)).toBe('2/2 steps')
-  expect(await textOf(ui, 'o:more:0')).toBe('  └ … 1 agent  1 ■')
+  expect(await textOf(ui, 'o:more:0')).toBe('  └ … 1 agent')
   await tapRow(ui, 'o:more:0')
   await ui.drawn()
   expect(await agentRow(ui, 0, 0)).toEqual({ text: '  └ ■ Read code', glyph: 'inactive', color: AGENT_TONE })
@@ -5759,13 +5759,13 @@ const textOf = async (ui: { find: (q: any) => Promise<any> }, key: string) => (a
 test('a step with 5 agents shows a count of the earlier ones under it, then the 2 newest', async ($, on) => {
   const ui = await crowded($, on)
   expect(await Promise.all([0, 1, 2, 3, 4].map(n => agentRow(ui, 0, n).then(row => row?.text)))).toEqual([undefined, undefined, undefined, '  ├ ✗ b4', '  └ ○ b5'])
-  expect(await textOf(ui, 'o:more:0')).toBe('  ├ … 3 earlier  1 ◌ 2 ✓')
-  expect(await textOf(ui, 'o:more:1')).toBe('  ├ … 2 earlier  2 ○')
+  expect(await textOf(ui, 'o:more:0')).toBe('  ├ … 3 earlier')
+  expect(await textOf(ui, 'o:more:1')).toBe('  ├ … 2 earlier')
 })
 
-test('a fold row draws each count in claude and its glyph in the mark colour', async ($, on) => {
+test('a fold row draws no state counts after its label', async ($, on) => {
   const ui = await crowded($, on)
-  expect((await pieces(ui, 'o:more:0'))?.slice(2).map(x => [x.text, x.color])).toEqual([[' 1', 'claude'], [' ◌', 'claude'], [' 2', 'claude'], [' ✓', 'success']])
+  expect((await pieces(ui, 'o:more:0'))?.slice(2)).toEqual([])
 })
 
 test('a fold row has no card, so the row under it does not dim when it is hovered', async ($, on) => {
@@ -5801,7 +5801,7 @@ test('a done step folds all its agents into one count row; pressing it shows the
   await ui.drawn()
   expect(await agentRow(ui, 0, 0)).toBeUndefined()
   expect(await agentRow(ui, 0, 1)).toBeUndefined()
-  expect(await textOf(ui, 'o:more:0')).toBe('  └ … 2 agents  1 ◌ 1 ✓')
+  expect(await textOf(ui, 'o:more:0')).toBe('  └ … 2 agents')
   await tapRow(ui, 'o:more:0')
   await ui.drawn()
   expect(await textOf(ui, 'o:less')).toBe('  ├ … less')
@@ -5816,7 +5816,7 @@ test('a done step with one agent folds it too', async ($, on) => {
   await $.tool.call({ tool: INTENT, ...REPORT, steps: [{ text: 'spec', status: 'completed', agents: ['Read code'] }, { text: 'plan', status: 'in_progress' }] } as any)
   await ui.drawn()
   expect(await agentRow(ui, 0, 0)).toBeUndefined()
-  expect(await textOf(ui, 'o:more:0')).toBe('  └ … 1 agent  1 ✓')
+  expect(await textOf(ui, 'o:more:0')).toBe('  └ … 1 agent')
 })
 
 test("Claude's next full report folds an open step", async ($, on) => {
@@ -5824,7 +5824,7 @@ test("Claude's next full report folds an open step", async ($, on) => {
   await tapRow(ui, 'o:more:0')
   await $.tool.call({ tool: INTENT, ...REPORT, steps: [{ text: 'spec', status: 'in_progress', agents: ['b1', 'b2', 'b3', 'b4', 'b5'] }] } as any)
   await ui.drawn()
-  expect(await textOf(ui, 'o:more:0')).toBe('  ├ … 3 earlier  1 ◌ 2 ✓')
+  expect(await textOf(ui, 'o:more:0')).toBe('  ├ … 3 earlier')
 })
 
 test('a prompt typed mid-turn keeps the turn: agents spawned after it still hang', async ($, on) => {
