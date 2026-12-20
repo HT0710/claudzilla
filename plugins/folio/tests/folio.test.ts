@@ -9729,6 +9729,19 @@ test('a turn with an unmeasured row shows no count', async ($, on) => {
   expect(texts.join('')).not.toContain('· 0')
 })
 
+test("a folded line covers the engine rows under its prompt, as the hidden first row did", async ($, on) => {
+  tfEngine(on)
+  transcript(on, '/t/s.jsonl', [sentRow, att('file')])
+  const card = await prompt($, '@a.md look', TF_VIEW.columns)
+  await card.find({ type: 'Text', text: stamp(0) })
+  const row = await mountRow($, 'Read', 'x', {}, '/p/a.txt', 'r1', TF_VIEW)
+  expect(await gaps(row)).toEqual({ marginTop: -1, gaps: 2 })
+  const line = await mountTurn($, 'turn-at1', {}, TF_VIEW)
+  await tfSettle()
+  await tfPress(line, 'turn-at1', row, card)
+  expect(await gaps(line)).toEqual({ marginTop: -1, gaps: 2 })
+})
+
 test('a count taken while a row is hidden is not recorded', async ($, on) => {
   tfEngine(on)
   const { line, drawn } = await tfFolded($, 'c4', [['a', 3]])
