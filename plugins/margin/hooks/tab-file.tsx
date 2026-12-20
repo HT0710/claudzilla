@@ -32,7 +32,7 @@ import type { OwnTab } from './own-tabs'
 const tab = atom({ plugin: 'margin', key: 'tab' } as const, 'Overview' as Tab)
 
 // The open place, so a change redraws the pane; the draw applies a place whose rev it has not seen.
-const file = atom({ plugin: 'margin', key: 'file' } as const, undefined as { rev: number; path: string; line?: number; kind?: 'file' | 'folder' } | undefined)
+const file = atom({ plugin: 'margin', key: 'file' } as const, undefined as { rev: number; path: string; line?: number; to?: number; kind?: 'file' | 'folder' } | undefined)
 
 // Bumped per tool call (register.tsx), so a folder page reads git status again after one.
 const toolCalls = atom({ plugin: 'margin', key: 'toolCalls' } as const, 0)
@@ -163,7 +163,7 @@ function endRecent(): void {
 
 // Remembers the spot, moves through `change`, and restores the spot of an entry it landed on.
 function moveTo(change: (nav: Nav) => Nav): boolean {
-  const remembered = remember(state.nav, (state.names?.text ? state.names.tree : state.top) ?? 0, state.lit?.from)
+  const remembered = remember(state.nav, (state.names?.text ? state.names.tree : state.top) ?? 0, state.lit?.from, state.lit?.to)
   state.nav = change(remembered)
   const entry = current(state.nav)
   if (entry === current(remembered)) return false
@@ -177,7 +177,7 @@ function moveTo(change: (nav: Nav) => Nav): boolean {
   }
   state.remapTop = false
   state.top = entry.top
-  state.lit = entry.kind === 'file' && entry.line !== undefined ? { from: entry.line, to: entry.line } : undefined
+  state.lit = entry.kind === 'file' && entry.line !== undefined ? { from: entry.line, to: Math.max(entry.to ?? entry.line, entry.line) } : undefined
   state.col = 0
   return true
 }
@@ -239,7 +239,7 @@ export function endFlash(): void {
 // The open place at a new revision the draw has already taken.
 function placeOf() {
   const here = current(state.nav)
-  return { rev: (state.applied = ++state.rev), path: here.path, line: state.lit?.from, kind: here.kind }
+  return { rev: (state.applied = ++state.rev), path: here.path, line: state.lit?.from, to: state.lit?.to, kind: here.kind }
 }
 
 // Reads the file fresh and flashes the pressed edit's added rows; a file changed since its load waits for the poll's reload. Returns the line to centre on.
@@ -270,7 +270,7 @@ async function applyEdit($: EngineInterface): Promise<number | undefined> {
   return added.length ? Math.min(...added) : found.first
 }
 
-export function showPlace(place: { path: string; line?: number; kind?: 'file' | 'folder'; diff?: string }): number {
+export function showPlace(place: { path: string; line?: number; to?: number; kind?: 'file' | 'folder'; diff?: string }): number {
   const { diff, ...at } = place
   // A line or an edit points into the source, and the file may not be loaded yet, so the path decides.
   const source = (at.line !== undefined || diff !== undefined) && /\.md$/i.test(at.path)
@@ -293,12 +293,12 @@ export function showFolder(path: string): number {
   return (state.applied = ++state.rev)
 }
 
-export function openPlace($: EngineInterface, place: { path: string; line?: number; kind?: 'file' | 'folder' }): Promise<void> {
+export function openPlace($: EngineInterface, place: { path: string; line?: number; to?: number; kind?: 'file' | 'folder' }): Promise<void> {
   if (place.kind === 'folder') return update($, file, () => (showFolder(place.path), placeOf()))
-  return update($, file, () => ({ rev: showPlace(place), path: place.path, line: place.line }))
+  return update($, file, () => ({ rev: showPlace(place), path: place.path, line: place.line, to: place.to }))
 }
 
-// Opens a Markdown link's target, taken from `folder`: a note or memory in its own tab, else in Explorer a folder page, or the file at the line `#L<n>` names.
+// Opens a Markdown link's target, taken from `folder`: a note or memory in its own tab, else in Explorer a folder page, or the file at the lines `#L<n>` or `#L<n>-L<m>` name.
 export async function openLink($: EngineInterface, ctx: TabCtx, folder: string, target: string): Promise<void> {
   const [raw, part = ''] = target.split(/#(.*)/s)
   let name = raw!
@@ -312,14 +312,14 @@ export async function openLink($: EngineInterface, ctx: TabCtx, folder: string, 
   if (!st) return void $.ui.toast(`No such file: ${printable(path)}`)
   if (st.kind === 'dir') await openPlace($, { path, kind: 'folder' })
   else {
-    const line = /^L(\d+)/.exec(part)?.[1]
+    const [, line, to] = /^L(\d+)(?:-L(\d+))?/.exec(part) ?? []
     const own = ownTab(path, line ? Number(line) : undefined)
     if (own) {
       want(own, path)
       // One write: a second would start a draw that cancels the first one's reads.
       return void ((await read($, tab)) === own ? await redrawPane($) : await ctx.pick(own))
     }
-    await openPlace($, line ? { path, line: Number(line) } : { path })
+    await openPlace($, line ? { path, line: Number(line), ...(to && { to: Number(to) }) } : { path })
   }
   await ctx.pick('Explorer')
 }
@@ -897,7 +897,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const open = await read($, file)
   if (open && open.rev > state.applied) {
     if (open.kind === 'folder') showFolder(open.path)
-    else showPlace({ path: open.path, line: open.line })
+    else showPlace({ path: open.path, line: open.line, to: open.to })
     state.rev = state.applied = Math.max(state.rev, open.rev)
   }
   state.root ??= await projectRoot($)

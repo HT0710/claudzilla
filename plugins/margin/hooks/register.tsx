@@ -1238,13 +1238,13 @@ export const register: Register = (on, options) => {
     const built = await next(e)
     // Calls on `built` only: it is refused as an argument. Not through /margin: its hook skips a run the plugin's own code raises
     // ("command.run skipped: re-entry"). The open overlaps /margin's on purpose.
-    const show = async ({ path: given, line, diff }: { path: string; line?: number; diff?: string }) => {
+    const show = async ({ path: given, line, to, diff }: { path: string; line?: number; to?: number; diff?: string }) => {
       const path = normal(given)
       const isDir = diff === undefined && (await built.fs.stat(path).catch(() => undefined))?.kind === 'dir'
       const own = diff === undefined ? ownTab(path, line) : undefined
       if (own) want(own, path)
       else if (isDir) await built.state.set({ plugin: 'margin', key: 'file' } as const, { rev: showFolder(path), path, kind: 'folder' })
-      else await built.state.set({ plugin: 'margin', key: 'file' } as const, { rev: showPlace({ path, line, diff }), path, line })
+      else await built.state.set({ plugin: 'margin', key: 'file' } as const, { rev: showPlace({ path, line, to, diff }), path, line, to })
       const placed = (await built.ui.panes()).some(pane => pane.id === PANE && pane.isPlaced)
       // As setModal: the open pane drops closeOnEscape.
       if ((await built.state.get({ plugin: 'margin', key: 'modal' } as const)).value) {
