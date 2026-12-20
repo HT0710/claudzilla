@@ -277,6 +277,7 @@ check_eq "keys: fresh alt+i opens guide" '"command:claudzilla"' "$(key "$K" Chat
 check_eq "keys: fresh alt+w opens worlds" '"command:claudzilla-worlds"' "$(key "$K" Chat alt+w)"
 check_eq "keys: fresh alt+s opens settings" '"command:claudzilla-settings"' "$(key "$K" Chat alt+s)"
 check_eq "keys: fresh alt+q quotes with folio" '"command:folio-quote"' "$(key "$K" Chat alt+q)"
+check_eq "keys: fresh alt+c copies clean with folio" '"command:folio-copy"' "$(key "$K" Chat alt+c)"
 K=$(new_home); mkdir -p "$K/.claude"
 echo '{"bindings":[{"context":"Global","bindings":{"ctrl+t":"app:toggleTodos"}},{"context":"Chat","bindings":{"ctrl+e":"chat:externalEditor"}}]}' > "$K/.claude/keybindings.json"
 run_install "$K"
@@ -305,7 +306,7 @@ for own in '{"bindings":[{"context":"Chat","bindings":{"alt+k":null}}]}' \
   check "keys: alt+k left alone: $own" [ "$(n "$K/.claude/keybindings.json" abovePrompt:focus)" -eq "$(n "$K/k0" abovePrompt:focus)" ]
   check_eq "keys: alt+h still added: $own" '"command:margin-history"' "$(key "$K" Chat alt+h)"
 done
-K=$(new_home); mkdir -p "$K/.claude"; echo '{"bindings":[{"context":"Chat","bindings":{"alt+o":null,"alt+h":null,"alt+e":null,"alt+g":null,"alt+u":null,"alt+k":null,"alt+i":null,"alt+w":null,"alt+s":null,"alt+n":null,"alt+m":null,"alt+q":null}}]}' | tee "$K/k0" > "$K/.claude/keybindings.json"; run_install "$K"
+K=$(new_home); mkdir -p "$K/.claude"; echo '{"bindings":[{"context":"Chat","bindings":{"alt+o":null,"alt+h":null,"alt+e":null,"alt+g":null,"alt+u":null,"alt+k":null,"alt+i":null,"alt+w":null,"alt+s":null,"alt+n":null,"alt+m":null,"alt+q":null,"alt+c":null}}]}' | tee "$K/k0" > "$K/.claude/keybindings.json"; run_install "$K"
 check "keys: all own, file untouched" cmp -s "$K/.claude/keybindings.json" "$K/k0"
 for own in '{"bindings":[{"context":"Chat","bindings":"x"}]}' '{bad'; do
   K=$(new_home); mkdir -p "$K/.claude"; printf '%s\n' "$own" | tee "$K/k0" > "$K/.claude/keybindings.json"; run_install "$K"; rc=$?
@@ -340,7 +341,7 @@ check "tabkeys: guide on alt+q moves to alt+i, quote takes alt+q" bash -c "[ '$(
 tk '{"bindings":[{"context":"Chat","bindings":{"alt+i":"chat:x","alt+q":"command:claudzilla"}}]}'
 check "tabkeys: own alt+i keeps guide on alt+q" [ "$(key "$K" Chat alt+q)$(key "$K" Chat alt+i)" = '"command:claudzilla""chat:x"' ]
 check "keys: guide kept on alt+q names the quote" grep -q 'alt+q kept for /claudzilla; bind command:folio-quote yourself' "$K/install.log"
-K=$(new_home); mkdir -p "$K/.claude"; echo '{"bindings":[{"context":"Chat","bindings":{"alt+o":null,"alt+h":null,"alt+e":null,"alt+g":null,"alt+u":null,"alt+k":null,"alt+i":"chat:x","alt+w":null,"alt+s":null,"alt+n":null,"alt+m":null,"alt+q":"command:claudzilla"}}]}' | tee "$K/k0" > "$K/.claude/keybindings.json"; run_install "$K"
+K=$(new_home); mkdir -p "$K/.claude"; echo '{"bindings":[{"context":"Chat","bindings":{"alt+o":null,"alt+h":null,"alt+e":null,"alt+g":null,"alt+u":null,"alt+k":null,"alt+i":"chat:x","alt+w":null,"alt+s":null,"alt+n":null,"alt+m":null,"alt+q":"command:claudzilla","alt+c":null}}]}' | tee "$K/k0" > "$K/.claude/keybindings.json"; run_install "$K"
 check "keys: kept note alone prints" grep -q 'alt+q kept for /claudzilla' "$K/install.log"
 check "keys: kept note alone, file untouched" cmp -s "$K/.claude/keybindings.json" "$K/k0"
 tk '{"bindings":[{"context":"Chat","bindings":{"alt+i":"chat:x","alt+q":"command:claudzilla","alt+y":"command:folio-quote"}}]}'
@@ -369,6 +370,7 @@ check_eq "add: alt+h with margin" '"command:margin-history"' "$(key "$A" Chat al
 check_eq "add: no alt+k without picks" undefined "$(key "$A" Chat alt+k)"
 check_eq "add: no alt+s without chamberlain" undefined "$(key "$A" Chat alt+s)"
 check_eq "add: no alt+q without folio" undefined "$(key "$A" Chat alt+q)"
+check_eq "add: no alt+c without folio" undefined "$(key "$A" Chat alt+c)"
 inst "$A" --remove hud
 check "remove: hud unlinked" [ ! -e "$A/.claude/hud" ]
 check_eq "remove: statusLine gone" undefined "$(q "$A/.claude/settings.json" .statusLine)"
@@ -737,11 +739,12 @@ check "font: margin without hud still writes the basic marker" [ -f "$G/.claude/
 
 sec_menu() {
 # symlinked keybindings.json on a removal: the warning says remove, not add
-K=$(new_home); mkdir -p "$K/dots"; inst "$K"; echo '{"bindings":[{"context":"Chat","bindings":{"alt+h":"command:margin-history","alt+k":"abovePrompt:focus","alt+i":"command:claudzilla","alt+w":"command:claudzilla-worlds","alt+s":"command:claudzilla-settings","alt+q":"command:folio-quote"}}]}' > "$K/dots/kb.json"
+K=$(new_home); mkdir -p "$K/dots"; inst "$K"; echo '{"bindings":[{"context":"Chat","bindings":{"alt+h":"command:margin-history","alt+k":"abovePrompt:focus","alt+i":"command:claudzilla","alt+w":"command:claudzilla-worlds","alt+s":"command:claudzilla-settings","alt+q":"command:folio-quote","alt+c":"command:folio-copy"}}]}' > "$K/dots/kb.json"
 rm -f "$K/.claude/keybindings.json"; ln -s "$K/dots/kb.json" "$K/.claude/keybindings.json"; inst "$K" --remove margin
 check "keys: symlink on removal says remove" grep -q 'symlink - remove' "$K/install.log"
 check "keys: symlink warning lists alt+s" grep -q 'alt+s (/claudzilla-settings)' "$K/install.log"
 check "keys: symlink warning lists alt+q" grep -q 'alt+q (/folio-quote)' "$K/install.log"
+check "keys: symlink warning lists alt+c" grep -q 'alt+c (/folio-copy)' "$K/install.log"
 check "keys: symlink warning lists alt+m" grep -q 'alt+o/h/e/g/u/n/m (margin tabs)' "$K/install.log"
 # bad flag with no terminal: the flag error, not the ask-the-user stop
 K=$(new_home); notty env -u CLAUDE_CONFIG_DIR -u WSL_DISTRO_NAME -u CLAUDZILLA_TTY HOME="$K" CLAUDZILLA_OFFLINE=1 bash "$REPO/install.sh" --bogus >"$K/install.log" 2>&1 </dev/null; rc=$?
