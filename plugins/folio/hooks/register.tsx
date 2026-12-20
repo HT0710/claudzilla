@@ -1822,7 +1822,7 @@ export const register: Register = on => {
         // A table, rest or end row has no heading of its own, and a ref table is named by its heading.
         const head = r.heading === undefined ? s.rows.find(x => x.id === sectionIdOf(r.id) && x.id !== r.id)?.heading : ''
         if (head === undefined) continue
-        const row = sectionIdOf(r.id)
+        const row = r.body === undefined ? r.id : sectionIdOf(r.id)
         if (r.body === undefined) {
           for (const t of tablesOf(head ? `${head}\n\n${r.text}` : r.text)) placed.push({ sig: sig(t), row })
           continue
