@@ -481,9 +481,10 @@ test('a file link press in a folio paragraph still opens margin', async ($, on) 
 const MEMORY = '/cfg/projects/-repo/memory'
 const NOTES = '/repo/.claude/notes'
 async function ownSession($: any, on: any, kinds: Record<string, 'file' | 'dir'>) {
-  files(on, kinds)
+  const w = files(on, kinds)
   configured(on, {})
   await $.session.start(start)
+  return w
 }
 
 test('a bare memory name links with the memory colour', async ($, on) => {
@@ -504,6 +505,22 @@ test('a repo file with the same bare name beats the memory folder and stays teal
   const ui = await cellReply($, '`use-branch.md`', 84, 'm2')
   expect(await colored(ui, '#6cb6a8')).toHaveLength(1)
   expect(await colored(ui, '#d08ab0')).toHaveLength(0)
+})
+
+test('a memory or note name with a dash links without its suffix; a one-word name needs it', async ($, on) => {
+  await ownSession($, on, { [`${MEMORY}/use-branch.md`]: 'file', [`${NOTES}/release-plan.txt`]: 'file', [`${NOTES}/plan.txt`]: 'file' })
+  expect(await colored(await cellReply($, '`use-branch`', 84, 's1'), '#d08ab0')).toHaveLength(1)
+  expect(await colored(await cellReply($, '`release-plan`', 84, 's2'), '#b0c46e')).toHaveLength(1)
+  expect(await colored(await cellReply($, '`plan`', 84, 's3'), '#b0c46e')).toHaveLength(0)
+})
+
+test('a memory made mid-session links though a repo folder has its name', async ($, on) => {
+  const kinds: Record<string, 'file' | 'dir'> = { '/r/use-branch': 'dir' }
+  const w = await ownSession($, on, kinds)
+  expect(await colored(await cellReply($, '`use-branch`', 84, 'd1'), '#d08ab0')).toHaveLength(0)
+  kinds[`${MEMORY}/use-branch.md`] = 'file'
+  await w.advance(5_001)
+  expect(await colored(await cellReply($, '`use-branch`', 84, 'd2'), '#d08ab0')).toHaveLength(1)
 })
 
 test('a press on a bare note link sends no line, so margin opens its Notes tab', async ($, on) => {

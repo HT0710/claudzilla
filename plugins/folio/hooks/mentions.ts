@@ -39,7 +39,7 @@ export function mentions(text: string): Mention[] {
   const found: Mention[] = []
   spans(text, span => {
     const [, path, line] = span.match(PATH) ?? []
-    if (path && !path.startsWith('-') && !VERSION.test(path) && (path.includes('/') || /\.\w+$/.test(path))) {
+    if (path && !path.startsWith('-') && !VERSION.test(path) && (path.includes('/') || /\.\w+$/.test(path) || path.includes('-'))) {
       found.push({ span, path, line: line ? Number(line) : 1, bare: !line })
     }
     return undefined

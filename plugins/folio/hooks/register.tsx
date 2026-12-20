@@ -826,7 +826,10 @@ async function links($: EngineInterface, text: string): Promise<Map<string, Link
       const repo = root && root !== cwd ? [`${cwd}/${p}`, `${root}/${p}`] : [`${cwd}/${p}`]
       // Last, so a repo file of the same name wins.
       if (p.includes('/') || !own) return repo
-      return p.endsWith('.md') ? [...repo, `${own.memory}/${p}`] : p.endsWith('.txt') ? [...repo, `${own.note}/${p}`] : repo
+      if (p.endsWith('.md')) return [...repo, `${own.memory}/${p}`]
+      if (p.endsWith('.txt')) return [...repo, `${own.note}/${p}`]
+      // A slug like `use-branch` is how Claude cites a memory; a one-word span is mostly prose.
+      return p.includes('-') && !p.includes('.') ? [...repo, `${own.memory}/${p}.md`, `${own.note}/${p}.txt`] : repo
     }
     // A folder links only from a span with a slash: a bare word like `hooks` is prose.
     const resolved = (m: Mention) => pathsOf(m.path).find(p => files.get(p) === 'file' || (files.get(p) === 'dir' && m.path.includes('/')))
