@@ -1619,7 +1619,7 @@ export const register: Register = on => {
     // placed again they would take its join. The rows of another chat place themselves as they draw.
     kept = undefined
     if (e.reason !== 'resume') {
-      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, sectionRows, placeable, folded, drawn]) rows.clear()
+      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, foldedTurns, sectionRows, placeable, folded, drawn]) rows.clear()
       redrawAll = () => {}
       corners.clear()
       section = { open: false, n: 0 }
@@ -1813,6 +1813,7 @@ export const register: Register = on => {
   let turnAbove: string | undefined
   const turnLines = new Set<string>()
   const turnForks = new Set<string>()
+  const foldedTurns = new Set<string>()
   // The last prompt row and the turn line it took, for a prompt cancelled with Esc before any row drew below it.
   let promptTurn: [row: string, turn: string] | undefined
   let redrawAll = () => {}
@@ -2978,13 +2979,28 @@ export const register: Register = on => {
     const line = await next(e)
     if (e.surface !== 'terminal' || !e.viewport?.isFullscreen || e.props.isExpanded) return line
     const wait = e.props.waitingFor
+    // The turn's last reply block joins this group, so a pointer on the text Copy takes shows Copy and Fold.
+    const group = `turn:${e.requestId.slice(0, ID_PREFIX)}`
+    const { Box, Text, Button } = $.ui.resolve(e)
+    const foldKey = `turnfold:${e.requestId}`
+    const isFolded = foldedTurns.has(e.requestId)
+    const foldBox = (
+      <Box {...(isFolded ? {} : { display: 'none', hover: { display: 'flex', scope: group } })}>
+        <Text>{' '}</Text>
+        <Button key={foldKey} plain onPress={() => {
+          if (!foldedTurns.delete(e.requestId)) foldedTurns.add(e.requestId)
+          $.ui.invalidate('ui.render')
+        }}>
+          <Text color="text">{isFolded ? '▾ Unfold' : '▴ Fold'}</Text>
+        </Button>
+      </Box>
+    )
     if (wait) {
       const counts = ([[wait.agents.length, 'agent'], [wait.workflows, 'workflow']] as const).filter(([n]) => n > 0)
       if (!counts.length) return line
-      const { Box, Text } = $.ui.resolve(e)
       // A corner until a done row of what it waits on lands below it, then a fork.
       return (
-        <Box flexDirection="column">
+        <Box flexDirection="column" hover={{ scope: group }}>
           <Text color="promptBorder">│</Text>
           <Box>
             <Text color="promptBorder">{turnForks.has(e.requestId) ? '├┄' : '╰┄'}</Text>
@@ -2999,6 +3015,8 @@ export const register: Register = on => {
             <Box width={1} flexGrow={1} height={1} overflow="hidden">
               <Text color="promptBorder">{'┄'.repeat(400)}</Text>
             </Box>
+            {foldBox}
+            <Text color="promptBorder">{' ─'}</Text>
           </Box>
         </Box>
       )
@@ -3035,9 +3053,6 @@ export const register: Register = on => {
     const answer = scans.get(transcriptPath)?.answers.get(id.slice(0, ID_PREFIX))
     const copyKey = `copy:turn:${id}`
     const isCopied = copied.has(copyKey)
-    // The turn's last reply block joins this group, so a pointer on the text Copy takes shows it.
-    const group = `turn:${id.slice(0, ID_PREFIX)}`
-    const { Box, Text, Button } = $.ui.resolve(e)
     // The │ row stands where the engine leaves its blank row, so the corner meets the rail.
     return (
       <Box flexDirection="column" hover={{ scope: group }}>
@@ -3055,10 +3070,11 @@ export const register: Register = on => {
               <Button key={copyKey} plain onPress={press => void copy($, copyKey, answer, press.surface).catch(() => undefined)}>
                 <Text color={isCopied ? 'success' : 'text'}>{isCopied ? '✓ Copied' : '⧉ Copy'}</Text>
               </Button>
-              <Text> </Text>
-              <Text color="promptBorder">─</Text>
+              <Text color="promptBorder">{' │'}</Text>
             </Box>
           )}
+          {foldBox}
+          <Text color="promptBorder">{' ─'}</Text>
         </Box>
       </Box>
     )
