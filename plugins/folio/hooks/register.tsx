@@ -12,6 +12,7 @@ import { listEnd, listLine, parseList } from './lists'
 import { findRefs, linkRefs, refParts, resolveRef, tablesOf, type Ref, type RefTable } from './refs'
 import { cleanSelection, forgetLines, quoteFill, setLines, type ScreenLine } from './quote'
 import { cutSections, foldCount, headingText, type SectionCut } from './sections'
+import { cutTables, isRule, rowKey, sectionIdOf, tableGrid, type Cut } from './tablerows'
 import { alignNumeric, isWide, padTable } from './table'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
@@ -436,7 +437,7 @@ const folded = new Set<string>()
 // Sessions whose placed section rows the store keeps.
 const KEPT_SESSIONS = 50
 // The session's placed section rows and folds, in the store so a /reload-plugins draws them again; read once per session.
-type KeptRow = { id: string; heading?: string; requestId?: string }
+type KeptRow = { id: string; heading?: string; requestId?: string; body?: number; to?: number }
 type Kept = { key: string; value: { rows: Record<string, KeptRow[]>; folded: string[] } }
 let kept: Promise<Kept | undefined> | undefined
 function keptState($: EngineInterface): Promise<Kept | undefined> {
@@ -452,7 +453,7 @@ async function keep($: EngineInterface, key?: string, rows?: KeptRow[]) {
   const k = await keptState($)
   if (!k) return
   if (key && rows) {
-    k.value.rows[key] = rows.map(({ id, heading, requestId }) => ({ id, heading, requestId }))
+    k.value.rows[key] = rows.map(({ id, heading, requestId, body, to }) => ({ id, heading, requestId, body, to }))
     const keys = Object.keys(k.value.rows)
     if (keys.length > 500) delete k.value.rows[keys[0]!]
   }
@@ -952,7 +953,7 @@ async function drawText(
   $: EngineInterface,
   e: RenderInput<'AssistantMessage'>,
   source: string,
-  opts: { first: boolean; indent: number; own: boolean; refs?: RefResolver; reach?: boolean; into: ScreenLine[] },
+  opts: { first: boolean; indent: number; own: boolean; refs?: RefResolver; reach?: boolean; into: ScreenLine[]; body?: { from: number; to: number } },
   next: ((e: any) => Promise<RenderElement>) & { signal: AbortSignal },
 ): Promise<RenderElement> {
   const parts = split(source, e.surface === 'terminal')
@@ -1267,16 +1268,13 @@ async function drawText(
       rows.push(isFirst ? <Box marginTop={1}><Text color="text">● </Text>{card}</Box> : lift(<Box marginLeft={indent} marginTop={1}>{card}</Box>))
       isFirst = false
     } else if ('table' in p) {
-      // The chat has no sideways scroll, so long columns take the whole room, not margin's cap; columns stand 3 to 6 cells apart, the wider the chat the wider the gap.
-      const fit = { max: Infinity, gap: 3, gapMax: 6, bar: false, apart: true }
-      const isRule = (r: MdRow) => 'spans' in r && r.spans.length === 1 && /^[─┼]+$/.test(r.spans[0]!.text)
-      // Both forms keep 2 cells of lead. The stacked form keeps 2 on the right; a grid's lines start 1 cell in and end 1 past the content.
-      let grid = mdRows(shown[i]!, room - 3, fit)
-      let asGrid = grid.some(isRule)
-      if (!asGrid) {
-        grid = mdRows(shown[i]!, room - 4, fit)
-        asGrid = grid.some(isRule)
-      }
+      const { grid, asGrid } = tableGrid(shown[i]!, room)
+      // A body row is the run of rows up to and through the blank row after it; the first also takes the header and rule.
+      const rowsAt = [asGrid ? grid.findIndex(isRule) + 1 : 0]
+      grid.forEach((r, n) => { if (n >= rowsAt[0]! && 'line' in r && r.line === 'row' && n + 1 < grid.length) rowsAt.push(n + 1) })
+      const slice = i === parts.findIndex(x => 'table' in x) ? opts.body : undefined
+      const lo = !slice || slice.from === 0 ? 0 : rowsAt[slice.from] ?? grid.length
+      const hi = slice ? rowsAt[slice.to + 1] ?? grid.length : grid.length
       const gridWidth = Math.max(0, ...grid.map(r => ('spans' in r ? r.spans.reduce((n, s) => n + s.text.length, 0) : 0)))
       const copyKey = `copy:table:${e.requestId}:${i}`
       const chunk = found[i]
@@ -1303,9 +1301,9 @@ async function drawText(
       // Under a card or a table, 2: one row leaves their bottom edge looking like part of this table.
       const prev = parts[i - 1]
       const tableBox = (
-        <Box key={`table:${e.requestId}:${i}`} {...(e.surface === 'terminal' ? {} : { mono: true })} flexDirection="column" paddingTop={prev && ('code' in prev || 'table' in prev) ? 2 : 1} width={asGrid ? gridWidth + 3 : gridWidth + 4} {...(isFirst ? {} : { marginLeft: indent })}>
+        <Box key={`table:${e.requestId}:${i}`} {...(e.surface === 'terminal' ? {} : { mono: true })} flexDirection="column" paddingTop={lo > 0 ? 0 : prev && ('code' in prev || 'table' in prev) ? 2 : 1} width={asGrid ? gridWidth + 3 : gridWidth + 4} {...(isFirst ? {} : { marginLeft: indent })}>
           {grid.map((r, n) => {
-            if (!('spans' in r)) return null
+            if (!('spans' in r) || n < lo || n >= hi) return null
             if (asGrid && isRule(r)) return divider(undefined, 'promptBorder')
             // The blank row `apart` leaves between body rows draws as a line.
             if (asGrid && n > 1 && r.spans.every(sp => !sp.code && !sp.text.trim())) return divider(`div:${e.requestId}:${i}:${n}`)
@@ -1327,7 +1325,7 @@ async function drawText(
               </Text>
             )
           })}
-          {asGrid ? bottom : null}
+          {asGrid && hi === grid.length ? bottom : null}
         </Box>
       )
       // A reply that opens with a table carries its bullet beside it, so no row text paints over the rail at column 0.
@@ -1528,7 +1526,7 @@ export const register: Register = on => {
       if (!expanded && e.component !== 'ToolResult' && e.surface === 'terminal' && e.viewport?.isFullscreen && e.requestId !== 'placeholder' && (e.component !== 'Placed' || e.props.plugin === 'folio')) {
         const id = e.component === 'Placed' ? String(e.props.id) : e.requestId
         if (e.component === 'Placed') {
-          const key = id.replace(/-(s\d+|e)$/, '')
+          const key = rowKey(id)
           if (!sectionIds.has(key)) sectionIds.set(key, new Set())
           sectionIds.get(key)!.add(id)
         }
@@ -1644,6 +1642,14 @@ export const register: Register = on => {
     const text = String((e as any).last_assistant_message ?? '').trim()
     if (chatLive && cutSections(text) && !drawn.has(text)) await Promise.race([new Promise<void>(done => { drew = t => { if (t === text) done() } }), limit])
     drew = undefined
+    // The reply's last table may still be growing until now; the turn is over, so it splits into rows.
+    const key = [...replyText].find(([, blocks]) => [...blocks.values()].some(b => b.trim() === text))?.[0] ?? [...refOrder].pop()
+    const reply = key === undefined ? undefined : sectionRows.get(key)
+    if (key !== undefined && reply?.cut && !reply.failed && !ended.has(key) && planRows(key, reply, true).length !== planRows(key, reply, false).length) {
+      const done = new Promise<void>(resolve => ended.set(key, resolve))
+      $.ui.invalidate('ui.render')
+      await Promise.race([done, limit])
+    }
     const last = [...sectionRows.values()].map(s => s.last)
     if (last.length) await Promise.race([Promise.all(last), limit])
     return out
@@ -1665,7 +1671,7 @@ export const register: Register = on => {
     // A /clear or resume goes on under a new session id, which needs its own cols file.
     wroteColumns = ''
     transcriptPath = ''
-    for (const rows of [queued, delivered, unsure, rescans, hooking, refOrder, replyText]) rows.clear()
+    for (const rows of [queued, delivered, unsure, rescans, hooking, refOrder, replyText, ended]) rows.clear()
     running = false
     idle = undefined
     resumed = undefined
@@ -1774,18 +1780,25 @@ export const register: Register = on => {
   const replies = new Set<string>()
   const replyOf = new Map<string, number>()
   // By reply prefix; the end row is last, with no heading.
-  type SectionRow = { id: string; heading?: string; requestId?: string; text: string; held?: string }
-  type Sections = { rows: SectionRow[]; failed: boolean; last?: Promise<void>; preamble: string; cut?: SectionCut; blocked: boolean }
+  type SectionRow = { id: string; heading?: string; body?: number; to?: number; requestId?: string; text: string; held?: string }
+  type Sections = { rows: SectionRow[]; failed: boolean; last?: Promise<void>; preamble: string; cut?: SectionCut; blocked: boolean; room: number; split: boolean }
   const sectionRows = new Map<string, Sections>()
   // Reply keys in first-draw order: a ref reaches back only to replies drawn before its own.
   const refOrder = new Set<string>()
+  // A reply key to the resolver of its Stop wait: set once the turn ended, so its last table may split.
+  const ended = new Map<string, () => void>()
   // Each reply's block texts by block id, so a table that never placed still counts; bounded and cleared like refOrder.
   const replyText = new Map<string, Map<string, string>>()
   // Every table of the reply in document order; `row` only when it sits in a placed section row.
   const replyTables = (key: string): (RefTable & { key: string; row?: string })[] => {
     const s = sectionRows.get(key)
     const sig = (t: RefTable) => `${t.name}\0${t.cells.join('\0')}`
-    const placed = !s || s.failed ? [] : s.rows.filter(r => r.heading !== undefined).flatMap(r => tablesOf(r.text).map(t => ({ sig: sig(t), row: r.id })))
+    const placed = !s || s.failed ? [] : s.rows.flatMap(r => {
+      if (r.body) return []
+      // A table or rest row has no heading of its own, and a ref table is named by its heading.
+      const head = r.heading === undefined ? s.rows.find(x => x.id === sectionIdOf(r.id) && x.id !== r.id)?.heading : ''
+      return head === undefined ? [] : tablesOf(head ? `${head}\n\n${r.text}` : r.text).map(t => ({ sig: sig(t), row: r.id }))
+    })
     return [...(replyText.get(key)?.values() ?? [])].flatMap(tablesOf).map(t => {
       const i = placed.findIndex(p => p.sig === sig(t))
       return { ...t, key, row: i < 0 ? undefined : placed.splice(i, 1)[0]!.row }
@@ -1819,29 +1832,63 @@ export const register: Register = on => {
     if (lastSectioned) await jumpTo($, sectionRows.get(lastSectioned)?.rows, Number.parseInt(String(e.args ?? ''), 10))
     return {}
   })
-  // Until the end row stands, the end lines stay in the last section.
-  const fillSections = (key: string, s: Sections): boolean => {
+  const wantsEnd = (c: SectionCut) => /^(\*\*Next:\*\*|Nothing pending\.)/m.test(c.end)
+  const trimBlank = (t: string) => t.replace(/^(?:[ \t]*\n)+|(?:\n[ \t]*)+$/g, '')
+  // The rows a reply places, in order, with each one's text. Until the end row stands, the end lines stay in the last piece.
+  // A blocked reply stops at its last placed row, which takes all the text after it.
+  function planRows(key: string, s: Sections, over: boolean): SectionRow[] {
     const cut = s.cut
-    if (!cut) return false
-    const sections = s.rows.filter(r => r.heading !== undefined)
-    const hasEnd = sections.length < s.rows.length
-    let changed = false
-    const set = (r: SectionRow, text: string) => {
-      if (r.text === text) return
-      r.text = text
-      changed = true
-    }
-    sections.forEach((r, i) => {
-      const last = i === sections.length - 1
-      const texts = last ? cut.sections.slice(i).map(x => x.text) : [cut.sections[i]?.text ?? '']
-      if (last && !hasEnd && cut.end) texts.push(cut.end)
-      set(r, texts.join('\n\n'))
-      r.held = last && !hasEnd && cut.end ? cut.end : undefined
+    if (!cut) return []
+    const placed = new Set(s.rows.map(r => r.id))
+    const hasEnd = placed.has(`${key}-e`)
+    type Entry = { row: SectionRow; section: number; end: number; last: number }
+    const plan: Entry[] = []
+    cut.sections.forEach((sec, n) => {
+      const complete = n < cut.sections.length - 1 || !!cut.end || over
+      const pieces: Cut[] = s.split ? cutTables(sec.text, s.room, complete) : [{ text: sec.text, at: 0, end: sec.text.length }]
+      let tables = 0
+      let j = 0
+      pieces.forEach((p, k) => {
+        if ('table' in p) {
+          if (p.body === 0) tables++
+          const last = pieces.filter(x => 'table' in x && x.at === p.at).length - 1
+          plan.push({ row: { id: `${key}-s${n + 1}t${++j}`, body: p.body, text: p.table }, section: n, end: p.end, last })
+        } else plan.push({ row: { id: k === 0 ? `${key}-s${n + 1}` : `${key}-s${n + 1}r${tables}`, ...(k === 0 ? { heading: sec.heading } : {}), text: p.text }, section: n, end: p.end, last: 0 })
+      })
     })
-    if (hasEnd) {
-      set(s.rows[s.rows.length - 1]!, cut.end)
-      if (!cut.end) noteSections(key, 'emptied', {})
+    const tail = plan[plan.length - 1]
+    if (hasEnd || wantsEnd(cut)) plan.push({ row: { id: `${key}-e`, text: cut.end }, section: cut.sections.length, end: 0, last: 0 })
+    const stop = plan.map(e => placed.has(e.row.id)).lastIndexOf(true)
+    if (!s.blocked || stop < 0) {
+      if (tail && !hasEnd && cut.end) {
+        tail.row.text = `${tail.row.text}\n\n${cut.end}`
+        tail.row.held = cut.end
+      }
+      return plan.map(e => e.row).filter(r => !hasEnd || placed.has(r.id))
     }
+    const at = plan[stop]!
+    const rows = plan.slice(0, stop + 1).map(e => e.row)
+    if (at.row.id === `${key}-e`) return rows
+    const rest = trimBlank(cut.sections[at.section]!.text.slice(at.end))
+    at.row.text = [at.row.text, rest, ...cut.sections.slice(at.section + 1).map(x => x.text), cut.end].filter(Boolean).join('\n\n')
+    at.row.held = cut.end || undefined
+    if (at.row.body !== undefined) at.row.to = at.last
+    return rows
+  }
+  const fillSections = (key: string, s: Sections): boolean => {
+    if (!s.cut) return false
+    const plan = planRows(key, s, ended.has(key))
+    let changed = false
+    for (const r of s.rows) {
+      const p = plan.find(x => x.id === r.id)
+      if (!p) continue
+      if (r.text !== p.text || r.to !== p.to) changed = true
+      r.text = p.text
+      r.held = p.held
+      r.body = p.body
+      r.to = p.to
+    }
+    if (s.rows.some(r => r.id === `${key}-e`) && !s.cut.end) noteSections(key, 'emptied', {})
     return changed
   }
   // Which row joins each prompt card to the rail, and the corner the card drew, so a card left unjoined can be traced back.
@@ -1929,7 +1976,7 @@ export const register: Register = on => {
     let line: string | undefined
     if (e.component === 'Placed') {
       if (e.props.plugin !== 'folio') return false
-      line = turnOfRow.get(String(e.props.id).replace(/-(s\d+|e)$/, ''))
+      line = turnOfRow.get(rowKey(String(e.props.id)))
     } else if (e.component === 'ToolResult') {
       const row = [...callIds].find(([, ids]) => ids.includes(e.props.tool_use_id))?.[0]
       line = row ? turnOfRow.get(row) : undefined
@@ -3290,20 +3337,21 @@ export const register: Register = on => {
       const elements = $.ui.resolve(e)
       const { Box, Text, Button } = elements
       const id = String(e.props.id)
-      const key = id.replace(/-(s\d+|e)$/, '')
+      const key = rowKey(id)
       const s = sectionRows.get(key)
       const row = s?.rows.find(r => r.id === id)
+      const range = row?.body === undefined ? undefined : { from: row.body, to: row.to ?? row.body }
       if (!s || s.failed || expanded || !row?.text) return <Box />
       const foldable = !!row.heading && !!Button
       const isFolded = foldable && folded.has(id)
       const body = foldable ? (isFolded ? row.held ?? '' : bodyOf(row.text)) : row.text
-      const tree = `${id}:${e.viewport.columns}:${body}`
+      const tree = `${id}:${e.viewport.columns}:${range?.from}-${range?.to}:${body}`
       const hit = sectionTrees.get(tree)
       let drawn = hit?.drawn
       const lines: ScreenLine[] = hit?.lines ?? []
       if (!drawn) {
         const refs = refsFor(key)
-        drawn = body ? await drawText($, e as any, body, { first: false, indent: 2, own: true, refs, reach: true, into: lines }, next) : <Box />
+        drawn = body ? await drawText($, e as any, body, { first: false, indent: 2, own: true, refs, reach: true, into: lines, body: range }, next) : <Box />
         // A running turn still places rows, so a ref may miss now or point at an earlier reply until its own table places.
         const refMissed = running && findRefs(body).length > 0
         // A path or sha that missed is asked again after MISS_MS, and a code card's Run, Wrap and Hide change outside copy(): neither tree is kept.
@@ -3339,7 +3387,7 @@ export const register: Register = on => {
               if (!folded.delete(id)) folded.add(id)
               void keep($)
               // Direct, not noteSections: its dedup would drop a second fold of the same row.
-              t.event('folio.sections', { decision: folded.has(id) ? 'fold' : 'open', id: id.replace(/-(s\d+|e)$/, ''), row: id })
+              t.event('folio.sections', { decision: folded.has(id) ? 'fold' : 'open', id: rowKey(id), row: id })
               $.ui.invalidate('ui.render')
             }}>
               <Text>{pieces.map(x => <Text color={x.color} bold={x.bold} hover={{ color: LIT, backgroundColor: x.color }}>{x.text}</Text>)}</Text>
@@ -3746,7 +3794,7 @@ export const register: Register = on => {
       const rows = (await keptState($))?.value.rows[key]
       if (rows?.length && !sectionRows.has(key)) {
         placeable.set(key, true)
-        sectionRows.set(key, { rows: rows.map(r => ({ ...r, text: '' })), failed: false, preamble: '', blocked: true })
+        sectionRows.set(key, { rows: rows.map(r => ({ ...r, text: '' })), failed: false, preamble: '', blocked: true, room: 4, split: rows.some(r => /t\d+$/.test(r.id)) })
       }
     }
     if (!placeable.has(key)) {
@@ -3764,7 +3812,7 @@ export const register: Register = on => {
     let s = sectionRows.get(key)
     if (!s) {
       if (sectionRows.size > 500) sectionRows.clear()
-      sectionRows.set(key, s = { rows: [], failed: false, preamble: '', blocked: false })
+      sectionRows.set(key, s = { rows: [], failed: false, preamble: '', blocked: false, room: 4, split: true })
       noteSections(key, 'cut', { sections: cut.sections.length, bare: !cut.preamble })
     }
     if (s.failed) {
@@ -3772,6 +3820,7 @@ export const register: Register = on => {
       return draw(e.props.text)
     }
     s.cut = cut
+    s.room = Math.max((e.viewport?.columns ?? 80) - 4, 4)
     s.preamble = cut.preamble
     if (expanded) return draw(e.props.text)
     // A row that is neither this reply nor one of its own rows landed after it: later text joins the last row.
@@ -3787,16 +3836,11 @@ export const register: Register = on => {
     const sec = s
     const changed = fillSections(key, sec)
     s.last = (s.last ?? Promise.resolve()).then(async () => {
-      const wantsEnd = (c: SectionCut) => /^(\*\*Next:\*\*|Nothing pending\.)/m.test(c.end)
       let added = false
       while (!sec.blocked && !sec.failed && sec.cut) {
-        const n = sec.rows.filter(r => r.heading !== undefined).length
-        const hasEnd = n < sec.rows.length
-        let id: string
-        let heading: string | undefined
-        if (!hasEnd && n < sec.cut.sections.length) { id = `${key}-s${n + 1}`; heading = sec.cut.sections[n]!.heading }
-        else if (!hasEnd && wantsEnd(sec.cut)) id = `${key}-e`
-        else break
+        const want = planRows(key, sec, ended.has(key)).find(r => !sec.rows.some(x => x.id === r.id))
+        if (!want) break
+        const id = want.id
         if (!running) {
           if (sec.rows.length) sec.blocked = true
           else sec.failed = true
@@ -3805,20 +3849,30 @@ export const register: Register = on => {
         }
         let placed
         try { placed = await $.ui.place({ id }) } catch { placed = { isPlaced: false as const } }
-        if (!placed.isPlaced) {
-          sec.failed = true
-          noteSections(key, 'whole', { reason: 'place refused', id })
+        // A table or rest row that does not land joins the rows placed so far; a heading or end row fails the reply.
+        const piece = want.heading === undefined && id !== `${key}-e`
+        if (!placed.isPlaced || (piece && !placed.requestId)) {
+          if (piece) {
+            sec.blocked = true
+            noteSections(key, 'joined', { reason: 'place refused', id })
+            added = true
+          } else {
+            sec.failed = true
+            noteSections(key, 'whole', { reason: 'place refused', id })
+          }
           break
         }
-        sec.rows.push({ id, heading, requestId: placed.requestId, text: '' })
+        sec.rows.push({ id, heading: want.heading, requestId: placed.requestId, text: '' })
         void keep($, key, sec.rows)
         lastSectioned = key
         noteSections(key, 'placed', { row: id, requestId: placed.requestId })
         added = true
         fillSections(key, sec)
       }
+      if (sec.blocked && fillSections(key, sec)) added = true
       if (added || sec.failed) $.ui.invalidate('ui.render')
     }).catch(() => {})
+    ended.get(key)?.()
     if (changed) $.ui.invalidate('ui.render')
     return draw(cut.preamble)
   })
