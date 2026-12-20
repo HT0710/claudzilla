@@ -2,6 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import { cells, doneAt, foldFill, foldLines, framePieces, opensInView, shouldScroll, splitAsk, stamp } from '../hooks/prompt'
 import { DEFAULTS } from '../hooks/palette'
+import { drawnHash } from '../hooks/drawn-hash.mjs'
 import { agentLabel, cutPath, durationText, jumpTo, pressRef, runText, scrollToRow, split, writeTargets } from '../hooks/register'
 
 const text = '━━━━\n\n**TL;DR** x\n\n──\n\n## H\n\n┈┈\n\nmore\n\n```text\n━━━━\n```\n\n━━━━'
@@ -687,7 +688,7 @@ test("marks the width file in fullscreen, where folio's turn line closes a TL;DR
   on('process.run', (_: any, e: any) => ({ value: { exitCode: 0, stdout: e.argv.at(-1) === '/t' ? '/t/claudzilla-rules-7' : '', stderr: '' } }))
   await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'u1',
     props: { text: 'hi', origin: { kind: 'composer' } }, viewport: { columns: 103, rows: 20, isFullscreen: true } })
-  expect(writes).toEqual([['/t/claudzilla-rules-7/cols-s1', '103 full']])
+  expect(writes).toEqual([['/t/claudzilla-rules-7/cols-s1', '103 full'], ['/t/claudzilla-rules-7/placing-s1', '0']])
 })
 
 test('the width is not written when the state dir fails its owner and mode check', async ($, on) => {
@@ -7929,7 +7930,7 @@ async function sxSetup($: any, on: any, answer: (id: string) => object = id => (
   on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
   on('ui.place', async (_: any, e: any) => { if (delay) await sxWait(delay); placed.push(e.id); return { value: answer(e.id) } })
   on('session.messages', () => ({ value: [] }))
-  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('process.run', (_: any, e: any) => ({ value: { exitCode: 0, stdout: e.argv.at(-1) === '/t' ? '/t/claudzilla-rules-7' : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   on('turn.step', async function* (_: any, e: any) { return { turnId: e.turnId, index: e.index, answer: '', toolUses: [] } } as any)
   if (running) for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: 'm', messageCount: 1 } as any));
   return placed
@@ -9377,6 +9378,39 @@ test('Stop waits for every row of a whole first reply, past the store read', asy
   const atStop = placed.length
   await sxWait(400)
   expect(`${atStop}/${placed.length}`).toBe('12/12')
+})
+
+test("a reply's key skips the rule lines drawn around its TL;DR", () => {
+  expect(drawnHash('━━━━\n\n**TL;DR:** x\n\n────\n\n## A\n\nb')).toBe(drawnHash('**TL;DR:** x\n\n## A\n\nb'))
+})
+
+test('a live prompt draw writes the placing file before any reply', async ($, on) => {
+  const files = new Map<string, string>()
+  on('ui.render', { component: 'UserMessage' }, () => ({ type: 'Text' as const, children: ['you'] }))
+  on('env.get', (_: any, e: any) => ({ value: e.name === 'TMPDIR' ? '/t' : undefined }))
+  on('session.id', () => ({ value: 's1' }))
+  on('fs.write', (_: any, e: any) => { files.set(e.path, e.text); return { value: undefined } })
+  on('process.run', (_: any, e: any) => ({ value: { exitCode: 0, stdout: e.argv.at(-1) === '/t' ? '/t/claudzilla-rules-7' : '', stderr: '' } }))
+  await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'u1',
+    props: { text: 'hi', origin: { kind: 'composer' } }, viewport: { columns: 103, rows: 20, isFullscreen: true } })
+  await sxSettle()
+  expect(files.get('/t/claudzilla-rules-7/placing-s1')).toBe('0')
+})
+
+test('the placing file stays busy until every row is placed, for the command Stop hook', async ($, on) => {
+  const files = new Map<string, string>()
+  const seen: string[] = []
+  on('env.get', (_: any, e: any) => ({ value: e.name === 'TMPDIR' ? '/t' : undefined }))
+  on('session.id', () => ({ value: 's1' }))
+  on('fs.write', (_: any, e: any) => { files.set(e.path, e.text); return { value: undefined } })
+  const placed = await sxSetup($, on, undefined, true, 5)
+  const text = `### F\n\n${refTable(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'])}\n\n## N\n\nnote`
+  await sxReply($, 'P', text)
+  const at = () => files.get('/t/claudzilla-rules-7/placing-s1')
+  for (let i = 0; i < 40 && placed.length < 12; i++) { seen.push(`${at()?.[0]}:${placed.length}`); await sxWait(5) }
+  await sxSettle()
+  expect([seen.some(s => s.startsWith('1:')), seen.some(s => s.startsWith('0:'))]).toEqual([true, false])
+  expect(at()).toBe(`0 ${drawnHash(text)}`)
 })
 
 test('after a reload a Stop-split table keeps its rows', async ($, on) => {
