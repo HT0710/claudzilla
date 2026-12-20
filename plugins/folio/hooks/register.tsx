@@ -6,6 +6,7 @@ import { ownFolders, type OwnFolders } from './own-folders'
 import { citeLinks, pagesOf, shared, shas, type Pages } from './web'
 import { layoutOf, pairWidths, parseDiff, type Hunk as DiffHunk } from './diff'
 import { DEFAULTS, readPalette } from './palette'
+import { drawnHash } from './drawn-hash.mjs'
 import { callsSeen, cells as textCells, doneAt, foldLines, foldNeedsScroll, framePieces, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, newScan, opensInView, rowLines, sentAt, shouldScroll, splitAsk, stamp, stopsSeen, tidy, unpaste, widest, wrap } from './prompt'
 import type { ReadText, Scan } from './prompt'
 import { listEnd, listLine, parseList } from './lists'
@@ -457,6 +458,24 @@ const hidden = new Set<string>()
 // Section row ids (`<prefix>-s<n>`) that are folded; kept in the store with the placed rows.
 const folded = new Set<string>()
 // Sessions whose placed section rows the store keeps.
+// $.fs can't see owner or mode, so sh makes and checks the private per-user dir that rules-guard.mjs uses (no group or other bits; setgid ok); no output, no write.
+// Checked on every write, never cached: a tmp cleaner could delete the dir and another user re-make it.
+async function privateDir($: EngineInterface): Promise<string | undefined> {
+  const r = await $.process.run(['sh', '-c', 'd="$1/claudzilla-rules-$(id -u)"; mkdir -m 700 -p "$d" 2>/dev/null; [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && case "$(ls -ld "$d")" in d???--[-S]--[-T]*) printf %s "$d" ;; *) exit 1 ;; esac', 'sh', (await $.env.get('TMPDIR')) || '/tmp'])
+  return r.exitCode === 0 && r.stdout ? r.stdout : undefined
+}
+// stop-wait.mjs holds Stop on this file where the guard skips classic.Stop: replies still placing rows, then the last live draws.
+type Placing = { busy: number; recent: string[]; marked: string; marks: Promise<void> }
+function mark($: EngineInterface, p: Placing) {
+  p.marks = p.marks.then(async () => {
+    const sid = await $.session.id()
+    const dir = await privateDir($)
+    const line = [p.busy ? 1 : 0, ...p.recent].join(' ')
+    if (!dir || `${sid} ${line}` === p.marked) return
+    p.marked = `${sid} ${line}`
+    await $.fs.write(`${dir}/placing-${sid}`, line)
+  }).catch(() => {})
+}
 const KEPT_SESSIONS = 50
 // The session's placed section rows and folds, in the store so a /reload-plugins draws them again; read once per session.
 type KeptRow = { id: string; heading?: string; requestId?: string; body?: number; to?: number; room?: number }
@@ -1877,6 +1896,7 @@ export const register: Register = on => {
   const drawn = new Set<string>()
   let drew: ((text: string) => void) | undefined
   let chatLive = false
+  const placing: Placing = { busy: 0, recent: [], marked: '', marks: Promise.resolve() }
   // shortcut: one entry per reply until session.end, an LRU cap
   const placeable = new Map<string, boolean>()
   let lastSectioned: string | undefined
@@ -3819,10 +3839,10 @@ export const register: Register = on => {
     if (sid && `${sid}:${columns}${full}` !== wroteColumns) {
       wroteColumns = `${sid}:${columns}${full}`
       try {
-        // $.fs can't see owner or mode, so sh makes and checks the private per-user dir that rules-guard.mjs uses (no group or other bits; setgid ok); no output, no write.
-        // Checked on every write, never cached: a tmp cleaner could delete the dir and another user re-make it.
-        const r = await $.process.run(['sh', '-c', 'd="$1/claudzilla-rules-$(id -u)"; mkdir -m 700 -p "$d" 2>/dev/null; [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && case "$(ls -ld "$d")" in d???--[-S]--[-T]*) printf %s "$d" ;; *) exit 1 ;; esac', 'sh', (await $.env.get('TMPDIR')) || '/tmp'])
-        if (r.exitCode === 0 && r.stdout) await $.fs.write(`${r.stdout}/cols-${sid}`, `${columns}${full}`)
+        const dir = await privateDir($)
+        if (dir) await $.fs.write(`${dir}/cols-${sid}`, `${columns}${full}`)
+        // The placing file stands before the first reply draws, so stop-wait.mjs never takes this live chat for one with no file.
+        if (full) mark($, placing)
       } catch {}
     }
     return next(e)
@@ -3861,6 +3881,11 @@ export const register: Register = on => {
     if (drawn.size > 500) drawn.clear()
     drawn.add(shown)
     drew?.(shown)
+    const h = drawnHash(shown)
+    if (live && !placing.recent.includes(h)) {
+      if (placing.recent.push(h) > 20) placing.recent.shift()
+      mark($, placing)
+    }
     if (!placeable.has(key)) {
       if (placeable.size > 500) placeable.clear()
       placeable.set(key, live && running)
@@ -3900,6 +3925,8 @@ export const register: Register = on => {
     const sec = s
     const wasEnded = ended.has(key)
     const changed = fillSections(key, sec)
+    placing.busy++
+    mark($, placing)
     s.last = (s.last ?? Promise.resolve()).then(async () => {
       let added = false
       while (!sec.blocked && !sec.failed && sec.cut) {
@@ -3936,7 +3963,11 @@ export const register: Register = on => {
       }
       if (sec.blocked && fillSections(key, sec)) added = true
       if (added || sec.failed) $.ui.invalidate('ui.render')
-    }).catch(() => {}).then(() => { if (wasEnded) ended.get(key)?.() })
+    }).catch(() => {}).then(() => {
+      placing.busy--
+      mark($, placing)
+      if (wasEnded) ended.get(key)?.()
+    })
     if (changed) $.ui.invalidate('ui.render')
     return draw(cut.preamble)
   })
