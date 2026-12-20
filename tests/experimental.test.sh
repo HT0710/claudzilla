@@ -3,14 +3,14 @@
 #   bash tests/experimental.test.sh
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$TMP"' EXIT
 . "$REPO/tests/lib.sh"
 CL="$TMP/clone"; FEAT="$CL/claude/experimental"; SCRIPT="$CL/claude/hooks/experimental.mjs"
 export CLAUDE_CONFIG_DIR="$TMP/cfg"
 fresh() {
   rm -rf "$TMP/clone" "$TMP/cfg" "$TMP/my cfg"
   mkdir -p "$FEAT" "$CL/claude/hooks" "$CLAUDE_CONFIG_DIR"
-  cp "$REPO/claude/hooks/experimental.mjs" "$SCRIPT"
+  cp "$REPO/claude/hooks/experimental.mjs" "$SCRIPT"; cp "$REPO/claude/hooks/notes.mjs" "$CL/claude/hooks/"
   printf '# Alpha\n\nFirst feature.\n\nAlpha body.\n' >"$FEAT/alpha.md"
   printf '# Beta\n\nSecond feature.\n\nBeta body.\n' >"$FEAT/beta.md"
   : >"$FEAT/empty.md"
@@ -89,6 +89,68 @@ check "stylus rule: check the index first" grep -qF 'Check the index first' "$RE
 check "stylus rule: never write a secret" grep -qF 'Never write a secret' "$REPO/claude/experimental/stylus.md"
 check "stylus rule: no repo paths or machine names" bash -c '[ -f "$1" ] && ! grep -Eq "roadmap|how-i-work|/home/|claude/CLAUDE" "$1"' _ "$REPO/claude/experimental/stylus.md"
 check "stylus rule: at most 2,000 characters" [ "$(node -e 'process.stdout.write(String([...require("fs").readFileSync(process.argv[1],"utf8")].length))' "$REPO/claude/experimental/stylus.md")" -le 2000 ]
+
+proj() { rm -rf "$TMP/$1"; mkdir -p "$TMP/$1/.claude/notes"; git -C "$TMP/$1" init -q -b main; echo "$TMP/$1"; }
+start() { printf '{"cwd":"%s","transcript_path":"%s"}' "$1" "${2:-$TMP/none.jsonl}" | node "$SCRIPT" --subagent SessionStart; }
+idx() { start "$@" | ctx | awk '/^Notes(: none yet in | \(short-term, in )/{p=1} p'; }
+ago() { node -e 'const f=require("fs"),p=process.argv[1],t=Date.now()/1e3-Number(process.argv[2]);f.utimesSync(p,t,t)' "$1" "$2"; }
+chars() { node -e 'process.stdout.write(String([...require("fs").readFileSync(0,"utf8")].length))'; }
+fresh; cp "$REPO/claude/experimental/stylus.md" "$FEAT/"; conf '{"experimental":{"stylus":true}}'
+N=$(proj index); NOTES=$N/.claude/notes
+printf 'line of b\n' >"$NOTES/b.txt"; ago "$NOTES/b.txt" 7200
+printf 'first line of a\n' >"$NOTES/a.txt"; ago "$NOTES/a.txt" 172800
+printf 'not a note\n' >"$NOTES/old.md"
+check_eq "stylus index: newest first, with age and first line" '- b.txt · 2h · line of b
+- a.txt · 2d · first line of a' "$(idx "$N" | grep '^- ')"
+check "stylus index: header names the folder" has "$(idx "$N")" "Notes (short-term, in $NOTES/; read a body when the ask needs it):"
+check "stylus index: only .txt files are listed" bash -c 'grep -q "^- b.txt" <<<"$1" && ! grep -q "old.md" <<<"$1"' _ "$(idx "$N")"
+printf '\n\nreal first\n' >"$NOTES/blank.txt"
+check "stylus index: a leading blank line is skipped" has "$(idx "$N")" "- blank.txt · now · real first"
+printf '%0100d\n' 0 >"$NOTES/long.txt"
+check_eq "stylus index: first line cut at 80 characters" 80 "$(idx "$N" | grep '^- long.txt' | node -e 'process.stdout.write(String(require("fs").readFileSync(0,"utf8").trim().split(" · ")[2].length))')"
+head -c 2000000 /dev/zero | tr '\0' x >"$NOTES/huge.txt"
+check "stylus index: a 2 MB note adds one short line" bash -c 'l=$(grep "^- huge.txt" <<<"$1"); [ -n "$l" ] && [ "${#l}" -lt 120 ] && grep -q "^- b.txt" <<<"$1"' _ "$(idx "$N")"
+mkdir "$NOTES/dir.txt"
+check "stylus index: a directory named .txt is not listed" bash -c 'grep -q "^- b.txt" <<<"$1" && ! grep -q "dir.txt" <<<"$1"' _ "$(idx "$N")"
+printf '{"type":"summary"}\n' >"$TMP/nocwd.jsonl"
+check "stylus start: transcript without a cwd row falls back to the hook cwd" has "$(start "$N" "$TMP/nocwd.jsonl" | ctx)" "in $NOTES/; read"
+C=$(proj cap); for i in $(seq 21); do printf 'note %s\n' "$i" >"$C/.claude/notes/n$i.txt"; done
+check "stylus cap: 20 notes listed, then the rest counted" bash -c '[ "$(grep -c "^- " <<<"$1")" -eq 20 ] && grep -qxF "…and 1 more" <<<"$1"' _ "$(idx "$C")"
+E=$(proj empty); rm -rf "$E/.claude/notes"
+check_eq "stylus index: none yet line" "Notes: none yet in $E/.claude/notes." "$(idx "$E")"
+check "stylus index: rule text prints with no notes" has "$(start "$E" | ctx)" "$(head -1 "$FEAT/stylus.md")"
+W=$(proj wtmain); printf 'main note\n' >"$W/.claude/notes/m.txt"; git -C "$W" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+git -C "$W" worktree add -q "$TMP/wtlinked" -b wt
+check "stylus worktree: linked session lists the main clone's notes" has "$(idx "$TMP/wtlinked")" "in $W/.claude/notes/; read"
+NR="$N/nested"; mkdir -p "$NR"; git -C "$NR" init -q; TX="$TMP/cd.jsonl"; printf '{"cwd":"%s"}\n' "$N" >"$TX"
+check "stylus cd: nested repo keeps the start folder" has "$(start "$NR" "$TX" | ctx)" "in $NOTES/; read"
+check "stylus cd: the nested repo's own folder is not used" bash -c '! grep -qF "$2" <<<"$1"' _ "$(start "$NR" "$TX" | ctx)" "$NR/.claude/notes"
+check "stylus start: missing transcript falls back to the hook cwd" has "$(start "$N" "$TMP/missing.jsonl" | ctx)" "in $NOTES/; read"
+NCD=$(proj cdhost); mkdir -p "$NCD/nested/.claude/notes"; printf 'n\n' >"$NCD/nested/.claude/notes/n.txt"; git -C "$NCD/nested" init -q
+check "stylus start: missing transcript and a nested cwd use the nested repo (known limit)" has "$(start "$NCD/nested" "$TMP/missing.jsonl" | ctx)" "in $NCD/nested/.claude/notes/; read"
+P0=$TMP/plain; rm -rf "$P0"; mkdir -p "$P0/.claude/notes"; printf 'plain note\n' >"$P0/.claude/notes/p.txt"
+check "stylus outside git: folder is the start dir" has "$(idx "$P0")" "in $P0/.claude/notes/; read"
+conf '{"experimental":{"stylus":false}}'
+check "stylus off: SessionStart prints nothing" [ -z "$(start "$N")" ]
+conf '{"experimental":{"stylus":true}}'
+cp "$REPO"/claude/experimental/{bursar,vigil}.md "$FEAT/"; conf '{"experimental":{"stylus":true,"vigil":true,"bursar":true}}'
+D="$TMP/$(printf 'deep-folder-%.0s' {1..8})"; mkdir -p "$D/.claude/notes"; git -C "$D" init -q -b main
+for i in $(seq 20); do printf 'x\n' >"$D/.claude/notes/$(printf '%0200d' "$i").txt"; done
+check "stylus budget: second string under 10,000 characters with long names" [ "$(start "$D" | ctx | chars)" -lt 10000 ]
+check "stylus budget: the index folds the rest into a …and N more line" has "$(idx "$D")" "…and"
+own_stylus() {
+  conf '{"experimental":{"stylus":true,"bursar":true}}'
+  local a; a=$(node "$SCRIPT" --subagent SubagentStart)
+  [[ "$a" == *'# Bursar'* ]] && [[ "$a" != *'Notes ('* ]] && [[ "$a" != *'Notes:'* ]] && [[ "$a" != *'# Stylus'* ]] && [[ "$(node "$SCRIPT")" != *'# Stylus'* ]]
+}
+check "stylus: SubagentStart keeps the rule text and index out" own_stylus
+conf '{"experimental":{"stylus":true}}'
+OUT=$TMP/outside.txt; printf 'OUTSIDE FIRST LINE\n' >"$OUT"; ln -s "$OUT" "$NOTES/link.txt"
+check "stylus index: a symlinked note is not listed" bash -c '! grep -q "link.txt\|OUTSIDE" <<<"$1" && grep -q "^- b.txt" <<<"$1"' _ "$(idx "$N")"
+check "stylus start: stdin null still prints the rule text" has "$(printf null | node "$SCRIPT" --subagent SessionStart | ctx)" "$(head -1 "$FEAT/stylus.md")"
+mv "$CL/claude/hooks/notes.mjs" "$TMP/notes.bak"
+check "stylus start: a missing notes.mjs still prints the rule text" has "$(start "$N" | ctx)" "$(head -1 "$FEAT/stylus.md")"
+mv "$TMP/notes.bak" "$CL/claude/hooks/notes.mjs"
 
 fresh; rm -rf "$FEAT"
 out=$(node "$SCRIPT" --list); rc=$?
@@ -206,7 +268,7 @@ each_under_limit() {
   ids=$(CLAUDE_CONFIG_DIR="$d" node "$REPO/claude/hooks/experimental.mjs" --list | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(JSON.stringify({experimental:Object.fromEntries(l.map(f=>[f.id,true]))}))')
   printf '%s' "$ids" >"$d/claudzilla.json"
   main=$(CLAUDE_CONFIG_DIR="$d" node "$REPO/claude/hooks/experimental.mjs" | ctx) || return 1
-  sub=$(CLAUDE_CONFIG_DIR="$d" node "$REPO/claude/hooks/experimental.mjs" --subagent SessionStart | ctx) || return 1
+  sub=$(CLAUDE_CONFIG_DIR="$d" node "$REPO/claude/hooks/experimental.mjs" --subagent SessionStart <<<"{\"cwd\":\"$d\"}" | ctx) || return 1
   sub2=$(CLAUDE_CONFIG_DIR="$d" node "$REPO/claude/hooks/experimental.mjs" --subagent SubagentStart | ctx) || return 1
   [ ${#main} -gt 0 ] && [ ${#main} -le $LIMIT ] && [ ${#sub} -le $LIMIT ] && [ ${#sub2} -le $LIMIT ] && [[ "$main" != *'Estimate counts the main chat'* ]] && [[ "$sub" == *'Estimate counts the main chat'* ]]
 }
