@@ -437,7 +437,7 @@ const folded = new Set<string>()
 // Sessions whose placed section rows the store keeps.
 const KEPT_SESSIONS = 50
 // The session's placed section rows and folds, in the store so a /reload-plugins draws them again; read once per session.
-type KeptRow = { id: string; heading?: string; requestId?: string; body?: number; to?: number }
+type KeptRow = { id: string; heading?: string; requestId?: string; body?: number; to?: number; room?: number }
 type Kept = { key: string; value: { rows: Record<string, KeptRow[]>; folded: string[] } }
 let kept: Promise<Kept | undefined> | undefined
 function keptState($: EngineInterface): Promise<Kept | undefined> {
@@ -453,7 +453,7 @@ async function keep($: EngineInterface, key?: string, rows?: KeptRow[]) {
   const k = await keptState($)
   if (!k) return
   if (key && rows) {
-    k.value.rows[key] = rows.map(({ id, heading, requestId, body, to }) => ({ id, heading, requestId, body, to }))
+    k.value.rows[key] = rows.map(({ id, heading, requestId, body, to, room }) => ({ id, heading, requestId, body, to, room }))
     const keys = Object.keys(k.value.rows)
     if (keys.length > 500) delete k.value.rows[keys[0]!]
   }
@@ -1780,7 +1780,7 @@ export const register: Register = on => {
   const replies = new Set<string>()
   const replyOf = new Map<string, number>()
   // By reply prefix; the end row is last, with no heading.
-  type SectionRow = { id: string; heading?: string; body?: number; to?: number; requestId?: string; text: string; held?: string }
+  type SectionRow = { id: string; heading?: string; body?: number; to?: number; room?: number; requestId?: string; text: string; held?: string }
   type Sections = { rows: SectionRow[]; failed: boolean; last?: Promise<void>; preamble: string; cut?: SectionCut; blocked: boolean; room: number; split: boolean }
   const sectionRows = new Map<string, Sections>()
   // Reply keys in first-draw order: a ref reaches back only to replies drawn before its own.
@@ -1836,6 +1836,8 @@ export const register: Register = on => {
   const trimBlank = (t: string) => t.replace(/^(?:[ \t]*\n)+|(?:\n[ \t]*)+$/g, '')
   // The rows a reply places, in order, with each one's text. Until the end row stands, the end lines stay in the last piece.
   // A blocked reply stops at its last placed row, which takes all the text after it.
+  // A section keeps the room it first placed a row at, so a resize never recuts rows already placed.
+  const roomOf = (key: string, s: Sections, n: number) => s.rows.find(r => r.room !== undefined && r.id.startsWith(`${key}-s${n + 1}`) && !/^\d/.test(r.id.slice(key.length + 2 + String(n + 1).length)))?.room ?? s.room
   function planRows(key: string, s: Sections, over: boolean): SectionRow[] {
     const cut = s.cut
     if (!cut) return []
@@ -1845,7 +1847,7 @@ export const register: Register = on => {
     const plan: Entry[] = []
     cut.sections.forEach((sec, n) => {
       const complete = n < cut.sections.length - 1 || !!cut.end || over
-      const pieces: Cut[] = s.split ? cutTables(sec.text, s.room, complete) : [{ text: sec.text, at: 0, end: sec.text.length }]
+      const pieces: Cut[] = s.split ? cutTables(sec.text, roomOf(key, s, n), complete) : [{ text: sec.text, at: 0, end: sec.text.length }]
       let tables = 0
       let j = 0
       pieces.forEach((p, k) => {
@@ -3794,7 +3796,9 @@ export const register: Register = on => {
       const rows = (await keptState($))?.value.rows[key]
       if (rows?.length && !sectionRows.has(key)) {
         placeable.set(key, true)
-        sectionRows.set(key, { rows: rows.map(r => ({ ...r, text: '' })), failed: false, preamble: '', blocked: true, room: 4, split: rows.some(r => /t\d+$/.test(r.id)) })
+        const split = rows.some(r => /t\d+$/.test(r.id))
+        sectionRows.set(key, { rows: rows.map(r => ({ ...r, text: '' })), failed: false, preamble: '', blocked: true, room: 4, split })
+        if (split) ended.set(key, () => {})
       }
     }
     if (!placeable.has(key)) {
@@ -3834,6 +3838,7 @@ export const register: Register = on => {
       }
     }
     const sec = s
+    const wasEnded = ended.has(key)
     const changed = fillSections(key, sec)
     s.last = (s.last ?? Promise.resolve()).then(async () => {
       let added = false
@@ -3862,7 +3867,7 @@ export const register: Register = on => {
           }
           break
         }
-        sec.rows.push({ id, heading: want.heading, requestId: placed.requestId, text: '' })
+        sec.rows.push({ id, heading: want.heading, room: roomOf(key, sec, Number.parseInt(id.slice(key.length + 2), 10) - 1), requestId: placed.requestId, text: '' })
         void keep($, key, sec.rows)
         lastSectioned = key
         noteSections(key, 'placed', { row: id, requestId: placed.requestId })
@@ -3871,8 +3876,7 @@ export const register: Register = on => {
       }
       if (sec.blocked && fillSections(key, sec)) added = true
       if (added || sec.failed) $.ui.invalidate('ui.render')
-    }).catch(() => {})
-    ended.get(key)?.()
+    }).catch(() => {}).then(() => { if (wasEnded) ended.get(key)?.() })
     if (changed) $.ui.invalidate('ui.render')
     return draw(cut.preamble)
   })
