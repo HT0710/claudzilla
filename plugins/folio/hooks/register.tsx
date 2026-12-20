@@ -1413,7 +1413,7 @@ async function drawText(
         const markdown = (md: string, key: string) => {
           const at = new Map<string, { path: string; line?: number } | { press: () => RefPress | undefined }>()
           const mine = [...(chunk ?? [])].filter(([span]) => md.includes(span))
-          // The cap counts file links and refs together; refs to one row share a href.
+          // The cap counts file links and refs together.
           for (const [, l] of mine) at.set(l.href, showAt(l))
           const base = mine.length ? linked(md, new Map(mine.map(([span, l]) => [span, l.href]))) : md
           const text = opts.refs ? linkRefs(base, ref => {
@@ -1860,7 +1860,7 @@ export const register: Register = on => {
         turnOf: r => turnOfRow.get(rowKey(r)),
         requestOf: r => sectionRows.get(hit.key)?.rows.find(x => x.id === r)?.requestId,
       }
-      return { href: REF_HREF + row, hit: { row, flash: !!exact }, view }
+      return { href: `${REF_HREF}${row}#${encodeURIComponent(ref.text)}`, hit: { row, flash: !!exact }, view }
     }
     const tables = () => {
       const order = [...refOrder]

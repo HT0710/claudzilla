@@ -9113,6 +9113,16 @@ test('a ref drawn before its table splits still flashes the row', async ($, on) 
   expect((await sandBoxes(row2)).length).toBeGreaterThan(0)
 })
 
+test('two refs in one quote get their own links', async ($, on) => {
+  await sxSetup($, on)
+  const R = sxId('r')
+  await refReply($, 'r', `## Notes\n\n> see Fix 1 and Fix 2\n\n## Fixes\n\n${refTable(['1', '2'])}`)
+  await sxSettle()
+  const hrefs = await refHrefs(await refRow($, `${R}-s1`))
+  expect(hrefs.length).toBe(2)
+  expect(new Set(hrefs).size).toBe(2)
+})
+
 test('a press on a row in a folded turn unfolds the turn', async ($, on) => {
   tfEngine(on, false)
   on('clock.every', () => ({ value: undefined }))
