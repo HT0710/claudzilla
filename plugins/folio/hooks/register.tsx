@@ -3143,6 +3143,10 @@ export const register: Register = on => {
       </Box>
     )
     const hidden = isFolded ? hiddenRows(e.requestId, e.viewport.columns) : undefined
+    // The fold hides the row that reached up over the engine's rows under the prompt, so the line reaches up instead.
+    const foldCard = isFolded ? turnCard.get(e.requestId) : undefined
+    const covered = foldCard ? promptHeight(foldCard, e.viewport.columns) : 0
+    const rail = Array.from({ length: covered + 1 }, () => <Text color="promptBorder">│</Text>)
     const count = hidden ? (
       <Box flexShrink={0}>
         <Text color="inactive">{' · '}</Text>
@@ -3160,8 +3164,8 @@ export const register: Register = on => {
       if (!counts.length) return line
       // A corner until a done row of what it waits on lands below it, then a fork.
       return (
-        <Box flexDirection="column" hover={{ scope: group }}>
-          <Text color="promptBorder">│</Text>
+        <Box flexDirection="column" marginTop={covered ? -covered : undefined} hover={{ scope: group }}>
+          {rail}
           <Box>
             <Text color="promptBorder">{!isFolded && turnForks.has(e.requestId) ? '├┄' : '╰┄'}</Text>
             {(() => {
@@ -3214,8 +3218,8 @@ export const register: Register = on => {
     }
     // The │ row stands where the engine leaves its blank row, so the corner meets the rail.
     return (
-      <Box flexDirection="column" hover={{ scope: group }}>
-        <Text color="promptBorder">│</Text>
+      <Box flexDirection="column" marginTop={covered ? -covered : undefined} hover={{ scope: group }}>
+        {rail}
         <Box>
           <Text color="promptBorder">{!isFolded && turnForks.has(id) ? '├─ ' : '╰─ '}</Text>
           {/* shortcut: the props carry no budget or hidden-messages count, so a line showing them loses them; keep the engine's line once one shows. */}
