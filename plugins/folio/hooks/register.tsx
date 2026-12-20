@@ -3146,7 +3146,7 @@ export const register: Register = on => {
     ) : null
     const fill = (ch: string) => (
       <Box width={1} flexGrow={1} height={1} overflow="hidden">
-        <Text color={isFolded ? DIVIDER : 'promptBorder'}>{(isFolded ? '╌' : ch).repeat(400)}</Text>
+        <Text color="promptBorder">{ch.repeat(400)}</Text>
       </Box>
     )
     if (wait) {

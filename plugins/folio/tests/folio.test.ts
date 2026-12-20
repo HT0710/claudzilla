@@ -9726,12 +9726,12 @@ test('a count taken while a row is hidden is not recorded', async ($, on) => {
   expect(await tfTexts(line)).not.toContain('9')
 })
 
-test('the fill is ╌ in the table line colour', async ($, on) => {
+test('the folded fill is ─ in promptBorder, as when open', async ($, on) => {
   tfEngine(on)
   const { line } = await tfFolded($, 'c5', [['a', 3]])
-  const fill = (await line.findAll({ type: 'Text' })).find((t: any) => /^╌+$/.test(t.text))
-  expect(fill?.props?.color).toBe(DEFAULTS.shared.tableLine)
-  expect((await tfTexts(line)).some((t: string) => /^─{20,}$/.test(t))).toBe(false)
+  const fill = (await line.findAll({ type: 'Text' })).find((t: any) => /^─{20,}$/.test(t.text))
+  expect(fill?.props?.color).toBe('promptBorder')
+  expect((await tfTexts(line)).some((t: string) => /╌/.test(t))).toBe(false)
 })
 
 test('an open line shows no count and no ╌ fill', async ($, on) => {
@@ -9745,14 +9745,14 @@ test('an open line shows no count and no ╌ fill', async ($, on) => {
   expect(texts.some((t: string) => /╌/.test(t))).toBe(false)
 })
 
-test('a folded waiting line keeps its text, then the count and the ╌ fill', async ($, on) => {
+test('a folded waiting line keeps its text, then the count and the ┄ fill', async ($, on) => {
   tfEngine(on)
   const { line } = await tfFolded($, 'c7', [['a', 4]], { waitingFor: { agents: [{}], workflows: 0 } })
   const texts = await tfTexts(line)
   expect(texts).toContain(' Waiting on ')
   expect(await line.find({ type: 'Text', text: '4' })).toBeDefined()
   expect(await line.find({ type: 'Text', text: ' rows' })).toBeDefined()
-  expect(texts.some((t: string) => /^╌+$/.test(t))).toBe(true)
+  expect(texts.some((t: string) => /^┄+$/.test(t))).toBe(true)
   expect(await line.find({ type: 'Text', text: '▾ Unfold' })).toBeDefined()
 })
 
