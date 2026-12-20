@@ -38,7 +38,7 @@ const stateColour = (state: State) => ({ running: 'claude', working: 'claude', r
 // margin's noun, mirrored: listing margin as a dependency would stop this plugin loading without it.
 declare module 'claude-code' {
   interface EngineInterface {
-    margin: { show: (at: { path: string; line?: number; diff?: string }) => Promise<void> }
+    margin: { show: (at: { path: string; line?: number; to?: number; diff?: string }) => Promise<void> }
   }
 }
 
@@ -772,7 +772,7 @@ async function shell($: EngineInterface, cmd: string, block: string) {
   if ('deny' in row && row.deny) $.ui.toast(`folio: Claude will not see this output (${row.deny})`)
 }
 
-type Link = { href: string; path: string; line: number; bare: boolean; own?: 'memory' | 'note' }
+type Link = { href: string; path: string; line: number; to?: number; bare: boolean; own?: 'memory' | 'note' }
 // Paths known to be files or folders: a render repeats on scroll and resize.
 const files = new Map<string, 'file' | 'dir'>()
 // Margin's memory and notes folders, read once a session.
@@ -852,7 +852,7 @@ const ownOf = (path: string, own?: OwnFolders): Link['own'] => {
 }
 const linkColour = (l: Link) => (l.own === 'memory' ? MEMORY : l.own === 'note' ? NOTE : FILE)
 // A bare .md or .txt link wants its rendered view or its own tab, and a line would make margin show source.
-const showAt = (l: Link) => ({ path: l.path, ...(l.bare && /\.(md|txt)$/i.test(l.path) ? {} : { line: l.line }) })
+const showAt = (l: Link) => ({ path: l.path, ...(l.bare && /\.(md|txt)$/i.test(l.path) ? {} : { line: l.line, ...(l.to && { to: l.to }) }) })
 
 // The chunk's spans that name an existing file or, with a slash, a folder; none when the engine cannot say.
 async function links($: EngineInterface, text: string): Promise<Map<string, Link>> {
@@ -895,9 +895,10 @@ async function links($: EngineInterface, text: string): Promise<Map<string, Link
         }
       })
     }
+    // shortcut: keyed by span text, so `:3` after two files in one chunk opens the later one, and a `:3` with no cite before it on its line still links; key by place if that bites.
     for (const m of all) {
       const path = resolved(m)
-      if (path) found.set(m.span, { href: href(path, m.line), path, line: m.line, bare: m.bare, own: ownOf(path, own) })
+      if (path) found.set(m.span, { href: href(path, m.line, m.to), path, line: m.line, to: m.to, bare: m.bare, own: ownOf(path, own) })
     }
     if (linksOf.size > 500) linksOf.clear()
     linksOf.set(text, found)
@@ -1035,6 +1036,15 @@ async function drawText(
   type Chunk = (typeof found)[number]
   type Row = Extract<MdRow, { spans: unknown }>
   const plainSpan = (sp: Row['spans'][number]) => !sp.code && !sp.href
+  // A follow-on `:N` link takes the space before it, so a one-digit line still presses on 3 cells.
+  const padFollow = (r: Row, chunk: Chunk): Row => {
+    const follow = (sp?: Row['spans'][number]) => !!sp?.code && /^:\d/.test(sp.whole ?? sp.text) && !!chunk?.has(sp.whole ?? sp.text)
+    const spaced = (sp?: Row['spans'][number]) => !!sp && plainSpan(sp) && sp.text.endsWith(' ')
+    const spans = r.spans.map((sp, k, all) =>
+      follow(sp) && spaced(all[k - 1]) ? { ...sp, whole: sp.whole ?? sp.text, text: ` ${sp.text}` } : follow(all[k + 1]) && spaced(sp) ? { ...sp, text: sp.text.slice(0, -1) } : sp,
+    )
+    return { ...r, spans }
+  }
   const pressableRow = (r: Row, chunk: Chunk) => r.spans.some(sp => (sp.code && chunk?.has(sp.whole ?? sp.text)) || !!sp.href || (plainSpan(sp) && answered(sp.text)))
   // Draws a row's spans: a ref or file link is a Button, a web link a hover-scoped Text holding a Link, the rest Text. `base` keeps each key unique per drawn row.
   // The engine refuses a key or hover scope past 64 characters and draws the row empty, so a long one keeps its head and takes a hash of the whole.
@@ -1110,7 +1120,7 @@ async function drawText(
     opts.into.push(...rows.flatMap(r => ('spans' in r ? [{ text: r.spans.map(s => s.text).join('').replace(/\u2420/g, ' '), end: r.end }] : [])))
     return rows.map((r, n) => {
       if (!('spans' in r)) return null
-      r = { ...r, spans: r.spans.map(sp => ({ ...sp, text: sp.text.replace(/\u2420/g, ' ') })) }
+      r = padFollow({ ...r, spans: r.spans.map(sp => ({ ...sp, text: sp.text.replace(/\u2420/g, ' ') })) }, chunk)
       const pressable = pressableRow(r, chunk)
       const piece = pieceOf(`${base}:${n}`, chunk)
       const pad = r.indent ? <Text>{' '.repeat(r.indent)}</Text> : null
@@ -1369,6 +1379,7 @@ async function drawText(
             // The stacked form's row line sits at the text, as wide as markdown.ts drew it.
             if (!asGrid && r.line === 'row') return <Text key={`div:${e.requestId}:${i}:${n}`}>{lead}{edge('─'.repeat(r.spans.reduce((w, sp) => w + sp.text.length, 0)), DIVIDER)}</Text>
             const pad = r.indent ? <Text>{' '.repeat(2 + r.indent)}</Text> : lead
+            r = padFollow(r, chunk)
             const pressable = pressableRow(r, chunk)
             const lit = !!opts.lit && n >= rowsAt[0]!
             const piece = pieceOf(`${e.requestId}:${i}:${n}`, chunk, lit)

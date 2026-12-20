@@ -408,6 +408,19 @@ test("a file:line span in a cell opens margin's File tab on a press", async ($, 
   expect(shown).toEqual([{ path: '/r/a.ts', line: 4 }])
 })
 
+test('a follow-on :N in a cell presses on the space before it and opens its range', async ($, on) => {
+  const shown: unknown[] = []
+  on('engine.create', async (_$: any, e: any, next: any) => ({ ...(await next(e)), margin: { show: async (a: unknown) => { shown.push(a) } } }))
+  files(on, { '/r/a.ts': 'file' })
+  const ui = await draw($, on, 'm3', 'Intro\n\n| where | note |\n|---|---|\n| `a.ts:4`, `:3`, `:7-9` | x |')
+  const three = await spanBtn(ui, 'link:m3:1:', ' :3')
+  const range = await spanBtn(ui, 'link:m3:1:', ' :7-9')
+  expect([!!three, !!range]).toEqual([true, true])
+  await ui.press({ key: three.key })
+  await ui.press({ key: range.key })
+  expect(shown).toEqual([{ path: '/r/a.ts', line: 3 }, { path: '/r/a.ts', line: 7, to: 9 }])
+})
+
 test('a bare .md path in a cell opens its rendered view, with no line', async ($, on) => {
   const shown: unknown[] = []
   on('engine.create', async (_$: any, e: any, next: any) => ({ ...(await next(e)), margin: { show: async (a: unknown) => { shown.push(a) } } }))
