@@ -2622,6 +2622,12 @@ printf 'c\n' > "$NV/.claude/notes/c.txt"; nvpost "cat $NV/.claude/notes/c.txt"
 printf 'c2\n' > "$NV/.claude/notes/c.txt"; out=$(nvp)
 check "stylus vigil: a note read with cat and changed is one note line" has "$out" "1 note changed (c.txt)."
 check_eq "stylus vigil: that change gives no file line" 0 "$(grep -c '.claude/notes/c.txt changed' <<<"$out")"
+printf 'd\n' > "$NV/.claude/notes/d.txt"; nvp >/dev/null; mkdir -p "$NV/.claude/notes/.trash"
+DMV="mv $NV/.claude/notes/d.txt '$NV/.claude/notes/.trash/20261221-101010 d.txt'"
+nvb "$DMV"; eval "$DMV"; nvpost "$DMV"
+printf 'w\n' > "$NV/.claude/notes/w.txt"; out=$(nvp)
+check "stylus vigil: a foreign note beside own mv to the trash is reported" has "$out" "1 note changed (w.txt)."
+check_eq "stylus vigil: own mv to the trash not reported" 0 "$(grep -c 'd.txt' <<<"$out")"
 NF=$(repo); NFT="$TMP/nf"; mkdir -p "$NFT"; : > "$NFT/t.jsonl"; new_session
 (cd "$NF" && hook UserPromptSubmit prompt=hi "transcript_path=$NFT/t.jsonl" >/dev/null)
 (cd "$NF" && hook PreToolUse tool_name=Write "tool_input.file_path=$NF/.claude/notes/first.txt" "transcript_path=$NFT/t.jsonl" >/dev/null)
