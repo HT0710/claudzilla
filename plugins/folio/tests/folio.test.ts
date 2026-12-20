@@ -8,20 +8,60 @@ import { agentLabel, cutPath, durationText, jumpTo, pressRef, runText, scrollToR
 const text = '━━━━\n\n**TL;DR** x\n\n──\n\n## H\n\n┈┈\n\nmore\n\n```text\n━━━━\n```\n\n━━━━'
 const props = { text, isFirstOfReply: true }
 
+const LINE = '─'.repeat(400)
+// Lines in the table rule colour: group lines and heading lines; label lines and code card edges are promptBorder.
+const ruleLines = async (ui: any) => (await ui.findAll({ type: 'Text', text: LINE })).filter((t: any) => t.props.color === '#263240').length
+
 for (const columns of [44, 84]) {
-  test(`${columns} cols: heavy, separator and group lines fit the chat`, async ($, on) => {
+  test(`${columns} cols: the TL;DR label takes the heavy line, group lines run full width, a closing heavy line fits the chat`, async ($, on) => {
     // Stands for the engine's own drawing of each chunk.
     on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
     const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: 'm1',
       props, viewport: { columns, rows: 20 } })
-    const w = columns - 4
-    expect((await ui.findAll({ type: 'Text', text: /^━+$/ })).map(t => t.text.length)).toEqual([w, w])
-    expect((await ui.find({ type: 'Text', text: /^─+$/ }))?.text.length).toBe(w / 2)
-    expect((await ui.find({ type: 'Text', text: /^┈+$/ }))?.text.length).toBe(w / 4)
+    expect((await ui.find({ type: 'Text', text: /^TL;DR\s*$/ }))?.props).toMatchObject({ color: 'text', bold: true })
+    expect((await ui.findAll({ type: 'Text', text: /^━+$/ })).map(t => t.text.length)).toEqual([400, columns - 4])
+    expect(await ruleLines(ui)).toBe(2)
+    expect(await ui.find({ type: 'Text', text: /^┈+$/ })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: 'x' })).toBeDefined()
     // A line inside a fence is the block's own, drawn in its card.
     expect(await ui.find({ type: 'Text', text: 'more' })).toBeDefined()
   })
 }
+
+test('label lines sit 2 rows down, a ## heading 2, a ### heading 1, and a group line takes the place of the 2', async ($, on) => {
+  on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: 'm6', viewport: { columns: 44, rows: 20 },
+    props: { isFirstOfReply: true, text: '━━━━\n\n**TL;DR:** x\n\n──\n\n## A\n\na\n\n### B\n\nb\n\n## C\n\nc\n\n┈┈\n\n## D\n\nd\n\n──\n\n**Next:** go' } })
+  const boxes = await ui.findAll({ type: 'Box' })
+  expect(boxes.some(b => b.props.marginTop === 2 && /^● TL;DR ━+$/.test(b.text))).toBe(true)
+  expect(boxes.some(b => b.props.marginTop === 2 && /^Next ─+$/.test(b.text))).toBe(true)
+  expect((await ui.find({ type: 'Text', text: /^Next\s*$/ }))?.props).toMatchObject({ color: 'text', bold: true })
+  expect((await ui.findAll({ type: 'Text', text: LINE })).filter((t: any) => t.props.color === 'promptBorder')).toHaveLength(1)
+  expect(await ui.find({ type: 'Text', text: 'go' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /TL;DR\*\*|Next:\*\*/ })).toBeUndefined()
+  // The ## after text gets its second row; after a group line, and for ###, none.
+  expect(boxes.filter(b => b.props.marginTop === 1 && /^#+ [A-D]$/.test(b.text)).map(b => b.text)).toEqual(['## C'])
+  // After the TL;DR, the ┈ and the Next text, and under each heading.
+  expect(await ruleLines(ui)).toBe(7)
+})
+
+test('a reply with a **Next:** line draws its label line, then a group line', async ($, on) => {
+  on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: 'm7',
+    props: { text: 'done\n\n**Next:** go', isFirstOfReply: true }, viewport: { columns: 44, rows: 20 } })
+  expect(await ui.find({ type: 'Text', text: /^Next\s*$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'go' })).toBeDefined()
+  expect(await ruleLines(ui)).toBe(1)
+})
+
+test('a TL;DR right before Next keeps its group line, and the Next label then sits 1 row down', async ($, on) => {
+  on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: 'm8',
+    props: { text: '━━━━\n\n**TL;DR:** x\n\n──\n\n**Next:** go', isFirstOfReply: true }, viewport: { columns: 44, rows: 20 } })
+  const boxes = await ui.findAll({ type: 'Box' })
+  expect(boxes.some(b => b.props.marginTop === 1 && /^Next ─+$/.test(b.text))).toBe(true)
+  expect(await ruleLines(ui)).toBe(2)
+})
 
 test("chunks after the bullet's keep its indent", async ($, on) => {
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
@@ -29,14 +69,15 @@ test("chunks after the bullet's keep its indent", async ($, on) => {
     props, viewport: { columns: 44, rows: 20 } })
   const padOf = async (text: RegExp) => (await ui.findAll({ type: 'Box' })).find(b => text.test(b.text) && b.children.length === 1)?.props.paddingLeft
   expect(await padOf(/^## H$/)).toBe(2)
-  expect(await padOf(/^\*\*TL;DR\*\* x$/)).toBeUndefined()
+  // The label line carries the bullet, so the answer under it takes the indent.
+  expect(await padOf(/^x$/)).toBe(2)
 })
 
 test("a block without the bullet takes no indent and the lines its room", async ($, on) => {
   on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
   const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: 'm4',
     props: { ...props, isFirstOfReply: false }, viewport: { columns: 44, rows: 20 } })
-  expect((await ui.findAll({ type: 'Text', text: /^━+$/ })).map(t => t.text.length)).toEqual([42, 42])
+  expect((await ui.findAll({ type: 'Text', text: /^━+$/ })).map(t => t.text.length)).toEqual([400, 42])
   expect((await ui.findAll({ type: 'Box' })).some(b => b.props.paddingLeft === 2)).toBe(false)
 })
 
@@ -768,8 +809,17 @@ test('a list block is its own part, outside fences', () => {
   expect(split('### Steps\n- a')).toEqual([{ text: '### Steps', head: true }, { list: '- a' }])
   expect(split('- a\n\nafter')).toEqual([{ list: '- a' }, { text: 'after' }])
   expect(split('- a\nwrapped')).toEqual([{ list: '- a\nwrapped' }])
-  expect(split('**Next:** go\n\n---\n- a')).toEqual([{ text: '**Next:** go\n\n---' }, { list: '- a', tight: true }])
+  expect(split('Done.\n\n---\n- a')).toEqual([{ text: 'Done.\n\n---' }, { list: '- a', tight: true }])
   expect(split('Notes\n2. x')).toEqual([{ text: 'Notes\n2. x' }])
+  expect(split('**TL;DR:** x\nmore\n\nbody\n\n**Next:** go')).toEqual([{ text: 'x\nmore', label: 'tldr' }, { text: 'body' }, { text: 'go', label: 'next' }])
+  // A label's paragraph ends where a block opens.
+  expect(split('**Next:** run\n```bash\na\n\nb\n```\n\n## H')[0]).toEqual({ text: 'run', label: 'next' })
+  expect(split('**Next:** run\n```bash\na\n\nb\n```\n\n## H').at(-1)).toEqual({ text: '## H', head: true })
+  expect(split('**TL;DR:** x\n- a\n- b')).toEqual([{ text: 'x', label: 'tldr' }, { list: '- a\n- b' }])
+  expect(split('**TL;DR:** x\n## H')).toEqual([{ text: 'x', label: 'tldr' }, { text: '## H', head: true }])
+  expect(split('**TL;DR:** x\n| a | b |\n|---|---|\n| 1 | 2 |')[1]).toHaveProperty('table')
+  expect(split('**TL;DR:** x\n2. y')).toEqual([{ text: 'x\n2. y', label: 'tldr' }])
+  expect(split('**Next:** go', false)).toEqual([{ text: '**Next:** go' }])
   expect(split('- a', false)).toEqual([{ text: '- a' }])
 })
 
@@ -6602,6 +6652,28 @@ test("a reply framed by rules, with a gap, anchors the rail at row 0 and runs to
   expect(await railBox(ui)).toEqual({ n: 10, top: 0 })
 })
 
+test('a TL;DR reply with no gap starts the rail at its label row, 2 rows down', async ($, on) => {
+  railSetup(on)
+  const ui = await replyAt($, 'a1', onScr(10), 80, { text: '━━━━\n\n**TL;DR:** x\n\n──\n\nbody' })
+  expect(await railBox(ui)).toEqual({ n: 8, top: 2 })
+  expect((await ui.findAll({ type: 'Box' })).some((b: any) => b.props.marginTop === 2 && /^● TL;DR ━+$/.test(b.text))).toBe(true)
+})
+
+test("a TL;DR label right under a prompt card gets one more row, as the card's time row takes the first", async ($, on) => {
+  railSetup(on)
+  await prompt($, 'hi')
+  const ui = await replyAt($, 'a1', onScr(10), 80, { text: '━━━━\n\n**TL;DR:** x\n\n──\n\nbody' })
+  expect((await ui.findAll({ type: 'Box' })).some((b: any) => b.props.marginTop === 3 && /^● TL;DR ━+$/.test(b.text))).toBe(true)
+})
+
+test('a TL;DR reply to a slash command gets 2 rows, as no prompt card sits above it', async ($, on) => {
+  railSetup(on)
+  await prompt($, '/foo')
+  const ui = await replyAt($, 'a1', onScr(10), 80, { text: '━━━━\n\n**TL;DR:** x\n\n──\n\nbody' })
+  expect(await railBox(ui)).toEqual({ n: 8, top: 2 })
+  expect((await ui.findAll({ type: 'Box' })).some((b: any) => b.props.marginTop === 2 && /^● TL;DR ━+$/.test(b.text))).toBe(true)
+})
+
 test('a reply with a leading rule and no gap starts the rail at row 2 * lead + 1', async ($, on) => {
   railSetup(on)
   const ui = await replyAt($, 'a1', onScr(10), 80, { text: '━━━━\n\nbody' })
@@ -8117,6 +8189,44 @@ test('non-lead section rows sit 2 columns in beside a rail, with no reach', asyn
   }
 })
 
+test('a ## section head sits 2 rows down, 1 after a group line or at the reply top, a ### head 1, and the Next label 2', async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, 'u', '## A\n\na\n\n### B\n\nb\n\n┈┈\n\n## C\n\nc\n\n## D\n\nd\n\n**Next:** go')
+  await sxSettle()
+  const top = async (row: string) => (await (await sxRow($, `${sxId('u')}-${row}`)).findAll({ type: 'Box' })).find((b: any) => b.text.startsWith('▾') && b.props.marginTop !== undefined)?.props.marginTop
+  // The first head opens the reply, so the engine's one row above it stays.
+  expect([await top('s1'), await top('s2'), await top('s3'), await top('s4')]).toEqual([1, 1, 1, 2])
+  const end = await (await sxRow($, `${sxId('u')}-e`)).findAll({ type: 'Box' })
+  expect(end.some((b: any) => b.props.marginTop === 2 && /^Next ─+$/.test(b.text))).toBe(true)
+})
+
+test('the first ## head after a TL;DR sits 1 row down: the label closes in a group line', async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, 'p', '━━━━\n\n**TL;DR:** x\n\n──\n\n## A\n\na\n\n## B\n\nb')
+  await sxSettle()
+  const boxes = await (await sxRow($, `${sxId('p')}-s1`)).findAll({ type: 'Box' })
+  expect(boxes.find((b: any) => b.text.startsWith('▾') && b.props.marginTop !== undefined)?.props.marginTop).toBe(1)
+})
+
+test('a section that ends in a separator draws it before Picks, and drops it before Next', async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, 'k', '━━━━\n\n**TL;DR:** x\n\n──\n\n## A\n\na\n\n## B\n\nb\n\n──\n\n**Picks:** 1A\n\n**Next:** go')
+  await sxReply($, 'n', '━━━━\n\n**TL;DR:** x\n\n──\n\n## A\n\na\n\n## B\n\nb\n\n──\n\n**Next:** go')
+  await sxSettle()
+  // The heading's line, then the group line before Picks.
+  expect(await ruleLines(await sxRow($, `${sxId('k')}-s2`))).toBe(2)
+  expect(await ruleLines(await sxRow($, `${sxId('n')}-s2`))).toBe(1)
+})
+
+test("a separator ending a reply's intro draws before its first section, which then sits 1 row down", async ($, on) => {
+  await sxSetup($, on)
+  const reply = await sxReply($, 'j', 'intro\n\n──\n\n## A\n\na\n\n## B\n\nb\n\n**Next:** go')
+  await sxSettle()
+  expect(await ruleLines(reply)).toBe(1)
+  const boxes = await (await sxRow($, `${sxId('j')}-s1`)).findAll({ type: 'Box' })
+  expect(boxes.find((b: any) => b.text.startsWith('▾') && b.props.marginTop !== undefined)?.props.marginTop).toBe(1)
+})
+
 // A row cut by the view's top edge draws its rail all 200 rows down unless the row clips it.
 test('a section row clips its rail to its own rows', async ($, on) => {
   await sxSetup($, on)
@@ -8303,7 +8413,7 @@ test('an end row that empties draws no text', async ($, on) => {
   await sxSetup($, on)
   await sxReply($, 'T', '## A\n\na\n\n## B\n\nb\n\n**Next:** go')
   await sxSettle()
-  expect(await sxDrawn(await sxRow($, `${sxId('T')}-e`))).toContain('Next')
+  expect(await sxDrawn(await sxRow($, `${sxId('T')}-e`))).toContain('go')
   await sxReply($, 'T', '## A\n\na\n\n## B\n\nb\n\n**Next:** go\n\nmore prose')
   await sxSettle()
   expect(await sxDrawn(await sxRow($, `${sxId('T')}-e`))).toBe('')
@@ -8561,7 +8671,7 @@ test('the opening lines and the end row never fold', async ($, on) => {
   await sxSettle()
   expect(await sxShown(reply)).toContain('TL;DR')
   const end = await sxRow($, `${sxId('2')}-e`)
-  expect(await sxDrawn(end)).toContain('Next')
+  expect(await sxDrawn(end)).toContain('go')
   expect(await end.find({ key: `sec:${sxId('2')}-e` })).toBeUndefined()
 })
 
@@ -8593,13 +8703,13 @@ test('a heading with inline code draws its code as plain text', async ($, on) =>
   expect(await textOf(await sxRow($, `${sxId('m')}-s2`), `sec:${sxId('m')}-s2`)).toMatch(/^▾ Use x here /)
 })
 
-test('a heading row keeps the blank row above it', async ($, on) => {
+test('a ## heading row keeps its blank row and gets a second', async ($, on) => {
   await sxSetup($, on)
   await sxReply($, 'n', '## A\n\nbody\n\n## B\n\nmore')
   await sxSettle()
   const boxes = await (await sxRow($, `${sxId('n')}-s2`)).findAll({ type: 'Box' })
   const holder = boxes.find((b: any) => b.children?.some((k: any) => k.props?.key === `sec:${sxId('n')}-s2`))
-  expect(holder?.props.marginTop).toBe(1)
+  expect(holder?.props.marginTop).toBe(2)
 })
 
 test('a long heading wraps under its arrow', async ($, on) => {
@@ -8673,7 +8783,7 @@ test('a turn line stops a reply placing more rows', async ($, on) => {
   expect(placed).toEqual([`${sxId('f')}-s1`, `${sxId('f')}-s2`])
   const last = await sxDrawn(await sxRow($, `${sxId('f')}-s2`))
   expect(last).toContain('third')
-  expect(last).toContain('Next')
+  expect(last).toContain('go')
 })
 
 test('the turn ends only after a section row on its way has landed', async ($, on) => {
@@ -8735,7 +8845,7 @@ test('a reply that grows after its turn ended places no more rows', async ($, on
   expect(placed).toEqual([`${sxId('g')}-s1`, `${sxId('g')}-s2`])
   const last = await sxDrawn(await sxRow($, `${sxId('g')}-s2`))
   expect(last).toContain('third')
-  expect(last).toContain('Next')
+  expect(last).toContain('go')
 })
 
 test('a section row shows a link that missed on its first draw once the retry is due', async ($, on) => {
