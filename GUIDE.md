@@ -655,6 +655,7 @@ An experimental feature is new behaviour that may change or be removed. Most are
   - **Re-grade:** Claude re-checks each Important finding from these Haiku agents. A finding with no broken requirement and no shown wrong behavior becomes Minor and is noted, not fixed.
   - **Cost:** it may start more subagents. A saving has not been measured yet.
   - **Proven when:** the cost per completed task drops while the pass rate stays the same, measured over real sessions.
+- **Stylus** (`stylus`): off by default; run `/claudzilla experimental stylus on`. Claude keeps short-term notes for the current task as `.txt` files in `.claude/notes/`, and an index of them loads at session start and after a compact. When Vigil is on, it adds a change line when a note changes outside the session. Note writes use Claude Code's own permission prompt, and its session-wide `.claude` option also opens the project's other `.claude/` files, such as settings and hooks, to edits for that session.
 
 ### Shortcuts
 <!-- topic: keys -->
@@ -1015,6 +1016,9 @@ Every part of claudzilla is a creature with a name. Most come from the print sho
   - **Habit:** the third inline search in a turn with no subagent call is refused, so a long lookup goes to a scout such as atlas.
   - **Taming:** it still counts as a wild one, so `/claudzilla experimental steward off` puts it back to sleep.
   - **First seen:** v1.8, then called agent routing.
+- **stylus:** asleep by default. A scribe's pen with a point for writing and a flat end for wiping. Awake, Claude keeps short-term notes for the task in `.claude/notes/`, rewrites them as facts change and deletes them when the task ends.
+  - **Taming:** `/claudzilla experimental stylus on` wakes it.
+  - **First seen:** v1.13.
 - **vigil:** asleep by default. Awake, it keeps the night watch: it warns Claude when git state or a memory file changed since it last looked, and holds a git write or memory write until Claude checks again.
   - **Taming:** `/claudzilla experimental vigil on` wakes it.
   - **First seen:** v1.12.
