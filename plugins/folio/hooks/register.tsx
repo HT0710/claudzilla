@@ -1509,8 +1509,8 @@ export const register: Register = on => {
         const n = shown === undefined ? 0 : shown && typeof shown === 'object' ? shown.of : undefined
         const at = `${id}:${e.viewport.columns}`
         if (n !== undefined && hiddenOf.get(at) !== n) {
+          if (hiddenOf.size > 500) hiddenOf.clear()
           hiddenOf.set(at, n)
-          if (foldedTurns.has(turnOfRow.get(id) ?? turnOfRow.get(id.slice(0, ID_PREFIX)) ?? '')) $.ui.invalidate('ui.render')
         }
       }
       return out
@@ -1617,6 +1617,8 @@ export const register: Register = on => {
   })
 
   on('turn.complete', async ($, e, next) => {
+    // A cancelled prompt's card has no turn line coming, so the next prompt's card must not join it.
+    if (e.agentId === undefined && e.isAborted && !pending && open?.card && !open.rows.length) open = undefined
     if (e.agentId === undefined) {
       queued.clear()
       delivered.clear()
@@ -3109,8 +3111,14 @@ export const register: Register = on => {
     const foldKey = `turnfold:${e.requestId}`
     const lineScreen = e.props.onScreen && typeof e.props.onScreen === 'object' ? e.props.onScreen : null
     const isFolded = foldedTurns.has(e.requestId)
+    // Copy takes the turn's last reply as written, as /copy does; it shows while the pointer is on the line.
+    const answer = wait ? undefined : scans.get(transcriptPath)?.answers.get(e.requestId.slice(0, ID_PREFIX))
+    const copyKey = `copy:turn:${e.requestId}`
+    const isCopied = copied.has(copyKey)
+    // The │ and the closing ─ belong to Fold, so a turn with no Fold ends on its fill; they show with it.
     const foldBox = !(turnCard.has(e.requestId) || followUps.has(e.requestId)) || !turnRows.get(e.requestId)?.length ? null : (
-      <Box {...(isFolded ? { flexShrink: 0 } : { display: 'none', hover: { display: 'flex', scope: group } })}>
+      <Box flexShrink={0} {...(isFolded || isCopied ? {} : { display: 'none', hover: { display: 'flex', scope: group } })}>
+        {answer && <Text color="promptBorder">{' │'}</Text>}
         <Text>{' '}</Text>
         <Button key={foldKey} plain onPress={() => {
           const folding = !foldedTurns.delete(e.requestId)
@@ -3122,6 +3130,7 @@ export const register: Register = on => {
         }}>
           <Text color="text">{isFolded ? '▾ Unfold' : '▴ Fold'}</Text>
         </Button>
+        <Text color="promptBorder">{' ─'}</Text>
       </Box>
     )
     const hidden = isFolded ? hiddenRows(e.requestId, e.viewport.columns) : undefined
@@ -3137,7 +3146,6 @@ export const register: Register = on => {
         <Text color={isFolded ? DIVIDER : 'promptBorder'}>{(isFolded ? '╌' : ch).repeat(400)}</Text>
       </Box>
     )
-    const tail = isFolded ? <Box flexShrink={0}><Text color="promptBorder">{' ─'}</Text></Box> : <Text color="promptBorder">{' ─'}</Text>
     if (wait) {
       const counts = ([[wait.agents.length, 'agent'], [wait.workflows, 'workflow']] as const).filter(([n]) => n > 0)
       if (!counts.length) return line
@@ -3163,7 +3171,6 @@ export const register: Register = on => {
             <Text>{' '}</Text>
             {fill('┄')}
             {foldBox}
-            {tail}
           </Box>
         </Box>
       )
@@ -3196,10 +3203,6 @@ export const register: Register = on => {
         look(RESCANS)
       }
     }
-    // Copy takes the turn's last reply as written, as /copy does; it shows while the pointer is on the line.
-    const answer = scans.get(transcriptPath)?.answers.get(id.slice(0, ID_PREFIX))
-    const copyKey = `copy:turn:${id}`
-    const isCopied = copied.has(copyKey)
     // The │ row stands where the engine leaves its blank row, so the corner meets the rail.
     return (
       <Box flexDirection="column" hover={{ scope: group }}>
@@ -3216,16 +3219,14 @@ export const register: Register = on => {
           {isFolded && <Text>{' '}</Text>}
           {fill('─')}
           {answer && (
-            <Box {...(isCopied ? { display: 'flex' } : { display: 'none', hover: { display: 'flex', scope: group } })} {...(isFolded ? { flexShrink: 0 } : {})}>
+            <Box flexShrink={0} {...(isCopied ? { display: 'flex' } : { display: 'none', hover: { display: 'flex', scope: group } })}>
               <Text>{' '}</Text>
               <Button key={copyKey} plain onPress={press => void copy($, copyKey, answer, press.surface).catch(() => undefined)}>
                 <Text color={isCopied ? 'success' : 'text'}>{isCopied ? '✓ Copied' : '⧉ Copy'}</Text>
               </Button>
-              <Text color="promptBorder">{' │'}</Text>
             </Box>
           )}
           {foldBox}
-          {tail}
         </Box>
       </Box>
     )
