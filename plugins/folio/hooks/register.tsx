@@ -5,7 +5,7 @@ import { href, linked, mentions } from './mentions'
 import { citeLinks, pagesOf, shared, shas, type Pages } from './web'
 import { layoutOf, pairWidths, parseDiff, type Hunk as DiffHunk } from './diff'
 import { DEFAULTS, readPalette } from './palette'
-import { callsSeen, cells as textCells, doneAt, foldLines, framePieces, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, newScan, opensInView, rowLines, sentAt, shouldScroll, splitAsk, stamp, stopsSeen, tidy, unpaste, widest, wrap } from './prompt'
+import { callsSeen, cells as textCells, doneAt, foldLines, foldNeedsScroll, framePieces, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, newScan, opensInView, rowLines, sentAt, shouldScroll, splitAsk, stamp, stopsSeen, tidy, unpaste, widest, wrap } from './prompt'
 import type { ReadText, Scan } from './prompt'
 import { listEnd, listLine, parseList } from './lists'
 import { findRefs, linkRefs, refParts, resolveRef, tablesOf, type Ref, type RefTable } from './refs'
@@ -1649,7 +1649,7 @@ export const register: Register = on => {
     // placed again they would take its join. The rows of another chat place themselves as they draw.
     kept = undefined
     if (e.reason !== 'resume') {
-      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, foldedTurns, turnOfRow, turnRows, turnCard, closed, followUps, hiddenOf, sectionIds, sectionRows, placeable, folded, drawn]) rows.clear()
+      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, foldedTurns, turnOfRow, turnRows, turnCard, cardScreen, closed, followUps, hiddenOf, sectionIds, sectionRows, placeable, folded, drawn]) rows.clear()
       redrawAll = () => {}
       corners.clear()
       section = { open: false, n: 0 }
@@ -1848,6 +1848,7 @@ export const register: Register = on => {
   const turnOfRow = new Map<string, string>()
   const turnRows = new Map<string, string[]>()
   const turnCard = new Map<string, string>()
+  const cardScreen = new Map<string, { first: number } | null>()
   const closed = new Set<string>()
   const followUps = new Set<string>()
   // Each row's own row count by id and width, and the section row ids seen per reply: a fold's count sums them.
@@ -2805,6 +2806,7 @@ export const register: Register = on => {
     const lines = wrap(text, room)
     let time: string | undefined
     const id = e.requestId
+    cardScreen.set(id, p.onScreen && typeof p.onScreen === 'object' ? p.onScreen : null)
     void $.session.info().then(i => {
       if (i.transcriptPath && i.transcriptPath !== transcriptPath) { transcriptPath = i.transcriptPath; $.ui.invalidate('ui.render') }
     }, () => {})
@@ -3105,13 +3107,18 @@ export const register: Register = on => {
     const group = `turn:${e.requestId.slice(0, ID_PREFIX)}`
     const { Box, Text, Button } = $.ui.resolve(e)
     const foldKey = `turnfold:${e.requestId}`
+    const lineScreen = e.props.onScreen && typeof e.props.onScreen === 'object' ? e.props.onScreen : null
     const isFolded = foldedTurns.has(e.requestId)
     const foldBox = !(turnCard.has(e.requestId) || followUps.has(e.requestId)) || !turnRows.get(e.requestId)?.length ? null : (
       <Box {...(isFolded ? { flexShrink: 0 } : { display: 'none', hover: { display: 'flex', scope: group } })}>
         <Text>{' '}</Text>
         <Button key={foldKey} plain onPress={() => {
-          if (!foldedTurns.delete(e.requestId)) foldedTurns.add(e.requestId)
+          const folding = !foldedTurns.delete(e.requestId)
+          if (folding) foldedTurns.add(e.requestId)
+          const card = turnCard.get(e.requestId)
+          const moves = folding && !!card && foldNeedsScroll(cardScreen.get(card), lineScreen)
           $.ui.invalidate('ui.render')
+          if (moves) void $.ui.scroll({ to: { requestId: card! }, block: 'start' }).catch(() => undefined)
         }}>
           <Text color="text">{isFolded ? '▾ Unfold' : '▴ Fold'}</Text>
         </Button>
