@@ -6,7 +6,7 @@ export const tableFit: Fit = { max: Infinity, gap: 3, gapMax: 6, bar: false, apa
 
 export type Cut = { text: string; at: number; end: number } | { table: string; body: number; at: number; end: number }
 
-const isRule = (r: MdRow) => 'spans' in r && r.spans.length === 1 && /^[─┼]+$/.test(r.spans[0]!.text)
+export const isRule = (r: MdRow) => 'spans' in r && r.spans.length === 1 && /^[─┼]+$/.test(r.spans[0]!.text)
 
 // Both forms keep 2 cells of lead. The stacked form keeps 2 on the right; a grid's lines start 1 cell in and end 1 past the content.
 export function tableGrid(table: string, room: number): { grid: MdRow[]; asGrid: boolean } {

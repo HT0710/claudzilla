@@ -843,7 +843,7 @@ test('a section whose body opens with a rule part draws no line', async ($, on) 
 test('a body that opens with a table draws its line and no body -1 Box', async ($, on) => {
   await sxSetup($, on)
   sxFresh()
-  await sxReply($, '0', '## A\n\nbody\n\n## B\n\n| x |\n| - |\n| 1 |\n\n**Next:** go')
+  await sxReply($, '0', '## A\n\nbody\n\n## B\n\n| x |\n| - |\n| a |\n\n**Next:** go')
   await sxSettle()
   const ui = await sxRow($, `${sxId('0')}-s2`)
   expect(await sxLine(ui)).toBe(1)
@@ -8987,9 +8987,9 @@ test('a table-cell ref is a Button keyed to its drawing row', async ($, on) => {
   const R = sxId('d')
   await refReply($, 'd', `## Overview\n\n| # | what |\n|---|---|\n| 1 | Fix 2 |\n\n${refFixes}`)
   await sxSettle()
-  const ui = await refRow($, `${R}-s1`)
+  const ui = await refRow($, `${R}-s1t1`)
   const button = (await ui.findAll({ type: 'Button' })).find((b: any) => b.text === 'Fix 2')
-  expect(button?.props.key.startsWith(`ref:row-${R}-s1:`)).toBe(true)
+  expect(button?.props.key.startsWith(`ref:row-${R}-s1t1:`)).toBe(true)
   expect((await refText(ui, 'Fix 2'))?.props.color).toBe('#c8b88a')
 })
 
@@ -8999,10 +8999,10 @@ test('a table cell keeps its text around a ref', async ($, on) => {
   await refReply($, 'f', `## Overview\n\n| # | what |\n|---|---|\n| 1 | see Finding 2 |\n\n### Findings\n\n${refTable(['1', '2'])}`)
   await sxSettle()
   for (const columns of [84, 44]) {
-    const ui = await refRow($, `${R}-s1`, columns)
+    const ui = await refRow($, `${R}-s1t1`, columns)
     expect(await ui.find({ type: 'Text', text: 'see ' })).toBeDefined()
     const button = (await ui.findAll({ type: 'Button' })).find((b: any) => b.text === 'Finding 2')
-    expect(button?.props.key.startsWith(`ref:row-${R}-s1:`)).toBe(true)
+    expect(button?.props.key.startsWith(`ref:row-${R}-s1t1:`)).toBe(true)
     await ui.unmount()
   }
 })
@@ -9097,7 +9097,7 @@ test('a paragraph of refs and file links draws every ref as a Button, with no ca
   sections[9] += `\n\n${spans.join(' ')} ${names.map(n => `${n} 1`).join(' ')}`
   await refReply($, 'o', sections.join('\n\n'))
   await sxSettle()
-  expect(await refBtns(await refRow($, `${R}-s10`))).toEqual(names.map(n => `${n} 1`))
+  expect(await refBtns(await refRow($, `${R}-s10r1`))).toEqual(names.map(n => `${n} 1`))
 })
 
 test('a ref never links to a newer reply', async ($, on) => {
@@ -9163,6 +9163,153 @@ test('a new session leaves the ctrl+o view and sections place again', async ($, 
   await sxSettle()
   expect(placed).toEqual([`${sxId('X')}-s1`, `${sxId('X')}-s2`])
   expect(await sxShown(ui)).not.toContain('body')
+})
+
+const rtId = (tag: string, row: string) => `${sxId(tag)}-${row}`
+const rtTable = '| # | what |\n|---|---|\n| 1 | alpha |\n| 2 | beta |'
+const rtReply = `## A\n\n${rtTable}\n\nafter\n\n## B\n\nx`
+const rtSeen = async (ui: any) => `${await sxShown(ui)}|${await sxDrawn(ui)}`
+// Text nodes nest, so a cell counts once, at the Text that holds the word itself.
+const rtLeaves = async (ui: any, word: string) => (await ui.findAll({ type: 'Text' })).filter((t: any) => leafText(t).includes(word) && !(t.children ?? []).some((c: any) => typeof c !== 'string' && leafText(c).includes(word))).length
+
+test('a ref table places one row per body row, then the next section', async ($, on) => {
+  const placed = await sxSetup($, on)
+  await sxReply($, 'P', `## Fixes\n\n${refTable(['1', '2'])}\n\n## Filler\n\nx`)
+  await sxSettle()
+  expect(placed).toEqual([rtId('P', 's1'), rtId('P', 's1t1'), rtId('P', 's1t2'), rtId('P', 's2')])
+})
+
+test('text after a ref table places as a rest row', async ($, on) => {
+  const placed = await sxSetup($, on)
+  await sxReply($, 'P', `## A\n\n${refTable(['1'])}\n\nafter the table\n\n## B\n\nx`)
+  await sxSettle()
+  expect(placed).toEqual([rtId('P', 's1'), rtId('P', 's1t1'), rtId('P', 's1r1'), rtId('P', 's2')])
+  expect(await rtSeen(await sxRow($, rtId('P', 's1r1')))).toContain('after the table')
+})
+
+test('a table still streaming stays in its section row', async ($, on) => {
+  const placed = await sxSetup($, on)
+  const head = `## A\n\nx\n\n## B\n\n${refTable(['1'])}`
+  await sxReply($, 'P', head)
+  await sxSettle()
+  expect(placed).toEqual([rtId('P', 's1'), rtId('P', 's2')])
+  await sxReply($, 'P', `${head}\n\nafter`)
+  await sxSettle()
+  expect(placed).toEqual([rtId('P', 's1'), rtId('P', 's2'), rtId('P', 's2t1'), rtId('P', 's2r1')])
+})
+
+test('a non-ref table stays in its section row', async ($, on) => {
+  const placed = await sxSetup($, on)
+  await sxReply($, 'P', '## A\n\n| name | what |\n|---|---|\n| Foo | x |\n\nafter\n\n## B\n\nx')
+  await sxSettle()
+  expect(placed).toEqual([rtId('P', 's1'), rtId('P', 's2')])
+})
+
+test('a table above the first heading stays in the preamble', async ($, on) => {
+  const placed = await sxSetup($, on)
+  await sxReply($, 'P', `${refTable(['1'])}\n\n## A\n\nx\n\n## B\n\ny`)
+  await sxSettle()
+  expect(placed).toEqual([rtId('P', 's1'), rtId('P', 's2')])
+})
+
+test('a split table keeps each body row once at 44 columns', async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, 'P', rtReply)
+  await sxSettle()
+  const first = await sxRow($, rtId('P', 's1t1'), 44)
+  const second = await sxRow($, rtId('P', 's1t2'), 44)
+  expect((await rtLeaves(first, 'alpha')) + (await rtLeaves(second, 'alpha'))).toBe(1)
+  expect((await rtLeaves(first, 'beta')) + (await rtLeaves(second, 'beta'))).toBe(1)
+})
+
+test('split body rows share one table width', async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, 'P', rtReply)
+  await sxSettle()
+  const widest = async (id: string) => Math.max(...(await (await sxRow($, id, 84)).findAll({ type: 'Box' })).map((b: any) => Number(b.props.width) || 0))
+  const w = await widest(rtId('P', 's1t1'))
+  expect(w).toBeGreaterThan(0)
+  expect(await widest(rtId('P', 's1t2'))).toBe(w)
+})
+
+test('Copy sits on the last body row only', async ($, on) => {
+  const copies: string[] = []
+  on('ui.copy', (_: any, e: any) => { copies.push(e.text); return { value: { isCopied: true } } })
+  await sxSetup($, on)
+  await sxReply($, 'P', rtReply)
+  await sxSettle()
+  const copyKeys = async (id: string) => (await (await sxRow($, id)).findAll({ type: 'Button' })).map((b: any) => String(b.props.key)).filter((k: string) => k.startsWith('copy:table:'))
+  expect(await copyKeys(rtId('P', 's1t1'))).toEqual([])
+  const keys = await copyKeys(rtId('P', 's1t2'))
+  expect(keys).toHaveLength(1)
+  await (await sxRow($, rtId('P', 's1t2'))).press({ key: keys[0]! })
+  expect(copies.join('')).toContain('alpha')
+  expect(copies.join('')).toContain('beta')
+})
+
+test('after a reload a split table draws its rows again', async ($, on) => {
+  on('session.end', () => ({ sessionId: 's1' }))
+  on('session.id', () => ({ value: 's1' }))
+  mock.store(on)
+  const placed = await sxSetup($, on)
+  await sxReply($, 'q', rtReply)
+  await sxSettle()
+  await sxReload($)
+  await sxReply($, 'q', rtReply)
+  await sxSettle()
+  expect(await sxShown(await sxRow($, rtId('q', 's1t2')))).toContain('beta')
+  expect(placed).toEqual([rtId('q', 's1'), rtId('q', 's1t1'), rtId('q', 's1t2'), rtId('q', 's1r1'), rtId('q', 's2')])
+})
+
+test('rows saved before this change draw their tables as text', async ($, on) => {
+  on('session.end', () => ({ sessionId: 's1' }))
+  on('session.id', () => ({ value: 's1' }))
+  const rows = [{ id: rtId('Q', 's1'), heading: '## A', requestId: 'row-1' }, { id: rtId('Q', 's2'), heading: '## B', requestId: 'row-2' }]
+  mock.store(on, { 'sections:s1': { rows: { [sxId('Q')]: rows }, folded: [] } })
+  const placed = await sxSetup($, on)
+  await sxReply($, 'Q', '## A\n\nx\n\n## B\n\n| # | what |\n|---|---|\n| 1 | alpha |\n\nafter')
+  await sxSettle()
+  expect(await sxShown(await sxRow($, rtId('Q', 's2')))).toContain('alpha')
+  expect(placed).toEqual([])
+})
+
+test('a table that ends the reply splits when Stop marks it ended', async ($, on) => {
+  on('classic.Stop', () => ({}) as any)
+  const placed = await sxSetup($, on)
+  const text = `## A\n\nx\n\n## B\n\n${refTable(['1', '2'])}`
+  const ui = await sxReply($, 'P', text)
+  await sxSettle()
+  expect(placed).toEqual([rtId('P', 's1'), rtId('P', 's2')])
+  const stop = $.classic.Stop({ stop_hook_active: false, background_tasks: [], last_assistant_message: text } as any)
+  await sxSettle()
+  // The harness does not redraw on invalidate; the engine does, and the Stop wait ends with that redraw.
+  await ui.redraw()
+  await stop
+  await sxSettle()
+  expect(placed).toEqual([rtId('P', 's1'), rtId('P', 's2'), rtId('P', 's2t1'), rtId('P', 's2t2')])
+})
+
+test('a refused table row joins the rows after it to the last placed row', async ($, on) => {
+  const placed = await sxSetup($, on, id => (id.endsWith('t2') ? { isPlaced: false, reason: 'no' } : { isPlaced: true, requestId: `row-${id}` }))
+  await sxReply($, 'P', rtReply)
+  await sxSettle()
+  const row = await sxRow($, rtId('P', 's1t1'))
+  const shown = await rtSeen(row)
+  expect(shown).toContain('beta')
+  expect(shown).toContain('after')
+  expect(await rtLeaves(row, 'alpha')).toBe(1)
+  expect(await rtLeaves(row, 'beta')).toBe(1)
+  expect(placed).not.toContain(rtId('P', 's1r1'))
+  expect(placed).not.toContain(rtId('P', 's2'))
+})
+
+test('a join after a refused first table row shows the table once', async ($, on) => {
+  await sxSetup($, on, id => (id.endsWith('t1') ? { isPlaced: false, reason: 'no' } : { isPlaced: true, requestId: `row-${id}` }))
+  await sxReply($, 'P', rtReply)
+  await sxSettle()
+  const row = await sxRow($, rtId('P', 's1'))
+  expect(await rtLeaves(row, 'alpha')).toBe(1)
+  expect(await rtLeaves(row, 'beta')).toBe(1)
 })
 
 test('jumpTo scrolls to the nth heading row at the window top', async () => {
