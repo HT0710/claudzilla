@@ -554,6 +554,59 @@ test('the ctrl+o view keeps a quote on the engine', async ($, on) => {
   expect(await colored(ui, '#6cb6a8')).toHaveLength(0)
 })
 
+const dimItalic = { color: '#808286', italic: true }
+const nodeOf = async (ui: any, text: string) => (await walked(ui)).filter((n: any) => leafText(n) === text).pop()
+
+test('a quote bar is faint and its text dim italic', async ($) => {
+  const ui = await fullReply($, 'l1', '> plain aside')
+  expect((await colored(ui, '#4f5c68')).map(leafText)).toEqual(['▎ '])
+  expect((await nodeOf(ui, 'plain aside'))?.props).toMatchObject(dimItalic)
+})
+
+test('a nested quote draws two bars', async ($) => {
+  const ui = await fullReply($, 'l2', '> > deep')
+  expect((await colored(ui, '#4f5c68')).map(leafText)).toEqual(['▎ ▎ '])
+})
+
+test('a bare quote row draws its bar alone', async ($) => {
+  const ui = await fullReply($, 'l3', '> one\n>\n> two')
+  expect((await colored(ui, '#4f5c68')).map(leafText)).toEqual(['▎ ', '▎ ', '▎ '])
+})
+
+test('bold inside a quote stays bold, dim and italic', async ($) => {
+  const ui = await fullReply($, 'l4', '> a **bold** b')
+  expect((await nodeOf(ui, 'bold'))?.props).toMatchObject({ bold: true, ...dimItalic })
+})
+
+test('a whole italic paragraph is dim italic', async ($) => {
+  const ui = await fullReply($, 'l5', '*an aside, no link*')
+  expect((await nodeOf(ui, 'an aside, no link'))?.props).toMatchObject(dimItalic)
+})
+
+test('a file link in a quote keeps its colour and is not dim', async ($, on) => {
+  files(on, { '/r/a.ts': 'file' })
+  const ui = await fullReply($, 'l6', '> see `a.ts:65`')
+  const t = (await colored(ui, '#6cb6a8'))[0]
+  expect(leafText(t)).toBe('a.ts:65')
+  expect(t.props.dimColor).toBeFalsy()
+})
+
+test('a web link in a quote keeps its colour and is not dim', async ($) => {
+  const ui = await fullReply($, 'l7', '> see https://example.com/docs')
+  const t = (await walked(ui)).find((n: any) => n.props?.color === '#5b8fd8')
+  expect(t).toBeDefined()
+  expect(t.props.dimColor).toBeFalsy()
+})
+
+test('a ref in a quote keeps its colour and is not dim', async ($, on) => {
+  await sxSetup($, on)
+  const ui = await refReply($, 'l8', `> see Fix 2\n\n## Fixes\n\n${refTable(['1', '2'])}\n\n## Filler\n\nx`)
+  await sxSettle()
+  const t = (await colored(ui, '#c8b88a'))[0]
+  expect(t).toBeDefined()
+  expect(t.props.dimColor).toBeFalsy()
+})
+
 test('the ctrl+o view draws no folio paragraphs', async ($, on) => {
   files(on, { '/r/a.ts': 'file' })
   // As folio.test.ts:7989 does: ctrl+o comes from a TurnDuration row, since an AssistantMessage has no isExpanded.
