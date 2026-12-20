@@ -477,6 +477,61 @@ test('a file link press in a folio paragraph still opens margin', async ($, on) 
   expect(shown).toEqual([{ path: '/r/a.ts', line: 65 }])
 })
 
+// A session in /repo with margin's memory folder under /cfg and its notes folder under the repo.
+const MEMORY = '/cfg/projects/-repo/memory'
+const NOTES = '/repo/.claude/notes'
+async function ownSession($: any, on: any, kinds: Record<string, 'file' | 'dir'>) {
+  files(on, kinds)
+  configured(on, {})
+  await $.session.start(start)
+}
+
+test('a bare memory name links with the memory colour', async ($, on) => {
+  await ownSession($, on, { [`${MEMORY}/use-branch.md`]: 'file' })
+  const ui = await cellReply($, '`use-branch.md`', 84, 'm1')
+  expect(await colored(ui, '#d08ab0')).toHaveLength(1)
+  expect(await colored(ui, '#6cb6a8')).toHaveLength(0)
+})
+
+test('a bare note name links with the note colour; a full note path does too', async ($, on) => {
+  await ownSession($, on, { [`${NOTES}/plan.txt`]: 'file' })
+  expect(await colored(await cellReply($, '`plan.txt`', 84, 'n1'), '#b0c46e')).toHaveLength(1)
+  expect(await colored(await cellReply($, `\`${NOTES}/plan.txt\``, 84, 'n2'), '#b0c46e')).toHaveLength(1)
+})
+
+test('a repo file with the same bare name beats the memory folder and stays teal', async ($, on) => {
+  await ownSession($, on, { '/r/use-branch.md': 'file', [`${MEMORY}/use-branch.md`]: 'file' })
+  const ui = await cellReply($, '`use-branch.md`', 84, 'm2')
+  expect(await colored(ui, '#6cb6a8')).toHaveLength(1)
+  expect(await colored(ui, '#d08ab0')).toHaveLength(0)
+})
+
+test('a press on a bare note link sends no line, so margin opens its Notes tab', async ($, on) => {
+  const shown: any[] = []
+  on('engine.create', async (_$, e, next) => ({ ...(await next(e)), margin: { show: async (a: unknown) => { shown.push(a) } } }))
+  await ownSession($, on, { [`${NOTES}/plan.txt`]: 'file' })
+  const ui = await mount($, 'n3', { text: 'see `plan.txt`', isFirstOfReply: true })
+  const key = (await ui.find({ type: 'Markdown' }))!.props.key
+  await ui.press({ key, link: { href: `file://${NOTES}/plan.txt#L1` } })
+  expect(shown).toEqual([{ path: `${NOTES}/plan.txt` }])
+})
+
+test('a span with a slash that names a folder links in teal; a bare folder word stays plain', async ($, on) => {
+  files(on, { '/r/plugins/folio': 'dir', '/r/hooks': 'dir' })
+  const ui = await cellReply($, '`plugins/folio` `hooks`', 84, 'd1')
+  const teal = await colored(ui, '#6cb6a8')
+  expect(teal.map(leafText)).toEqual(['plugins/folio'])
+})
+
+test('a folder answer is cached, not asked again on a redraw', async ($, on) => {
+  const w = files(on, { '/r/plugins/folio': 'dir' })
+  const ui = await mount($, 'd2', { text: 'see `plugins/folio`', isFirstOfReply: true })
+  expect((await ui.find({ type: 'Markdown' }))?.props.pressableLinks).toEqual(['file:///r/plugins/folio#L1'])
+  const before = w.stats.length
+  await ui.redraw()
+  expect(w.stats.length).toBe(before)
+})
+
 test('a yes is kept, a no is asked again only after 5 s', async ($, on) => {
   const asked: { sha: string }[] = []
   const w = files(on, {})
