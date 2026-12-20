@@ -3830,11 +3830,6 @@ export const register: Register = on => {
 
   // A hook's text is fixed when printed; drawn here, the lines follow a resize or a docked pane.
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
-    // Stop resumes only after this run, so it sees the `s.last` set below.
-    const shown = String(e.props.text ?? '').trim()
-    if (drawn.size > 500) drawn.clear()
-    drawn.add(shown)
-    drew?.(shown)
     // A summary block split up would repeat the engine's ` · summary` mark per chunk.
     if (e.props.isSummary) {
       note(e.requestId, 'summary', { split: false, reason: 'summary block' })
@@ -3861,6 +3856,11 @@ export const register: Register = on => {
         if (split) ended.set(key, () => {})
       }
     }
+    // Past the store read: Stop resumes only after this run, so it sees the `s.last` set below.
+    const shown = String(e.props.text ?? '').trim()
+    if (drawn.size > 500) drawn.clear()
+    drawn.add(shown)
+    drew?.(shown)
     if (!placeable.has(key)) {
       if (placeable.size > 500) placeable.clear()
       placeable.set(key, live && running)
