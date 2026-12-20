@@ -1152,6 +1152,17 @@ check_eq "note: a shell append is not work to check" false "$(state .edited)"
 ZT=$(repo); mkdir -p "$ZT/.claude/notes"; touch "$ZT/.claude/notes/a.txt"; git -C "$ZT" add .claude
 hook PreToolUse tool_name=Write tool_input.file_path="$ZT/.claude/notes/b.txt" >/dev/null
 check "note: tracked folder untouched" [ "$(grep -c 'claude/notes' "$ZT/.git/info/exclude")" -eq 0 ]
+P=$(repo); (cd "$P" && hook PreToolUse tool_name=Write tool_input.file_path="$P/.claude/notes/../x.txt" >/dev/null)
+check_eq "stylus exclude: a Write to <notes>/../x.txt adds nothing" 0 "$(grep -cx '\.claude/notes/' "$P/.git/info/exclude")"
+S=$(repo); mkdir -p "$S/.claude" "$S/real"; ln -s "$S/real" "$S/.claude/notes"
+(cd "$S" && hook PreToolUse tool_name=Write tool_input.file_path="$S/.claude/notes/a.txt" >/dev/null)
+check_eq "stylus exclude: through a symlinked notes folder adds nothing" 0 "$(grep -cx '\.claude/notes/' "$S/.git/info/exclude")"
+T=$(repo); mkdir -p "$T/real"; ln -s "$T/real" "$T/.claude"
+(cd "$T" && hook PreToolUse tool_name=Write tool_input.file_path="$T/.claude/notes/a.txt" >/dev/null)
+check_eq "stylus exclude: through a symlinked .claude adds nothing" 0 "$(grep -cx '\.claude/notes/' "$T/.git/info/exclude")"
+Q=$(repo); mkdir -p "$Q/.claude/notes" "$Q/other/deep"; ln -s "$Q/other/deep" "$Q/.claude/notes/x"
+(cd "$Q" && hook PreToolUse tool_name=Write tool_input.file_path="$Q/.claude/notes/x/../a.txt" >/dev/null)
+check_eq "stylus exclude: a dot segment through a symlinked subfolder adds nothing" 0 "$(grep -cx '\.claude/notes/' "$Q/.git/info/exclude")"
 mcfg '{"statusline":{"x":1}}'
 new_session; check "config: file without rulesGuard is silent" silent hook UserPromptSubmit prompt=hi
 printf '{bad' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
