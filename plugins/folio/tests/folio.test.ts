@@ -9571,6 +9571,37 @@ test('a reply triggered by an agent notification opens its own turn', async ($, 
   expect(await tfShown(b)).toBe(true)
 })
 
+for (const [name, props, fork] of [['turn line', {}, '├─ '], ['waiting line', { waitingFor: { agents: [{ id: 'x1', agentType: 'general-purpose', tool_use_id: 'a1' }], workflows: 0 } }, '├┄']] as const) {
+  test(`a folded ${name} keeps its fork when a reply its finish row started draws below`, async ($, on) => {
+    tfEngine(on)
+    await tfCard($, `req_t7${fork}card`)
+    await tfReplyRow($, `req_t7${fork}first`, 'first')
+    const a = await mountTurn($, 'turn-t7a', props, TF_VIEW)
+    await tfSettle()
+    const note = await tfNote($, 'n7')
+    const second = await tfReplyRow($, `req_t7${fork}second`, 'second')
+    await mountTurn($, 'turn-t7b', {}, TF_VIEW)
+    await tfSettle()
+    await tfPress(a, 'turn-t7a', note, second)
+    expect(await tfBlank(note)).toBe(true)
+    expect(await tfShown(second)).toBe(true)
+    expect(await a.find({ type: 'Text', text: fork })).toBeDefined()
+  })
+
+  test(`a ${name} folded before its finish row lands forks once the reply it started draws`, async ($, on) => {
+    tfEngine(on)
+    await tfCard($, `req_t8${fork}card`)
+    await tfReplyRow($, `req_t8${fork}first`, 'first')
+    const a = await mountTurn($, 'turn-t8a', props, TF_VIEW)
+    await tfSettle()
+    await tfPress(a, 'turn-t8a')
+    await tfNote($, 'n8')
+    await tfReplyRow($, `req_t8${fork}second`, 'second')
+    await tfSettle()
+    expect(await a.find({ type: 'Text', text: fork })).toBeDefined()
+  })
+}
+
 test("another turn's rows still draw", async ($, on) => {
   tfEngine(on)
   await tfCard($, 'req_t6acard')
