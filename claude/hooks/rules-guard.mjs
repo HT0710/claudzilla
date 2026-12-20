@@ -1577,6 +1577,7 @@ function traceEvent(d, before, ts) {
 
 let isOn = () => false;
 let vig = null;
+let notes = null;
 let turnUsd = () => { throw new Error("cost-trace unavailable"); };
 let estimateLogPath = () => "";
 let estimateMapPath, buildEstimateMap;
@@ -1603,8 +1604,9 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   let session;
   try {
     if (bad) throw bad;
+    if (vigilOn && isOn("stylus")) try { notes = await import("./notes.mjs"); } catch { /* stylus stays off */ }
     if (vigilOn)
-      try { vig = await import("./vigil.mjs"); vig.init({ expand, gitParse, writes, home, MACHINE_PROMPT, CONFIG_DIR }); } catch { vig = null; /* vigil stays off */ }
+      try { vig = await import("./vigil.mjs"); vig.init({ expand, gitParse, writes, home, MACHINE_PROMPT, CONFIG_DIR, noteDir: (d) => (notes ? notes.folderFor(d.transcript_path, d.cwd ?? process.cwd()) : "") }); } catch { vig = null; /* vigil stays off */ }
     if (!d.agent_id && (d.hook_event_name === "UserPromptSubmit" || d.hook_event_name === "PreToolUse") && isOn("bursar"))
       try { ({ turnUsd, estimateLogPath, estimateMapPath, buildEstimateMap, priceOf } = await import("./cost-trace.mjs")); } catch { /* spend untracked */ }
     session = d.session_id;
