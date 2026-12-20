@@ -42,9 +42,10 @@ declare module 'claude-code' {
   }
 }
 
-// md-display.pl's frame lines, as a share of the width: heavy whole, separator half, group break a quarter.
-const SHARE: Record<string, number> = { '━': 1, '─': 2, '┈': 4 }
+// md-display.pl's frame lines: heavy, separator, group break.
 const RULE = /^([━─┈])\1*$/
+// A line that opens with one of these labels draws the label as a line of its own.
+const LABEL = /^\*\*(TL;DR|Next):?\*\*:?\s*/
 
 const t = tracer('folio')
 // Messages whose decision is traced: a render repeats on resize and scroll.
@@ -336,7 +337,7 @@ async function readFolioConfig($: EngineInterface, cwd: string): Promise<{ hide:
   return { hide, hideAsk, toolRows, top }
 }
 
-type Part = { text: string; head?: true } | { rule: string } | { code: { lang: string; body: string } } | { table: string } | { list: string; tight?: true }
+type Part = { text: string; head?: true; label?: 'tldr' | 'next' } | { rule: string } | { code: { lang: string; body: string } } | { table: string } | { list: string; tight?: true }
 
 // Splits a reply at frame lines and fenced blocks, outside ``` / ~~~ fences.
 export function split(text: string, lists = true): Part[] {
@@ -399,9 +400,23 @@ export function split(text: string, lists = true): Part[] {
       continue
     }
     const rule = line.match(RULE)?.[1]
+    const label = lists ? line.match(LABEL) : null
     if (rule) {
       flush()
       parts.push({ rule })
+    } else if (label) {
+      // The label leaves the text for its own line; the paragraph it opens stays with it, up to a block the loop splits off.
+      flush()
+      const opens = (j: number) => {
+        const l = lines[j]!
+        const item = listLine(l)
+        return RULE.test(l) || /^\s*(`{3,}|~{3,})/.test(l) || /^###? /.test(l) || (l.startsWith('|') && !!tableAt(lines, j)) ||
+          (!!item && (!/^\d/.test(item.mark) || parseInt(item.mark, 10) === 1))
+      }
+      let end = i + 1
+      while (end < lines.length && lines[end]!.trim() && !opens(end)) end++
+      parts.push({ text: [line.slice(label[0].length), ...lines.slice(i + 1, end)].join('\n'), label: label[1] === 'Next' ? 'next' : 'tldr' })
+      i = end - 1
     } else if (lists && /^###? /.test(line)) {
       flush()
       parts.push({ text: line, head: true })
@@ -970,8 +985,33 @@ function hasUnlinked(text: string): boolean {
   return mentions(shown).some(m => !linksOf.get(shown)?.has(m.span))
 }
 
-// Whether the part after a heading takes the heading's line: not a rule, not another heading, not nothing.
-const drawsLine = (next?: Part) => !!next && !('rule' in next) && !('head' in next) && !('text' in next && next.text.startsWith('---'))
+// Whether the part after a heading takes the heading's line: not a rule, not another heading, not a label line, not nothing.
+const drawsLine = (next?: Part) => !!next && !('rule' in next) && !('head' in next) && !('label' in next) && !('text' in next && next.text.startsWith('---'))
+
+// Whether a rule part draws: the heavy line before a TL;DR gives way to its label line, and md-display's
+// separator before Next to the Next label line. A separator that ends the text, with no `after` part from the
+// row below, sits before an end line in another row.
+const drawsRule = (p: Part, next?: Part) =>
+  'rule' in p && !(p.rule === '━' && next && 'label' in next && next.label === 'tldr') && !(p.rule === '─' && (!next || ('label' in next && next.label === 'next')))
+
+// Whether a line ends what is drawn up to part `k`: a drawn rule, or a label's group line; `start` when nothing is drawn yet.
+// `after` is the first part of the row below, if any.
+const lineAt = (parts: Part[], k: number, start = false, after?: Part): boolean =>
+  k < 0 ? start : 'rule' in parts[k]! ? drawsRule(parts[k]!, parts[k + 1] ?? after) || lineAt(parts, k - 1, start) : 'label' in parts[k]!
+
+// A label line: the bold label and a full-width promptBorder line, as `● TL;DR ━━━` or `Next ───`.
+function labelLine(ui: Elements, word: string, glyph: string, top: number, column: number, bullet: boolean): RenderElement {
+  const { Box, Text } = ui
+  return (
+    <Box marginTop={top} paddingLeft={bullet ? 0 : column}>
+      {bullet ? <Text color="text">● </Text> : null}
+      <Text color="text" bold>{`${word} `}</Text>
+      <Box width={1} flexGrow={1} height={1} overflow="hidden">
+        <Text color="promptBorder">{glyph.repeat(400)}</Text>
+      </Box>
+    </Box>
+  )
+}
 
 // The line under a heading, drawn in the blank row the part after it opens with; `column` is that part's indent.
 function headLine(ui: Elements, column: number): RenderElement {
@@ -999,7 +1039,10 @@ async function drawText(
   $: EngineInterface,
   e: RenderInput<'AssistantMessage'>,
   source: string,
-  opts: { first: boolean; indent: number; own: boolean; refs?: RefResolver; reach?: boolean; lit?: boolean; into: ScreenLine[]; body?: { from: number; to: number } },
+  opts: {
+    first: boolean; indent: number; own: boolean; refs?: RefResolver; reach?: boolean; lit?: boolean; into: ScreenLine[]; body?: { from: number; to: number }
+    afterLine?: boolean; afterPrompt?: boolean; after?: Part
+  },
   next: ((e: any) => Promise<RenderElement>) & { signal: AbortSignal },
 ): Promise<RenderElement> {
   const parts = split(source, e.surface === 'terminal')
@@ -1007,7 +1050,7 @@ async function drawText(
   const codes = parts.filter(p => 'code' in p).length
   const tables = parts.filter(p => 'table' in p).length
   const lists = parts.filter(p => 'list' in p).length
-  const heads = parts.filter((p, i) => 'head' in p && drawsLine(parts[i + 1])).length
+  const heads = parts.filter((p, i) => ('head' in p && (drawsLine(parts[i + 1]) || (i > 0 && p.text.startsWith('## ')))) || 'label' in p).length
   const cited = (text: string) => (e.surface === 'terminal' ? citeText($, text, next.signal) : text)
   // Each text or table as drawn. A table is aligned first, so a sha cell still counts as a number.
   const shown = await Promise.all(parts.map(p => ('text' in p ? cited(p.text) : 'table' in p ? cited(alignNumeric(p.table)) : 'list' in p ? cited(p.list) : undefined)))
@@ -1236,16 +1279,23 @@ async function drawText(
     })
     return out
   }
+  // A group line: a blank row, then a full-width line in the table rule colour; the part after it brings the blank row under it.
+  const groupLine = () => <Box marginTop={1}>{headLine(elements, indent)}</Box>
+  // A line drawn before a part stands in for the 2 blank rows of a `##` heading or a label line.
+  const lined = (k: number) => lineAt(parts, k, !!opts.afterLine)
   for (const [i, p] of parts.entries()) {
     // The part after a heading takes its line in its own blank row; a table keeps that row, so the line sits above it.
     const under = i > 0 && 'head' in parts[i - 1]! && drawsLine(p)
     if (under) rows.push(headLine(elements, indent))
     const lift = (row: any) => (under && !('table' in p) && !('text' in p && p.text.startsWith('|')) ? <Box marginTop={-1}>{row}</Box> : row)
     if ('rule' in p) {
+      if (!drawsRule(p, parts[i + 1] ?? opts.after)) continue
       rows.push(
-        <Box paddingLeft={indent} marginTop={1}>
-          <Text wrap="truncate">{p.rule.repeat(Math.floor(room / SHARE[p.rule]!))}</Text>
-        </Box>,
+        p.rule === '━' ? (
+          <Box paddingLeft={indent} marginTop={1}>
+            <Text wrap="truncate">{p.rule.repeat(room)}</Text>
+          </Box>
+        ) : groupLine(),
       )
     } else if ('code' in p) {
       const { lang, body } = p.code
@@ -1451,6 +1501,21 @@ async function drawText(
       rows.push(isFirst ? <Box marginTop={1}><Text color="text">● </Text>{column}</Box> : lift(<Box paddingLeft={indent} marginTop={p.tight ? 0 : 1}>{column}</Box>))
       isFirst = false
     } else {
+      const label = 'label' in p ? p.label : undefined
+      if (label) {
+        const tldr = label === 'tldr'
+        // Right under a prompt card, the card's time row takes the first of the 2 blank rows.
+        const top = lined(i - 1) ? 1 : isFirst && opts.afterPrompt ? 3 : 2
+        rows.push(labelLine(elements, tldr ? 'TL;DR' : 'Next', tldr ? '━' : '─', top, indent, isFirst))
+        isFirst = false
+      }
+      // A label's text ends in a group line, unless a drawn rule comes next and draws it.
+      const closing = !!label && !(parts[i + 1] && 'rule' in parts[i + 1]! && drawsRule(parts[i + 1]!, parts[i + 2] ?? opts.after))
+      if (label && !shown[i]!.trim()) {
+        if (closing) rows.push(groupLine())
+        continue
+      }
+      const wide = 'head' in p && i > 0 && p.text.startsWith('## ') && !lined(i - 1)
       // Awaited on a linked chunk too: hooks beneath (panel's in-view tracking) still see it.
       let drawn = opts.own ? null : await next({ ...e, props: { ...e.props, text: shown[i]!, isFirstOfReply: isFirst } })
       const chunk = found[i]
@@ -1520,7 +1585,9 @@ async function drawText(
           )
         }
       }
-      rows.push(isFirst ? drawn : lift(<Box paddingLeft={indent}>{drawn}</Box>))
+      // A `##` heading gets a second blank row over the one its part opens with.
+      rows.push(isFirst ? (wide ? <Box marginTop={1}>{drawn}</Box> : drawn) : lift(<Box paddingLeft={indent} marginTop={wide ? 1 : undefined}>{drawn}</Box>))
+      if (closing) rows.push(groupLine())
       isFirst = false
     }
   }
@@ -3454,13 +3521,23 @@ export const register: Register = on => {
       const planned = () => (foldable ? planRows(key, s, ended.has(key)) : [])
       const body = isFolded ? row.held ?? '' : foldable ? bodyOf(row.text) : row.text
       const lit = flashed.row === id || !!flashed.rows?.includes(id)
-      const tree = `${id}:${e.viewport.columns}:${range?.from}-${range?.to}:${body}:${lit}`
+      // Whether the row above ends in a drawn line, which stands in for a `##` head's or a label line's 2 blank rows.
+      const at = s.rows.indexOf(row)
+      const above = at > 0 ? s.rows[at - 1]!.text : s.preamble
+      const ends = split(above)
+      const afterLine = lineAt(ends, ends.length - 1, false, split(row.text)[0]) || /^-{3,}$/.test(above.trimEnd().split('\n').at(-1)!.trim())
+      // The row below decides whether a separator ending this row draws.
+      const below = s.rows[at + 1]?.text
+      const after = below ? split(below)[0] : undefined
+      const tree = `${id}:${e.viewport.columns}:${range?.from}-${range?.to}:${afterLine}:${after ? ('label' in after ? after.label : 'part') : ''}:${body}:${lit}`
       const hit = sectionTrees.get(tree)
       let drawn = hit?.drawn
       const lines: ScreenLine[] = hit?.lines ?? []
       if (!drawn) {
         const refs = refsFor(key)
-        drawn = body ? await drawText($, e as any, body, { first: false, indent: 2, own: true, refs, reach: true, lit, into: lines, body: isFolded ? undefined : range }, next) : <Box />
+        drawn = body
+          ? await drawText($, e as any, body, { first: false, indent: 2, own: true, refs, reach: true, lit, into: lines, body: isFolded ? undefined : range, afterLine: !foldable && afterLine, after }, next)
+          : <Box />
         // A running turn still places rows, so a ref may miss now or point at an earlier reply until its own table places.
         const refMissed = running && findRefs(body).length > 0
         // A path or sha that missed is asked again after MISS_MS, and a code card's Run, Wrap and Hide change outside copy(): neither tree is kept.
@@ -3495,7 +3572,7 @@ export const register: Register = on => {
         const pieces = [arrow, { text: first, color: 'text', bold: true }, ...tail, ...more]
         // Text children keep the heading selectable, and a Box child would make the Button a card.
         return (
-          <Box key={`hov:sec:${id}`} marginTop={1}>
+          <Box key={`hov:sec:${id}`} marginTop={row.heading!.startsWith('## ') && !afterLine && (at > 0 || !!s.preamble) ? 2 : 1}>
             <Button key={`sec:${id}`} plain onPress={() => {
               if (!folded.delete(id)) folded.add(id)
               void keep($)
@@ -3604,10 +3681,13 @@ export const register: Register = on => {
       const hasGap = (prompt && !/^\/[\w:-]+(\s|$)/.test(prompts.get(prompt) ?? '')) || isOpen || e.requestId === reopenedAt || (!!prev && replies.has(prev))
       const sectioned = sectionRows.get(e.requestId.slice(0, ID_PREFIX))
       const parts = split(sectioned && !sectioned.failed ? sectioned.preamble : e.props.text)
-      const lead = Math.max(0, parts.findIndex(x => !('rule' in x)))
+      const at = Math.max(0, parts.findIndex(x => !('rule' in x)))
+      // Each drawn leading rule takes 2 rows; a label line opens 2 rows down when no line comes before it.
+      const lead = parts.slice(0, at).filter((x, k) => drawsRule(x, parts[k + 1])).length
+      const opener = parts[at]
       // The engine's ● paints over the rail's row, so one top anchor fits views with and without the blank row above it.
       // `of` is the reply's own rows; reach rows sit outside it.
-      const top = hasGap ? 0 : 2 * lead + 1
+      const top = hasGap ? 0 : 2 * lead + (opener && 'label' in opener && !lead ? 2 : 1)
       const n = known - top
       if (n >= 1) {
         const { Box, Text } = $.ui.resolve(e)
@@ -3922,9 +4002,11 @@ export const register: Register = on => {
       placeable.set(key, live && running)
     }
     const cut = live && placeable.get(key) ? cutSections(e.props.text) : undefined
-    const draw = async (source: string) => {
+    const draw = async (source: string, after?: Part) => {
       const into: ScreenLine[] = []
-      const drawn = await drawText($, e, source, { first: !!e.props.isFirstOfReply, indent: e.props.isFirstOfReply ? 2 : 0, own: false, refs: refsFor(key), reach: live && !expanded, into }, next)
+      // A slash command's prompt gets no card, so no time row takes a blank row above the reply.
+      const afterPrompt = [...promptReply].some(([p, r]) => r === e.requestId && !/^\/[\w:-]+(\s|$)/.test(prompts.get(p) ?? ''))
+      const drawn = await drawText($, e, source, { first: !!e.props.isFirstOfReply, indent: e.props.isFirstOfReply ? 2 : 0, own: false, refs: refsFor(key), reach: live && !expanded, into, afterPrompt, after }, next)
       if (!next.signal.aborted) setLines(e.requestId, into)
       return drawn
     }
@@ -4000,6 +4082,6 @@ export const register: Register = on => {
       if (wasEnded) ended.get(key)?.()
     })
     if (changed) $.ui.invalidate('ui.render')
-    return draw(cut.preamble)
+    return draw(cut.preamble, cut.sections[0] ? { text: cut.sections[0].heading, head: true } : split(cut.end)[0])
   })
 }
