@@ -10251,3 +10251,15 @@ test('a heading that a table starts keeps its underline', async ($, on) => {
   expect(await sxLine(await sxRow($, rtId('H', 's1')))).toBe(1)
   expect(await sxLifted(await sxRow($, rtId('H', 's1')))).toBe(0)
 })
+
+test('a blocked split section counts the later sections joined to its last row', async ($, on) => {
+  await sxSetup($, on, id => (id.endsWith('t2') ? { isPlaced: false, reason: 'no' } : { isPlaced: true, requestId: `row-${id}` }))
+  await sxReply($, 'K', `## A\n\na\n\n${rtTable}\n\n## B\n\nx\n\ny`)
+  await sxSettle()
+  const s1 = rtId('K', 's1')
+  await click(await sxRow($, s1), `sec:${s1}`)
+  await sxSettle()
+  const head = await sxShown(await sxRow($, s1))
+  expect(head).toContain(' 8|')
+  expect(await rtSeen(await sxRow($, `${s1}t1`))).not.toContain('alpha')
+})

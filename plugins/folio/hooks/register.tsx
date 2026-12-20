@@ -1780,7 +1780,7 @@ export const register: Register = on => {
   const replies = new Set<string>()
   const replyOf = new Map<string, number>()
   // By reply prefix; the end row is last, with no heading.
-  type SectionRow = { id: string; heading?: string; body?: number; to?: number; room?: number; requestId?: string; text: string; held?: string }
+  type SectionRow = { id: string; heading?: string; body?: number; to?: number; room?: number; requestId?: string; text: string; held?: string; after?: string }
   type Sections = { rows: SectionRow[]; failed: boolean; last?: Promise<void>; preamble: string; cut?: SectionCut; blocked: boolean; room: number; split: boolean }
   const sectionRows = new Map<string, Sections>()
   // Reply keys in first-draw order: a ref reaches back only to replies drawn before its own.
@@ -1874,6 +1874,7 @@ export const register: Register = on => {
     const rest = trimBlank(cut.sections[at.section]!.text.slice(at.end))
     at.row.text = [at.row.text, rest, ...cut.sections.slice(at.section + 1).map(x => x.text), cut.end].filter(Boolean).join('\n\n')
     at.row.held = cut.end || undefined
+    at.row.after = cut.sections.slice(at.section + 1).map(x => x.text).join('\n') || undefined
     if (at.row.body !== undefined) at.row.to = at.last
     return rows
   }
@@ -3345,7 +3346,8 @@ export const register: Register = on => {
       const range = row?.body === undefined ? undefined : { from: row.body, to: row.to ?? row.body }
       if (!s || s.failed || expanded || !row?.text) return <Box />
       const foldable = !!row.heading && !!Button
-      const isFolded = folded.has(sectionIdOf(id))
+      const isFolded = foldable ? folded.has(id) : !row.heading && folded.has(sectionIdOf(id))
+      const planned = () => (foldable ? planRows(key, s, ended.has(key)) : [])
       const body = isFolded ? row.held ?? '' : foldable ? bodyOf(row.text) : row.text
       const tree = `${id}:${e.viewport.columns}:${range?.from}-${range?.to}:${body}`
       const hit = sectionTrees.get(tree)
@@ -3353,7 +3355,7 @@ export const register: Register = on => {
       const lines: ScreenLine[] = hit?.lines ?? []
       if (!drawn) {
         const refs = refsFor(key)
-        drawn = body ? await drawText($, e as any, body, { first: false, indent: 2, own: true, refs, reach: true, into: lines, body: range }, next) : <Box />
+        drawn = body ? await drawText($, e as any, body, { first: false, indent: 2, own: true, refs, reach: true, into: lines, body: isFolded ? undefined : range }, next) : <Box />
         // A running turn still places rows, so a ref may miss now or point at an earlier reply until its own table places.
         const refMissed = running && findRefs(body).length > 0
         // A path or sha that missed is asked again after MISS_MS, and a code card's Run, Wrap and Hide change outside copy(): neither tree is kept.
@@ -3369,8 +3371,10 @@ export const register: Register = on => {
       const head = foldable ? (() => {
         // The engine wraps body text at the row less the rail's 2 cells, not at folio's card width.
         // A section cut into table rows counts its whole text, as its single row did.
-        const full = s.rows.some(r => r.id !== id && sectionIdOf(r.id) === id) ? s.cut?.sections[Number(id.slice(key.length + 2)) - 1]?.text ?? row.text : row.text
-        const hidden = foldCount(bodyOf(full), full === row.text ? row.held : undefined, l => wrap(headingText(l), Math.max((e.viewport?.columns ?? 80) - 2, 4)).length)
+        const sec = s.rows.some(r => r.id !== id && sectionIdOf(r.id) === id) ? s.cut?.sections[Number(id.slice(key.length + 2)) - 1]?.text : undefined
+        // A blocked reply joins the later sections to this section's last row, so they fold with it.
+        const full = sec === undefined ? row.text : [sec, planned().find(r => sectionIdOf(r.id) === id && r.after)?.after].filter(Boolean).join('\n')
+        const hidden = foldCount(bodyOf(full), sec === undefined ? row.held : undefined, l => wrap(headingText(l), Math.max((e.viewport?.columns ?? 80) - 2, 4)).length)
         const arrow = { text: isFolded ? '▸ ' : '▾ ', color: 'promptBorder', bold: false }
         const titleText = headingText(row.heading!)
         const countText = [` ${hidden}`, hidden === 1 ? ' line' : ' lines']
@@ -3401,7 +3405,7 @@ export const register: Register = on => {
       })() : undefined
       // An open section's body takes the heading's line in its own blank row, as in the live draw; a rule or `---` opener gets none.
       const first = body.split('\n', 1)[0]!
-      const underLine = foldable && !isFolded && (!!body || planRows(key, s, ended.has(key)).some(r => r.id === `${id}t1`)) && !first.startsWith('---') && !RULE.test(first)
+      const underLine = foldable && !isFolded && (!!body || planned().some(r => r.id === `${id}t1`)) && !first.startsWith('---') && !RULE.test(first)
       // Rail first so the text paints over it, as the reply rail does; a reach would cover the last letter of the row above.
       // shortcut: the rail ends at 200 rows; raise it once a longer section shows up.
       // A row cut by the view's top edge gets its rail at full length, so the row itself clips it.
