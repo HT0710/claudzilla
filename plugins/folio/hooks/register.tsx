@@ -1509,7 +1509,11 @@ export const register: Register = on => {
         const n = shown === undefined ? 0 : shown && typeof shown === 'object' ? shown.of : undefined
         const at = `${id}:${e.viewport.columns}`
         if (n !== undefined && hiddenOf.get(at) !== n) {
-          if (hiddenOf.size > 500) hiddenOf.clear()
+          // A folded turn's rows stay hidden and never record again, so their counts must survive the cap.
+          if (hiddenOf.size > 500) for (const k of hiddenOf.keys()) {
+            const row = k.slice(0, k.lastIndexOf(':'))
+            if (!foldedTurns.has(turnOfRow.get(row) ?? turnOfRow.get(row.slice(0, ID_PREFIX)) ?? '')) hiddenOf.delete(k)
+          }
           hiddenOf.set(at, n)
         }
       }
@@ -3115,10 +3119,9 @@ export const register: Register = on => {
     const answer = wait ? undefined : scans.get(transcriptPath)?.answers.get(e.requestId.slice(0, ID_PREFIX))
     const copyKey = `copy:turn:${e.requestId}`
     const isCopied = copied.has(copyKey)
-    // The │ and the closing ─ belong to Fold, so a turn with no Fold ends on its fill; they show with it.
+    // Shown while Copied too, so Copy's │ never dangles.
     const foldBox = !(turnCard.has(e.requestId) || followUps.has(e.requestId)) || !turnRows.get(e.requestId)?.length ? null : (
       <Box flexShrink={0} {...(isFolded || isCopied ? {} : { display: 'none', hover: { display: 'flex', scope: group } })}>
-        {answer && <Text color="promptBorder">{' │'}</Text>}
         <Text>{' '}</Text>
         <Button key={foldKey} plain onPress={() => {
           const folding = !foldedTurns.delete(e.requestId)
@@ -3224,6 +3227,7 @@ export const register: Register = on => {
               <Button key={copyKey} plain onPress={press => void copy($, copyKey, answer, press.surface).catch(() => undefined)}>
                 <Text color={isCopied ? 'success' : 'text'}>{isCopied ? '✓ Copied' : '⧉ Copy'}</Text>
               </Button>
+              <Text color="promptBorder">{foldBox ? ' │' : ' ─'}</Text>
             </Box>
           )}
           {foldBox}
