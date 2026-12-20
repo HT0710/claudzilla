@@ -9676,3 +9676,112 @@ test('a line still pending at a resume still closes', async ($, on) => {
   await tfSettle()
   expect(await tfFolds(line)).toBe(true)
 })
+
+const tfSized = ($: any, id: string, of: number | null | undefined, text = 'body') =>
+  tfMount($, 'AssistantMessage', id, { text, isFirstOfReply: true, ...(of === undefined ? {} : { onScreen: of === null ? null : { first: 0, last: of - 1, of } }) })
+const tfFolded = async ($: any, tag: string, rows: [string, number | null | undefined][], props: object = {}) => {
+  await tfCard($, `req_${tag}card`)
+  const drawn = []
+  for (const [id, of] of rows) drawn.push(await tfSized($, `req_${tag}${id}`, of))
+  const line = await mountTurn($, `turn-${tag}`, props, TF_VIEW)
+  await tfSettle()
+  await tfPress(line, `turn-${tag}`, ...drawn)
+  return { line, drawn }
+}
+const tfTexts = async (ui: any) => (await ui.findAll({ type: 'Text' })).map((t: any) => t.text)
+
+test('a folded line says how many rows it hides', async ($, on) => {
+  tfEngine(on)
+  const { line } = await tfFolded($, 'c1', [['a', 3]])
+  const n = await line.find({ type: 'Text', text: '3' })
+  expect(n?.props?.color).toBe('claude')
+  expect(n?.props?.bold).toBeFalsy()
+  expect((await line.find({ type: 'Text', text: ' rows' }))?.props?.color).toBe('inactive')
+})
+
+test('one hidden row reads 1 row', async ($, on) => {
+  tfEngine(on)
+  const { line } = await tfFolded($, 'c2', [['a', 1]])
+  expect(await line.find({ type: 'Text', text: ' row' })).toBeDefined()
+  expect(await line.find({ type: 'Text', text: ' rows' })).toBeUndefined()
+})
+
+test('a turn with an unmeasured row shows no count', async ($, on) => {
+  tfEngine(on)
+  const { line } = await tfFolded($, 'c3', [['a', 3], ['b', null]])
+  const texts = await tfTexts(line)
+  expect(texts).not.toContain(' rows')
+  expect(texts).not.toContain(' row')
+  expect(texts.join('')).not.toContain('· 0')
+})
+
+test('a count taken while a row is hidden is not recorded', async ($, on) => {
+  tfEngine(on)
+  const { line, drawn } = await tfFolded($, 'c4', [['a', 3]])
+  await drawn[0].unmount()
+  const again = await tfSized($, 'req_c4a', 9)
+  await line.redraw()
+  await again.redraw()
+  expect(await tfTexts(line)).toContain('3')
+  expect(await tfTexts(line)).not.toContain('9')
+})
+
+test('the fill is ╌ in the table line colour', async ($, on) => {
+  tfEngine(on)
+  const { line } = await tfFolded($, 'c5', [['a', 3]])
+  const fill = (await line.findAll({ type: 'Text' })).find((t: any) => /^╌+$/.test(t.text))
+  expect(fill?.props?.color).toBe(DEFAULTS.shared.tableLine)
+  expect((await tfTexts(line)).some((t: string) => /^─{20,}$/.test(t))).toBe(false)
+})
+
+test('an open line shows no count and no ╌ fill', async ($, on) => {
+  tfEngine(on)
+  await tfCard($, 'req_c6card')
+  await tfSized($, 'req_c6a', 3)
+  const line = await mountTurn($, 'turn-c6', {}, TF_VIEW)
+  await tfSettle()
+  const texts = await tfTexts(line)
+  expect(texts).not.toContain(' rows')
+  expect(texts.some((t: string) => /╌/.test(t))).toBe(false)
+})
+
+test('a folded waiting line keeps its text, then the count and the ╌ fill', async ($, on) => {
+  tfEngine(on)
+  const { line } = await tfFolded($, 'c7', [['a', 4]], { waitingFor: { agents: [{}], workflows: 0 } })
+  const texts = await tfTexts(line)
+  expect(texts).toContain(' Waiting on ')
+  expect(await line.find({ type: 'Text', text: '4' })).toBeDefined()
+  expect(await line.find({ type: 'Text', text: ' rows' })).toBeDefined()
+  expect(texts.some((t: string) => /^╌+$/.test(t))).toBe(true)
+  expect(await line.find({ type: 'Text', text: '▾ Unfold' })).toBeDefined()
+})
+
+test("a sectioned reply's section rows count too", async ($, on) => {
+  tfEngine(on, false)
+  on('clock.every', () => ({ value: undefined }))
+  await sxSetup($, on, undefined, true, 0, () => ({ value: undefined }))
+  await tfCard($, 'req_c8card')
+  const reply = await tfMount($, 'AssistantMessage', sxId('A'), { text: 'lead\n\n## A\n\nbody\n\n## B\n\nmore', isFirstOfReply: true, onScreen: { first: 0, last: 1, of: 2 } })
+  await tfSettle()
+  const id = `${sxId('A').slice(0, 24)}-s1`
+  const section = await tfMount($, 'Placed', `row-${id}`, { plugin: 'folio', id, onScreen: { first: 0, last: 4, of: 5 } })
+  const line = await mountTurn($, 'turn-c8', {}, TF_VIEW)
+  await tfSettle()
+  await tfPress(line, 'turn-c8', reply, section)
+  expect(await line.find({ type: 'Text', text: '7' })).toBeDefined()
+})
+
+test('the expanded view leaves a folded turn its count', async ($, on) => {
+  tfEngine(on)
+  const { line, drawn } = await tfFolded($, 'c9', [['a', 3]])
+  await mountTurn($, 'turn-c9x', { isExpanded: true }, TF_VIEW)
+  await tfSettle()
+  await drawn[0].unmount()
+  const open = await tfSized($, 'req_c9a', 9)
+  await open.redraw()
+  await mountTurn($, 'turn-c9y', {}, TF_VIEW)
+  await tfSettle()
+  await line.redraw()
+  expect(await tfTexts(line)).toContain('3')
+  expect(await tfTexts(line)).not.toContain('9')
+})
