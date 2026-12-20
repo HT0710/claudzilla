@@ -1497,7 +1497,24 @@ export const register: Register = on => {
   let readFor: string | undefined
   on('ui.render', { component: ['AssistantMessage', 'ToolGroup', 'ToolUse', 'ToolResult', 'UserMessage', 'Placed'] }, async ($, e, next) => {
     const out = await next(e)
-    if (!hideNow(e)) return out
+    if (!hideNow(e)) {
+      if (!expanded && e.component !== 'ToolResult' && e.surface === 'terminal' && e.viewport?.isFullscreen && e.requestId !== 'placeholder' && (e.component !== 'Placed' || e.props.plugin === 'folio')) {
+        const id = e.component === 'Placed' ? String(e.props.id) : e.requestId
+        if (e.component === 'Placed') {
+          const key = id.replace(/-(s\d+|e)$/, '')
+          if (!sectionIds.has(key)) sectionIds.set(key, new Set())
+          sectionIds.get(key)!.add(id)
+        }
+        const shown = e.props.onScreen
+        const n = shown === undefined ? 0 : shown && typeof shown === 'object' ? shown.of : undefined
+        const at = `${id}:${e.viewport.columns}`
+        if (n !== undefined && hiddenOf.get(at) !== n) {
+          hiddenOf.set(at, n)
+          if (foldedTurns.has(turnOfRow.get(id) ?? turnOfRow.get(id.slice(0, ID_PREFIX)) ?? '')) $.ui.invalidate('ui.render')
+        }
+      }
+      return out
+    }
     const { Box } = $.ui.resolve(e)
     return <Box />
   })
@@ -1632,7 +1649,7 @@ export const register: Register = on => {
     // placed again they would take its join. The rows of another chat place themselves as they draw.
     kept = undefined
     if (e.reason !== 'resume') {
-      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, foldedTurns, turnOfRow, turnRows, turnCard, closed, followUps, sectionRows, placeable, folded, drawn]) rows.clear()
+      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, foldedTurns, turnOfRow, turnRows, turnCard, closed, followUps, hiddenOf, sectionIds, sectionRows, placeable, folded, drawn]) rows.clear()
       redrawAll = () => {}
       corners.clear()
       section = { open: false, n: 0 }
@@ -1833,6 +1850,24 @@ export const register: Register = on => {
   const turnCard = new Map<string, string>()
   const closed = new Set<string>()
   const followUps = new Set<string>()
+  // Each row's own row count by id and width, and the section row ids seen per reply: a fold's count sums them.
+  const hiddenOf = new Map<string, number>()
+  const sectionIds = new Map<string, Set<string>>()
+  const hiddenRows = (turn: string, columns: number): number | undefined => {
+    let sum = 0
+    const prefixes = new Set<string>()
+    for (const row of turnRows.get(turn) ?? []) {
+      const prefix = row.slice(0, ID_PREFIX)
+      const sections = prefixes.has(prefix) ? [] : [...(sectionIds.get(prefix) ?? [])]
+      prefixes.add(prefix)
+      for (const id of [row, ...sections]) {
+        const n = hiddenOf.get(`${id}:${columns}`)
+        if (n === undefined) return undefined
+        sum += n
+      }
+    }
+    return sum
+  }
   // The turn taking rows now; after its line closes it, a finish row still joins it as a late row, until another row opens the next turn.
   let open: { rows: string[]; card?: string; followUp: boolean } | undefined
   let afterClose: string | undefined
@@ -3072,7 +3107,7 @@ export const register: Register = on => {
     const foldKey = `turnfold:${e.requestId}`
     const isFolded = foldedTurns.has(e.requestId)
     const foldBox = !(turnCard.has(e.requestId) || followUps.has(e.requestId)) || !turnRows.get(e.requestId)?.length ? null : (
-      <Box {...(isFolded ? {} : { display: 'none', hover: { display: 'flex', scope: group } })}>
+      <Box {...(isFolded ? { flexShrink: 0 } : { display: 'none', hover: { display: 'flex', scope: group } })}>
         <Text>{' '}</Text>
         <Button key={foldKey} plain onPress={() => {
           if (!foldedTurns.delete(e.requestId)) foldedTurns.add(e.requestId)
@@ -3082,6 +3117,20 @@ export const register: Register = on => {
         </Button>
       </Box>
     )
+    const hidden = isFolded ? hiddenRows(e.requestId, e.viewport.columns) : undefined
+    const count = hidden ? (
+      <Box flexShrink={0}>
+        <Text color="inactive">{' · '}</Text>
+        <Text color="claude">{String(hidden)}</Text>
+        <Text color="inactive">{hidden === 1 ? ' row' : ' rows'}</Text>
+      </Box>
+    ) : null
+    const fill = (ch: string) => (
+      <Box width={1} flexGrow={1} height={1} overflow="hidden">
+        <Text color={isFolded ? DIVIDER : 'promptBorder'}>{(isFolded ? '╌' : ch).repeat(400)}</Text>
+      </Box>
+    )
+    const tail = isFolded ? <Box flexShrink={0}><Text color="promptBorder">{' ─'}</Text></Box> : <Text color="promptBorder">{' ─'}</Text>
     if (wait) {
       const counts = ([[wait.agents.length, 'agent'], [wait.workflows, 'workflow']] as const).filter(([n]) => n > 0)
       if (!counts.length) return line
@@ -3091,19 +3140,23 @@ export const register: Register = on => {
           <Text color="promptBorder">│</Text>
           <Box>
             <Text color="promptBorder">{!isFolded && turnForks.has(e.requestId) ? '├┄' : '╰┄'}</Text>
-            <Text color="claude">◌</Text>
-            <Text color="inactive"> Waiting on </Text>
-            {counts.flatMap(([n, noun], i) => [
-              ...(i ? [<Text color="inactive"> + </Text>] : []),
-              <Text color="claude" bold>{String(n)}</Text>,
-              <Text color="inactive">{` ${noun}${n === 1 ? '' : 's'}`}</Text>,
-            ])}
+            {(() => {
+              const waiting = [
+                <Text color="claude">◌</Text>,
+                <Text color="inactive"> Waiting on </Text>,
+                ...counts.flatMap(([n, noun], i) => [
+                  ...(i ? [<Text color="inactive"> + </Text>] : []),
+                  <Text color="claude" bold>{String(n)}</Text>,
+                  <Text color="inactive">{` ${noun}${n === 1 ? '' : 's'}`}</Text>,
+                ]),
+              ]
+              return isFolded ? <Box flexShrink={1} overflow="hidden"><Text wrap="truncate-end">{waiting}</Text></Box> : waiting
+            })()}
+            {count}
             <Text>{' '}</Text>
-            <Box width={1} flexGrow={1} height={1} overflow="hidden">
-              <Text color="promptBorder">{'┄'.repeat(400)}</Text>
-            </Box>
+            {fill('┄')}
             {foldBox}
-            <Text color="promptBorder">{' ─'}</Text>
+            {tail}
           </Box>
         </Box>
       )
@@ -3147,12 +3200,16 @@ export const register: Register = on => {
         <Box>
           <Text color="promptBorder">{!isFolded && turnForks.has(id) ? '├─ ' : '╰─ '}</Text>
           {/* shortcut: the props carry no budget or hidden-messages count, so a line showing them loses them; keep the engine's line once one shows. */}
-          <Text color="inactive">{`✻ ${e.props.word} for ${durationText(e.props.durationMs)}${done ? ` · done ${done}` : ''} `}</Text>
-          <Box width={1} flexGrow={1} height={1} overflow="hidden">
-            <Text color="promptBorder">{'─'.repeat(400)}</Text>
-          </Box>
+          {isFolded ? (
+            <Box flexShrink={1} overflow="hidden">
+              <Text color="inactive" wrap="truncate-end">{`✻ ${e.props.word} for ${durationText(e.props.durationMs)}${done ? ` · done ${done}` : ''}`}</Text>
+            </Box>
+          ) : <Text color="inactive">{`✻ ${e.props.word} for ${durationText(e.props.durationMs)}${done ? ` · done ${done}` : ''} `}</Text>}
+          {count}
+          {isFolded && <Text>{' '}</Text>}
+          {fill('─')}
           {answer && (
-            <Box {...(isCopied ? { display: 'flex' } : { display: 'none', hover: { display: 'flex', scope: group } })}>
+            <Box {...(isCopied ? { display: 'flex' } : { display: 'none', hover: { display: 'flex', scope: group } })} {...(isFolded ? { flexShrink: 0 } : {})}>
               <Text>{' '}</Text>
               <Button key={copyKey} plain onPress={press => void copy($, copyKey, answer, press.surface).catch(() => undefined)}>
                 <Text color={isCopied ? 'success' : 'text'}>{isCopied ? '✓ Copied' : '⧉ Copy'}</Text>
@@ -3161,7 +3218,7 @@ export const register: Register = on => {
             </Box>
           )}
           {foldBox}
-          <Text color="promptBorder">{' ─'}</Text>
+          {tail}
         </Box>
       </Box>
     )
