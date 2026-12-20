@@ -11,7 +11,8 @@ export type AgentRow = { id?: string; name?: string; description: string; status
 export type Take = { stance: 'fine' | 'concern' | 'against' | 'unsure'; label: string; why?: string }
 export type Intent = { wants: string; take?: Take; steps: Step[]; at: number; ended: boolean; waiting?: boolean; midTurn?: boolean; agents?: number; turn?: number; estimate?: Estimate }
 export type Overview = { topics: string[]; summary?: string; running: boolean; failed?: string; prompts?: number; grew?: boolean }
-export type PanelShow = { path: string; line?: number }
+// `to`: the last line of a range to light, from `line`.
+export type PanelShow = { path: string; line?: number; to?: number }
 export type Panel = { show: (at: PanelShow) => Promise<void> }
 
 export type CheckState = 'bad' | 'run' | 'ok' | 'skip'

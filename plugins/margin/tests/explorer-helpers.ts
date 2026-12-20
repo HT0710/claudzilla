@@ -51,7 +51,7 @@ export const lines = (n: number) => Array.from({ length: n }, (_, i) => `line ${
 export const store = new Map<string, unknown>()
 // The place the `file` key answers; the plugin's draw applies it. Each call is a new revision, stepping 1000 so it stays above the plugin's own counter.
 let revs = 0
-export const open = (place: { path: string; line?: number; kind?: 'file' | 'folder' }) => void store.set('file', { rev: 1000 * ++revs, ...place })
+export const open = (place: { path: string; line?: number; to?: number; kind?: 'file' | 'folder' }) => void store.set('file', { rev: 1000 * ++revs, ...place })
 export const setup = async ($: Body[0], on: Body[1]) => {
   disk.clear()
   realPaths.clear()
@@ -98,7 +98,7 @@ export const setup = async ($: Body[0], on: Body[1]) => {
 }
 export const mountPane = ($: Body[0], bodyColumns = props.bodyColumns) => $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: { ...props, bodyColumns }, requestId: 'margin' })
 // An Explorer tab showing `open`, with `text` on disk at its path. `trees` fills folder listings before the mount.
-export const explorer = async ($: Body[0], on: Body[1], at: { path: string; line?: number }, text: string, trees: Record<string, Entry[]> = {}, bodyColumns?: number) => {
+export const explorer = async ($: Body[0], on: Body[1], at: { path: string; line?: number; to?: number }, text: string, trees: Record<string, Entry[]> = {}, bodyColumns?: number) => {
   await setup($, on)
   for (const [path, list] of Object.entries(trees)) tree.set(path, list)
   disk.set(at.path, { text, mtimeMs: 1 })
