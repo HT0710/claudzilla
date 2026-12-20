@@ -4,7 +4,7 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const CONFIG_DIR = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
@@ -1246,6 +1246,13 @@ function report(hits) {
 const SPEC_DIRS = ["docs/superpowers", "docs/chancery"];
 const NOTE_DIR = ".claude/notes";
 
+// A symlink could point the exclude line at another repo's folder.
+function inNotesFolder(file) {
+  const p = resolve(file), dir = dirname(p), claude = dirname(dir);
+  if (file !== p || basename(dir) !== "notes" || basename(claude) !== ".claude") return false;
+  return ![claude, dir, p].some((x) => lstatSync(x, { throwIfNoEntry: false })?.isSymbolicLink());
+}
+
 function excludeSpecs(file, specDir) {
   let dir = dirname(file);
   while (!existsSync(dir) && dir !== dirname(dir)) dir = dirname(dir);
@@ -1292,7 +1299,7 @@ function onPreTool(d) {
   const file = String(d.tool_input?.file_path ?? d.tool_input?.notebook_path ?? "");
   const specDir = SPEC_DIRS.find((s) => file.includes(`/${s}/`));
   if (cfg.rules.specExclude === "on" && d.tool_name === "Write" && specDir) excludeSpecs(file, specDir);
-  if (d.tool_name === "Write" && file.includes(`/${NOTE_DIR}/`)) excludeSpecs(file, NOTE_DIR);
+  if (d.tool_name === "Write" && file.includes(`/${NOTE_DIR}/`) && inNotesFolder(file)) excludeSpecs(file, NOTE_DIR);
   const wmsg = mdWritingMsg(d, cfg, file, s);
   // The debug gate waits for the user's go, which a dispatched subagent already has.
   if (d.agent_id) return wmsg && out("PreToolUse", { additionalContext: wmsg });
