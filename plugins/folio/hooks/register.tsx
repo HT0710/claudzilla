@@ -1,7 +1,8 @@
 import type { Elements, EngineInterface, Register, RenderElement, RenderInput, RenderNode, Timer, ToolGroupCall } from 'claude-code'
 
 import { mdRows, tableAt, type MdRow } from './markdown'
-import { href, linked, mentions } from './mentions'
+import { href, linked, mentions, type Mention } from './mentions'
+import { ownFolders, type OwnFolders } from './own-folders'
 import { citeLinks, pagesOf, shared, shas, type Pages } from './web'
 import { layoutOf, pairWidths, parseDiff, type Hunk as DiffHunk } from './diff'
 import { DEFAULTS, readPalette } from './palette'
@@ -24,6 +25,8 @@ let CARD = DEFAULTS.shared.prompt
 let REF = DEFAULTS.shared.ref
 let FILE = DEFAULTS.shared.file
 let WEB = DEFAULTS.shared.web
+let MEMORY = DEFAULTS.shared.memory
+let NOTE = DEFAULTS.shared.note
 const PAD = 1
 let SKILL = DEFAULTS.hud.skill
 
@@ -724,9 +727,11 @@ async function shell($: EngineInterface, cmd: string, block: string) {
   if ('deny' in row && row.deny) $.ui.toast(`folio: Claude will not see this output (${row.deny})`)
 }
 
-type Link = { href: string; path: string; line: number; bare: boolean }
-// Paths known to be files: a render repeats on scroll and resize.
-const files = new Set<string>()
+type Link = { href: string; path: string; line: number; bare: boolean; own?: 'memory' | 'note' }
+// Paths known to be files or folders: a render repeats on scroll and resize.
+const files = new Map<string, 'file' | 'dir'>()
+// Margin's memory and notes folders, read once a session.
+let folders: Promise<OwnFolders | undefined> | undefined
 // Paths found missing, by when: a burst of redraws asks once, and a file made later links on a later draw.
 const misses = new Map<string, number>()
 const MISS_MS = 5_000
@@ -795,7 +800,16 @@ const isEngineRow = (tool: string, isErrored?: boolean) => tool === 'Monitor' ||
 // The engine draws no call row for input that failed its schema, only the result row.
 const isInvalidInput = (output: unknown) => typeof output === 'string' && output.startsWith('InputValidationError')
 
-// The chunk's spans that name an existing file, by span; none when the engine cannot say.
+// The folder a link's file sits in, by margin's own tabs: a note is .txt, a memory .md.
+const ownOf = (path: string, own?: OwnFolders): Link['own'] => {
+  const dir = path.slice(0, path.lastIndexOf('/'))
+  return dir === own?.memory && path.endsWith('.md') ? 'memory' : dir === own?.note && path.endsWith('.txt') ? 'note' : undefined
+}
+const linkColour = (l: Link) => (l.own === 'memory' ? MEMORY : l.own === 'note' ? NOTE : FILE)
+// A bare .md or .txt link wants its rendered view or its own tab, and a line would make margin show source.
+const showAt = (l: Link) => ({ path: l.path, ...(l.bare && /\.(md|txt)$/i.test(l.path) ? {} : { line: l.line }) })
+
+// The chunk's spans that name an existing file or, with a slash, a folder; none when the engine cannot say.
 async function links($: EngineInterface, text: string): Promise<Map<string, Link>> {
   const found = new Map<string, Link>()
   const all = mentions(text)
@@ -805,21 +819,27 @@ async function links($: EngineInterface, text: string): Promise<Map<string, Link
   try {
     const cwd = await $.session.cwd()
     const home = all.some(m => m.path.startsWith('~/')) ? await $.env.get('HOME') : undefined
+    const own = await (folders ??= ownFolders($))
     const pathsOf = (p: string) => {
       if (p.startsWith('/')) return [p]
       if (p.startsWith('~/')) return [`${home}${p.slice(1)}`]
-      return root && root !== cwd ? [`${cwd}/${p}`, `${root}/${p}`] : [`${cwd}/${p}`]
+      const repo = root && root !== cwd ? [`${cwd}/${p}`, `${root}/${p}`] : [`${cwd}/${p}`]
+      // Last, so a repo file of the same name wins.
+      if (p.includes('/') || !own) return repo
+      return p.endsWith('.md') ? [...repo, `${own.memory}/${p}`] : p.endsWith('.txt') ? [...repo, `${own.note}/${p}`] : repo
     }
-    // A span already known as a file asks nothing for its other candidate.
-    const unknown = [...new Set(all.flatMap(m => (pathsOf(m.path).some(p => files.has(p)) ? [] : pathsOf(m.path))))]
+    // A folder links only from a span with a slash: a bare word like `hooks` is prose.
+    const resolved = (m: Mention) => pathsOf(m.path).find(p => files.get(p) === 'file' || (files.get(p) === 'dir' && m.path.includes('/')))
+    // A span already known asks nothing for its other candidate.
+    const unknown = [...new Set(all.flatMap(m => (resolved(m) ? [] : pathsOf(m.path).filter(p => !files.has(p)))))]
     if (unknown.length) {
       const now = await $.clock.now()
       const asked = unknown.filter(p => now - (misses.get(p) ?? -Infinity) >= MISS_MS)
       const kinds = await Promise.all(asked.map(p => $.fs.stat(p).then(s => s.kind, () => undefined)))
       asked.forEach((p, i) => {
-        if (kinds[i] === 'file') {
+        if (kinds[i] === 'file' || kinds[i] === 'dir') {
           if (files.size > 500) files.clear()
-          files.add(p)
+          files.set(p, kinds[i] as 'file' | 'dir')
           misses.delete(p)
         } else {
           if (misses.size > 500) misses.clear()
@@ -828,8 +848,8 @@ async function links($: EngineInterface, text: string): Promise<Map<string, Link
       })
     }
     for (const m of all) {
-      const path = pathsOf(m.path).find(p => files.has(p))
-      if (path) found.set(m.span, { href: href(path, m.line), path, line: m.line, bare: m.bare })
+      const path = resolved(m)
+      if (path) found.set(m.span, { href: href(path, m.line), path, line: m.line, bare: m.bare, own: ownOf(path, own) })
     }
     if (linksOf.size > 500) linksOf.clear()
     linksOf.set(text, found)
@@ -994,10 +1014,10 @@ async function drawText(
       if (l) {
         const key = capKey(`link:${base}:${k}`)
         const hover = { ...HOT, scope: key }
-        const target = { path: l.path, ...(l.bare && /\.md$/i.test(l.path) ? {} : { line: l.line }) }
+        const target = showAt(l)
         return (
           <Button key={key} plain hover={hover} onPress={() => showInMargin($, target)}>
-            <Text color={FILE} hover={hover} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
+            <Text color={linkColour(l)} hover={hover} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
           </Button>
         )
       }
@@ -1318,7 +1338,7 @@ async function drawText(
           {parseList(shown[i]!).map((item, k) => {
             const mine = spans.filter(([span]) => item.text.includes(span))
             const w = Math.max(room - item.textCol, 4)
-            const at = new Map<string, { path: string; line?: number } | { target: () => string | undefined }>(mine.map(([, l]) => [l.href, { path: l.path, ...(l.bare && /\.md$/i.test(l.path) ? {} : { line: l.line }) }]))
+            const at = new Map<string, { path: string; line?: number } | { target: () => string | undefined }>(mine.map(([, l]) => [l.href, showAt(l)]))
             const base = mine.length ? linked(item.text, new Map(mine.map(([span, l]) => [span, l.href]))) : item.text
             const text = opts.refs ? linkRefs(base, ref => {
               const hit = opts.refs!(ref)
@@ -1365,9 +1385,8 @@ async function drawText(
         const markdown = (md: string, key: string) => {
           const at = new Map<string, { path: string; line?: number } | { target: () => string | undefined }>()
           const mine = [...(chunk ?? [])].filter(([span]) => md.includes(span))
-          // A line makes margin show a .md as source; a bare .md link wants its rendered view.
           // The cap counts file links and refs together; refs to one row share a href.
-          for (const [, l] of mine) at.set(l.href, { path: l.path, ...(l.bare && /\.md$/i.test(l.path) ? {} : { line: l.line }) })
+          for (const [, l] of mine) at.set(l.href, showAt(l))
           const base = mine.length ? linked(md, new Map(mine.map(([span, l]) => [span, l.href]))) : md
           const text = opts.refs ? linkRefs(base, ref => {
             const hit = opts.refs!(ref)
@@ -1442,6 +1461,8 @@ export const register: Register = on => {
     REF = shared.ref
     FILE = shared.file
     WEB = shared.web
+    MEMORY = shared.memory
+    NOTE = shared.note
     SKILL = hud.skill
     DIVIDER = shared.tableLine
     const read = await readFolioConfig($, e.cwd)
@@ -1452,6 +1473,7 @@ export const register: Register = on => {
     if (moved) $.ui.invalidate('ui.render')
     root = read.top || e.cwd
     linksOf.clear()
+    folders = undefined
     sectionTrees.clear()
     forgetLines()
     repo.clear()
