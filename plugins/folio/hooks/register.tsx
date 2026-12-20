@@ -3345,8 +3345,8 @@ export const register: Register = on => {
       const range = row?.body === undefined ? undefined : { from: row.body, to: row.to ?? row.body }
       if (!s || s.failed || expanded || !row?.text) return <Box />
       const foldable = !!row.heading && !!Button
-      const isFolded = foldable && folded.has(id)
-      const body = foldable ? (isFolded ? row.held ?? '' : bodyOf(row.text)) : row.text
+      const isFolded = folded.has(sectionIdOf(id))
+      const body = isFolded ? row.held ?? '' : foldable ? bodyOf(row.text) : row.text
       const tree = `${id}:${e.viewport.columns}:${range?.from}-${range?.to}:${body}`
       const hit = sectionTrees.get(tree)
       let drawn = hit?.drawn
@@ -3368,7 +3368,9 @@ export const register: Register = on => {
       const cols = (e.viewport?.columns ?? 80) - 1
       const head = foldable ? (() => {
         // The engine wraps body text at the row less the rail's 2 cells, not at folio's card width.
-        const hidden = foldCount(bodyOf(row.text), row.held, l => wrap(headingText(l), Math.max((e.viewport?.columns ?? 80) - 2, 4)).length)
+        // A section cut into table rows counts its whole text, as its single row did.
+        const full = s.rows.some(r => r.id !== id && sectionIdOf(r.id) === id) ? s.cut?.sections[Number(id.slice(key.length + 2)) - 1]?.text ?? row.text : row.text
+        const hidden = foldCount(bodyOf(full), full === row.text ? row.held : undefined, l => wrap(headingText(l), Math.max((e.viewport?.columns ?? 80) - 2, 4)).length)
         const arrow = { text: isFolded ? '▸ ' : '▾ ', color: 'promptBorder', bold: false }
         const titleText = headingText(row.heading!)
         const countText = [` ${hidden}`, hidden === 1 ? ' line' : ' lines']
@@ -3399,7 +3401,7 @@ export const register: Register = on => {
       })() : undefined
       // An open section's body takes the heading's line in its own blank row, as in the live draw; a rule or `---` opener gets none.
       const first = body.split('\n', 1)[0]!
-      const underLine = foldable && !isFolded && !!body && !first.startsWith('---') && !RULE.test(first)
+      const underLine = foldable && !isFolded && (!!body || planRows(key, s, ended.has(key)).some(r => r.id === `${id}t1`)) && !first.startsWith('---') && !RULE.test(first)
       // Rail first so the text paints over it, as the reply rail does; a reach would cover the last letter of the row above.
       // shortcut: the rail ends at 200 rows; raise it once a longer section shows up.
       // A row cut by the view's top edge gets its rail at full length, so the row itself clips it.
@@ -3408,7 +3410,7 @@ export const register: Register = on => {
           <Box position="absolute" top={0} bottom={0} width={1} overflow="hidden"><Text color="promptBorder">{Array(200).fill('│').join('\n')}</Text></Box>
           {head}
           {underLine ? headLine(elements, 2) : null}
-          {underLine && !first.startsWith('|') ? <Box marginTop={-1}>{drawn}</Box> : drawn}
+          {underLine && body && !first.startsWith('|') ? <Box marginTop={-1}>{drawn}</Box> : drawn}
         </Box>
       )
       // A bare reply draws no row of its own, so its first section reaches up over the prompt's engine rows instead.

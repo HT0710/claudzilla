@@ -10198,3 +10198,56 @@ test('a prompt after an Esc-cancelled prompt keeps its own card', async ($, on) 
   expect(await tfBlank(reply2)).toBe(true)
   expect(await tfShown(card2)).toBe(true)
 })
+
+const rfFold = async ($: any, on: any, tag: string, text: string, n: number) => {
+  await sxSetup($, on)
+  await sxReply($, tag, text)
+  await sxSettle()
+  const id = rtId(tag, `s${n}`)
+  await click(await sxRow($, id), `sec:${id}`)
+  await sxSettle()
+  return id
+}
+
+test('a folded section hides its table and rest rows', async ($, on) => {
+  const s1 = await rfFold($, on, 'F', `## A\n\na\n\n${rtTable}\n\nafter\n\n## B\n\nb`, 1)
+  for (const row of ['t1', 't2', 'r1']) {
+    const seen = await rtSeen(await sxRow($, `${s1}${row}`))
+    for (const word of ['alpha', 'beta', 'after']) expect(seen).not.toContain(word)
+  }
+  const head = await sxShown(await sxRow($, s1))
+  expect(head).toContain(' 6|')
+  expect(head).toContain(' lines')
+})
+
+test('a folded last section keeps its Picks line on its last row', async ($, on) => {
+  const s2 = await rfFold($, on, 'G', `## A\n\na\n\n## B\n\n${rtTable}\n\n**Picks:** 1B`, 2)
+  expect(await rtSeen(await sxRow($, `${s2}t2`))).toContain('Picks')
+  expect(await rtSeen(await sxRow($, `${s2}t1`))).not.toContain('alpha')
+  expect(await rtSeen(await sxRow($, `${s2}t2`))).not.toContain('beta')
+})
+
+test('a folded turn hides its split table rows', async ($, on) => {
+  tfEngine(on, false)
+  on('clock.every', () => ({ value: undefined }))
+  await sxSetup($, on, undefined, true, 0, () => ({ value: undefined }))
+  await tfCard($, 'req_t1card')
+  await sxReply($, 'A', `lead\n\n## A\n\n${rtTable}\n\n## B\n\nmore`)
+  await tfSettle()
+  const key = sxId('A').slice(0, 24)
+  const row = await sxRow($, `${key}-s1t1`)
+  const line = await mountTurn($, 'turn-T', {}, TF_VIEW)
+  await tfSettle()
+  await row.redraw()
+  expect(await tfShown(row)).toBe(true)
+  await tfPress(line, 'turn-T', row)
+  expect(await tfBlank(row)).toBe(true)
+})
+
+test('a heading that a table starts keeps its underline', async ($, on) => {
+  await sxSetup($, on)
+  await sxReply($, 'H', `## A\n\n${rtTable}\n\n## B\n\nb`)
+  await sxSettle()
+  expect(await sxLine(await sxRow($, rtId('H', 's1')))).toBe(1)
+  expect(await sxLifted(await sxRow($, rtId('H', 's1')))).toBe(0)
+})
