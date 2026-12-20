@@ -9097,6 +9097,32 @@ test('a ref to an unsplit table in a rest row lands on that row, with no flash',
   expect((await sandBoxes(await refRow($, `${R}-s2r1`))).length).toBe(0)
 })
 
+test('a range ref lights every row it names', async ($, on) => {
+  await sxSetup($, on)
+  const R = sxId('w')
+  await refReply($, 'w', `## Notes\n\nsee Fixes 2–3\n\n## Fixes\n\n${refTable(['1', '2', '3', '4'])}\n\n## End\n\nx`)
+  await sxSettle()
+  await refGo(await refRow($, `${R}-s1`))
+  const lit = []
+  for (const n of [1, 2, 3, 4]) {
+    const row = await refRow($, `${R}-s2t${n}`)
+    await row.redraw()
+    lit.push((await sandBoxes(row)).length > 0)
+  }
+  expect(lit).toEqual([false, true, true, false])
+})
+
+test('listed numbers are Buttons of their own, the number in the ref colour and its neighbours plain', async ($, on) => {
+  await sxSetup($, on)
+  const R = sxId('x')
+  await refReply($, 'x', `## Notes\n\naaaaaaaaa Fixes 1, 2 and 3.\n\n### Fixes\n\n${refTable(['1', '2', '3'])}`)
+  await sxSettle()
+  const ui = await refRow($, `${R}-s1`, 24)
+  expect(await refBtns(ui)).toEqual(['Fixes 1', ' 2 ', ' 3.'])
+  expect((await refText(ui, '3'))?.props.color).toBe('#c8b88a')
+  expect((await refText(ui, '.'))?.props.color).toBeUndefined()
+})
+
 test('a ref drawn before its table splits still flashes the row', async ($, on) => {
   await sxSetup($, on)
   const R = sxId('q')

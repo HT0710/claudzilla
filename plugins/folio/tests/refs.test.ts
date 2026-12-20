@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { findRefs, linkRefs, resolveRef, tablesOf } from '../hooks/refs'
+import { findRefs, linkRefs, refParts, resolveRef, tablesOf } from '../hooks/refs'
 
 const t = (name: string, cells: string[], row: string) => ({ name, cells, row })
 
@@ -10,6 +10,37 @@ test('findRefs: word and pick refs by number 1 to 99, no lone letters', () => {
     { text: 'Group 2', word: 'Group', cell: '2' },
     { text: '1B', word: 'Decision 1', cell: 'B' },
   ])
+})
+
+test('refParts: each number listed after a word ref is its own ref, with the character on each side', () => {
+  expect(refParts('Findings 1, 6 and 7 fail. Fixes 2, 3, and 5.')).toEqual([
+    { text: 'Findings 1', word: 'Findings', cell: '1' },
+    ',',
+    { text: ' 6 ', word: 'Findings', cell: '6', pad: [1, 1] },
+    'and',
+    { text: ' 7 ', word: 'Findings', cell: '7', pad: [1, 1] },
+    'fail. ',
+    { text: 'Fixes 2', word: 'Fixes', cell: '2' },
+    ',',
+    { text: ' 3,', word: 'Fixes', cell: '3', pad: [1, 1] },
+    ' and',
+    { text: ' 5.', word: 'Fixes', cell: '5', pad: [1, 1] },
+  ])
+  expect(refParts('Finding 4, 5')).toEqual([{ text: 'Finding 4', word: 'Finding', cell: '4' }, ',', { text: ' 5', word: 'Finding', cell: '5', pad: [1, 0] }])
+  expect(refParts('Fix 2 and 1B, 3 items')).toEqual([{ text: 'Fix 2', word: 'Fix', cell: '2' }, ' and ', { text: '1B', word: 'Decision 1', cell: 'B' }, ', 3 items'])
+})
+
+test('refParts: a range names its first and last cell, alone or listed', () => {
+  expect(findRefs('Fixes 1–3 and Findings 2, 4-6.')).toEqual([
+    { text: 'Fixes 1–3', word: 'Fixes', cell: '1', to: '3' },
+    { text: 'Findings 2', word: 'Findings', cell: '2' },
+    { text: ' 4-6.', word: 'Findings', cell: '4', to: '6', pad: [1, 1] },
+  ])
+  expect(findRefs('Fix 2-step')).toEqual([{ text: 'Fix 2', word: 'Fix', cell: '2' }])
+})
+
+test('linkRefs: a listed number links only its digits', () => {
+  expect(linkRefs('Fixes 1, 2.', r => `x:${r.cell}`)).toBe('[Fixes 1](x:1), [2](x:2).')
 })
 
 test('findRefs: code spans, fences, links and URLs stay plain', () => {
