@@ -3,8 +3,8 @@ import type { RowEnd } from './markdown'
 
 // A card's top, output or bottom edge, also when the drag cut off one end. A box drawn inside a card still has the card's side in front, and a grid table's rule has a ┼.
 const EDGE = /^[^│┼]*─[╮╯┤]$|^[╰├]─[^┼]*─[╯┤]$|^╰─+$/
-// The rail, a heading's fold arrow and a card's left side; a prompt card stands off the rail, after spaces. A blank row has no space after them once its right side goes.
-const LEFT = /^(?: +│(?: |$)|[▾▸](?: |$)|(?:│(?: |$)){1,2})/
+// The rail, a heading's fold arrow, a quote's bar and a card's left side; a prompt card stands off the rail, after spaces. A blank row has no space after them once its right side goes. The rail matches once and the bar repeats after it; spaces or the reply bullet before the bar stay.
+const LEFT = /^(?: +│(?: |$)|[▾▸](?: |$)|(?:│(?: |$)){1,2})?(● | *)(?:▎(?: |$))*/
 const ARROW = '│ → │'
 
 export type ScreenLine = { text: string; end?: RowEnd }
@@ -37,7 +37,7 @@ export function cleanSelection(text: string): string {
     const at = pair ? [start, line.length - pair.length + start].find(n => n > 0 && /^│ [→ ] │/.test(line.slice(n))) : undefined
     // Spaces for the middle sides keep the columns.
     const row = at ? `${line.slice(0, at)}  ${line[at + 2]}  ${line.slice(at + 5)}` : line
-    return [unmark(row.replace(/ *│$/, '').replace(/ ╌{3,} \d+ lines?$/, '').replace(LEFT, ''))]
+    return [unmark(row.replace(/ *│$/, '').replace(/ ╌{3,} \d+ lines?$/, '').replace(LEFT, '$1').trimEnd())]
   })
   const indent = rows.reduce((least, row) => (row ? Math.min(least, row.search(/[^ ]/)) : least), Infinity)
   const lines = rows.map(row => row.slice(indent))

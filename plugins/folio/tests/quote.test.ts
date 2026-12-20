@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
-import { cleanSelection, quoteFill } from '../hooks/quote'
+import { cleanSelection, forgetLines, quoteFill, setLines } from '../hooks/quote'
 
 // Selections copied from a live chat with folio on (Claude Code 2.1.348).
 const P1 = "Ultracave and Ponytail ultra are both on, and this is a format test: one paragraph, one table, one bash block, no tools run. Nothing in the repo was read or changed. This directory is not a git repository, so no git state is claimed. "
@@ -189,4 +189,51 @@ test('a list-led first row loses its dot with the bullet', () => {
 
 test('an empty bullet row cleans to a dash', () => {
   expect(cleanSelection('│ •')).toBe('-')
+})
+
+test('the quote bar is not copied', () => {
+  forgetLines()
+  expect(cleanSelection('▎ alpha\n▎ beta')).toBe('alpha\nbeta')
+})
+test('a nested quote bar is not copied', () => {
+  forgetLines()
+  expect(cleanSelection('▎ ▎ alpha\n▎ ▎ beta')).toBe('alpha\nbeta')
+})
+test("a section row's quote bar is not copied", () => {
+  forgetLines()
+  expect(cleanSelection('│ ▎ alpha\n│ ▎ beta')).toBe('alpha\nbeta')
+})
+test('a bare quote row copies as a blank line', () => {
+  forgetLines()
+  expect(cleanSelection('▎ alpha\n▎\n▎ beta')).toBe('alpha\n\nbeta')
+})
+test('wrapped quote rows rejoin without the bar', () => {
+  forgetLines()
+  setLines('q1', [{ text: 'alpha beta', end: 'wrap' }, { text: 'gamma' }])
+  expect(cleanSelection('▎ alpha beta\n▎ gamma')).toBe('alpha beta gamma')
+})
+test('quoteFill of a quoted selection carries no bar', () => {
+  forgetLines()
+  expect(quoteFill('', '▎ alpha')).toBe('> alpha\n\n')
+})
+
+test('a bar after leading spaces is not copied', () => {
+  forgetLines()
+  expect(cleanSelection('  ▎ alpha\n  ▎ beta')).toBe('alpha\nbeta')
+})
+test('a bar after the rail and extra spaces is not copied', () => {
+  forgetLines()
+  expect(cleanSelection('│  ▎ nested')).toBe('nested')
+})
+test('a bar after the reply bullet is not copied', () => {
+  forgetLines()
+  expect(cleanSelection('● ▎ alpha')).toBe('● alpha')
+})
+test('an indented bare quote row copies as a blank line', () => {
+  forgetLines()
+  expect(cleanSelection('  ▎ alpha\n  ▎\n  ▎ beta')).toBe('alpha\n\nbeta')
+})
+test('a bare bar after the rail and spaces copies as a blank line', () => {
+  forgetLines()
+  expect(cleanSelection('│  ▎ alpha\n│  ▎\n│  ▎ beta')).toBe('alpha\n\nbeta')
 })
