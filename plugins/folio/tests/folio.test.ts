@@ -9785,3 +9785,41 @@ test('the expanded view leaves a folded turn its count', async ($, on) => {
   expect(await tfTexts(line)).toContain('3')
   expect(await tfTexts(line)).not.toContain('9')
 })
+
+test('an open line at rest keeps its closing ─ and │ inside the hover-only Fold box', async ($, on) => {
+  tfOn(on)
+  tfReply(on, 'tf7')
+  const ui = await tfTurn($, 'tf7')
+  const box = await tfWrapper(ui, 'turnfold:turn-tf7')
+  expect(box.props.display).toBe('none')
+  expect(box.props.flexShrink).toBe(0)
+  const texts = box.children.filter((c: any) => c.type === 'Text').map((c: any) => c.children?.join?.('') ?? c.text)
+  expect(texts).toContain(' ─')
+  expect(texts).toContain(' │')
+})
+
+test('a turn with Copy but no Fold has no │ and no closing ─', async ($, on) => {
+  tfOn(on)
+  tfReply(on, 'tf8')
+  await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: 'req_tf8reply',
+    props: { text: 'body', isFirstOfReply: true }, viewport: TF_VIEW })
+  const line = await mountTurn($, 'turn-tf8', {}, TF_VIEW)
+  await tfSettle()
+  expect(await line.find({ type: 'Text', text: '⧉ Copy' })).toBeDefined()
+  expect(await line.find({ type: 'Text', text: ' │' })).toBeUndefined()
+  expect(await line.find({ type: 'Text', text: ' ─' })).toBeUndefined()
+})
+
+test('a prompt after an Esc-cancelled prompt keeps its own card', async ($, on) => {
+  tfEngine(on)
+  on('turn.complete', () => ({ text: '' }))
+  await tfCard($, 'req_x1card')
+  await $.turn.complete({ answer: '', durationMs: 0, isAborted: true, turnId: 't1', reason: 'aborted' } as any)
+  const card2 = await tfCard($, 'req_x2card', 'again')
+  const reply2 = await tfReplyRow($, 'req_x2reply', 'second')
+  const line = await mountTurn($, 'turn-x2', {}, TF_VIEW)
+  await tfSettle()
+  await tfPress(line, 'turn-x2', reply2, card2)
+  expect(await tfBlank(reply2)).toBe(true)
+  expect(await tfShown(card2)).toBe(true)
+})
