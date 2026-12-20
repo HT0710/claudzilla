@@ -72,6 +72,10 @@ export function framePieces(width: number, arrow: string, label: FramePiece[], e
 export const shouldScroll = (onScreen: { first: number } | null | undefined, rowsAbove: number) =>
   !!onScreen && onScreen.first > rowsAbove
 
+// A card that draws null is wholly above the window, so only the closing line must be on screen.
+export const foldNeedsScroll = (card: { first: number } | null | undefined, line: object | null | undefined) =>
+  !!line && (!card || shouldScroll(card, 0))
+
 // An open's scroll puts the card's top at the window's top, so it is sent only when the pressed fold row stays in the window.
 export const opensInView = (rowsAbove: number, rows: number | undefined) => rows === undefined || rowsAbove < rows
 

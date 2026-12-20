@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { callsSeen, cells, doneAt, newScan, rowLines, sentAt, stamp, stopsSeen, tidy, widest, wrap } from '../hooks/prompt'
+import { callsSeen, cells, doneAt, foldNeedsScroll, newScan, rowLines, sentAt, stamp, stopsSeen, tidy, widest, wrap } from '../hooks/prompt'
 
 test('cells counts CJK and emoji as 2', () => {
   expect(cells('界a')).toBe(3)
@@ -322,4 +322,24 @@ test('sentAt finds a renamed id by its uuid prefix', async () => {
 test('sentAt finds a queued prompt by its queued_command attachment uuid', async () => {
   const f = row('a') + '{"parentUuid":"a","type":"attachment","uuid":"q1","timestamp":"2026-11-24T10:00:00Z","attachment":{"type":"queued_command","prompt":"oke"}}\n'
   expect(await sentAt(fake(() => f), 'p', newScan(), 'q1')).toBe(T)
+})
+
+test('a card wholly above the window needs a scroll when the line is on screen', () => {
+  expect(foldNeedsScroll(null, { first: 0 })).toBe(true)
+})
+
+test('a card with its top scrolled away needs a scroll', () => {
+  expect(foldNeedsScroll({ first: 12 }, { first: 0 })).toBe(true)
+})
+
+test('a card in view needs no scroll', () => {
+  expect(foldNeedsScroll({ first: 0 }, { first: 0 })).toBe(false)
+})
+
+test('no scroll when the closing line is off screen', () => {
+  expect(foldNeedsScroll(null, null)).toBe(false)
+})
+
+test('an undrawn card counts as above the window', () => {
+  expect(foldNeedsScroll(undefined, { first: 0 })).toBe(true)
 })
