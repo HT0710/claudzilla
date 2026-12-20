@@ -294,12 +294,12 @@ test('H1 and H2 draw lilac, H3 in the default colour; numbers in H2 stay lilac',
   expect((leaf(await ui.findAll({ type: 'Text' }), 'Step 2'))?.props.color).toBe('#a396d2')
 })
 
-test('a thematic break draws in promptBorder, the same width as the H1 rule in tableLine', async ($, on) => {
+test('a thematic break draws in tableLine, the same width as the H1 rule', async ($, on) => {
   const ui = await explorer($, on, { path: '/repo/a.md' }, '---\n\n# T')
   const rules = (await ui.findAll({ type: 'Text' })).filter((t: any) => /^─+$/.test(t.text))
-  const h1Rule = rules.find((t: any) => t.props.color === '#263240')
-  expect(h1Rule).toBeDefined()
-  expect(rules.filter((t: any) => t.props.color === 'promptBorder' && t.text.length === h1Rule?.text.length)).toHaveLength(1)
+  const lined = rules.filter((t: any) => t.props.color === '#263240')
+  expect(lined.map((t: any) => t.text.length)).toEqual([lined[0]!.text.length, lined[0]!.text.length])
+  expect(rules.some((t: any) => t.props.color === 'promptBorder' && t.text.length === lined[0]!.text.length)).toBe(false)
 })
 
 test('a quote bar draws in faint, its text italic but not its heading, and a task box leads its item', async ($, on) => {
