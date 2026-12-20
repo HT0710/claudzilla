@@ -962,8 +962,9 @@ function headLine(ui: Elements, column: number): RenderElement {
   )
 }
 
-// A ref's link, the row it names, and the state its press changes.
-type RefResolver = (ref: Ref) => { href: string; hit: RefHit; view: RefView } | undefined
+// A ref's link, and a press that finds its row again, since the table may split after the link drew.
+type RefPress = { hit: RefHit; view: RefView }
+type RefResolver = (ref: Ref) => { href: string; press: () => RefPress | undefined } | undefined
 const REF_HREF = 'file:///folio-ref/'
 // A web link in `md`, as folio would draw its rows.
 const webIn = (md: string, width: number) => mdRows(md, width).some(r => 'spans' in r && r.spans.some(sp => !!sp.href))
@@ -1030,7 +1031,7 @@ async function drawText(
           const key = capKey(`ref:${base}:${k}:${m}`)
           const hover = { ...HOT, scope: key }
           return (
-            <Button key={key} plain hover={hover} onPress={() => void pressRef($, hit.hit, hit.view)}>
+            <Button key={key} plain hover={hover} onPress={() => { const now = hit.press(); if (now) void pressRef($, now.hit, now.view) }}>
               <Text color={lit ? LIT : REF} hover={hover} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{part.text}</Text>
             </Button>
           )
@@ -1362,12 +1363,12 @@ async function drawText(
           {parseList(shown[i]!).map((item, k) => {
             const mine = spans.filter(([span]) => item.text.includes(span))
             const w = Math.max(room - item.textCol, 4)
-            const at = new Map<string, { path: string; line?: number } | { hit: RefHit; view: RefView }>(mine.map(([, l]) => [l.href, showAt(l)]))
+            const at = new Map<string, { path: string; line?: number } | { press: () => RefPress | undefined }>(mine.map(([, l]) => [l.href, showAt(l)]))
             const base = mine.length ? linked(item.text, new Map(mine.map(([span, l]) => [span, l.href]))) : item.text
             const text = opts.refs ? linkRefs(base, ref => {
               const hit = opts.refs!(ref)
               if (!hit || (at.size >= 256 && !at.has(hit.href))) return undefined
-              at.set(hit.href, { hit: hit.hit, view: hit.view })
+              at.set(hit.href, { press: hit.press })
               return hit.href
             }) : base
             return (
@@ -1386,7 +1387,10 @@ async function drawText(
                     onLinkPress={async link => {
                       const target = at.get(link.href)
                       if (!target) return
-                      if ('hit' in target) await pressRef($, target.hit, target.view)
+                      if ('press' in target) {
+                        const now = target.press()
+                        if (now) await pressRef($, now.hit, now.view)
+                      }
                       else await showInMargin($, target)
                     }}
                   />
@@ -1407,7 +1411,7 @@ async function drawText(
       if (opts.own || chunk?.size || refHit || (opts.reach && webIn(shown[i]!, columns))) {
         // Drawn by the plugin, the block lacks the engine's blank row above and its bullet.
         const markdown = (md: string, key: string) => {
-          const at = new Map<string, { path: string; line?: number } | { hit: RefHit; view: RefView }>()
+          const at = new Map<string, { path: string; line?: number } | { press: () => RefPress | undefined }>()
           const mine = [...(chunk ?? [])].filter(([span]) => md.includes(span))
           // The cap counts file links and refs together; refs to one row share a href.
           for (const [, l] of mine) at.set(l.href, showAt(l))
@@ -1415,7 +1419,7 @@ async function drawText(
           const text = opts.refs ? linkRefs(base, ref => {
             const hit = opts.refs!(ref)
             if (!hit || (at.size >= 256 && !at.has(hit.href))) return undefined
-            at.set(hit.href, { hit: hit.hit, view: hit.view })
+            at.set(hit.href, { press: hit.press })
             return hit.href
           }) : base
           return (
@@ -1426,7 +1430,10 @@ async function drawText(
               onLinkPress={async link => {
                 const target = at.get(link.href)
                 if (!target) return
-                if ('hit' in target) await pressRef($, target.hit, target.view)
+                if ('press' in target) {
+                  const now = target.press()
+                  if (now) await pressRef($, now.hit, now.view)
+                }
                 else await showInMargin($, target)
               }}
             />
@@ -1843,13 +1850,7 @@ export const register: Register = on => {
   // The reply's own tables first, then earlier replies' newest first; none in the ctrl+o view or a failed reply.
   const refsFor = (key: string): RefResolver | undefined => {
     if (expanded || sectionRows.get(key)?.failed) return undefined
-    let search: ReturnType<typeof replyTables>[] | undefined
-    return ref => {
-      if (!search) {
-        const order = [...refOrder]
-        const at = order.indexOf(key)
-        search = [key, ...(at < 0 ? [] : order.slice(0, at).reverse())].map(replyTables)
-      }
+    const resolve = (ref: Ref, search: ReturnType<typeof replyTables>[]): (RefPress & { href: string }) | undefined => {
       const hit = resolveRef(ref, search)
       if (!hit?.row) return undefined
       const exact = hit.rows?.[hit.cells.indexOf(ref.cell)]
@@ -1860,6 +1861,16 @@ export const register: Register = on => {
         requestOf: r => sectionRows.get(hit.key)?.rows.find(x => x.id === r)?.requestId,
       }
       return { href: REF_HREF + row, hit: { row, flash: !!exact }, view }
+    }
+    const tables = () => {
+      const order = [...refOrder]
+      const at = order.indexOf(key)
+      return [key, ...(at < 0 ? [] : order.slice(0, at).reverse())].map(replyTables)
+    }
+    let search: ReturnType<typeof replyTables>[] | undefined
+    return ref => {
+      const now = resolve(ref, (search ??= tables()))
+      return now && { href: now.href, press: () => resolve(ref, tables()) }
     }
   }
   // Reply texts drawn, a Stop waiting for its reply's draw, and whether the chat draws live at all.
