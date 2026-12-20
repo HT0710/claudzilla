@@ -1121,7 +1121,7 @@ async function drawText(
     for (let c = 0; c < key.length; c++) h = Math.imul(h ^ key.charCodeAt(c), 0x01000193)
     return `${key.slice(0, 54)}~${(h >>> 0).toString(36)}`
   }
-  const pieceOf = (base: string, chunk: Chunk, lit = false) => {
+  const pieceOf = (base: string, chunk: Chunk, lit = false, look = { dim: false, quote: false }) => {
     const piece = (sp: Row['spans'][number], k: number): any => {
       if (plainSpan(sp) && answered(sp.text)) {
         return refParts(sp.text).map((part, m) => {
@@ -1130,11 +1130,12 @@ async function drawText(
           const key = capKey(`ref:${base}:${k}:${m}`)
           const hover = { ...HOT, scope: key }
           const [lead, tail] = part.pad ?? [0, 0]
-          const plain = (text: string) => text && <Text {...(lit ? { color: LIT } : {})} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{text}</Text>
+          // Muted, not dimColor: the theme's dim grey can match the terminal's own text colour.
+          const plain = (text: string) => text && <Text {...(lit ? { color: LIT } : look.dim ? { color: MUTED } : {})} bold={sp.bold} italic={sp.italic || look.quote} strikethrough={sp.strike}>{text}</Text>
           return (
             <Button key={key} plain hover={hover} onPress={() => { const now = hit.press(); if (now) void pressRef($, now.hit, now.view) }}>
               {plain(part.text.slice(0, lead))}
-              <Text color={lit ? LIT : REF} hover={hover} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{part.text.slice(lead, part.text.length - tail)}</Text>
+              <Text color={lit ? LIT : REF} hover={hover} bold={sp.bold} italic={sp.italic || look.quote} strikethrough={sp.strike}>{part.text.slice(lead, part.text.length - tail)}</Text>
               {plain(part.text.slice(part.text.length - tail))}
             </Button>
           )
@@ -1147,7 +1148,7 @@ async function drawText(
         const target = showAt(l)
         return (
           <Button key={key} plain hover={hover} onPress={() => showInMargin($, target)}>
-            <Text color={lit ? LIT : linkColour(l)} hover={hover} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
+            <Text color={lit ? LIT : linkColour(l)} hover={hover} bold={sp.bold} italic={sp.italic || look.quote} strikethrough={sp.strike}>{sp.text}</Text>
           </Button>
         )
       }
@@ -1155,15 +1156,15 @@ async function drawText(
         // A Text in a Text cannot heat its hover, so a web link is one Text holding the Link; its row is a Box.
         const key = capKey(`web:${base}:${k}`)
         return (
-          <Text key={key} color={lit ? LIT : WEB} hover={{ ...HOT, inverse: true, scope: key }} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>
+          <Text key={key} color={lit ? LIT : WEB} hover={{ ...HOT, inverse: true, scope: key }} bold={sp.bold} italic={sp.italic || look.quote} strikethrough={sp.strike}>
             <Link href={sp.href}>{sp.text}</Link>
           </Text>
         )
       }
       return sp.code ? (
-        <Text color={lit ? LIT : 'permission'} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
+        <Text color={lit ? LIT : 'permission'} bold={sp.bold} italic={sp.italic || look.quote} strikethrough={sp.strike}>{sp.text}</Text>
       ) : (
-        <Text {...(lit ? { color: LIT } : {})} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
+        <Text {...(lit ? { color: LIT } : look.dim ? { color: MUTED } : {})} bold={sp.bold} italic={sp.italic || look.quote} strikethrough={sp.strike}>{sp.text}</Text>
       )
     }
     return piece
@@ -1182,16 +1183,18 @@ async function drawText(
       return opts.refs!(p) ? glue(p.text) : p.text
     }).join('')
   }
-  const piecesOf = (md: string, width: number, base: string, chunk: Chunk) => {
+  const piecesOf = (md: string, width: number, base: string, chunk: Chunk, look = false) => {
     const rows = mdRows(glued(md), width, {}, undefined, textCells)
     opts.into.push(...rows.flatMap(r => ('spans' in r ? [{ text: r.spans.map(s => s.text).join('').replace(/\u2420/g, ' '), end: r.end }] : [])))
+    const whole = rows.every(r => !('spans' in r) || r.spans.every(sp => sp.italic || !sp.text.trim()))
     return rows.map((r, n) => {
       if (!('spans' in r)) return null
       r = padFollow({ ...r, spans: r.spans.map(sp => ({ ...sp, text: sp.text.replace(/\u2420/g, ' ') })) }, chunk)
       const pressable = pressableRow(r, chunk)
-      const piece = pieceOf(`${base}:${n}`, chunk)
+      const piece = pieceOf(`${base}:${n}`, chunk, false, { dim: look && (whole || !!r.quote), quote: look && !!r.quote })
+      const bar = look && r.quote ? <Text color={FAINT}>{'▎ '.repeat(r.quote)}</Text> : null
       const pad = r.indent ? <Text>{' '.repeat(r.indent)}</Text> : null
-      return pressable ? <Box key={capKey(`${base}:${n}`)}>{pad}{r.spans.map(piece)}</Box> : <Text key={capKey(`${base}:${n}`)}>{pad}{r.spans.map(piece)}</Text>
+      return pressable ? <Box key={capKey(`${base}:${n}`)}>{bar}{pad}{r.spans.map(piece)}</Box> : <Text key={capKey(`${base}:${n}`)}>{bar}{pad}{r.spans.map(piece)}</Text>
     })
   }
   const copyButton = (k: string, text: string) => (
@@ -1589,7 +1592,7 @@ async function drawText(
           blocks.forEach((b, bi) => {
             if (!folio[bi]) return void run.push(b)
             flush()
-            segments.push(<Box key={capKey(`p:${e.requestId}:${i}:${bi}`)} flexDirection="column">{piecesOf(b, width, `${e.requestId}:${i}:b${bi}`, chunk)}</Box>)
+            segments.push(<Box key={capKey(`p:${e.requestId}:${i}:${bi}`)} flexDirection="column">{piecesOf(b, width, `${e.requestId}:${i}:b${bi}`, chunk, opts.reach)}</Box>)
           })
           flush()
           drawn = (
