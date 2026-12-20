@@ -73,7 +73,7 @@ test('a leading tab in a list counts as 4 columns', () => {
 
 test('a heading wraps, and its rule sits under the last row', () => {
   expect(mdRows('# aaa bbb', 4)).toEqual([
-    { indent: 0, spans: [{ text: 'aaa', bold: true }], level: 1 },
+    { indent: 0, spans: [{ text: 'aaa', bold: true }], level: 1, end: 'wrap' },
     { indent: 0, spans: [{ text: 'bbb', bold: true }], level: 1 },
     { indent: 0, spans: [{ text: '────' }], line: 'row' },
   ])
@@ -638,11 +638,11 @@ test('adjacent code spans stay apart; a space keeps only the marks both sides sh
 
 test('a code span drawn on two rows keeps its text as whole on each piece', () => {
   expect(mdRows('`abcdefghij`', 8)).toEqual([
-    { indent: 0, spans: [{ text: 'abcdefgh', code: true, whole: 'abcdefghij' }] },
+    { indent: 0, spans: [{ text: 'abcdefgh', code: true, whole: 'abcdefghij' }], end: 'cut' },
     { indent: 0, spans: [{ text: 'ij', code: true, whole: 'abcdefghij' }] },
   ])
   expect(mdRows('`ab cd`', 4)).toEqual([
-    { indent: 0, spans: [{ text: 'ab', code: true, whole: 'ab cd' }] },
+    { indent: 0, spans: [{ text: 'ab', code: true, whole: 'ab cd' }], end: 'wrap' },
     { indent: 0, spans: [{ text: 'cd', code: true, whole: 'ab cd' }] },
   ])
   expect(mdRows('`a.ts`', 80)).toEqual([{ indent: 0, spans: [{ text: 'a.ts', code: true }] }])
@@ -658,11 +658,11 @@ test('a trailing backslash ends a row and is not drawn; an escaped backslash is 
   expect(texts('aaa\\\nbbb', 80)).toEqual(['aaa', 'bbb'])
   expect(texts('aaa\\\\\nbbb', 80)).toEqual(['aaa\\ bbb'])
   expect(texts('aaa\\  \nbbb', 80)).toEqual(['aaa\\', 'bbb'])
-  expect(mdRows('https://x.io\\\nnext', 80)[0]).toEqual({ indent: 0, spans: [{ text: 'https://x.io', href: 'https://x.io' }] })
+  expect(mdRows('https://x.io\\\nnext', 80)[0]).toEqual({ indent: 0, spans: [{ text: 'https://x.io', href: 'https://x.io' }], end: 'break' })
 })
 
 test('a mark spans a break', () => {
-  expect(mdRows('**a  \nb**', 80)).toEqual([{ indent: 0, spans: [{ text: 'a', bold: true }] }, { indent: 0, spans: [{ text: 'b', bold: true }] }])
+  expect(mdRows('**a  \nb**', 80)).toEqual([{ indent: 0, spans: [{ text: 'a', bold: true }], end: 'break' }, { indent: 0, spans: [{ text: 'b', bold: true }] }])
 })
 
 test('no break before a new item, a heading or the block end', () => {
@@ -679,7 +679,7 @@ test('a code span over a line ending stays one span', () => {
 
 test('quote rows carry their depth; the text wraps inside the bars', () => {
   expect(mdRows('> aaa bbb ccc', 9)).toEqual([
-    { indent: 0, spans: [{ text: 'aaa bbb' }], quote: 1 },
+    { indent: 0, spans: [{ text: 'aaa bbb' }], quote: 1, end: 'wrap' },
     { indent: 0, spans: [{ text: 'ccc' }], quote: 1 },
   ])
   expect(mdRows('> > a', 9)).toEqual([{ indent: 0, spans: [{ text: 'a' }], quote: 2 }])
@@ -687,9 +687,9 @@ test('quote rows carry their depth; the text wraps inside the bars', () => {
 
 test('quote rows wrap inside their bars at a narrow width', () => {
   expect(mdRows('> aaa bbb', 4)).toEqual([
-    { indent: 0, spans: [{ text: 'aa' }], quote: 1 },
-    { indent: 0, spans: [{ text: 'a' }], quote: 1 },
-    { indent: 0, spans: [{ text: 'bb' }], quote: 1 },
+    { indent: 0, spans: [{ text: 'aa' }], quote: 1, end: 'cut' },
+    { indent: 0, spans: [{ text: 'a' }], quote: 1, end: 'wrap' },
+    { indent: 0, spans: [{ text: 'bb' }], quote: 1, end: 'cut' },
     { indent: 0, spans: [{ text: 'b' }], quote: 1 },
   ])
 })
