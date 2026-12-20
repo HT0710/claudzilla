@@ -732,6 +732,8 @@ const misses = new Map<string, number>()
 const MISS_MS = 5_000
 // A card in `unsure` reads the transcript again this often, for up to 2 s; a preview's row never appears.
 const RESCAN_MS = 100
+// The engine keeps a moved line's hover lit for a few frames after a Fold press.
+const QUIET_MS = 300
 const RESCANS = 20
 // A switch of transcript reaches the band 3 to 5 ms after the new view's first rows are placed (live probe, 2026-12-14).
 const SWITCH_MS = 50
@@ -1850,6 +1852,7 @@ export const register: Register = on => {
   const turnLines = new Set<string>()
   const turnForks = new Set<string>()
   const foldedTurns = new Set<string>()
+  const quietCopy = new Set<string>()
   // Per closing line: the rows a fold hides (and by row id the line they belong to), its prompt card, and the agent follow-up turns, which have none.
   const turnOfRow = new Map<string, string>()
   const turnRows = new Map<string, string[]>()
@@ -3126,6 +3129,9 @@ export const register: Register = on => {
         <Button key={foldKey} plain onPress={() => {
           const folding = !foldedTurns.delete(e.requestId)
           if (folding) foldedTurns.add(e.requestId)
+          const press = e.requestId
+          quietCopy.add(press)
+          void $.clock.after(QUIET_MS, () => { quietCopy.delete(press); $.ui.invalidate('ui.render') })
           const card = turnCard.get(e.requestId)
           const moves = folding && !!card && foldNeedsScroll(cardScreen.get(card), lineScreen)
           $.ui.invalidate('ui.render')
@@ -3222,7 +3228,7 @@ export const register: Register = on => {
           {isFolded && <Text>{' '}</Text>}
           {fill('─')}
           {answer && (
-            <Box flexShrink={0} {...(isCopied ? { display: 'flex' } : { display: 'none', hover: { display: 'flex', scope: group } })}>
+            <Box flexShrink={0} {...(isCopied ? { display: 'flex' } : quietCopy.has(id) ? { display: 'none' } : { display: 'none', hover: { display: 'flex', scope: group } })}>
               <Text>{' '}</Text>
               <Button key={copyKey} plain onPress={press => void copy($, copyKey, answer, press.surface).catch(() => undefined)}>
                 <Text color={isCopied ? 'success' : 'text'}>{isCopied ? '✓ Copied' : '⧉ Copy'}</Text>

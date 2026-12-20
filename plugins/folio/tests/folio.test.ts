@@ -9357,6 +9357,20 @@ test('a folded turn line shows Unfold always', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: '▴ Fold' })).toBeDefined()
 })
 
+test('a Fold press keeps Copy hidden, hover too, for a moment, so the moved line shows no stale hover', async ($, on) => {
+  tfOn(on)
+  tfReply(on, 'tf9')
+  const ui = await tfTurn($, 'tf9')
+  const copyHover = async () => (await walked(ui)).find((n: any) => n.children?.some((c: any) => c.type === 'Button' && c.props?.key === 'copy:turn:turn-tf9'))?.hover
+  await click(ui, 'turnfold:turn-tf9')
+  await ui.redraw()
+  expect((await tfWrapper(ui, 'copy:turn:turn-tf9')).props.display).toBe('none')
+  expect(await copyHover()).toBeUndefined()
+  await tfClock!.advance(1000)
+  await ui.redraw()
+  expect(await copyHover()).toEqual({ display: 'flex', scope: 'turn:turn-tf9' })
+})
+
 test('a copy copies the reply as before, open or folded', async ($, on) => {
   tfOn(on)
   const copied: string[] = []
