@@ -694,6 +694,9 @@ function onPrompt(d) {
   // A background agent's result carries the last request on: the panel keeps its report and follows pings.
   else if (s.panel && (p.startsWith("<task-notification>") || /^<agent-message[ >]/.test(p)))
     lines.push(`Side panel: before this reply's next tool call, ping \`${INTENT_TOOL}\` {"now": n}, n the 1-based step you are working on; full report only if the reading or steps changed.`);
+  // The session-start rule alone gave 0 notes in 29 sessions; this line at reply time gave 6/6 in a replay.
+  if (!machine && isOn("stylus"))
+    lines.push("Stylus: this reply leaves a waiting ask, a pick, a caveat or a measurement the user must not miss → write or update the task's note in `.claude/notes/` (Write tool) before the final reply.");
   const typed = p.match(/^\/([\w:-]+)/);
   if (typed) s.skills.push(typed[1]);
   else if (!MACHINE_PROMPT.test(p)) {
