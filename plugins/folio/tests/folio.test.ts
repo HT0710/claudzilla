@@ -9294,3 +9294,82 @@ test('a section drawn again from the tree cache records its lines', async ($, on
   await $.command.run({ command: 'folio-copy' } as any)
   expect(copies).toEqual([para])
 })
+
+const TF_VIEW = { columns: 84, rows: 20, isFullscreen: true }
+const tfTurn = async ($: any, tag: string, props: object = {}) => {
+  await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: `req_${tag}card`,
+    props: { text: 'ask', origin: { kind: 'composer' } }, viewport: TF_VIEW })
+  await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: `req_${tag}reply`,
+    props: { text: 'body', isFirstOfReply: true }, viewport: TF_VIEW })
+  return mountTurn($, `turn-${tag}`, props, TF_VIEW)
+}
+const tfOn = (on: any) => { engineTurn(on); return mock.clock(on, { now: 0 }) }
+const tfReply = (on: any, tag: string) => transcript(on, `/t/${tag}.jsonl`, [
+  { type: 'assistant', uuid: 'r1', message: { content: [{ type: 'text', text: `reply ${tag}` }] } },
+  { type: 'system', subtype: 'turn_duration', uuid: `turn-${tag}`, timestamp: '1970-01-01T00:00:00.000Z', durationMs: 3000 },
+])
+const tfWrapper = async (ui: any, key: string) =>
+  (await ui.findAll({ type: 'Box' })).find((b: any) => b.children.some((c: any) => c.type === 'Button' && c.props.key === key))
+
+test('an open turn line shows Fold after Copy, in the Copy hover group', async ($, on) => {
+  tfOn(on)
+  tfReply(on, 'tf1')
+  const ui = await tfTurn($, 'tf1')
+  expect(await ui.find({ type: 'Text', text: '▴ Fold' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: ' │' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '⧉ Copy' })).toBeDefined()
+  const node = (await walked(ui)).find((n: any) => n.children?.some((c: any) => c.type === 'Button' && c.props?.key === 'turnfold:turn-tf1'))
+  expect(node.hover?.scope).toBe('turn:turn-tf1')
+})
+
+test('a turn with no reply text shows Fold alone, with no │', async ($, on) => {
+  tfOn(on)
+  const ui = await tfTurn($, 'tf2')
+  expect(await ui.find({ type: 'Text', text: '▴ Fold' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: ' │' })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: '⧉ Copy' })).toBeUndefined()
+})
+
+test('Fold shows only on hover while the turn is open', async ($, on) => {
+  tfOn(on)
+  const ui = await tfTurn($, 'tf5')
+  const box = await tfWrapper(ui, 'turnfold:turn-tf5')
+  expect(box.props.display).toBe('none')
+  const node = (await walked(ui)).find((n: any) => n.children?.some((c: any) => c.type === 'Button' && c.props?.key === 'turnfold:turn-tf5'))
+  expect(node.hover).toEqual({ display: 'flex', scope: 'turn:turn-tf5' })
+})
+
+test('a folded turn line shows Unfold always', async ($, on) => {
+  tfOn(on)
+  const ui = await tfTurn($, 'tf3')
+  await click(ui, 'turnfold:turn-tf3')
+  await ui.redraw()
+  expect(await ui.find({ type: 'Text', text: '▾ Unfold' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '▴ Fold' })).toBeUndefined()
+  expect((await tfWrapper(ui, 'turnfold:turn-tf3')).props.display).toBeUndefined()
+  await click(ui, 'turnfold:turn-tf3')
+  await ui.redraw()
+  expect(await ui.find({ type: 'Text', text: '▴ Fold' })).toBeDefined()
+})
+
+test('a copy copies the reply as before, open or folded', async ($, on) => {
+  tfOn(on)
+  const copied: string[] = []
+  on('ui.copy', (_: any, e: any) => { copied.push(e.text); return { value: { isCopied: true } } })
+  tfReply(on, 'tf6')
+  const ui = await tfTurn($, 'tf6')
+  await ui.press({ key: 'copy:turn:turn-tf6' })
+  await click(ui, 'turnfold:turn-tf6')
+  await ui.redraw()
+  await ui.press({ key: 'copy:turn:turn-tf6' })
+  expect(copied).toEqual(['reply tf6', 'reply tf6'])
+})
+
+test('a waiting turn line has Fold', async ($, on) => {
+  tfOn(on)
+  const ui = await tfTurn($, 'tf4', { waitingFor: { agents: [{}], workflows: 0 } })
+  expect(await ui.find({ type: 'Text', text: '▴ Fold' })).toBeDefined()
+  expect((await tfWrapper(ui, 'turnfold:turn-tf4')).props.display).toBe('none')
+  expect(await ui.find({ type: 'Text', text: '⧉ Copy' })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: ' │' })).toBeUndefined()
+})
