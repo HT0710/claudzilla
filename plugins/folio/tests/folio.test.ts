@@ -9096,6 +9096,23 @@ test('a ref to an unsplit table in a rest row lands on that row, with no flash',
   expect((await sandBoxes(await refRow($, `${R}-s2r1`))).length).toBe(0)
 })
 
+test('a ref drawn before its table splits still flashes the row', async ($, on) => {
+  await sxSetup($, on)
+  const R = sxId('q')
+  const text = '## Notes\n\nsee Fix 2\n\n## Fixes\n\n| # | what |\n|---|---|\n| 1 | a |\n| 2 | marker-cell |'
+  const first = await refReply($, 'q', text)
+  await sxSettle()
+  const prose = await refRow($, `${R}-s1`)
+  expect(await refBtns(prose)).toEqual(['Fix 2'])
+  await first.unmount()
+  await refReply($, 'q', `${text}\n\n## End\n\nx`)
+  await sxSettle()
+  await refGo(prose)
+  const row2 = await refRow($, `${R}-s2t2`)
+  await row2.redraw()
+  expect((await sandBoxes(row2)).length).toBeGreaterThan(0)
+})
+
 test('a press on a row in a folded turn unfolds the turn', async ($, on) => {
   tfEngine(on, false)
   on('clock.every', () => ({ value: undefined }))
