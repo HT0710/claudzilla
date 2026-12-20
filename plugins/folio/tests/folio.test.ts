@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import { cells, doneAt, foldFill, foldLines, framePieces, opensInView, shouldScroll, splitAsk, stamp } from '../hooks/prompt'
 import { DEFAULTS } from '../hooks/palette'
-import { agentLabel, cutPath, durationText, jumpTo, runText, scrollToRow, split, writeTargets } from '../hooks/register'
+import { agentLabel, cutPath, durationText, jumpTo, pressRef, runText, scrollToRow, split, writeTargets } from '../hooks/register'
 
 const text = '━━━━\n\n**TL;DR** x\n\n──\n\n## H\n\n┈┈\n\nmore\n\n```text\n━━━━\n```\n\n━━━━'
 const props = { text, isFirstOfReply: true }
@@ -9051,23 +9051,58 @@ test('a ref in a reply with a refused section draws plain, and so does a later r
   expect(await refBtns(Q)).toEqual([])
 })
 
-test('a press on a folded target scrolls and leaves it folded', async ($, on) => {
+const sandBoxes = async (ui: any) => (await ui.findAll({ type: 'Box' })).filter((b: any) => b.props.backgroundColor === '#c8b88a')
+
+test('a press on a prose ref opens its folded table row and flashes that row', async ($, on) => {
   await sxSetup($, on)
   const R = sxId('m')
-  await refReply($, 'm', `## Notes\n\nsee Fix 2\n\n## Fixes\n\n| # | what |\n|---|---|\n| 1 | a |\n| 2 | marker-cell |`)
+  await refReply($, 'm', `## Notes\n\nsee Fix 2\n\n## Fixes\n\n| # | what |\n|---|---|\n| 1 | a |\n| 2 | marker-cell |\n\n## End\n\nx`)
   await sxSettle()
   const s2 = `${R}-s2`
-  const target = await refRow($, s2)
-  expect(await sxShown(target)).toContain('marker-cell')
-  await click(target, `sec:${s2}`)
+  const heading = await refRow($, s2)
+  await click(heading, `sec:${s2}`)
   await sxSettle()
-  await target.redraw()
-  expect(await sxShown(target)).not.toContain('marker-cell')
-  const prose = await refRow($, `${R}-s1`)
-  await refGo(prose)
+  const row1 = await refRow($, `${s2}t1`)
+  const row2 = await refRow($, `${s2}t2`)
+  await row2.redraw()
+  expect(await sxShown(row2)).not.toContain('marker-cell')
+  await refGo(await refRow($, `${R}-s1`))
+  await heading.redraw()
+  await row1.redraw()
+  await row2.redraw()
+  expect(await sxShown(row2)).toContain('marker-cell')
+  expect((await sandBoxes(row2)).length).toBeGreaterThan(0)
+  expect((await sandBoxes(row1)).length).toBe(0)
+})
+
+test('a ref to a table that did not split lands on the heading, with no flash', async ($, on) => {
+  await sxSetup($, on)
+  const R = sxId('o')
+  await refReply($, 'o', `## Notes\n\nsee Fix 2\n\n## Fixes\n\n${refTable(['1', '2'])}`)
   await sxSettle()
-  await target.redraw()
-  expect(await sxShown(target)).not.toContain('marker-cell')
+  await refGo(await refRow($, `${R}-s1`))
+  expect((await sandBoxes(await refRow($, `${R}-s2`))).length).toBe(0)
+})
+
+test('a press on a row in a folded turn unfolds the turn', async ($, on) => {
+  tfEngine(on, false)
+  on('clock.every', () => ({ value: undefined }))
+  await sxSetup($, on, undefined, true, 0, () => ({ value: undefined }))
+  await tfCard($, 'req_t1card')
+  const R = sxId('A')
+  const reply = await sxReply($, 'A', '## Notes\n\nx\n\n## Fixes\n\n| # | what |\n|---|---|\n| 1 | a |\n| 2 | marker-cell |\n\n## End\n\ny')
+  await tfSettle()
+  const line = await mountTurn($, 'turn-T', {}, TF_VIEW)
+  await tfSettle()
+  const rowsOf = async () => [await sxRow($, `${R.slice(0, 24)}-s2t2`)]
+  const [row] = await rowsOf()
+  await tfPress(line, 'turn-T', reply, row!)
+  expect(await sxDrawn(row!)).toBe('')
+  const later = await refReply($, 'B', 'see Fix 2')
+  await sxSettle()
+  await refGo(later)
+  await row!.redraw()
+  expect(await sxShown(row!)).toContain('marker-cell')
 })
 
 test('a file link and a ref in one reply each keep their press', async ($, on) => {
@@ -9423,6 +9458,54 @@ test('scrollToRow never scrolls without a requestId', async () => {
   const $ = { ui: { scroll: async (a: unknown) => { calls.push(a); return {} } } } as any
   expect(await scrollToRow($, undefined)).toBe(false)
   expect(calls).toEqual([])
+})
+
+const pressSetup = (over: Partial<Record<string, any>> = {}) => {
+  const scrolls: unknown[] = []
+  const timers: { ms: number; fn: () => void }[] = []
+  const $ = { ui: { scroll: (a: unknown) => { scrolls.push(a); return Promise.resolve({}) }, invalidate: () => {} }, clock: { after: (ms: number, fn: () => void) => { timers.push({ ms, fn }); return Promise.resolve() } }, session: { id: () => Promise.resolve('s') }, store: { get: () => Promise.resolve(undefined), set: () => Promise.resolve() } } as any
+  const view = { folded: new Set(['k-s2']), foldedTurns: new Set(['turn-t']), flashed: {} as { row?: string }, turnOf: () => 'turn-t', requestOf: (r: string) => `row-${r}`, ...over }
+  return { $, view, scrolls, timers }
+}
+
+test('pressRef unfolds the section, scrolls to the row, and flashes it', async () => {
+  const { $, view, scrolls, timers } = pressSetup()
+  expect(await pressRef($, { row: 'k-s2t2', flash: true }, view)).toBe(true)
+  expect(scrolls).toEqual([{ to: { requestId: 'row-k-s2t2' }, block: 'start' }])
+  expect(view.folded.size).toBe(0)
+  expect(view.foldedTurns.size).toBe(0)
+  expect(view.flashed.row).toBe('k-s2t2')
+  expect(timers.map(t => t.ms)).toEqual([1500])
+})
+
+test('pressRef issues the scroll before any await', async () => {
+  const { $, view, scrolls } = pressSetup()
+  const done = pressRef($, { row: 'k-s2t2', flash: true }, view)
+  expect(scrolls.length).toBe(1)
+  await done
+})
+
+test('pressRef clears the flash after 1500 ms, only for the same row', async () => {
+  const { $, view, timers } = pressSetup()
+  await pressRef($, { row: 'k-s2t1', flash: true }, view)
+  await pressRef($, { row: 'k-s2t2', flash: true }, view)
+  timers[0]!.fn()
+  expect(view.flashed.row).toBe('k-s2t2')
+  timers[1]!.fn()
+  expect(view.flashed.row).toBeUndefined()
+})
+
+test('pressRef on a heading never flashes', async () => {
+  const { $, view, timers } = pressSetup()
+  await pressRef($, { row: 'k-s2', flash: false }, view)
+  expect(timers.length).toBe(0)
+  expect(view.flashed.row).toBeUndefined()
+})
+
+test('pressRef scrolls nothing without a requestId', async () => {
+  const { $, view, scrolls } = pressSetup({ requestOf: () => undefined })
+  expect(await pressRef($, { row: 'k-s2t2', flash: true }, view)).toBe(false)
+  expect(scrolls).toEqual([])
 })
 
 test('foldFill splits the rule evenly, the odd cell on the right', () => {
