@@ -40,6 +40,8 @@ A table in a reply draws with a bold header, faint lines between the rows and no
 
 A list in a reply draws `•`, `◦` and `▪` by level, and numbered items as `1.`, then `a.`, then `i.`, each marker bold in the `text` colour. Each level stands 1 cell in from the text above it, and a wrapped line hangs under the item's text.
 
+A quote in a reply draws a faint bar per level and its text in dim italic, and a paragraph that is italic from start to end draws in dim italic. The `shared.muted` colour sets the dim text. Links, refs and code inside keep their full colour. A quote holding a heading, list, code fence or table keeps Claude Code's look.
+
 A blank row above a list follows the source, so a list right under a text line gets none and a list under a heading keeps one. A reply still streaming shows `-` until it ends.
 
 Hover a table to show Copy at the right end of its bottom line; it copies the table as Markdown with its columns padded to line up. The `shared.tableLine` colour sets the row lines. A table with CJK text or emoji keeps Claude Code's own grid.
@@ -70,11 +72,11 @@ In the fullscreen layout, each heading of a reply with two or more `##` sections
 
 *Two edits in one turn fold into one row; a click opens the tree. Click a file to open it in the Explorer at the edit.*
 
-Select text in the chat and press alt+q, or run `/folio-quote`, to add it to the end of the prompt as a Markdown quote. The quote leaves out folio's rail and the borders of its code cards, and turns list bullets back into `-`.
+Select text in the chat and press alt+q, or run `/folio-quote`, to add it to the end of the prompt as a Markdown quote. The quote leaves out folio's rail, the bar of a quoted reply and the borders of its code cards, and turns list bullets back into `-`.
 
 Press it again on another selection to put several quotes in one prompt. The command never sends the prompt. It needs the fullscreen layout, because Claude Code reports no selection outside it.
 
-Press alt+c, or run `/folio-copy`, to copy the selection without the rail and card borders, with wrapped lines joined back together.
+Press alt+c, or run `/folio-copy`, to copy the selection without the rail, quote bars and card borders, with wrapped lines joined back together.
 
 ## Install
 
