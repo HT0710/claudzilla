@@ -485,9 +485,71 @@ test('a list item with a file link or a web link draws as folio rows', async ($,
   expect(node.hover).toMatchObject({ color: 'claude', bold: true, inverse: true })
 })
 
-test('a quote, and a list item holding a quote or heading, stay on the engine', async ($, on) => {
+test('a list item holding a quote or heading stays on the engine', async ($, on) => {
   files(on, { '/r/a.ts': 'file' })
-  const ui = await fullReply($, 'p4', '> see `a.ts:65`\n\n- > see `a.ts:65`\n- # see `a.ts:65`')
+  const ui = await fullReply($, 'p4', '- > see `a.ts:65`\n- # see `a.ts:65`')
+  expect(await ui.find({ type: 'Markdown' })).toBeDefined()
+  expect(await colored(ui, '#6cb6a8')).toHaveLength(0)
+})
+
+test('a quote draws as folio rows', async ($, on) => {
+  files(on, { '/r/a.ts': 'file' })
+  const ui = await fullReply($, 'q1', '> see `a.ts:65`')
+  expect(await ui.find({ type: 'Markdown' })).toBeUndefined()
+  expect(leafText((await colored(ui, '#6cb6a8'))[0])).toBe('a.ts:65')
+})
+
+test('a bare quote row draws as folio rows', async ($, on) => {
+  const ui = await fullReply($, 'q2', '> one\n>\n> two')
+  expect(await ui.find({ type: 'Markdown' })).toBeUndefined()
+})
+
+test('a whole italic paragraph draws as folio rows', async ($, on) => {
+  const ui = await fullReply($, 'q3', '*an aside, no link*')
+  expect(await ui.find({ type: 'Markdown' })).toBeUndefined()
+  expect((await walked(ui)).some((n: any) => leafText(n) === 'an aside, no link')).toBe(true)
+})
+
+test('a quote with a fence stays on the engine', async ($, on) => {
+  files(on, { '/r/a.ts': 'file' })
+  const ui = await fullReply($, 'q4', 'see `a.ts:65`\n\n> text\n> ```\n> code\n> ```')
+  expect(await ui.find({ type: 'Markdown' })).toBeDefined()
+})
+
+test('a quote holding a table stays on the engine', async ($, on) => {
+  files(on, { '/r/a.ts': 'file' })
+  const ui = await fullReply($, 'q5', 'see `a.ts:65`\n\n> | a | b |\n> |---|---|\n> | 1 | 2 |')
+  expect(await ui.find({ type: 'Markdown' })).toBeDefined()
+})
+
+test('a quote holding a heading stays on the engine', async ($, on) => {
+  files(on, { '/r/a.ts': 'file' })
+  const ui = await fullReply($, 'q6', '> # see `a.ts:65`')
+  expect(await ui.find({ type: 'Markdown' })).toBeDefined()
+  expect(await colored(ui, '#6cb6a8')).toHaveLength(0)
+})
+
+for (const [name, quote] of [['a list', '> - a'], ['a paren list', '> 1) a'], ['a rule', '> a\n> ***'], ['indented code', '>     code'], ['a pipe table', '> a | b\n> --|--\n> 1 | 2']] as const) {
+  test(`a quote holding ${name} stays on the engine`, async ($, on) => {
+    files(on, { '/r/a.ts': 'file' })
+    const ui = await fullReply($, `q6-${name}`, `see \`a.ts:65\`\n\n${quote}`)
+    expect(await ui.find({ type: 'Markdown' })).toBeDefined()
+    expect(await colored(ui, '#4f5c68')).toHaveLength(0)
+  })
+}
+
+test('a paragraph with inline italic stays on the engine', async ($, on) => {
+  files(on, { '/r/a.ts': 'file' })
+  const ui = await fullReply($, 'q7', 'see `a.ts:65`\n\na plain *aside* in a sentence')
+  expect(await ui.find({ type: 'Markdown' })).toBeDefined()
+})
+
+test('the ctrl+o view keeps a quote on the engine', async ($, on) => {
+  files(on, { '/r/a.ts': 'file' })
+  on('ui.render', { component: 'TurnDuration' }, () => ({ type: 'Text' as const, children: ['turn'] }))
+  await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'TurnDuration', requestId: 'turn-q8',
+    props: { word: 'Cooked', durationMs: 1000, isExpanded: true }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+  const ui = await fullReply($, 'q8', '> see `a.ts:65`')
   expect(await ui.find({ type: 'Markdown' })).toBeDefined()
   expect(await colored(ui, '#6cb6a8')).toHaveLength(0)
 })
@@ -8519,9 +8581,9 @@ test('a folded section that holds end lines still draws them', async ($, on) => 
   const s2 = `${sxId('t')}-s2`
   await click(await sxRow($, s2), `sec:${s2}`)
   await sxSettle()
-  const drawn = await sxDrawn(await sxRow($, s2))
-  expect(drawn).toContain('*caveat*')
-  expect(drawn).not.toContain('b-body')
+  const row = await sxRow($, s2)
+  expect((await walked(row)).some((n: any) => leafText(n) === 'caveat')).toBe(true)
+  expect(await sxDrawn(row)).not.toContain('b-body')
 })
 
 test('a folded section keeps folding while its text grows', async ($, on) => {
@@ -9308,9 +9370,10 @@ test('two refs in one quote get their own links', async ($, on) => {
   const R = sxId('r')
   await refReply($, 'r', `## Notes\n\n> see Fix 1 and Fix 2\n\n## Fixes\n\n${refTable(['1', '2'])}`)
   await sxSettle()
-  const hrefs = await refHrefs(await refRow($, `${R}-s1`))
-  expect(hrefs.length).toBe(2)
-  expect(new Set(hrefs).size).toBe(2)
+  const ui = await refRow($, `${R}-s1`)
+  expect((await colored(ui, '#c8b88a')).map(leafText)).toEqual(['Fix 1', 'Fix 2'])
+  const buttons = await ui.findAll({ type: 'Button' })
+  expect(['Fix 1', 'Fix 2'].map(t => buttons.filter((b: any) => b.text === t).length)).toEqual([1, 1])
 })
 
 test('a press on a row in a folded turn unfolds the turn', async ($, on) => {

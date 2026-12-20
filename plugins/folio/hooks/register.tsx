@@ -1038,6 +1038,25 @@ const webIn = (md: string, width: number) => mdRows(md, width).some(r => 'spans'
 const folioBlock = (b: string, width: number) =>
   !/^(?: {4}|\t)|^\s*(?:(?:[-*+]|\d+[.)])\s|[>#|])/m.test(b) && mdRows(b, width).every(r => 'spans' in r && !r.quote && !r.level && !r.line && r.spans.length > 0)
 
+// A block folio draws with its own look: a quote, or a paragraph that is italic from end to end. Headings, lists, tables, fences and indented code inside a quote stay on the engine.
+const lookBlock = (b: string, width: number) => {
+  if (!/^ {0,3}>/m.test(b) && !/^\s*[*_]/.test(b)) return false
+  const lines = b.split('\n')
+  const rows = () => mdRows(b, width)
+  if (lines.some(l => /^ {0,3}>/.test(l))) {
+    if (/^(?: {4}|\t)/m.test(b)) return false
+    const bad = lines.some(l => {
+      let t = l
+      while (/^ {0,3}>/.test(t)) t = t.replace(/^ {0,3}>[ \t]?/, '')
+      return /^\s*(?:[-*+]|\d+[.)])\s/.test(t) || /^\s*[#|]/.test(t) || (t.includes('|') && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(t)) || /^\s*(`{3,}|~{3,})/.test(t) || /^(?: {4}|\t)/.test(t)
+    })
+    return !bad && rows().every(r => 'spans' in r && !r.level && !r.line)
+  }
+  if (!folioBlock(b, width)) return false
+  const spans = rows().flatMap(r => ('spans' in r ? r.spans.filter(sp => sp.text.trim()) : []))
+  return spans.length > 0 && spans.every(sp => sp.italic)
+}
+
 async function drawText(
   $: EngineInterface,
   e: RenderInput<'AssistantMessage'>,
@@ -1061,7 +1080,8 @@ async function drawText(
   const found = e.surface === 'terminal' ? await Promise.all(shown.map(text => (text === undefined ? undefined : links($, text)))) : []
   const answered = (text: string | undefined) => !!text && !!opts.refs && findRefs(text).some(r => opts.refs!(r))
   const refText = shown.some((t, i) => 'text' in parts[i]! && answered(t))
-  if (!opts.own && !rules && !codes && !tables && !lists && !heads && !found.some(f => f?.size) && !refText && !(opts.reach && shown.some(t => !!t && webIn(t, e.viewport?.columns ?? 80)))) {
+  const looks = !!opts.reach && shown.some(t => !!t && t.split(/\n[ \t]*\n/).some(b => lookBlock(b, e.viewport?.columns ?? 80)))
+  if (!opts.own && !rules && !codes && !tables && !lists && !heads && !found.some(f => f?.size) && !refText && !(opts.reach && shown.some(t => !!t && webIn(t, e.viewport?.columns ?? 80))) && !looks) {
     note(e.requestId, 'plain', { split: false, reason: 'no frame lines' })
     const whole = await cited(source)
     return next(whole === e.props.text ? e : { ...e, props: { ...e.props, text: whole } })
@@ -1069,6 +1089,7 @@ async function drawText(
   if (rules) note(e.requestId, 'split', { split: true, rules, chunks: parts.length - rules, columns: e.viewport?.columns ?? 80, first: opts.first })
   else if (tables) note(e.requestId, 'table', { split: false, reason: 'tables', tables, codes })
   else if (lists) note(e.requestId, 'list', { split: false, reason: 'lists', lists, codes })
+  else if (looks && !codes && !heads && !found.some(f => f?.size)) note(e.requestId, 'look', { split: false, reason: 'quotes or italic paragraphs' })
   else if (codes || !heads) note(e.requestId, codes ? 'fenced' : 'linked', { split: false, reason: codes ? 'code blocks' : 'links', codes, links: found.filter(f => f?.size).length })
   else note(e.requestId, 'heading', { split: false, reason: 'headings', heads })
   const elements = $.ui.resolve(e)
@@ -1523,7 +1544,7 @@ async function drawText(
       let drawn = opts.own ? null : await next({ ...e, props: { ...e.props, text: shown[i]!, isFirstOfReply: isFirst } })
       const chunk = found[i]
       const refHit = answered(shown[i])
-      if (opts.own || chunk?.size || refHit || (opts.reach && webIn(shown[i]!, columns))) {
+      if (opts.own || chunk?.size || refHit || (opts.reach && (webIn(shown[i]!, columns) || shown[i]!.split(/\n[ \t]*\n/).some(b => lookBlock(b, columns))))) {
         // Drawn by the plugin, the block lacks the engine's blank row above and its bullet.
         const markdown = (md: string, key: string) => {
           const at = new Map<string, { path: string; line?: number } | { press: () => RefPress | undefined }>()
@@ -1557,7 +1578,7 @@ async function drawText(
         // A plain paragraph with an answered ref, or with a link when reach is on, draws as folio rows; any other block stays on the engine's Markdown.
         const width = isFirst ? columns - 2 : columns - indent
         const blocks = shown[i]!.split(/\n[ \t]*\n/)
-        const folio = blocks.map(b => ((refHit && answered(b)) || (opts.reach && (webIn(b, width) || [...(chunk ?? [])].some(([span]) => b.includes(span))))) && folioBlock(b, width))
+        const folio = blocks.map(b => (((refHit && answered(b)) || (opts.reach && (webIn(b, width) || [...(chunk ?? [])].some(([span]) => b.includes(span))))) && folioBlock(b, width)) || (opts.reach && lookBlock(b, width)))
         if ((opts.refs || opts.reach) && folio.some(Boolean)) {
           const segments: any[] = []
           let run: string[] = []
