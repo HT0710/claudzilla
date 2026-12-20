@@ -75,8 +75,20 @@ fresh; cp "$REPO/claude/experimental/steward.md" "$REPO/claude/experimental/chan
 check_eq "list: default marks steward and chancery only" 'alpha:false steward:true chancery:true' "$(node "$SCRIPT" --list | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));const d=Object.fromEntries(l.map(f=>[f.id,f.default]));process.stdout.write(["alpha","steward","chancery"].map(i=>i+":"+d[i]).join(" "))')"
 
 fresh; rm -f "$FEAT"/*.md; cp "$REPO"/claude/experimental/*.md "$FEAT/"
-check_eq "list: releases per feature" 'baton:1.10:1.13 bursar:1.11:null chancery:1.10:1.11 steward:1.8:1.9 vigil:1.12:null' "$(node "$SCRIPT" --list | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(l.map(f=>f.id+":"+f.since+":"+f.defaultSince).join(" "))')"
+check_eq "list: releases per feature" 'baton:1.10:1.13 bursar:1.11:null chancery:1.10:1.11 steward:1.8:1.9 stylus:1.13:null vigil:1.12:null' "$(node "$SCRIPT" --list | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(l.map(f=>f.id+":"+f.since+":"+f.defaultSince).join(" "))')"
 check_eq "list: every feature has since, defaultSince set exactly when default" 'true' "$(node "$SCRIPT" --list | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(String(l.length>0&&l.every(f=>/^\d+\.\d+$/.test(f.since)&&(f.defaultSince===null)===!f.default&&(f.default?/^\d+\.\d+$/.test(f.defaultSince):true))))')"
+
+fresh; conf '{"experimental":{"stylus":true}}'; cp "$REPO/claude/experimental/stylus.md" "$FEAT/"
+check "stylus: rule text not in the main SessionStart string" bash -c '! grep -qF "$(head -1 "$1")" <<<"$2"' _ "$FEAT/stylus.md" "$(node "$SCRIPT")"
+check "stylus rule: a declined note write is not retried" grep -qF 'do not retry' "$REPO/claude/experimental/stylus.md"
+check "stylus rule: Write when replaces the unasked limit" grep -qF 'replaces CLAUDE.md' "$REPO/claude/experimental/stylus.md"
+check "stylus rule: the after-write italic line" grep -qF '*stylus:' "$REPO/claude/experimental/stylus.md"
+check "stylus rule: writes use the Write or Edit tool, never Bash" grep -qF 'never Bash' "$REPO/claude/experimental/stylus.md"
+check "stylus rule: delete with rm on that one file" grep -qF '`rm` on that one file' "$REPO/claude/experimental/stylus.md"
+check "stylus rule: check the index first" grep -qF 'Check the index first' "$REPO/claude/experimental/stylus.md"
+check "stylus rule: never write a secret" grep -qF 'Never write a secret' "$REPO/claude/experimental/stylus.md"
+check "stylus rule: no repo paths or machine names" bash -c '[ -f "$1" ] && ! grep -Eq "roadmap|how-i-work|/home/|claude/CLAUDE" "$1"' _ "$REPO/claude/experimental/stylus.md"
+check "stylus rule: at most 2,000 characters" [ "$(node -e 'process.stdout.write(String([...require("fs").readFileSync(process.argv[1],"utf8")].length))' "$REPO/claude/experimental/stylus.md")" -le 2000 ]
 
 fresh; rm -rf "$FEAT"
 out=$(node "$SCRIPT" --list); rc=$?

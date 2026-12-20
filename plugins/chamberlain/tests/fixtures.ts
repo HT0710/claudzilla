@@ -506,6 +506,14 @@ export const EXPERIMENTAL = [
   "defaultSince": "1.9"
  },
  {
+  "id": "stylus",
+  "description": "Claude keeps short-term notes for the current task. An index of them loads at session start and after a compact.",
+  "on": false,
+  "default": false,
+  "since": "1.13",
+  "defaultSince": null
+ },
+ {
   "id": "vigil",
   "description": "Warns when a fact in the chat may be stale, so a volatile fact is re-checked before it is claimed or acted on.",
   "on": true,
