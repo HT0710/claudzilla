@@ -2642,6 +2642,10 @@ mcfg '{"experimental":{"vigil":true,"stylus":false}}'
 check_eq "stylus vigil: stylus off gives no note line" 0 "$(grep -c 'note.* changed' <<<"$(nvp)")"
 mcfg '{"experimental":{"vigil":false,"stylus":true}}'
 check_eq "stylus vigil: vigil off gives no note line" 0 "$(grep -c 'note.* changed' <<<"$(nvp)")"
+check "stylus: a typed prompt gets the note reminder" has "$(nvp)" "Stylus: this reply leaves a waiting ask"
+check_eq "stylus: a notification gets no note reminder" 0 "$(cd "$NV" && hook UserPromptSubmit 'prompt=<task-notification>x</task-notification>' "transcript_path=$NVT/t.jsonl" | grep -c 'Stylus:')"
+mcfg '{"experimental":{"stylus":false}}'
+check_eq "stylus: off gives no note reminder" 0 "$(grep -c 'Stylus:' <<<"$(nvp)")"
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
 summary hooks
