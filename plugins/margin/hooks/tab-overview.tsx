@@ -697,9 +697,10 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
                     })(shown.steps.map((step, i) => {
                       const all = agentRows[i] ?? []
                       // Past 3, the earlier ones fold into a count under the step and the 2 newest show, so a fan-out
-                      // does not push later steps out of view.
-                      const folds = all.length > 3
-                      const rows = folds && open !== i ? all.slice(-2) : all
+                      // does not push later steps out of view. A done step folds them all: its work is behind it.
+                      const done = step.status === 'completed'
+                      const folds = done ? all.length > 0 : all.length > 3
+                      const rows = folds && open !== i ? (done ? [] : all.slice(-2)) : all
                       const hidden = all.slice(0, all.length - rows.length)
                       // A named row's description starts 2 columns past the longest name shown; an unnamed row draws none.
                       const nameCol = Math.max(0, ...rows.flatMap(row => (row.name ? [row.name.length] : [])))
@@ -745,14 +746,15 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
                         ]
                         return { key, left, word: AGENT_WORD[row.status], mark: shade(color), more }
                       }
-                      const toggle = (key: string, label: string, to: number, tail: JSX.Element[] = []): StepLine => {
+                      const toggle = (key: string, label: string, to: number, tail: JSX.Element[] = [], tree = '  ├ '): StepLine => {
                         acts[key] = () => update($, expanded, () => to)
-                        return { key, fold: true, left: [<Text key="tree" color={shade('promptBorder')}>{'  ├ '}</Text>, <Text key="label" color={shade(HUD.faint)}>{label}</Text>, ...tail] }
+                        return { key, fold: true, left: [<Text key="tree" color={shade('promptBorder')}>{tree}</Text>, <Text key="label" color={shade(HUD.faint)}>{label}</Text>, ...tail] }
                       }
+                      const foldLabel = done ? `… ${hidden.length} agent${hidden.length === 1 ? '' : 's'} ` : `… ${hidden.length} earlier `
                       const stepKey = `o:step:${i}`
                       return [
                         { key: stepKey, left: stepLine, word: STEP_WORD[step.status], mark: shade(MARK_SHADE[step.status]) },
-                        folds && (hidden.length ? toggle(`o:more:${i}`, `… ${hidden.length} earlier `, i, counts) : toggle('o:less', '… less', -1)),
+                        folds && (hidden.length ? toggle(`o:more:${i}`, foldLabel, i, counts, rows.length ? '  ├ ' : '  └ ') : toggle('o:less', '… less', -1)),
                         ...rows.map((row, j) => agentLine(row, j === rows.length - 1 ? '  └ ' : '  ├ ', hidden.length + j)),
                       ].filter(Boolean) as StepLine[]
                     }))}
