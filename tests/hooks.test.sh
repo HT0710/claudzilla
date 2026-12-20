@@ -1877,6 +1877,7 @@ new_session; (cd "$V2" && hook UserPromptSubmit prompt=hi "transcript_path=$VM/t
 (cd "$V2" && hook PreToolUse tool_name=Edit "tool_input.file_path=$VM/memory/n.md" "transcript_path=$VM/t.jsonl" >/dev/null)
 check_eq "memory: Edit records a pending write" true "$(vs "x.pending['$VM/memory/n.md']")"
 echo bb >> "$VM/memory/n.md"
+(cd "$V2" && hook Stop last_assistant_message=hi "transcript_path=$VM/t.jsonl" >/dev/null)
 (cd "$V2" && hook UserPromptSubmit prompt=again "transcript_path=$VM/t.jsonl" >/dev/null)
 check_eq "memory: the next prompt accepts the new mtime" "$(vcur "$V2" "$VM/memory" "" memory:n.md)" "$(vs "x.snap['memory:n.md'].v")"
 check_eq "memory: accepted write clears pending" undefined "$(vs "x.pending&&x.pending['$VM/memory/n.md']")"
@@ -1908,6 +1909,7 @@ check_eq "memory: cat <memDir>/MEMORY.md (via symlink) refreshes" "$(vcur "$V2" 
 new_session; (cd "$V2" && hook UserPromptSubmit prompt=hi "transcript_path=$VM2/real/t.jsonl" >/dev/null)
 (cd "$V2" && hook PreToolUse tool_name=Edit "tool_input.file_path=$VM2/link/memory/MEMORY.md" "transcript_path=$VM2/real/t.jsonl" >/dev/null)
 echo cc >> "$VM2/real/memory/MEMORY.md"
+(cd "$V2" && hook Stop last_assistant_message=hi "transcript_path=$VM2/real/t.jsonl" >/dev/null)
 (cd "$V2" && hook UserPromptSubmit prompt=again "transcript_path=$VM2/real/t.jsonl" >/dev/null)
 check_eq "memory: Edit via symlinked prefix is pending, then accepted" "$(vcur "$V2" "$VM2/real/memory" "" memory:MEMORY.md)" "$(vs "x.snap['memory:MEMORY.md'].v")"
 new_session; (cd "$V2" && hook UserPromptSubmit prompt=hi >/dev/null)
@@ -2024,6 +2026,7 @@ check_eq "note: an unread file change gives none" 0 "$(grep -c 'f.txt' <<<"$out"
 new_session; vnp >/dev/null
 (cd "$VN" && hook PreToolUse tool_name=Edit "tool_input.file_path=$VNM/memory/a.md" "transcript_path=$VNM/t.jsonl" >/dev/null)
 echo cc >> "$VNM/memory/a.md"
+(cd "$VN" && hook Stop last_assistant_message=hi "transcript_path=$VNM/t.jsonl" >/dev/null)
 out=$(vnp again)
 check_eq "note: this session's own memory write gives no note" 0 "$(grep -c 'Changed since' <<<"$out")"
 new_session; vnp >/dev/null
@@ -2595,5 +2598,50 @@ out=$(vlo)
 check "link: own commit in the outer repo keeps a nested repo's link change" has "$out" "link vlk3 changed"
 check_eq "link: own commit in the outer repo refreshes its own link" 0 "$(grep -c 'link vlk2' <<<"$out")"
 rm -f "$CLAUDE_CONFIG_DIR/vlk1" "$CLAUDE_CONFIG_DIR/vlk2" "$CLAUDE_CONFIG_DIR/vlk3" "$CLAUDE_CONFIG_DIR/claudzilla.json"
+
+# --- vigil: notes change line ---
+printf '{"experimental":{"vigil":true,"stylus":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+NV=$(repo); NVT="$TMP/nv"; mkdir -p "$NV/.claude/notes" "$NVT"; : > "$NVT/t.jsonl"
+printf 'a\n' > "$NV/.claude/notes/a.txt"; printf 'b\n' > "$NV/.claude/notes/b.txt"
+nvp() { (cd "$NV" && hook UserPromptSubmit prompt=hi "transcript_path=$NVT/t.jsonl"); }
+nvb() { (cd "$NV" && hook PreToolUse tool_name=Bash "tool_input.command=$1" "transcript_path=$NVT/t.jsonl" >/dev/null); }
+nvpost() { (cd "$NV" && hook PostToolUse tool_name=Bash "tool_input.command=$1" "transcript_path=$NVT/t.jsonl" >/dev/null); }
+new_session; NVS=$SID; nvp >/dev/null
+printf 'x\n' > "$NV/.claude/notes/ext.txt"
+check "stylus vigil: note changed outside the session is reported" has "$(nvp)" "1 note changed (ext.txt)."
+(cd "$NV" && hook PreToolUse tool_name=Write "tool_input.file_path=$NV/.claude/notes/b.txt" "transcript_path=$NVT/t.jsonl" >/dev/null)
+printf 'b2\n' > "$NV/.claude/notes/b.txt"; (cd "$NV" && hook Stop last_assistant_message=hi "transcript_path=$NVT/t.jsonl" >/dev/null); printf 'y\n' > "$NV/.claude/notes/y.txt"
+out=$(nvp)
+check "stylus vigil: a foreign note beside own Write is reported" has "$out" "1 note changed (y.txt)."
+check_eq "stylus vigil: own Write not reported" 0 "$(grep -c 'b.txt' <<<"$out")"
+nvb "rm $NV/.claude/notes/a.txt"; rm -f "$NV/.claude/notes/a.txt"; nvpost "rm $NV/.claude/notes/a.txt"
+printf 'z\n' > "$NV/.claude/notes/z.txt"; out=$(nvp)
+check "stylus vigil: a foreign note beside own rm is reported" has "$out" "1 note changed (z.txt)."
+check_eq "stylus vigil: own rm not reported" 0 "$(grep -c 'a.txt' <<<"$out")"
+printf 'c\n' > "$NV/.claude/notes/c.txt"; nvpost "cat $NV/.claude/notes/c.txt"
+printf 'c2\n' > "$NV/.claude/notes/c.txt"; out=$(nvp)
+check "stylus vigil: a note read with cat and changed is one note line" has "$out" "1 note changed (c.txt)."
+check_eq "stylus vigil: that change gives no file line" 0 "$(grep -c '.claude/notes/c.txt changed' <<<"$out")"
+NF=$(repo); NFT="$TMP/nf"; mkdir -p "$NFT"; : > "$NFT/t.jsonl"; new_session
+(cd "$NF" && hook UserPromptSubmit prompt=hi "transcript_path=$NFT/t.jsonl" >/dev/null)
+(cd "$NF" && hook PreToolUse tool_name=Write "tool_input.file_path=$NF/.claude/notes/first.txt" "transcript_path=$NFT/t.jsonl" >/dev/null)
+mkdir -p "$NF/.claude/notes"; printf 'f\n' > "$NF/.claude/notes/first.txt"; (cd "$NF" && hook Stop last_assistant_message=hi "transcript_path=$NFT/t.jsonl" >/dev/null); printf 'o\n' > "$NF/.claude/notes/other.txt"
+out=$(cd "$NF" && hook UserPromptSubmit prompt=hi "transcript_path=$NFT/t.jsonl")
+check "stylus vigil: a foreign note in a new folder is reported" has "$out" "1 note changed (other.txt)."
+check_eq "stylus vigil: own first note in a new folder not reported" 0 "$(grep -c 'first.txt' <<<"$out")"
+SID=$NVS
+(cd "$NV" && hook PreToolUse tool_name=Write "tool_input.file_path=$NV/.claude/notes/b.txt" "transcript_path=$NVT/t.jsonl" >/dev/null)
+printf 'b3\n' > "$NV/.claude/notes/b.txt"
+check "stylus vigil: an edit after an unlanded own Write is reported" has "$(nvp)" "1 note changed (b.txt)."
+printf 'g\n' > "$NV/.claude/notes/g.txt"
+mkdir -p "$NV/nested"; git -C "$NV/nested" init -q; printf '{"cwd":"%s"}\n' "$NV" > "$NVT/nested.jsonl"
+check "stylus vigil: a cd into a nested repo keeps the start folder" has "$(cd "$NV/nested" && hook UserPromptSubmit prompt=hi "transcript_path=$NVT/nested.jsonl")" "1 note changed (g.txt)."
+check_eq "stylus vigil: the home folder gives no repeat line" 0 "$(grep -c 'note.* changed' <<<"$(nvp)")"
+printf 'h\n' > "$NV/.claude/notes/h.txt"
+mcfg '{"experimental":{"vigil":true,"stylus":false}}'
+check_eq "stylus vigil: stylus off gives no note line" 0 "$(grep -c 'note.* changed' <<<"$(nvp)")"
+mcfg '{"experimental":{"vigil":false,"stylus":true}}'
+check_eq "stylus vigil: vigil off gives no note line" 0 "$(grep -c 'note.* changed' <<<"$(nvp)")"
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
 summary hooks

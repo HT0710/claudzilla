@@ -2,6 +2,7 @@
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { realOf } from "./notes.mjs";
 
 const HOUR_MS = 3600000;
 export const AGE_LIMIT_MS = HOUR_MS;
@@ -119,7 +120,7 @@ const compactAt = (transcript) => tailFind(transcript, (row) => {
   try { const o = JSON.parse(row); return o.subtype === "compact_boundary" ? Date.parse(o.timestamp) : undefined; } catch { return undefined; }
 }, COMPACT_TAIL_BYTES);
 
-export function fingerprints(repos, { cfgDir, memDir, transcript } = {}) {
+export function fingerprints(repos, { cfgDir, memDir, noteDir, transcript } = {}) {
   const fp = {};
   const safe = (fn) => { try { fn(); } catch { /* one key family failing keeps the rest */ } };
   const seen = new Set();
@@ -139,6 +140,10 @@ export function fingerprints(repos, { cfgDir, memDir, transcript } = {}) {
   safe(() => {
     if (!memDir) return;
     for (const f of readdirSync(memDir)) if (f.endsWith(".md")) fp[`memory:${f}`] = stamp(join(memDir, f), { size: true });
+  });
+  safe(() => {
+    if (!noteDir) return;
+    for (const e of readdirSync(noteDir, { withFileTypes: true })) if (e.isFile() && e.name.endsWith(".txt")) fp[`note:${e.name}`] = stamp(join(noteDir, e.name), { size: true });
   });
   safe(() => {
     if (!cfgDir) return;
@@ -219,7 +224,7 @@ export function changes(s, fp, now, room = NOTE_CAP) {
   }
   for (const k of Object.keys(noted)) if (!differ.has(k)) delete noted[k];
   const fresh = [...differ].filter(([k, d]) => noted[k] !== d.cur);
-  const lines = [], mem = [];
+  const lines = [], mem = [], nts = [];
   const add = (seen, fact) => lines.push(`Changed since you last saw it at ${hhmm(seen ?? now)}: ${fact}.`);
   const firstSeen = Math.min(now, ...Object.values(snap).map((e) => e.seen).filter(Number.isFinite));
   for (const [k, d] of fresh) {
@@ -231,6 +236,7 @@ export function changes(s, fp, now, room = NOTE_CAP) {
         : b === null ? `${folder}: branch is now detached`
         : a === null || a !== b ? `${folder}: branch changed from ${a ?? "detached"} to ${b}` : `${folder}: ${b} has new commits`;
     } else if (kind === "memory") { mem.push([id, d.seen]); noted[k] = d.cur; continue; }
+    else if (kind === "note") { nts.push([id, d.seen]); noted[k] = d.cur; continue; }
     else if (kind === "link") fact = `link ${id} changed`;
     else if (kind === "config") fact = `${id} changed`;
     else if (k === "creds") fact = "the sign-in changed";
@@ -243,6 +249,7 @@ export function changes(s, fp, now, room = NOTE_CAP) {
     if (fact) add(d.seen ?? firstSeen, fact);
   }
   if (mem.length) lines.push(`Changed since you last saw it at ${hhmm(Math.min(...mem.map(([, t]) => t ?? firstSeen)))}: ${mem.length} memory file${mem.length > 1 ? "s" : ""} changed (${mem.map(([f]) => f).join(", ")}).`);
+  if (nts.length) lines.push(`Changed since you last saw it at ${hhmm(Math.min(...nts.map(([, t]) => t ?? firstSeen)))}: ${nts.length} note${nts.length > 1 ? "s" : ""} changed (${nts.map(([f]) => f).join(", ")}).`);
   const notes = lines.length > room ? [...lines.slice(0, room), `…and ${lines.length - room} more`] : lines;
   return { notes, noted };
 }
@@ -254,7 +261,7 @@ export function vigilPrompt(d, { reply, machine, dir }) {
   const engine = snap && snap.engine?.v === ABSENT && transcript ? engineOf(transcript) : ABSENT;
   if (!snap || engine !== ABSENT) update(dir, d.session_id, (s) => {
     if (!s.snap) {
-      const fp = fingerprints(reposOf(d, s), { cfgDir, memDir: memoryDir(transcript), transcript });
+      const fp = fingerprints(reposOf(d, s), { cfgDir, memDir: memoryDir(transcript), noteDir: deps.noteDir?.(d) ?? "", transcript });
       return { ...s, snap: Object.fromEntries(Object.entries(fp).map(([k, v]) => [k, { v, seen: now }])) };
     }
     return s.snap.engine?.v === ABSENT ? { ...s, snap: { ...s.snap, engine: { v: engine, seen: now } } } : s;
@@ -268,6 +275,8 @@ export function vigilPrompt(d, { reply, machine, dir }) {
     const at = head.slice(0, cut), sha = head.slice(cut + 1), t = transcript ? compactAt(transcript) : NaN;
     if (sha && sha !== ABSENT) lines.push(`After /compact: HEAD at your last reply was ${sha.slice(0, 7)}${at === "detached" ? ", detached" : ` on ${at}`}.${t > 0 ? ` The summary was written at ${hhmm(t)}.` : ""}`);
   }
+  // No tool is in flight at a prompt: a pending own write that never landed must not hide a later edit.
+  update(dir, d.session_id, (s) => { delete s.pending; return s; });
   if (snap) lines.push(...noteChanges(d, dir, Math.max(NOTE_CAP - lines.length, 0)));
   return lines;
 }
@@ -277,7 +286,8 @@ function noteChanges(d, dir, room) {
   let notes = [];
   update(dir, d.session_id, (s) => {
     if (!s.snap) return s;
-    const now = Date.now(), fp = fingerprints(reposOf(d, s), ctxOf(d));
+    const now = Date.now(), ctx = ctxOf(d), fp = fingerprints(reposOf(d, s), ctx);
+    if (!ctx.noteDir) for (const m of [s.snap, s.noted ?? {}]) for (const k of Object.keys(m)) if (k.startsWith("note:")) delete m[k];
     acceptPending(s, fp, now);
     fillNewRepos(s, fp, now);
     const r = changes(s, fp, now, room);
@@ -290,13 +300,11 @@ const GIT_HEAD = new Set(["commit", "merge", "rebase", "reset", "cherry-pick", "
 const WRITE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 const SHELLS = new Set(["bash", "sh", "zsh"]);
 
-// The real path of a .md file directly in the memory folder, else null; the file itself may not exist yet.
-function memFile(memDir, p) {
-  try {
-    if (!p.endsWith(".md")) return null;
-    const dir = realpathSync(dirname(p));
-    return dir === realpathSync(memDir) ? join(dir, basename(p)) : null;
-  } catch { return null; }
+// The real path of a file with extension ext directly in dir, else null; the file or dir may not exist yet.
+function fileIn(dir, p, ext) {
+  if (!dir || !p.endsWith(ext)) return null;
+  const at = realOf(dirname(p));
+  return at === realOf(dir) ? join(at, basename(p)) : null;
 }
 
 const branchOf = (r) => /^ref:\s*refs\/heads\/(.+)$/m.exec(text(join(r.gitdir, "HEAD")) ?? "")?.[1].trim();
@@ -338,11 +346,11 @@ function* segments(cmd, cwd) {
 }
 
 // Memory files a segment names; a redirect glued to its target (`>>f.md`) counts.
-const memTokens = (memDir, cur, t) => t.map((w) => memFile(memDir, resolve(cur, deps.home(w.replace(/^\d*>>?/, ""))))).filter(Boolean);
+const wordFiles = (dir, ext, cur, t) => t.map((w) => fileIn(dir, resolve(cur, deps.home(w.replace(/^\d*>>?/, ""))), ext)).filter(Boolean);
 
 // Memory files a segment writes: a redirect target, or a file argument of sed/perl -i or tee.
 function memWrites(memDir, cur, t) {
-  const at = (w) => memFile(memDir, resolve(cur, deps.home(w))), out = [];
+  const at = (w) => fileIn(memDir, resolve(cur, deps.home(w)), ".md"), out = [];
   t.forEach((w, i) => {
     const m = /^\d*>>?(.*)$/.exec(w);
     if (m) { const f = at(m[1] || t[i + 1] || ""); if (f) out.push(f); }
@@ -353,10 +361,11 @@ function memWrites(memDir, cur, t) {
 }
 
 // Keys ending in * match by prefix. repo is null for keys not tied to one repo.
-export function refreshPlan(cmd, cwd, memDir) {
+export function refreshPlan(cmd, cwd, memDir, noteDir) {
   const plan = [], { gitParse, home } = deps;
   for (const { t, cwd: cur } of segments(cmd, cwd)) {
-    if (memDir) plan.push({ repo: null, keys: memTokens(memDir, cur, t).map((f) => `memory:${basename(f)}`) });
+    if (memDir) plan.push({ repo: null, keys: wordFiles(memDir, ".md", cur, t).map((f) => `memory:${basename(f)}`) });
+    if (noteDir) plan.push({ repo: null, keys: wordFiles(noteDir, ".txt", cur, t).map((f) => `note:${basename(f)}`) });
     if (t[0] === "git") {
       const { dir, sub, a } = gitParse(t, cur), repo = repoOf(dir);
       if (repo) plan.push({ repo, keys: gitKeys(repo, sub, a) });
@@ -387,7 +396,7 @@ function note(s, key, now, v) {
   s.reads.push(v === undefined ? { key, at: now } : { key, at: now, v });
 }
 
-function recordBash(s, cmd, cwd, memDir, now) {
+function recordBash(s, cmd, cwd, memDir, noteDir, now) {
   const { gitParse, home } = deps;
   for (const { t, cwd: cur } of segments(cmd, cwd)) {
     const a = t.slice(1), words = a.filter((w) => !w.startsWith("-"));
@@ -404,7 +413,7 @@ function recordBash(s, cmd, cwd, memDir, now) {
     if (FILE_READERS.has(t[0])) for (const w of words) {
       const p = resolve(cur, home(w));
       try {
-        if (statSync(p).isFile() && !(memDir && memFile(memDir, p))) note(s, `file:${p}`, now, stamp(p, { size: true }));
+        if (statSync(p).isFile() && !(memDir && fileIn(memDir, p, ".md")) && !(noteDir && fileIn(noteDir, p, ".txt"))) note(s, `file:${p}`, now, stamp(p, { size: true }));
       } catch { /* not a file */ }
     }
     for (const w of t) if (w.startsWith("/tmp/") && existsSync(w)) note(s, `tmp:${w}`, now, "exists");
@@ -466,14 +475,14 @@ function refresh(s, fp, pats, now) {
 
 function acceptPending(s, fp, now) {
   for (const p of Object.keys(s.pending ?? {})) {
-    const k = `memory:${p.slice(p.lastIndexOf("/") + 1)}`;
-    if ((fp[k] ?? ABSENT) === s.snap[k]?.v) continue;
+    const k = `${p.startsWith("note:") ? "note" : "memory"}:${p.slice(p.lastIndexOf("/") + 1)}`;
+    if ((fp[k] ?? ABSENT) === (s.snap[k]?.v ?? (k.startsWith("note:") ? ABSENT : undefined))) continue;
     refresh(s, fp, [k], now);
     delete s.pending[p];
   }
 }
 
-const ctxOf = (d) => ({ cfgDir: deps.CONFIG_DIR, memDir: memoryDir(d.transcript_path), transcript: d.transcript_path });
+const ctxOf = (d) => ({ cfgDir: deps.CONFIG_DIR, memDir: memoryDir(d.transcript_path), noteDir: deps.noteDir?.(d) ?? "", transcript: d.transcript_path });
 
 const GIT_STATE = new Set(["commit", "push", "merge", "rebase", "reset", "switch", "checkout", "branch", "tag", "worktree", "cherry-pick", "revert", "am", "pull"]);
 const BRANCH_FLAG = /^-[dDmM]$|^--(delete|move)$/;
@@ -561,12 +570,14 @@ function remindersOf(entries, s, now) {
 }
 
 export function vigilPreTool(d, dir) {
-  const memDir = memoryDir(d.transcript_path), p = d.tool_input?.file_path ?? d.tool_input?.notebook_path;
-  const f = WRITE_TOOLS.has(d.tool_name) && memDir && typeof p === "string" ? memFile(memDir, resolve(p)) : null;
+  const memDir = memoryDir(d.transcript_path), noteDir = deps.noteDir?.(d) ?? "", p = d.tool_input?.file_path ?? d.tool_input?.notebook_path;
+  const writing = WRITE_TOOLS.has(d.tool_name) && typeof p === "string";
+  const f = writing && memDir ? fileIn(memDir, resolve(p), ".md") : null;
+  const nf = writing && noteDir ? fileIn(noteDir, resolve(p), ".txt") : null;
   if (WRITE_TOOLS.has(d.tool_name) && typeof p === "string") {
     // Our own write is not a change: drop the Bash read of the same file.
     const key = `file:${resolve(p)}`;
-    update(dir, d.session_id, (s) => ({ ...s, ...(f && { pending: { ...s.pending, [f]: true } }), reads: (s.reads ?? []).filter((r) => r.key !== key) }));
+    update(dir, d.session_id, (s) => ({ ...s, ...((f || nf) && { pending: { ...s.pending, ...(f && { [f]: true }), ...(nf && { [`note:${nf}`]: true }) } }), reads: (s.reads ?? []).filter((r) => r.key !== key) }));
   }
   const noteList = noteChanges(d, dir), notes = [...noteList], res = { notes };
   const entries = stateChanges(d.tool_name, d.tool_input, d.cwd ?? process.cwd(), memDir);
@@ -587,10 +598,10 @@ export function vigilPreTool(d, dir) {
 export function vigilPostTool(d, dir, failed = false) {
   const ctx = ctxOf(d), now = Date.now(), cwd = d.cwd ?? process.cwd();
   update(dir, d.session_id, (s) => {
-    if (!failed && d.tool_name === "Bash") recordBash(s, String(d.tool_input?.command ?? ""), cwd, ctx.memDir, now);
+    if (!failed && d.tool_name === "Bash") recordBash(s, String(d.tool_input?.command ?? ""), cwd, ctx.memDir, ctx.noteDir, now);
     else if (!failed && d.tool_name === "ListAgents") recordPeers(s, d.tool_response, d.session_id, now);
     if (!s.snap) return s;
-    const plan = d.tool_name === "Bash" ? refreshPlan(String(d.tool_input?.command ?? ""), cwd, ctx.memDir) : [];
+    const plan = d.tool_name === "Bash" ? refreshPlan(String(d.tool_input?.command ?? ""), cwd, ctx.memDir, ctx.noteDir) : [];
     const fp = fingerprints([...reposOf(d, s), ...plan.map((e) => e.repo)], ctx);
     fillNewRepos(s, fp, now);
     // A "?" key is refreshed only when new to the snapshot: switching to a branch must not accept a foreign move of it.
