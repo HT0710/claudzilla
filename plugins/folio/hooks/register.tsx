@@ -294,8 +294,9 @@ export async function scrollToRow($: EngineInterface, requestId: string | undefi
 }
 
 const FLASH_MS = 1500
-type RefHit = { row: string; flash: boolean }
-type RefView = { folded: Set<string>; foldedTurns: Set<string>; flashed: { row?: string }; turnOf(row: string): string | undefined; requestOf(row: string): string | undefined }
+// `rows`: every row a range lights, `row` among them.
+type RefHit = { row: string; flash: boolean; rows?: string[] }
+type RefView = { folded: Set<string>; foldedTurns: Set<string>; flashed: { row?: string; rows?: string[] }; turnOf(row: string): string | undefined; requestOf(row: string): string | undefined }
 
 // A press on a ref: opens the row's section and turn, lights a table row, and scrolls to it. Nothing awaits before the scroll.
 export async function pressRef($: EngineInterface, hit: RefHit, view: RefView): Promise<boolean> {
@@ -304,9 +305,11 @@ export async function pressRef($: EngineInterface, hit: RefHit, view: RefView): 
   if (turn !== undefined) view.foldedTurns.delete(turn)
   if (hit.flash) {
     view.flashed.row = hit.row
+    view.flashed.rows = hit.rows
     void $.clock.after(FLASH_MS, () => {
       if (view.flashed.row === hit.row) {
         view.flashed.row = undefined
+        view.flashed.rows = undefined
         $.ui.invalidate('ui.render')
       }
     })
@@ -1049,9 +1052,13 @@ async function drawText(
           if (typeof part === 'string' || !hit) return piece({ ...sp, text: typeof part === 'string' ? part : part.text }, k * 100 + m)
           const key = capKey(`ref:${base}:${k}:${m}`)
           const hover = { ...HOT, scope: key }
+          const [lead, tail] = part.pad ?? [0, 0]
+          const plain = (text: string) => text && <Text {...(lit ? { color: LIT } : {})} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{text}</Text>
           return (
             <Button key={key} plain hover={hover} onPress={() => { const now = hit.press(); if (now) void pressRef($, now.hit, now.view) }}>
-              <Text color={lit ? LIT : REF} hover={hover} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{part.text}</Text>
+              {plain(part.text.slice(0, lead))}
+              <Text color={lit ? LIT : REF} hover={hover} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{part.text.slice(lead, part.text.length - tail)}</Text>
+              {plain(part.text.slice(part.text.length - tail))}
             </Button>
           )
         })
@@ -1086,8 +1093,18 @@ async function drawText(
   }
   // A paragraph or list item as rows of pieces; the engine refuses a Button inside a Text, so a pressable row is a Box.
   // wrap() breaks at any \s, so an answered word ref joins its parts with U+2420, one character it keeps whole, and takes its space back after.
+  // A listed number's spaces glue too, so its list stays on one row, where each span parses with the word it follows.
   // Not a Private Use Area character: tests/glyphs.test.sh keeps those for Nerd Font icons.
-  const glued = (md: string) => (opts.refs ? refParts(md).map(p => (typeof p === 'string' || !opts.refs!(p) ? (typeof p === 'string' ? p : p.text) : p.text.replace(' ', '\u2420'))).join('') : md)
+  const glue = (text: string) => text.replaceAll(' ', '\u2420')
+  const glued = (md: string) => {
+    if (!opts.refs) return md
+    const parts = refParts(md)
+    return parts.map((p, i) => {
+      const next = parts[i + 1]
+      if (typeof p === 'string') return typeof next === 'object' && next.pad && opts.refs!(next) ? glue(p) : p
+      return opts.refs!(p) ? glue(p.text) : p.text
+    }).join('')
+  }
   const piecesOf = (md: string, width: number, base: string, chunk: Chunk) => {
     const rows = mdRows(glued(md), width, {}, undefined, textCells)
     opts.into.push(...rows.flatMap(r => ('spans' in r ? [{ text: r.spans.map(s => s.text).join('').replace(/\u2420/g, ' '), end: r.end }] : [])))
@@ -1865,7 +1882,7 @@ export const register: Register = on => {
       return { ...t, key, row: hit?.row, rows: hit?.rows }
     })
   }
-  const flashed: { row?: string } = {}
+  const flashed: RefView['flashed'] = {}
   // The reply's own tables first, then earlier replies' newest first; none in the ctrl+o view or a failed reply.
   const refsFor = (key: string): RefResolver | undefined => {
     if (expanded || sectionRows.get(key)?.failed) return undefined
@@ -1874,12 +1891,15 @@ export const register: Register = on => {
       if (!hit?.row) return undefined
       const exact = hit.rows?.[hit.cells.indexOf(ref.cell)]
       const row = exact ?? hit.row
+      // A range such as `Fixes 1–3` lights every row it names; the press jumps to its first.
+      const [lo, hi] = [Number(ref.cell), Number(ref.to ?? ref.cell)].sort((a, b) => a - b)
+      const rows = ref.to ? hit.cells.flatMap((c, i) => (Number(c) >= lo! && Number(c) <= hi! && hit.rows?.[i] ? [hit.rows[i]!] : [])) : []
       const view: RefView = {
         folded, foldedTurns, flashed,
         turnOf: r => turnOfRow.get(rowKey(r)),
         requestOf: r => sectionRows.get(hit.key)?.rows.find(x => x.id === r)?.requestId,
       }
-      return { href: `${REF_HREF}${row}#${encodeURIComponent(ref.text)}`, hit: { row, flash: !!exact }, view }
+      return { href: `${REF_HREF}${row}#${encodeURIComponent(ref.text)}`, hit: { row, flash: !!exact, ...(rows.length > 1 ? { rows } : {}) }, view }
     }
     const tables = () => {
       const order = [...refOrder]
@@ -3422,7 +3442,7 @@ export const register: Register = on => {
       const isFolded = foldable ? folded.has(id) : !row.heading && folded.has(sectionIdOf(id))
       const planned = () => (foldable ? planRows(key, s, ended.has(key)) : [])
       const body = isFolded ? row.held ?? '' : foldable ? bodyOf(row.text) : row.text
-      const lit = flashed.row === id
+      const lit = flashed.row === id || !!flashed.rows?.includes(id)
       const tree = `${id}:${e.viewport.columns}:${range?.from}-${range?.to}:${body}:${lit}`
       const hit = sectionTrees.get(tree)
       let drawn = hit?.drawn
