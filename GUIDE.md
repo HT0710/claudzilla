@@ -573,7 +573,7 @@ In this list, `env`, `permissions` and `model` go in `~/.claude/settings.overrid
 - **Recolour claudzilla:** put a `palette` key in `~/.claude/claudzilla.json`. Each colour is `#rrggbb`; any other value keeps its default. The status line changes at once, the plugins after `/reload-plugins` or in a new session. The margin names each ignored key in a toast.
 - **Try a new behaviour early:** turn on an experimental feature. See *Experimental features* (`/claudzilla labs`).
 - **Add your own instructions:** write them in `~/.claude/CLAUDE.local.md`. claudzilla's rules load it in every session on this machine.
-- **Change keys:** run `/keybindings` to open `~/.claude/keybindings.json`. To free **alt+i**, **alt+w**, **alt+o**, **alt+h**, **alt+e**, **alt+g**, **alt+u**, **alt+n**, **alt+m**, **alt+k** or **alt+q**, set it to `null` in the `Chat` block. Changes apply without a restart.
+- **Change keys:** run `/keybindings` to open `~/.claude/keybindings.json`. To free **alt+i**, **alt+w**, **alt+o**, **alt+h**, **alt+e**, **alt+g**, **alt+u**, **alt+n**, **alt+m**, **alt+k**, **alt+q** or **alt+c**, set it to `null` in the `Chat` block. Changes apply without a restart.
 
 #### Examples
 
@@ -678,6 +678,7 @@ Press a key at the prompt. Items marked "if installed" work only with that part.
 | alt+m | margin: Memory tab |
 | alt+k | move into the ballot card (if installed) |
 | alt+q | quote the selected chat text into the prompt (if installed) |
+| alt+c | copy the selected chat text without the rail or card borders (if installed) |
 
 On macOS, alt is the Option key, and your terminal must send it as Meta; see [Option key shortcuts on macOS](https://code.claude.com/docs/en/terminal-config#enable-option-key-shortcuts-on-macos). To change keys, see *Customize claudzilla* (`/claudzilla customize`). Claude Code's [interactive mode](https://code.claude.com/docs/en/interactive-mode) page lists all its keys.
 
@@ -823,6 +824,7 @@ Type a word or command at the prompt and press **Enter**. Items marked "if insta
 | `/rule-review` | count how often each claudzilla rule slipped |
 | `/margin` | open or close the margin (if installed) |
 | `/folio-quote` | quote the selected chat text into the prompt (if installed) |
+| `/folio-copy` | copy the selected chat text without the rail or card borders (if installed) |
 | `/caveman` | turn caveman on (if installed) |
 | `/ponytail lite` | set ponytail's level: `lite`, `full`, `ultra` (if installed) |
 

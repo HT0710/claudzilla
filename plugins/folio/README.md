@@ -74,6 +74,8 @@ Select text in the chat and press alt+q, or run `/folio-quote`, to add it to the
 
 Press it again on another selection to put several quotes in one prompt. The command never sends the prompt. It needs the fullscreen layout, because Claude Code reports no selection outside it.
 
+Press alt+c, or run `/folio-copy`, to copy the selection without the rail and card borders, with wrapped lines joined back together.
+
 ## Install
 
 claudzilla's `install.sh` installs it.
