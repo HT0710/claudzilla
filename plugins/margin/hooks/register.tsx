@@ -10,7 +10,7 @@ import { ESTIMATE_SCHEMA, keepEstimate, keepSpend, mapMinutes, mappedLine, readE
 import { readPalette } from './palette'
 import { normal } from './explorer-load'
 import { markEdited } from './explorer-recent'
-import { blankOnce, changedOnDisk, checkOpenFile, draw as drawFile, closeEmptyField, closeOnEscape, resetSeeds, explorerPost, escapeSent, fieldOpen, fieldTakesEscape, fieldText, menuPinned, paneBase, showPlace, stepName, stepRecent, unpinMenu } from './tab-file'
+import { blankOnce, changedOnDisk, checkOpenFile, draw as drawFile, closeEmptyField, closeOnEscape, resetSeeds, explorerPost, escapeSent, fieldOpen, fieldTakesEscape, fieldText, menuPinned, paneBase, showFolder, showPlace, stepName, stepRecent, unpinMenu } from './tab-file'
 import { autoFetch, draw as drawGit, resetGitReads } from './tab-git'
 import { draw as drawHistory } from './tab-history'
 import { draw as drawUsage, readUsage } from './tab-usage'
@@ -1240,8 +1240,10 @@ export const register: Register = (on, options) => {
     // ("command.run skipped: re-entry"). The open overlaps /margin's on purpose.
     const show = async ({ path: given, line, diff }: { path: string; line?: number; diff?: string }) => {
       const path = normal(given)
+      const isDir = diff === undefined && (await built.fs.stat(path).catch(() => undefined))?.kind === 'dir'
       const own = diff === undefined ? ownTab(path, line) : undefined
       if (own) want(own, path)
+      else if (isDir) await built.state.set({ plugin: 'margin', key: 'file' } as const, { rev: showFolder(path), path, kind: 'folder' })
       else await built.state.set({ plugin: 'margin', key: 'file' } as const, { rev: showPlace({ path, line, diff }), path, line })
       const placed = (await built.ui.panes()).some(pane => pane.id === PANE && pane.isPlaced)
       // As setModal: the open pane drops closeOnEscape.

@@ -607,7 +607,7 @@ A palette in `~/.claude/claudzilla.json`. Every table and every key is optional.
 
 The key names in each table:
 
-- `shared`, colours that two or more parts use: `label`, `faint`, `idle`, `action`, `dirty`, `churn`, `muted`, `lit`, `prompt`, `flash`, `tableLine` (the lines between table rows in replies and in margin, and the bottom line of reply tables), `ref` (the colour of a ref link in a reply), `file` (the colour of a file link in a reply), `web` (the colour of a web link in a reply). Primer and ballot read only this table.
+- `shared`, colours that two or more parts use: `label`, `faint`, `idle`, `action`, `dirty`, `churn`, `muted`, `lit`, `prompt`, `flash`, `tableLine` (the lines between table rows in replies and in margin, and the bottom line of reply tables), `ref` (the colour of a ref link in a reply), `file` (the colour of a file link in a reply), `web` (the colour of a web link in a reply), `memory` (a link to a memory file), `note` (a link to a note). Primer and ballot read only this table.
 - `hud`, the status line: `rampLow`, `rampHigh`, `rampHot`, `track`, `note`, `cwdLow`, `cwdHigh`, `profile`, `version`, `divider`, `sweep`, `model`, `skill`, `thinking`, `clock`, `session`, `remote`.
 - `margin`: `compacted`, `latest`, `ahead`, `behind`, `card`, `hairline`, `faded`, and three tables: `pill` (`green`, `gray`, `purple`, `red`, `yellow`, `blue`, `cyan`), `types` (`feat`, `fix`, `refactor`, `perf`, `docs`, `test`; these also colour the branch prefix in the status line) and `status` (`M`, `A`, `D`, `U`, `R`, `C`, `?`).
 

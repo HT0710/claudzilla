@@ -3076,6 +3076,17 @@ test('a shown path with . and .. parts lands on its normal form', { plugins: [do
   expect(await pathText(ui)).toBe('repo/x.ts')
 })
 
+const folderShow = { name: 'folder-show', register: (on => { on('command.run', { command: 'show-folder' }, async $ => (await ($ as any).margin.show({ path: '/repo/sub' }), {})) }) as Register }
+test('a shown folder opens as the Explorer folder page, not as a file', { plugins: [folderShow] }, async ($, on) => {
+  quiet(on, 5 * MIN, false, { '/repo/sub': DIR })
+  on('ui.panes', () => ({ value: [{ id: 'margin', isPlaced: true }] }) as any)
+  on('process.run', (_, e) => ran(git(repoOn('b20'))(e.argv) ?? ''))
+  const ui = await mount($)
+  await $.command.run({ command: 'show-folder', args: '', origin: { kind: 'composer' } } as any)
+  expect(await pathText(ui)).toBe('repo/sub')
+  expect(await ui.find({ type: 'Text', text: "Can't show this file" })).toBeUndefined()
+})
+
 // The rail rows (0-based, under its top rule) drawing ┤.
 const joined = async (ui: { drawn: () => Promise<unknown> }) => {
   const out: number[] = []
