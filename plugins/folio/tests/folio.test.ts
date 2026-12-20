@@ -9289,6 +9289,86 @@ test('a table that ends the reply splits when Stop marks it ended', async ($, on
   expect(placed).toEqual([rtId('P', 's1'), rtId('P', 's2'), rtId('P', 's2t1'), rtId('P', 's2t2')])
 })
 
+test('after a reload a Stop-split table keeps its rows', async ($, on) => {
+  on('classic.Stop', () => ({}) as any)
+  on('session.end', () => ({ sessionId: 's1' }))
+  on('session.id', () => ({ value: 's1' }))
+  mock.store(on)
+  const placed = await sxSetup($, on)
+  const text = `## A\n\nx\n\n## B\n\n${rtTable}`
+  const ui = await sxReply($, 'P', text)
+  await sxSettle()
+  const stop = $.classic.Stop({ stop_hook_active: false, background_tasks: [], last_assistant_message: text } as any)
+  await sxSettle()
+  await ui.redraw()
+  await stop
+  await sxSettle()
+  await sxReload($)
+  await sxReply($, 'P', text)
+  await sxSettle()
+  expect(placed).toEqual([rtId('P', 's1'), rtId('P', 's2'), rtId('P', 's2t1'), rtId('P', 's2t2')])
+  expect(await rtSeen(await sxRow($, rtId('P', 's2')))).not.toContain('beta')
+  expect(await rtSeen(await sxRow($, rtId('P', 's2t2')))).toContain('beta')
+})
+
+const rtWide = (cells: string[]) => `| # | aaaaaaaaaa | bbbbbbbbbb | cccccccccc | dddddddddd |\n|---|---|---|---|---|\n${cells.map(c => `| ${c} | eeeeeeeeee | ffffffffff | gggggggggg | hhhhhhhhhh |`).join('\n')}`
+const rtAt = ($: any, tag: string, text: string, columns: number) => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: sxId(tag),
+  props: { text, isFirstOfReply: true }, viewport: { columns, rows: 20, isFullscreen: true } })
+
+test('a table split at one width draws once after a narrower redraw', async ($, on) => {
+  const placed = await sxSetup($, on)
+  const text = `## A\n\n${rtWide(['1'])}\n\nafter\n\n## B\n\nx`
+  await sxReply($, 'P', text)
+  await sxSettle()
+  expect(placed).toEqual([rtId('P', 's1'), rtId('P', 's1t1'), rtId('P', 's1r1'), rtId('P', 's2')])
+  await (await sxMounted.get('P')).unmount()
+  const narrow = await rtAt($, 'P', text, 44)
+  await sxSettle()
+  expect(placed).toHaveLength(4)
+  expect(await rtLeaves(await sxRow($, rtId('P', 's1'), 44), 'eeeeeeeeee')).toBe(0)
+  expect(await rtLeaves(await sxRow($, rtId('P', 's1t1'), 44), 'eeeeeeeeee')).toBe(1)
+  await narrow.unmount()
+})
+
+test('a section placed at one width gains no rows after a wider redraw', async ($, on) => {
+  const placed = await sxSetup($, on)
+  const text = `## A\n\n${rtWide(['1'])}\n\nafter\n\n## B\n\nx`
+  const first = await rtAt($, 'P', text, 44)
+  await sxSettle()
+  expect(placed).toEqual([rtId('P', 's1'), rtId('P', 's2')])
+  await first.unmount()
+  const wide = await rtAt($, 'P', text, 84)
+  await sxSettle()
+  expect(placed).toEqual([rtId('P', 's1'), rtId('P', 's2')])
+  expect(await rtLeaves(await sxRow($, rtId('P', 's1'), 84), 'eeeeeeeeee')).toBe(1)
+  await wide.unmount()
+})
+
+test('after a reload at another width a split table draws once', async ($, on) => {
+  on('session.end', () => ({ sessionId: 's1' }))
+  on('session.id', () => ({ value: 's1' }))
+  mock.store(on)
+  const placed = await sxSetup($, on)
+  const text = `## A\n\n${rtWide(['1'])}\n\nafter\n\n## B\n\nx`
+  await (await rtAt($, 'q', text, 84)).unmount()
+  await sxSettle()
+  await sxReload($)
+  await rtAt($, 'q', text, 44)
+  await sxSettle()
+  expect(placed).toHaveLength(4)
+  expect(await rtLeaves(await sxRow($, rtId('q', 's1'), 44), 'eeeeeeeeee')).toBe(0)
+  expect(await rtLeaves(await sxRow($, rtId('q', 's1t1'), 44), 'eeeeeeeeee')).toBe(1)
+})
+
+test('a heading row placed with no requestId is kept', async ($, on) => {
+  const placed = await sxSetup($, on, id => ({ isPlaced: true, requestId: undefined }))
+  const text = '## A\n\na\n\n## B\n\nb'
+  await sxReply($, 'P', text)
+  await sxSettle()
+  expect(placed).toEqual([rtId('P', 's1'), rtId('P', 's2')])
+  expect(await sxShown(await sxReply($, 'P', text))).not.toContain('## A')
+})
+
 test('a refused table row joins the rows after it to the last placed row', async ($, on) => {
   const placed = await sxSetup($, on, id => (id.endsWith('t2') ? { isPlaced: false, reason: 'no' } : { isPlaced: true, requestId: `row-${id}` }))
   await sxReply($, 'P', rtReply)
