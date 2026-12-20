@@ -292,6 +292,28 @@ export async function scrollToRow($: EngineInterface, requestId: string | undefi
   return !('deny' in moved)
 }
 
+const FLASH_MS = 1500
+type RefHit = { row: string; flash: boolean }
+type RefView = { folded: Set<string>; foldedTurns: Set<string>; flashed: { row?: string }; turnOf(row: string): string | undefined; requestOf(row: string): string | undefined }
+
+// A press on a ref: opens the row's section and turn, lights a table row, and scrolls to it. Nothing awaits before the scroll.
+export async function pressRef($: EngineInterface, hit: RefHit, view: RefView): Promise<boolean> {
+  if (view.folded.delete(sectionIdOf(hit.row))) void keep($)
+  const turn = view.turnOf(hit.row)
+  if (turn !== undefined) view.foldedTurns.delete(turn)
+  if (hit.flash) {
+    view.flashed.row = hit.row
+    void $.clock.after(FLASH_MS, () => {
+      if (view.flashed.row === hit.row) {
+        view.flashed.row = undefined
+        $.ui.invalidate('ui.render')
+      }
+    })
+  }
+  $.ui.invalidate('ui.render')
+  return scrollToRow($, view.requestOf(hit.row))
+}
+
 type ToolRows = 'simple' | 'detailed'
 
 // folio.hideEditDiff, folio.hideLastAsk and folio.toolRows; same files in the same order as loadConfig in claude/hooks/rules-guard.mjs.
@@ -940,8 +962,8 @@ function headLine(ui: Elements, column: number): RenderElement {
   )
 }
 
-// A ref's link and, at press time, the requestId of the row it names.
-type RefResolver = (ref: Ref) => { href: string; target: () => string | undefined } | undefined
+// A ref's link, the row it names, and the state its press changes.
+type RefResolver = (ref: Ref) => { href: string; hit: RefHit; view: RefView } | undefined
 const REF_HREF = 'file:///folio-ref/'
 // A web link in `md`, as folio would draw its rows.
 const webIn = (md: string, width: number) => mdRows(md, width).some(r => 'spans' in r && r.spans.some(sp => !!sp.href))
@@ -953,7 +975,7 @@ async function drawText(
   $: EngineInterface,
   e: RenderInput<'AssistantMessage'>,
   source: string,
-  opts: { first: boolean; indent: number; own: boolean; refs?: RefResolver; reach?: boolean; into: ScreenLine[]; body?: { from: number; to: number } },
+  opts: { first: boolean; indent: number; own: boolean; refs?: RefResolver; reach?: boolean; lit?: boolean; into: ScreenLine[]; body?: { from: number; to: number } },
   next: ((e: any) => Promise<RenderElement>) & { signal: AbortSignal },
 ): Promise<RenderElement> {
   const parts = split(source, e.surface === 'terminal')
@@ -999,7 +1021,7 @@ async function drawText(
     for (let c = 0; c < key.length; c++) h = Math.imul(h ^ key.charCodeAt(c), 0x01000193)
     return `${key.slice(0, 54)}~${(h >>> 0).toString(36)}`
   }
-  const pieceOf = (base: string, chunk: Chunk) => {
+  const pieceOf = (base: string, chunk: Chunk, lit = false) => {
     const piece = (sp: Row['spans'][number], k: number): any => {
       if (plainSpan(sp) && answered(sp.text)) {
         return refParts(sp.text).map((part, m) => {
@@ -1008,8 +1030,8 @@ async function drawText(
           const key = capKey(`ref:${base}:${k}:${m}`)
           const hover = { ...HOT, scope: key }
           return (
-            <Button key={key} plain hover={hover} onPress={() => void scrollToRow($, hit.target())}>
-              <Text color={REF} hover={hover} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{part.text}</Text>
+            <Button key={key} plain hover={hover} onPress={() => void pressRef($, hit.hit, hit.view)}>
+              <Text color={lit ? LIT : REF} hover={hover} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{part.text}</Text>
             </Button>
           )
         })
@@ -1021,7 +1043,7 @@ async function drawText(
         const target = showAt(l)
         return (
           <Button key={key} plain hover={hover} onPress={() => showInMargin($, target)}>
-            <Text color={linkColour(l)} hover={hover} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
+            <Text color={lit ? LIT : linkColour(l)} hover={hover} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
           </Button>
         )
       }
@@ -1029,15 +1051,15 @@ async function drawText(
         // A Text in a Text cannot heat its hover, so a web link is one Text holding the Link; its row is a Box.
         const key = capKey(`web:${base}:${k}`)
         return (
-          <Text key={key} color={WEB} hover={{ ...HOT, inverse: true, scope: key }} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>
+          <Text key={key} color={lit ? LIT : WEB} hover={{ ...HOT, inverse: true, scope: key }} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>
             <Link href={sp.href}>{sp.text}</Link>
           </Text>
         )
       }
       return sp.code ? (
-        <Text color="permission" bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
+        <Text color={lit ? LIT : 'permission'} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
       ) : (
-        <Text bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
+        <Text {...(lit ? { color: LIT } : {})} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
       )
     }
     return piece
@@ -1311,10 +1333,11 @@ async function drawText(
             if (!asGrid && r.line === 'row') return <Text key={`div:${e.requestId}:${i}:${n}`}>{lead}{edge('─'.repeat(r.spans.reduce((w, sp) => w + sp.text.length, 0)), DIVIDER)}</Text>
             const pad = r.indent ? <Text>{' '.repeat(2 + r.indent)}</Text> : lead
             const pressable = pressableRow(r, chunk)
-            const piece = pieceOf(`${e.requestId}:${i}:${n}`, chunk)
+            const lit = !!opts.lit && n >= rowsAt[0]!
+            const piece = pieceOf(`${e.requestId}:${i}:${n}`, chunk, lit)
             // The engine refuses a Button inside a Text, so a row with a pressable span is a Box of pieces.
-            return pressable ? (
-              <Box>
+            return pressable || lit ? (
+              <Box {...(lit ? { backgroundColor: REF, width: gridWidth + 2 } : {})}>
                 {pad}
                 {r.spans.map(piece)}
               </Box>
@@ -1339,12 +1362,12 @@ async function drawText(
           {parseList(shown[i]!).map((item, k) => {
             const mine = spans.filter(([span]) => item.text.includes(span))
             const w = Math.max(room - item.textCol, 4)
-            const at = new Map<string, { path: string; line?: number } | { target: () => string | undefined }>(mine.map(([, l]) => [l.href, showAt(l)]))
+            const at = new Map<string, { path: string; line?: number } | { hit: RefHit; view: RefView }>(mine.map(([, l]) => [l.href, showAt(l)]))
             const base = mine.length ? linked(item.text, new Map(mine.map(([span, l]) => [span, l.href]))) : item.text
             const text = opts.refs ? linkRefs(base, ref => {
               const hit = opts.refs!(ref)
               if (!hit || (at.size >= 256 && !at.has(hit.href))) return undefined
-              at.set(hit.href, { target: hit.target })
+              at.set(hit.href, { hit: hit.hit, view: hit.view })
               return hit.href
             }) : base
             return (
@@ -1363,7 +1386,7 @@ async function drawText(
                     onLinkPress={async link => {
                       const target = at.get(link.href)
                       if (!target) return
-                      if ('target' in target) await scrollToRow($, target.target())
+                      if ('hit' in target) await pressRef($, target.hit, target.view)
                       else await showInMargin($, target)
                     }}
                   />
@@ -1384,7 +1407,7 @@ async function drawText(
       if (opts.own || chunk?.size || refHit || (opts.reach && webIn(shown[i]!, columns))) {
         // Drawn by the plugin, the block lacks the engine's blank row above and its bullet.
         const markdown = (md: string, key: string) => {
-          const at = new Map<string, { path: string; line?: number } | { target: () => string | undefined }>()
+          const at = new Map<string, { path: string; line?: number } | { hit: RefHit; view: RefView }>()
           const mine = [...(chunk ?? [])].filter(([span]) => md.includes(span))
           // The cap counts file links and refs together; refs to one row share a href.
           for (const [, l] of mine) at.set(l.href, showAt(l))
@@ -1392,7 +1415,7 @@ async function drawText(
           const text = opts.refs ? linkRefs(base, ref => {
             const hit = opts.refs!(ref)
             if (!hit || (at.size >= 256 && !at.has(hit.href))) return undefined
-            at.set(hit.href, { target: hit.target })
+            at.set(hit.href, { hit: hit.hit, view: hit.view })
             return hit.href
           }) : base
           return (
@@ -1403,7 +1426,7 @@ async function drawText(
               onLinkPress={async link => {
                 const target = at.get(link.href)
                 if (!target) return
-                if ('target' in target) await scrollToRow($, target.target())
+                if ('hit' in target) await pressRef($, target.hit, target.view)
                 else await showInMargin($, target)
               }}
             />
@@ -1789,21 +1812,34 @@ export const register: Register = on => {
   const ended = new Map<string, () => void>()
   // Each reply's block texts by block id, so a table that never placed still counts; bounded and cleared like refOrder.
   const replyText = new Map<string, Map<string, string>>()
-  // Every table of the reply in document order; `row` only when it sits in a placed section row.
-  const replyTables = (key: string): (RefTable & { key: string; row?: string })[] => {
+  // Every table of the reply in document order. `row` is the heading row of the section that holds it, only when that section placed; `rows[j]` is the placed row of body j, only for a split table.
+  const replyTables = (key: string): (RefTable & { key: string; row?: string; rows?: (string | undefined)[] })[] => {
     const s = sectionRows.get(key)
     const sig = (t: RefTable) => `${t.name}\0${t.cells.join('\0')}`
-    const placed = !s || s.failed ? [] : s.rows.flatMap(r => {
-      if (r.body) return []
-      // A table or rest row has no heading of its own, and a ref table is named by its heading.
-      const head = r.heading === undefined ? s.rows.find(x => x.id === sectionIdOf(r.id) && x.id !== r.id)?.heading : ''
-      return head === undefined ? [] : tablesOf(head ? `${head}\n\n${r.text}` : r.text).map(t => ({ sig: sig(t), row: r.id }))
-    })
+    const placed: { sig: string; row: string; rows?: (string | undefined)[] }[] = []
+    if (s && !s.failed) {
+      for (const r of s.rows) {
+        // A table, rest or end row has no heading of its own, and a ref table is named by its heading.
+        const head = r.heading === undefined ? s.rows.find(x => x.id === sectionIdOf(r.id) && x.id !== r.id)?.heading : ''
+        if (head === undefined) continue
+        const row = sectionIdOf(r.id)
+        if (r.body === undefined) {
+          for (const t of tablesOf(head ? `${head}\n\n${r.text}` : r.text)) placed.push({ sig: sig(t), row })
+          continue
+        }
+        const first = tablesOf(`${head}\n\n${r.text}`)[0]
+        if (r.body === 0 && first) placed.push({ sig: sig(first), row, rows: [] })
+        const mine = placed[placed.length - 1]
+        if (mine?.rows && mine.row === row) mine.rows[r.body] = r.id
+      }
+    }
     return [...(replyText.get(key)?.values() ?? [])].flatMap(tablesOf).map(t => {
       const i = placed.findIndex(p => p.sig === sig(t))
-      return { ...t, key, row: i < 0 ? undefined : placed.splice(i, 1)[0]!.row }
+      const hit = i < 0 ? undefined : placed.splice(i, 1)[0]!
+      return { ...t, key, row: hit?.row, rows: hit?.rows }
     })
   }
+  const flashed: { row?: string } = {}
   // The reply's own tables first, then earlier replies' newest first; none in the ctrl+o view or a failed reply.
   const refsFor = (key: string): RefResolver | undefined => {
     if (expanded || sectionRows.get(key)?.failed) return undefined
@@ -1815,9 +1851,15 @@ export const register: Register = on => {
         search = [key, ...(at < 0 ? [] : order.slice(0, at).reverse())].map(replyTables)
       }
       const hit = resolveRef(ref, search)
-      const row = hit?.row
-      if (!hit || !row) return undefined
-      return { href: REF_HREF + row, target: () => sectionRows.get(hit.key)?.rows.find(r => r.id === row)?.requestId }
+      if (!hit?.row) return undefined
+      const exact = hit.rows?.[hit.cells.indexOf(ref.cell)]
+      const row = exact ?? hit.row
+      const view: RefView = {
+        folded, foldedTurns, flashed,
+        turnOf: r => turnOfRow.get(rowKey(r)),
+        requestOf: r => sectionRows.get(hit.key)?.rows.find(x => x.id === r)?.requestId,
+      }
+      return { href: REF_HREF + row, hit: { row, flash: !!exact }, view }
     }
   }
   // Reply texts drawn, a Stop waiting for its reply's draw, and whether the chat draws live at all.
@@ -3349,13 +3391,14 @@ export const register: Register = on => {
       const isFolded = foldable ? folded.has(id) : !row.heading && folded.has(sectionIdOf(id))
       const planned = () => (foldable ? planRows(key, s, ended.has(key)) : [])
       const body = isFolded ? row.held ?? '' : foldable ? bodyOf(row.text) : row.text
-      const tree = `${id}:${e.viewport.columns}:${range?.from}-${range?.to}:${body}`
+      const lit = flashed.row === id
+      const tree = `${id}:${e.viewport.columns}:${range?.from}-${range?.to}:${body}:${lit}`
       const hit = sectionTrees.get(tree)
       let drawn = hit?.drawn
       const lines: ScreenLine[] = hit?.lines ?? []
       if (!drawn) {
         const refs = refsFor(key)
-        drawn = body ? await drawText($, e as any, body, { first: false, indent: 2, own: true, refs, reach: true, into: lines, body: isFolded ? undefined : range }, next) : <Box />
+        drawn = body ? await drawText($, e as any, body, { first: false, indent: 2, own: true, refs, reach: true, lit, into: lines, body: isFolded ? undefined : range }, next) : <Box />
         // A running turn still places rows, so a ref may miss now or point at an earlier reply until its own table places.
         const refMissed = running && findRefs(body).length > 0
         // A path or sha that missed is asked again after MISS_MS, and a code card's Run, Wrap and Hide change outside copy(): neither tree is kept.
