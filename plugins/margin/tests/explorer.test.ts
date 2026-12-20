@@ -409,6 +409,12 @@ test('a file shows its lines numbered, the clicked line lit', async ($, on) => {
   expect((await ui.find({ key: 'row:65' }))?.props.backgroundColor).toBe('#0f1c28')
 })
 
+test('a range lights each of its rows only', async ($, on) => {
+  const ui = await explorer($, on, { path: '/repo/src/a.ts', line: 40, to: 42 }, lines(200))
+  const bg = async (n: number) => (await ui.find({ key: `row:${n}` }))?.props.backgroundColor
+  expect(await Promise.all([39, 40, 41, 42, 43].map(bg))).toEqual([undefined, LIT, LIT, LIT, undefined])
+})
+
 test('a lit line paints its code text and the rest of the row, not only its number', async ($, on) => {
   const ui = await explorer($, on, { path: '/repo/src/a.ts', line: 65 }, lines(200))
   const texts: any[] = []

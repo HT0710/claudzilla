@@ -1,6 +1,7 @@
 export const MAX_HISTORY = 20
 
-export type Place = { kind: 'file'; path: string; line?: number; top?: number; md?: boolean } | { kind: 'folder'; path: string; top?: number }
+// `to`: the last lit line, from `line`.
+export type Place = { kind: 'file'; path: string; line?: number; to?: number; top?: number; md?: boolean } | { kind: 'folder'; path: string; top?: number }
 export type Nav = { entries: Place[]; at: number }
 
 export const navStart = (root: string): Nav => ({ entries: [{ kind: 'folder', path: root }], at: 0 })
@@ -23,10 +24,10 @@ function flipToSource(nav: Nav, here: Place & { kind: 'file' }): Nav {
   return { ...nav, entries }
 }
 
-export function remember(nav: Nav, top: number, line?: number): Nav {
+export function remember(nav: Nav, top: number, line?: number, to?: number): Nav {
   const place = current(nav)
   const entries = nav.entries.slice()
-  entries[nav.at] = place.kind === 'file' ? { ...place, top, line } : { ...place, top }
+  entries[nav.at] = place.kind === 'file' ? { ...place, top, line, to } : { ...place, top }
   return { ...nav, entries }
 }
 
