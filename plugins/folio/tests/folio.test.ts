@@ -9729,6 +9729,16 @@ test('a turn with an unmeasured row shows no count', async ($, on) => {
   expect(texts.join('')).not.toContain('· 0')
 })
 
+test('a folded line keeps its count after the chat width changes', async ($, on) => {
+  tfEngine(on)
+  const { line } = await tfFolded($, 'c9', [['a', 3]])
+  await line.unmount()
+  const narrow = await mountTurn($, 'turn-c9', {}, { ...TF_VIEW, columns: 60 })
+  await tfSettle()
+  expect(await narrow.find({ type: 'Text', text: '3' })).toBeDefined()
+  expect(await narrow.find({ type: 'Text', text: ' rows' })).toBeDefined()
+})
+
 test("a folded line covers the engine rows under its prompt, as the hidden first row did", async ($, on) => {
   tfEngine(on)
   transcript(on, '/t/s.jsonl', [sentRow, att('file')])

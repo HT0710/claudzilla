@@ -1512,11 +1512,13 @@ export const register: Register = on => {
         const at = `${id}:${e.viewport.columns}`
         if (n !== undefined && hiddenOf.get(at) !== n) {
           // A folded turn's rows stay hidden and never record again, so their counts must survive the cap.
-          if (hiddenOf.size > 500) for (const k of hiddenOf.keys()) {
-            const row = k.slice(0, k.lastIndexOf(':'))
-            if (!foldedTurns.has(turnOfRow.get(row) ?? turnOfRow.get(row.slice(0, ID_PREFIX)) ?? '')) hiddenOf.delete(k)
+          const kept = (row: string) => foldedTurns.has(turnOfRow.get(row) ?? turnOfRow.get(row.slice(0, ID_PREFIX)) ?? '')
+          if (hiddenOf.size > 500) {
+            for (const k of hiddenOf.keys()) if (!kept(k.slice(0, k.lastIndexOf(':')))) hiddenOf.delete(k)
+            for (const k of lastOf.keys()) if (!kept(k)) lastOf.delete(k)
           }
           hiddenOf.set(at, n)
+          lastOf.set(id, n)
         }
       }
       return out
@@ -1657,7 +1659,7 @@ export const register: Register = on => {
     // placed again they would take its join. The rows of another chat place themselves as they draw.
     kept = undefined
     if (e.reason !== 'resume') {
-      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, foldedTurns, turnOfRow, turnRows, turnCard, cardScreen, closed, followUps, hiddenOf, sectionIds, sectionRows, placeable, folded, drawn]) rows.clear()
+      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, foldedTurns, turnOfRow, turnRows, turnCard, cardScreen, closed, followUps, hiddenOf, lastOf, sectionIds, sectionRows, placeable, folded, drawn]) rows.clear()
       redrawAll = () => {}
       corners.clear()
       section = { open: false, n: 0 }
@@ -1862,6 +1864,8 @@ export const register: Register = on => {
   const followUps = new Set<string>()
   // Each row's own row count by id and width, and the section row ids seen per reply: a fold's count sums them.
   const hiddenOf = new Map<string, number>()
+  // Each row's latest count at any width: a folded row never draws at a new width, so its count there falls back to this.
+  const lastOf = new Map<string, number>()
   const sectionIds = new Map<string, Set<string>>()
   const hiddenRows = (turn: string, columns: number): number | undefined => {
     let sum = 0
@@ -1871,7 +1875,7 @@ export const register: Register = on => {
       const sections = prefixes.has(prefix) ? [] : [...(sectionIds.get(prefix) ?? [])]
       prefixes.add(prefix)
       for (const id of [row, ...sections]) {
-        const n = hiddenOf.get(`${id}:${columns}`)
+        const n = hiddenOf.get(`${id}:${columns}`) ?? lastOf.get(id)
         if (n === undefined) return undefined
         sum += n
       }
