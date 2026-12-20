@@ -704,13 +704,6 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
                       const hidden = all.slice(0, all.length - rows.length)
                       // A named row's description starts 2 columns past the longest name shown; an unnamed row draws none.
                       const nameCol = Math.max(0, ...rows.flatMap(row => (row.name ? [row.name.length] : [])))
-                      // Each count in claude, its glyph in the mark colour; ◌ is lit when any of them runs, faint when none has started.
-                      const counts = ['◌', '✗', '■', '○', '✓'].flatMap(glyph => {
-                        const of = hidden.filter(row => AGENT_MARK[row.status][0] === glyph)
-                        if (!of.length) return []
-                        const color = AGENT_MARK[(of.find(row => row.status !== 'pending') ?? of[0]!).status][1]
-                        return [<Text key={`n${glyph}`} color={shade('claude')}>{` ${of.length}`}</Text>, <Text key={`g${glyph}`} color={shade(color)}>{` ${glyph}`}</Text>]
-                      })
                       // A row that is a Button inverts only its text under the pointer: padded, the whole row does, as the lit row.
                       const padded = (left: JSX.Element[], used: number) => [...left, <Text key="pad">{' '.repeat(Math.max(0, width - LABEL - used))}</Text>]
                       const stepLine = [
@@ -746,15 +739,15 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
                         ]
                         return { key, left, word: AGENT_WORD[row.status], mark: shade(color), more }
                       }
-                      const toggle = (key: string, label: string, to: number, tail: JSX.Element[] = [], tree = '  ├ '): StepLine => {
+                      const toggle = (key: string, label: string, to: number, tree = '  ├ '): StepLine => {
                         acts[key] = () => update($, expanded, () => to)
-                        return { key, fold: true, left: [<Text key="tree" color={shade('promptBorder')}>{tree}</Text>, <Text key="label" color={shade(HUD.faint)}>{label}</Text>, ...tail] }
+                        return { key, fold: true, left: [<Text key="tree" color={shade('promptBorder')}>{tree}</Text>, <Text key="label" color={shade(HUD.faint)}>{label}</Text>] }
                       }
-                      const foldLabel = done ? `… ${hidden.length} agent${hidden.length === 1 ? '' : 's'} ` : `… ${hidden.length} earlier `
+                      const foldLabel = done ? `… ${hidden.length} agent${hidden.length === 1 ? '' : 's'}` : `… ${hidden.length} earlier`
                       const stepKey = `o:step:${i}`
                       return [
                         { key: stepKey, left: stepLine, word: STEP_WORD[step.status], mark: shade(MARK_SHADE[step.status]) },
-                        folds && (hidden.length ? toggle(`o:more:${i}`, foldLabel, i, counts, rows.length ? '  ├ ' : '  └ ') : toggle('o:less', '… less', -1)),
+                        folds && (hidden.length ? toggle(`o:more:${i}`, foldLabel, i, rows.length ? '  ├ ' : '  └ ') : toggle('o:less', '… less', -1)),
                         ...rows.map((row, j) => agentLine(row, j === rows.length - 1 ? '  └ ' : '  ├ ', hidden.length + j)),
                       ].filter(Boolean) as StepLine[]
                     }))}
