@@ -9084,6 +9084,18 @@ test('a ref to a table that did not split lands on the heading, with no flash', 
   expect((await sandBoxes(await refRow($, `${R}-s2`))).length).toBe(0)
 })
 
+test('a ref to an unsplit table in a rest row lands on that row, with no flash', async ($, on) => {
+  await sxSetup($, on)
+  const R = sxId('p')
+  const many = refTable(Array.from({ length: 41 }, (_, i) => String(i + 1)))
+  await refReply($, 'p', `## Notes\n\nsee Fix 41\n\n## Fixes\n\n${refTable(['1', '2'])}\n\nmiddle\n\n${many}\n\n## End\n\nx`)
+  await sxSettle()
+  const prose = await refRow($, `${R}-s1`)
+  expect(await refBtns(prose)).toEqual(['Fix 41'])
+  await refGo(prose)
+  expect((await sandBoxes(await refRow($, `${R}-s2r1`))).length).toBe(0)
+})
+
 test('a press on a row in a folded turn unfolds the turn', async ($, on) => {
   tfEngine(on, false)
   on('clock.every', () => ({ value: undefined }))
