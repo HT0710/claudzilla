@@ -1684,7 +1684,7 @@ export const register: Register = on => {
     // placed again they would take its join. The rows of another chat place themselves as they draw.
     kept = undefined
     if (e.reason !== 'resume') {
-      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, foldedTurns, turnOfRow, turnRows, turnCard, cardScreen, closed, followUps, hiddenOf, lastOf, sectionIds, sectionRows, placeable, folded, drawn]) rows.clear()
+      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, continued, foldedTurns, turnOfRow, turnRows, turnCard, cardScreen, closed, followUps, hiddenOf, lastOf, sectionIds, sectionRows, placeable, folded, drawn]) rows.clear()
       redrawAll = () => {}
       corners.clear()
       section = { open: false, n: 0 }
@@ -1878,6 +1878,8 @@ export const register: Register = on => {
   let turnAbove: string | undefined
   const turnLines = new Set<string>()
   const turnForks = new Set<string>()
+  // Turns whose finish row started a follow-up turn: its rail reaches up past the folded rows to the line.
+  const continued = new Set<string>()
   const foldedTurns = new Set<string>()
   const quietCopy = new Set<string>()
   // Per closing line: the rows a fold hides (and by row id the line they belong to), its prompt card, and the agent follow-up turns, which have none.
@@ -2624,7 +2626,14 @@ export const register: Register = on => {
       lateTail = true
     } else {
       if (pending && kind === 'task-notification') noteSince = true
-      open ??= { rows: [], followUp: lateTail && kind !== 'composer' }
+      const followUp = lateTail && kind !== 'composer'
+      // A line folded before this row draws ╰ until it learns the rail reaches up to it.
+      if (followUp && afterClose && !continued.has(afterClose)) {
+        if (continued.size > 500) continued.clear()
+        continued.add(afterClose)
+        redraw()
+      }
+      open ??= { rows: [], followUp }
       lateTail = false
       if (kind === 'composer' && !open.card) open.card = e.requestId
       else if (isTurnMessage(e)) open.rows.push(e.requestId)
@@ -3196,7 +3205,7 @@ export const register: Register = on => {
         <Box flexDirection="column" marginTop={covered ? -covered : undefined} hover={{ scope: group }}>
           {rail}
           <Box>
-            <Text color="promptBorder">{!isFolded && turnForks.has(e.requestId) ? '├┄' : '╰┄'}</Text>
+            <Text color="promptBorder">{turnForks.has(e.requestId) && (!isFolded || continued.has(e.requestId)) ? '├┄' : '╰┄'}</Text>
             {(() => {
               const waiting = [
                 <Text color="claude">◌</Text>,
@@ -3250,7 +3259,7 @@ export const register: Register = on => {
       <Box flexDirection="column" marginTop={covered ? -covered : undefined} hover={{ scope: group }}>
         {rail}
         <Box>
-          <Text color="promptBorder">{!isFolded && turnForks.has(id) ? '├─ ' : '╰─ '}</Text>
+          <Text color="promptBorder">{turnForks.has(id) && (!isFolded || continued.has(id)) ? '├─ ' : '╰─ '}</Text>
           {/* shortcut: the props carry no budget or hidden-messages count, so a line showing them loses them; keep the engine's line once one shows. */}
           {isFolded ? (
             <Box flexShrink={1} overflow="hidden">
