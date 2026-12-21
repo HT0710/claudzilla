@@ -419,7 +419,7 @@ export function mdView(el: Els, rows: MdRow[], copy?: CodeCopy, layer: 'm' | 's'
         {r.line === 'head' ? (
           <Text color="promptBorder">{r.spans[0]!.text}</Text>
         ) : (
-          <Text color={TABLE_LINE}>{'─'.repeat(r.spans.reduce((n, sp) => n + sp.text.length, 0))}</Text>
+          <Text color={r.line === 'break' ? 'promptBorder' : TABLE_LINE}>{'─'.repeat(r.spans.reduce((n, sp) => n + sp.text.length, 0))}</Text>
         )}
       </Text>
     ) : (

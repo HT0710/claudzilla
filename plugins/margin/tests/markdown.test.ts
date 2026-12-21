@@ -463,18 +463,18 @@ test('a one-column table marks its rule and has no gap rows', () => {
 })
 test('a --- line after a table and a blank line is a rule row', () => {
   const rows = mdRows('| a | b |\n|---|---|\n| 1 | 2 |\n\n---', 20, TABLE)
-  expect(rows.at(-1)).toEqual({ indent: 0, spans: [{ text: '─'.repeat(20) }], line: 'row' })
+  expect(rows.at(-1)).toEqual({ indent: 0, spans: [{ text: '─'.repeat(20) }], line: 'break' })
 })
 
 test('a --- line right under a table is a rule row, not a body row', () => {
   const rows = mdRows('| a | b |\n|---|---|\n| 1 | 2 |\n---', 20, TABLE)
-  expect(rows.at(-1)).toEqual({ indent: 0, spans: [{ text: '─'.repeat(20) }], line: 'row' })
+  expect(rows.at(-1)).toEqual({ indent: 0, spans: [{ text: '─'.repeat(20) }], line: 'break' })
   expect(rows.at(-2)).not.toEqual({ indent: 0, spans: [] })
 })
 
 test('a thematic break draws a full-width rule row, whatever its marker', () => {
   expect(texts('---\n***\n___\n- - -\n* * *', 5)).toEqual(Array(5).fill('─'.repeat(5)))
-  expect(mdRows('---', 6)).toEqual([{ indent: 0, spans: [{ text: '─'.repeat(6) }], line: 'row' }])
+  expect(mdRows('---', 6)).toEqual([{ indent: 0, spans: [{ text: '─'.repeat(6) }], line: 'break' }])
   expect(texts('- -', 8)).toEqual([' • -'])
 })
 
@@ -700,7 +700,7 @@ test('a list, heading or rule inside a quote keeps its own row shape', () => {
     { indent: 0, spans: [{ text: 'T', bold: true }], level: 1, quote: 1 },
     { indent: 0, spans: [{ text: '─'.repeat(7) }], line: 'row', quote: 1 },
   ])
-  expect(mdRows('> ---', 9)).toEqual([{ indent: 0, spans: [{ text: '─'.repeat(7) }], line: 'row', quote: 1 }])
+  expect(mdRows('> ---', 9)).toEqual([{ indent: 0, spans: [{ text: '─'.repeat(7) }], line: 'break', quote: 1 }])
 })
 
 test('the space after > is optional; a nested list keeps its depth inside a quote', () => {
