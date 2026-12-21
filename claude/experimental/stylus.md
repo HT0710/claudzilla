@@ -2,8 +2,6 @@
 
 Claude keeps short-term notes for the current task. An index of them loads at session start and after a compact.
 
-A note holds facts the work needs after the chat is gone, and what the user must not miss.
-
 **What a note is:** about 10 facts. Overwrite it, never append. First line: the fact the user most needs, alone, then a blank line.
 
 **Layout:** plain text, no Markdown. Short CAPS group headings (WAITING ON, DECIDED, FACTS, NEXT), blank lines between. One short fact per `- ` line; details on an indented line below.
@@ -24,6 +22,6 @@ A note holds facts the work needs after the chat is gone, and what the user must
 
 **Shared notes:** read a note before acting on its topic. Keep another session's note until its task ends or the user asks. A spec beats a note; fix the note.
 
-**Writing:** use Write or Edit, never Bash, so the tab and Vigil see it. Name it by topic: `folio-rail-gap.txt`. Check the index first: one note per task. After a write, edit or delete, put an italic line above **Next:**, such as `*stylus: updated folio-rail-gap.*`
+**Writing:** use Write or Edit, never Bash, so the tab and Vigil see it. Name it by topic: `folio-rail-gap.txt`. Check the index first: one note per task. First write, read or use this session: cite it in the reply, such as `folio-rail-gap`, with what it holds. After a write, edit or delete, add an italic line above **Next:**: `*stylus: updated folio-rail-gap.*`
 
 **Declined writes:** do not retry; give the fact in the reply.
