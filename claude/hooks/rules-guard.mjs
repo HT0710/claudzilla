@@ -590,16 +590,19 @@ function lastReplyNudged(path) {
 }
 
 // Past the threshold, the main model judges whether to remind about compacting; /claudzilla compact drafts the line. Label strengthens at 2x and 4x.
-function compactMsg(tokens, t, path, baton) {
+function compactMsg(tokens, t, path, baton, notes) {
   // Never two replies in a row: the line would repeat while the user decides.
   if (!t || tokens < t || lastReplyNudged(path)) return;
   const k = `~${Math.round(tokens / 1e3)}k`;
   const [label, when] = tokens >= 4 * t
     ? ["recommend", "any reply that is not mid-task, Q&A included"]
     : [tokens >= 2 * t ? "suggest" : "optional", "a reply that finishes a plan task (execute phase), a subtask (todo step, agreed item) or a big piece of work; never mid-task, not on a Q&A or small-tweak reply"];
+  const basis = notes ? "a plan, a ledger, commits or a short-term note" : "a plan, a ledger or commits";
+  const noteText = notes ? " When the next step needs facts only this chat holds and they fit a short-term note, write them to the task's note in this reply, before the Run in line or the handoff Next, then use the fresh form; its `loses:` part names only what the note does not hold. When they are too long for a note, put them in the job's spec or ledger if it has one, name that file in the note, and use the fresh form." : "";
+  const stay = notes ? "an uncommitted diff, a live screen or facts that fit no file" : "an uncommitted diff, a long draft, many findings or an earlier decision word for word";
   const batonText = baton ? `
-Baton: in a Decision about the next multi-step job, say where to run the pick on its own line under the Recommend's Why and Gives up bullets, after a blank line, in one of two forms: \`**Run in:** fresh session after /claudzilla handoff, context ${k} → ~40k; loses: <what the fresh session will not have>.\` or \`**Run in:** this session, because <reason>.\` Its reason names what the next step needs from this chat, never why the pick is the better option. The work options get no handoff row, and no option combines a work choice with a fresh session. In a session that started from a handoff note, the \`loses:\` part also says the note was built from an earlier note. Use the fresh form when a plan, a ledger or commits hold what the next step needs, or when the facts only this chat holds, such as picks, rulings or a few review findings, fit in the handoff ask. Otherwise use the this-session form, such as when the next step needs an uncommitted diff, a long draft, many findings or an earlier decision word for word.
-With no Decision in the reply, a finished step with a clear next step resting on a plan, a ledger or commits gets the handoff Next instead. An uncommitted diff, a memory file or a draft only in this chat is no basis for it.
+Baton: in a Decision about the next multi-step job, say where to run the pick on its own line under the Recommend's Why and Gives up bullets, after a blank line, in one of two forms: \`**Run in:** fresh session after /claudzilla handoff, context ${k} → ~40k; loses: <what the fresh session will not have>.\` or \`**Run in:** this session, because <reason>.\` Its reason names what the next step needs from this chat, never why the pick is the better option. The work options get no handoff row, and no option combines a work choice with a fresh session. In a session that started from a handoff note, the \`loses:\` part also says the note was built from an earlier note. Use the fresh form when ${basis} hold what the next step needs, or when the facts only this chat holds, such as picks, rulings or a few review findings, fit in the handoff ask.${noteText} Otherwise use the this-session form, such as when the next step needs ${stay}.
+With no Decision in the reply, a finished step with a clear next step resting on ${basis} gets the handoff Next instead. An uncommitted diff, a memory file or a draft only in this chat is no basis for it.
 A reply with the fresh form ends with the handoff Next, never a say offer, as the inline case does. The handoff Next is **Next:** run \`/claudzilla handoff <ask>\` in one code span, with nothing between **Next:** and run: the handoff happens now, and any wait (CI, the user's word) goes inside the ask. The ask is at most 500 characters, opens with a one-line order, has no backticks, and holds only facts written nowhere else; never branch, HEAD, worktree, paths, or the reply's own text. Its ask orders the recommended option. When the user picks another work option, the next reply gives the handoff Next with an ask that orders that option, if the Run in line named a fresh session. When the user answers a this-session line with a fresh session, the next reply gives the handoff Next too. Such a reply answers a pick and is no new offer.
 Give either the Baton offer (a Run in line, or the inline handoff Next) or the Compact line, never both, and never on the reply right after a Baton offer or a Compact line. A handoff comes only as the handoff Next, never as the Compact line's command.` : "";
   // With Baton on, the Compact line drops handoff: a bare handoff would start the fresh session with no ask.
@@ -654,7 +657,7 @@ function onPrompt(d) {
   if (prev.flags.length) lines.push(`Previous reply broke: ${prev.flags.join("; ")}. Apply from this reply on.`);
   const tail = machine ? [] : tailLines(d.transcript_path), reply = lastReply(tail);
   const ctx = reply?.message ? promptTokens(reply.message.usage) : 0;
-  const compact = !machine && compactMsg(ctx, cfg.compactNudge, d.transcript_path, isOn("baton"));
+  const compact = !machine && compactMsg(ctx, cfg.compactNudge, d.transcript_path, isOn("baton"), isOn("stylus"));
   if (compact) lines.push(compact);
   if (vig) lines.push(...vig.vigilPrompt(d, { reply, machine, dir: stateDir() }).map((l) => `vigil: ${l}`));
   if (!machine && isOn("bursar")) {
