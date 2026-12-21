@@ -1,6 +1,6 @@
 import type { Elements, EngineInterface, Register, RenderElement, RenderInput, RenderNode, Timer, ToolGroupCall } from 'claude-code'
 
-import { mdRows, tableAt, type MdRow } from './markdown'
+import { mdRows, tableAt, widthOf, type MdRow } from './markdown'
 import { href, linked, mentions, type Mention } from './mentions'
 import { ownFolders, type OwnFolders } from './own-folders'
 import { citeLinks, pagesOf, shared, shas, type Pages } from './web'
@@ -1496,7 +1496,7 @@ async function drawText(
       const slice = i === parts.findIndex(x => 'table' in x) ? opts.body : undefined
       const lo = !slice || slice.from === 0 ? 0 : rowsAt[slice.from] ?? grid.length
       const hi = slice ? rowsAt[slice.to + 1] ?? grid.length : grid.length
-      const gridWidth = Math.max(0, ...grid.map(r => ('spans' in r ? r.spans.reduce((n, s) => n + s.text.length, 0) : 0)))
+      const gridWidth = Math.max(0, ...grid.map(r => ('spans' in r ? r.spans.reduce((n, s) => n + widthOf(s.text), 0) : 0)))
       const copyKey = `copy:table:${e.requestId}:${i}`
       const chunk = found[i]
       const lead = <Text>{'  '}</Text>

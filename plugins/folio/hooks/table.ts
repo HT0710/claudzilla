@@ -1,3 +1,5 @@
+import { widthOf } from './markdown'
+
 const NUM = /^[~+\-−]?[$€£]?\d[\d,.]*\s?(%|x|k|M|ms|s|min|h)?$/
 const PH = /^(|-|—|n\/a)$/
 
@@ -31,16 +33,15 @@ export function alignNumeric(table: string): string {
 export function padTable(table: string): string {
   const [head = [], marks = [], ...body] = table.split('\n').map(split)
   const rows = [head, ...body]
-  const width = (c: string) => [...c].length
   const cols = Math.max(...rows.map(r => r.length))
   // A column with no cells stays 1 wide, so a centred mark still has its dash.
-  const widths = Array.from({ length: cols }, (_, i) => Math.max(1, ...rows.map(r => width(r[i] ?? ''))))
+  const widths = Array.from({ length: cols }, (_, i) => Math.max(1, ...rows.map(r => widthOf(r[i] ?? ''))))
   const align = widths.map((_, i) => {
     const m = marks[i] ?? ''
     return m.startsWith(':') && m.endsWith(':') && m.length > 1 ? 'center' : m.endsWith(':') ? 'right' : m.startsWith(':') ? 'left' : ''
   })
   const pad = (c: string, i: number) => {
-    const room = widths[i]! - width(c)
+    const room = widths[i]! - widthOf(c)
     if (align[i] === 'right') return ' '.repeat(room) + c
     if (align[i] === 'center') return ' '.repeat(room >> 1) + c + ' '.repeat(room - (room >> 1))
     return c + ' '.repeat(room)
@@ -53,9 +54,7 @@ export function padTable(table: string): string {
   return [line(head), `|${dashes.join('|')}|`, ...body.map(line)].join('\n')
 }
 
-const graphemes = new Intl.Segmenter()
-const WIDE = /[\u1100-\u115F\u2329\u232A\u2B50\u2B55\u2E80-\uA4CF\uA960-\uA97C\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE4F\uFE50-\uFE6B\uFF00-\uFF60\uFFE0-\uFFE6\u{16FE0}-\u{18CFF}\u{1AFF0}-\u{1B2FF}\u{1F000}-\u{1FAFF}\u{20000}-\u{3FFFF}]/u
+const EMOJI = /\p{Emoji_Presentation}|[\uFE0F\u20E3\u{1F000}-\u{1FAFF}]/u
 
-/** True when a grapheme is an emoji or an East Asian wide or fullwidth one, which a drawn grid cannot size. */
-export const isWide = (text: string) =>
-  [...graphemes.segment(text)].some(({ segment }) => /\p{Emoji_Presentation}/u.test(segment) || segment.includes('\uFE0F') || WIDE.test(String.fromCodePoint(segment.codePointAt(0)!)))
+/** True when text contains an emoji, whose width terminals disagree on. */
+export const isWide = (text: string) => EMOJI.test(text)

@@ -64,9 +64,9 @@ test('cutTables: a line that opens with inline code opens no fence', () => {
   const lead = '## A\n\n```a``` is code'
   expect(show(cutTables(`${lead}\n\n${table(['1'])}\n\nafter`, 80))).toEqual([lead, 'body 0', 'after'])
 })
-test('cutTables: a table with an emoji or CJK cell stays text, and the next one still splits', () => {
-  for (const wide of ['ok 😀', '日本']) {
-    const lead = `## A\n\n| # | what |\n|---|---|\n| 1 | ${wide} |\n| 2 | x |`
-    expect(show(cutTables(`${lead}\n\n${table(['1'])}\n\nafter`, 80))).toEqual([lead, 'body 0', 'after'])
-  }
+test('cutTables: an emoji table stays text and the next one splits, while a CJK table splits', () => {
+  const emoji = `## A\n\n| # | what |\n|---|---|\n| 1 | ok 😀 |\n| 2 | x |`
+  expect(show(cutTables(`${emoji}\n\n${table(['1'])}\n\nafter`, 80))).toEqual([emoji, 'body 0', 'after'])
+  const cjk = `## A\n\n| # | what |\n|---|---|\n| 1 | 日本 |\n| 2 | x |`
+  expect(show(cutTables(`${cjk}\n\n${table(['1'])}\n\nafter`, 80))).toEqual(['## A', 'body 0', 'body 1', 'body 0', 'after'])
 })
