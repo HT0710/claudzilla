@@ -16,10 +16,13 @@ export type CardListOptions = {
   empty: { title: string; lines: string[] }
   noMatch: (query: string) => string
   onOpen: (path: string) => unknown
-  onFill: (path: string) => unknown
+  onFill?: (path: string) => unknown
   onDelete?: (row: CardRow) => unknown
+  onRestore?: (row: CardRow) => unknown
   onNew?: () => unknown
   onIndex?: () => unknown
+  onTrash?: () => unknown
+  onBack?: () => unknown
 }
 
 const CARD = 4
@@ -215,10 +218,19 @@ export async function cardList($: EngineInterface, ctx: TabCtx, st: ListState, o
       <Box key={`${prefix}:title`} width={W} justifyContent="center">
         <Text bold color={HUD.label}>{opts.title}</Text>
       </Box>
-      {/* The note view's back button, empty and inert: the focus ring its press leaves stays here, not on + new. */}
+      {/* Back in Trash; elsewhere empty and inert, so the focus ring the note view's back press leaves stays here, not on + new. */}
       <Box position="absolute" top={0} left={0}>
-        <Button plain key={`${prefix}:back`} onPress={() => undefined}><Text>{''}</Text></Button>
+        <Button plain key={`${prefix}:back`} onPress={() => void opts.onBack?.()}>
+          <Text color="claude">{opts.onBack ? ` ${basic ? '‹' : String.fromCharCode(0xea9b)} ` : ''}</Text>
+        </Button>
       </Box>
+      {opts.onTrash && (
+        <Box position="absolute" top={0} left={0}>
+          <Button plain key={`${prefix}:trash`} hover={{ scope: `${prefix}:trash` }} onPress={() => void opts.onTrash!()}>
+            <Text color="error" hover={{ scope: `${prefix}:trash`, bold: true }}>{`${trash} trash`}</Text>
+          </Button>
+        </Box>
+      )}
       {opts.onNew && (
         <Box position="absolute" top={0} right={0}>
           <Button plain key={`${prefix}:new`} onPress={() => void opts.onNew!()}>
@@ -367,9 +379,16 @@ export async function cardList($: EngineInterface, ctx: TabCtx, st: ListState, o
                 </Button>
               </Box>
               <Box key={`${prefix}:card:${id}:edge`} display="none" hover={{ scope, display: 'flex' }}>
-                <Button plain key={`${prefix}:card:${id}:at`} onPress={() => void opts.onFill(card.path)}>
-                  <Text color={HUD.action}>{' @ '}</Text>
-                </Button>
+                {opts.onFill && (
+                  <Button plain key={`${prefix}:card:${id}:at`} onPress={() => void opts.onFill!(card.path)}>
+                    <Text color={HUD.action}>{' @ '}</Text>
+                  </Button>
+                )}
+                {opts.onRestore && (
+                  <Button plain key={`${prefix}:card:${id}:restore`} onPress={() => void opts.onRestore!(card)}>
+                    <Text color={HUD.action}>{' ↺ restore '}</Text>
+                  </Button>
+                )}
                 {opts.onDelete && <Text color="promptBorder">│</Text>}
                 {opts.onDelete && (
                   <Button plain key={`${prefix}:card:${id}:trash`} onPress={() => void opts.onDelete!(card)}>

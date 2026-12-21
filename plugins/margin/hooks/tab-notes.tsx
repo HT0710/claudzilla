@@ -4,7 +4,7 @@ import type { Modal } from '../types'
 import { CARD as MENU_BG, HUD, PAD, basicGlyphs, redrawPane } from './kit'
 import { contentFrame, modalFrame } from './modal'
 import type { TabCtx, TabDraw } from './kit'
-import { NOTE_DIR, cleanName, createDraft, createNamed, ensureExclude, isUnnamed, listNotes, noteRoot, readNote, removeNote, renameNote, resetFallback, saveNote, statNote, sweepTrash, trashNote, trashText } from './notes-file'
+import { NOTE_DIR, cleanName, createDraft, createNamed, ensureExclude, isUnnamed, listNotes, noteRoot, readNote, removeNote, renameNote, resetFallback, saveNote, statNote, sweepTrash, TRASH_DIR, trashNote, trashText } from './notes-file'
 import type { NoteRow, Stamp } from './notes-file'
 import { cellsOf, expandTabs } from './explorer-layout'
 import { cardList, cardWindow, cue, cutLine, leaveSearch } from './card-list'
@@ -18,6 +18,8 @@ type State = {
   root?: string
   path?: string
   view: 'cards' | 'note'
+  // The cards list the trash, or the note shown lives there; such a note is read-only.
+  trash: boolean
   cards?: NoteRow[]
   menuPinned: boolean
   naming?: string
@@ -55,7 +57,7 @@ type State = {
   loading?: Promise<void>
 }
 
-const fresh = (): State => ({ view: 'cards', menuPinned: false, nameN: 0, search: '', searchN: 0, searching: false, sortBy: 'time', sortDesc: true, top: 0, taking: false, text: '', editing: false, focusSeen: false, off: false, textTop: 0, remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
+const fresh = (): State => ({ view: 'cards', trash: false, menuPinned: false, nameN: 0, search: '', searchN: 0, searching: false, sortBy: 'time', sortDesc: true, top: 0, taking: false, text: '', editing: false, focusSeen: false, off: false, textTop: 0, remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
 // Module state outlives a mount; tests reset it through resetNotes.
 let state = fresh()
 
@@ -245,6 +247,7 @@ export async function beforeEdit($: EngineInterface, call: { tool: string } & Re
 
 // Saves the open note, removes an emptied Untitled one, and keeps a deleted one's text in the trash. False when that text could not be kept.
 async function settleNote($: EngineInterface, st: State): Promise<boolean> {
+  if (st.trash) return true
   await saveNow($)
   if (st.path && st.stamp && !st.deleted && st.typed === undefined && st.text.trim() === '' && isUnnamed(nameOf(st))) {
     const gone = await removeNote($, st.path, st.stamp).catch(() => ($.ui.toast('Could not delete the note.'), 'miss'))
@@ -265,7 +268,7 @@ async function settleNote($: EngineInterface, st: State): Promise<boolean> {
 export async function goCards($: EngineInterface): Promise<void> {
   const st = state
   if (!(await settleNote($, st))) return
-  st.cards = await listNotes($, st.root!, st.cards)
+  st.cards = await listNotes($, st.root!, st.cards, folderOf(st))
   st.view = 'cards'
   st.menuPinned = false
   st.naming = undefined
@@ -284,7 +287,8 @@ export async function openNote($: EngineInterface, path: string): Promise<void> 
 }
 
 function showNote($: EngineInterface, st: State, path: string, read: { text: string; stamp: Stamp }): void {
-  Object.assign(st, { view: 'note', path, text: read.text, editing: read.text === '', focusSeen: false, off: false, textTop: 0, saved: read.text, stamp: read.stamp, typed: undefined, deleted: false, naming: undefined, menuPinned: false })
+  const trash = path.includes(`/${TRASH_DIR}/`)
+  Object.assign(st, { view: 'note', trash, path, text: read.text, editing: read.text === '' && !trash, focusSeen: false, off: false, textTop: 0, saved: read.text, stamp: read.stamp, typed: undefined, deleted: false, naming: undefined, menuPinned: false })
   st.remount++
   $.ui.invalidate('ui.render')
 }
@@ -332,8 +336,38 @@ async function cancelDelete(ctx: TabCtx): Promise<void> {
 async function refreshCards($: EngineInterface): Promise<void> {
   const st = state
   st.root ??= await noteRoot($)
-  st.cards = await listNotes($, st.root, st.cards)
+  st.cards = await listNotes($, st.root, st.cards, folderOf(st))
   $.ui.invalidate('ui.render')
+}
+
+export async function openTrash($: EngineInterface): Promise<void> {
+  const st = state
+  Object.assign(st, { trash: true, cards: undefined })
+  await goCards($)
+}
+
+async function leaveTrash($: EngineInterface): Promise<void> {
+  const st = state
+  Object.assign(st, { trash: false, cards: undefined, path: undefined, text: '', stamp: undefined, saved: undefined })
+  await goCards($)
+}
+
+// Moves a trashed note back under its name without the time stamp, or the first free `name N`, and opens it.
+async function restoreTrashed($: EngineInterface, path: string): Promise<void> {
+  const st = state
+  const root = (st.root ??= await noteRoot($))
+  const base = cleanName(path.slice(path.lastIndexOf('/') + 1).replace(STAMP, '')) || 'Untitled'
+  let to: string = 'taken'
+  try {
+    for (let n = 1; n <= 100 && to === 'taken'; n++) to = await renameNote($, root, path, n === 1 ? base : `${base} ${n}`)
+  } catch {
+    to = 'taken'
+  }
+  if (to === 'taken') return void $.ui.toast('Could not restore the note.')
+  const read = await readNote($, to)
+  if (!read) return await leaveTrash($)
+  st.cards = undefined
+  showNote($, st, to, read)
 }
 
 export async function deleteNow($: EngineInterface, ctx: TabCtx): Promise<void> {
@@ -376,10 +410,10 @@ export async function deleteNow($: EngineInterface, ctx: TabCtx): Promise<void> 
 export async function notesTick($: EngineInterface, shown = true): Promise<string[]> {
   const st = state
   if (shown && st.view === 'cards' && st.root && !st.saving) {
-    st.cards = await listNotes($, st.root, st.cards)
+    st.cards = await listNotes($, st.root, st.cards, folderOf(st))
     await redrawPane($)
   }
-  if (st.view === 'note' && st.path && !st.deleted && !st.saving && !st.renaming) {
+  if (st.view === 'note' && !st.trash && st.path && !st.deleted && !st.saving && !st.renaming) {
     const now = await statNote($, st.path)
     const was = st.stamp
     const same = was && now && was.mtimeMs === now.mtimeMs && was.size === now.size
@@ -391,7 +425,7 @@ export async function notesTick($: EngineInterface, shown = true): Promise<strin
 // The list kept while another tab showed is old; read before Notes draws.
 export async function rereadCards($: EngineInterface): Promise<void> {
   const st = state
-  if (st.view === 'cards' && st.root && !st.saving) st.cards = await listNotes($, st.root, st.cards)
+  if (st.view === 'cards' && st.root && !st.saving) st.cards = await listNotes($, st.root, st.cards, folderOf(st))
 }
 
 export async function fillPath($: EngineInterface, path: string): Promise<void> {
@@ -489,7 +523,14 @@ export function leaveNotesSearch(element: string | undefined): boolean {
   return state.view === 'cards' && leaveSearch(state, 'notes', element)
 }
 
-const nameOf = (st: State): string => st.path?.slice(st.path.lastIndexOf('/') + 1).replace(/\.txt$/, '') ?? 'Untitled'
+// The time stamp a trashed note's file name starts with (`timeId` in notes-file).
+const STAMP = /^\d{8}-\d{6} /
+const trashedAt = (name: string): number | undefined => {
+  const m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2}) /.exec(name)
+  return m ? new Date(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +m[6]!).getTime() : undefined
+}
+const folderOf = (st: State): string => (st.trash ? TRASH_DIR : NOTE_DIR)
+const nameOf = (st: State): string => st.path?.slice(st.path.lastIndexOf('/') + 1).replace(/\.txt$/, '').replace(st.trash ? STAMP : /$^/, '') ?? 'Untitled'
 
 const DELETE_BODY = 'It moves to .claude/notes/.trash and is removed after 30 days.'
 // Content cells of the delete card: the body breaks after `.trash` into two even rows.
@@ -621,18 +662,36 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   })()
   const fade = sheet ? { fade: { keep: new Set(['modal']) } } : {}
   if (st.view === 'cards') {
-    st.cards ??= await listNotes($, st.root!)
-    const list = await cardList($, ctx, st, {
-      prefix: 'notes',
-      title: 'Notes',
-      cards: st.cards ?? [],
-      empty: { title: 'No notes yet', lines: ['Your own notes for this project.', '+ new to start one.'] },
-      noMatch: query => `No note matches "${query}".`,
-      onOpen: path => openNote($, path),
-      onFill: path => fillPath($, path),
-      onDelete: card => askDelete($, ctx, card, 'card'),
-      onNew: () => newDraft($),
-    })
+    st.cards ??= await listNotes($, st.root!, [], folderOf(st))
+    const list = await cardList(
+      $,
+      ctx,
+      st,
+      st.trash
+        ? {
+            prefix: 'notes',
+            title: 'Trash',
+            // Keyed by the file name, since one note trashed twice gives two cards of one name; dated by when it was trashed.
+            cards: (st.cards ?? []).map(c => ({ ...c, id: c.name, name: c.name.replace(STAMP, ''), stamp: { ...c.stamp, mtimeMs: trashedAt(c.name) ?? c.stamp.mtimeMs } })),
+            empty: { title: 'Trash is empty', lines: ['Deleted notes stay here for 30 days.'] },
+            noMatch: query => `No deleted note matches "${query}".`,
+            onOpen: path => openNote($, path),
+            onRestore: card => restoreTrashed($, card.path),
+            onBack: () => leaveTrash($),
+          }
+        : {
+            prefix: 'notes',
+            title: 'Notes',
+            cards: st.cards ?? [],
+            empty: { title: 'No notes yet', lines: ['Your own notes for this project.', '+ new to start one.'] },
+            noMatch: query => `No note matches "${query}".`,
+            onOpen: path => openNote($, path),
+            onFill: path => fillPath($, path),
+            onDelete: card => askDelete($, ctx, card, 'card'),
+            onNew: () => newDraft($),
+            onTrash: () => openTrash($),
+          },
+    )
     return {
       body: (
         <Box flexDirection="column" height={rows} flexShrink={0}>
@@ -752,7 +811,9 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     <Box flexDirection="column" height={rows} flexShrink={0}>
       <Box height={1} flexShrink={0}>
         <Box width={W} justifyContent="center">
-          {st.naming === undefined ? (
+          {st.trash ? (
+            <Text bold color={HUD.label}>{title}</Text>
+          ) : st.naming === undefined ? (
             <Button
               plain
               key="notes:title"
@@ -779,6 +840,13 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
             <Text color="claude">{` ${backGlyph} `}</Text>
           </Button>
         </Box>
+        {st.trash ? (
+          <Box position="absolute" top={0} right={0}>
+            <Button plain key="notes:untrash" onPress={() => void (st.path && restoreTrashed($, st.path))}>
+              <Text color={HUD.action}>↺ restore</Text>
+            </Button>
+          </Box>
+        ) : (
         <Box position="absolute" top={0} right={0} gap={1}>
           <Button plain key="notes:mention" onPress={() => void (st.path && fillPath($, st.path))}>
             <Text color={live ? HUD.action : HUD.faint}>@ mention</Text>
@@ -795,6 +863,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
             <Text color="claude" inverse={st.menuPinned}>{` ${menuGlyph} `}</Text>
           </Button>
         </Box>
+        )}
       </Box>
       {rule}
       {st.editing ? (
@@ -817,6 +886,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
               plain
               key="notes:text"
               onPress={async () => {
+                if (st.trash) return
                 st.editing = true
                 st.off = false
                 st.focusSeen = false
@@ -851,7 +921,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
           </Button>
         </Box>
       )}
-      {menu}
+      {!st.trash && menu}
       {sheet?.box}
     </Box>
   )
@@ -861,6 +931,6 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     ...fade,
     trace: { tab: 'Notes' },
     rules: [1, ...(!short && st.menuPinned ? [MENU_ROWS + 2] : [])],
-    tees: short || st.menuPinned ? [] : [{ row: MENU_ROWS + 2, scope: 'notes:menu' }],
+    tees: short || st.menuPinned || st.trash ? [] : [{ row: MENU_ROWS + 2, scope: 'notes:menu' }],
   }
 }
