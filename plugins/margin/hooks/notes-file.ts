@@ -30,8 +30,8 @@ export async function statNote($: EngineInterface, path: string): Promise<Stamp 
 
 export type NoteRow = { path: string; name: string; text: string; stamp: Stamp }
 
-export async function listNotes($: EngineInterface, root: string, known: readonly NoteRow[] = []): Promise<NoteRow[]> {
-  const dir = `${root}/${NOTE_DIR}`
+export async function listNotes($: EngineInterface, root: string, known: readonly NoteRow[] = [], folder = NOTE_DIR): Promise<NoteRow[]> {
+  const dir = `${root}/${folder}`
   const list = await $.fs.list(dir).catch(() => [])
   const rows = await Promise.all(
     list.filter(x => x.kind === 'file' && x.name.endsWith('.txt')).map(async (x): Promise<NoteRow | undefined> => {

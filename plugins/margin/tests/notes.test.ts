@@ -138,6 +138,79 @@ test('a new session opens on the cards, not a note', async ($, on) => {
   expect(await ui.find({ key: 'notes:menu' })).toBeUndefined()
 })
 
+const IN_TRASH = { '20261220-211218 old.txt': { text: 'old text', mtimeMs: 1 } }
+const openTrashList = async ($: Parameters<Parameters<typeof test>[1]>[0], on: Parameters<Parameters<typeof test>[1]>[1], trash: Record<string, { text: string; mtimeMs: number }> = IN_TRASH) => {
+  const ui = await notesPane($, on, 'one', undefined, undefined, { cards: true, trash })
+  await ui.redraw()
+  await ui.press({ key: 'notes:trash' })
+  await ui.redraw()
+  return ui
+}
+
+test('trash: the header button lists trashed notes under a Trash title, named without the time stamp', async ($, on) => {
+  const ui = await openTrashList($, on)
+  expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('Trash')
+  expect(await ui.find({ key: 'notes:card:20261220-211218 old' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'old' })).toBeDefined()
+  expect(await ui.find({ key: 'notes:card:20261212-140455' })).toBeUndefined()
+  expect(await ui.find({ key: 'notes:new' })).toBeUndefined()
+  await ui.press({ key: 'notes:back' })
+  await ui.redraw()
+  expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('Notes')
+  expect(await ui.find({ key: 'notes:card:20261212-140455' })).toBeDefined()
+})
+
+test('trash: one note trashed twice gives two cards, and restore takes the pressed one', async ($, on) => {
+  const { renames } = recordFs(on)
+  const ui = await openTrashList($, on, { '20261219-100000 todo.txt': { text: 'first', mtimeMs: 1 }, '20261220-100000 todo.txt': { text: 'second', mtimeMs: 1 } })
+  expect(await ui.find({ key: 'notes:card:20261219-100000 todo' })).toBeDefined()
+  expect(await ui.find({ key: 'notes:card:20261220-100000 todo' })).toBeDefined()
+  await ui.press({ key: 'notes:card:20261219-100000 todo:restore' })
+  await waitFor(() => renames.length > 0)
+  expect(renames[0]!.from).toBe('/repo/.claude/notes/.trash/20261219-100000 todo.txt')
+})
+
+test('trash: an empty trash shows its empty card', async ($, on) => {
+  const ui = await openTrashList($, on, {})
+  expect(await ui.find({ type: 'Text', text: 'Trash is empty' })).toBeDefined()
+})
+
+test('trash: a card opens its note read-only, with restore in place of mention and the menu', async ($, on) => {
+  const ui = await openTrashList($, on)
+  await ui.press({ key: 'notes:card:20261220-211218 old' })
+  await ui.redraw()
+  expect(await rowOf(ui)).toBe('old text')
+  expect(await ui.find({ key: 'notes:untrash' })).toBeDefined()
+  expect(await ui.find({ key: 'notes:menu' })).toBeUndefined()
+  expect(await ui.find({ key: 'notes:mention' })).toBeUndefined()
+  await ui.press({ key: 'notes:text' })
+  await ui.redraw()
+  expect(await keyMatching(ui, /^notes:field:\d+$/)).toBeUndefined()
+  await ui.press({ key: 'notes:back' })
+  await ui.redraw()
+  expect(await ui.find({ key: 'notes:card:20261220-211218 old' })).toBeDefined()
+})
+
+test('trash: restore moves the note back under its name and opens it', async ($, on) => {
+  const { renames } = recordFs(on)
+  const ui = await openTrashList($, on)
+  await ui.press({ key: 'notes:card:20261220-211218 old' })
+  await ui.redraw()
+  await ui.press({ key: 'notes:untrash' })
+  await waitFor(() => renames.length > 0)
+  await ui.redraw()
+  expect(renames).toEqual([{ from: '/repo/.claude/notes/.trash/20261220-211218 old.txt', to: '/repo/.claude/notes/old.txt' }])
+  expect(await ui.find({ key: 'notes:menu' })).toBeDefined()
+})
+
+test('trash: restore over a taken name picks the next free one', async ($, on) => {
+  const { renames } = recordFs(on)
+  const ui = await openTrashList($, on, { '20261220-211218 20261212-140455.txt': { text: 'twin', mtimeMs: 1 } })
+  await ui.press({ key: 'notes:card:20261220-211218 20261212-140455:restore' })
+  await waitFor(() => renames.length > 0)
+  expect(renames[0]!.to).toBe('/repo/.claude/notes/20261212-140455 2.txt')
+})
+
 test('/clear keeps the open note', async ($, on) => {
   const ui = await notesPane($, on)
   await $.session.start({ source: 'clear', cwd: '/repo', surface: null, isInteractive: false } as any)
