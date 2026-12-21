@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { mdLayout, mdRows, mdTopFor } from '../hooks/markdown'
+import { mdLayout, mdRows, mdTopFor, widthOf } from '../hooks/markdown'
 
 const texts = (md: string, width: number) => mdRows(md, width).flatMap(r => ('code' in r ? (r.card === 'top' || r.card === 'bottom' ? [] : [`code:${r.code}`]) : [' '.repeat(r.indent) + r.spans.map(s => s.text).join('')]))
 
@@ -754,4 +754,44 @@ test('a fence wraps each line to the width less its frame; the card maps to its 
 test('a fence wrap never splits an emoji', () => {
   const body = mdRows('```\nab😀cd\n```', 7).filter(r => 'code' in r && r.card === 'body').map(r => 'code' in r && r.code)
   expect(body).toEqual(['ab😀', 'cd'])
+})
+
+test('a table with CJK cells sizes columns and rules by terminal cell width', () => {
+  const md = '| 语言 | greeting | width |\n|---|---|---:|\n| 日本語 | こんにちは | 10 |\n| English | hello | 5 |'
+  expect(texts(md, 80)).toEqual([
+    '语言    │ greeting    width',
+    '────────┼──────────────────',
+    '日本語  │ こんにちは     10',
+    'English │ hello           5',
+  ])
+})
+
+test('overlong unspaced CJK cells wrap cleanly by cell width including odd column widths', () => {
+  const md = '| a | b |\n|---|---|\n| x | 你好世界测试汉字你好世界测试汉字 |'
+  expect(texts(md, 21)).toEqual([
+    'a │ b' + ' '.repeat(16),
+    '──┼' + '─'.repeat(18),
+    'x │ 你好世界测试汉字 ',
+    '  │ 你好世界测试汉字 ',
+  ])
+})
+
+test('right- and center-aligned CJK columns pad accurately by cell width', () => {
+  const md = '| a | b |\n|--:|:-:|\n| 中文 | 日 |\n| abcd | x |'
+  expect(texts(md, 80)).toEqual([
+    '   a │ b ',
+    '─────┼───',
+    '中文 │ 日',
+    'abcd │ x ',
+  ])
+})
+
+test('a glued ref with CJK characters sizes its minimum column width by terminal cells', () => {
+  // UTF-16 length is 14 (< FLOOR=16) while terminal cell width is 24 (> FLOOR=16).
+  const glued = '日本語の項目\u2420表の検証\u242012'
+  const long = 'lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor '
+  const md = `| # | fix | why | risk |\n|---|---|---|---|\n| 1 | see ${glued} ok tail | ${long} | ${long} |\n| 2 | b | ${long} | ${long} |`
+  const rows = texts(md, 75)
+  expect(rows.some(r => r.includes(glued))).toBe(true)
+  expect(new Set(rows.map(r => widthOf(r))).size).toBe(1)
 })

@@ -1,11 +1,18 @@
 // Markdown as one-row pieces any capped or scrolled list can hold: rows of styled spans, and fence lines for the
 // engine's `Code`. Draws headings, lists, task boxes, quotes, rules, front matter, nested bold, italic (* or _), strikethrough,
 // code spans, links, autolinks, backslash escapes, fences and tables; anything else as text.
-// shortcut: widths count characters unless the caller passes a prose counter; tables always count characters, so folio sends CJK and emoji tables to the engine. Upgrade: count cells in table widths too.
+// shortcut: cell widths are estimated from Unicode ranges (CJK, fullwidth and emoji count as 2), with no Bun.stringWidth; terminals disagree on some emoji widths, so folio still leaves emoji tables to the engine.
 
 import { markerOf } from './lists'
 
 const graphemes = new Intl.Segmenter()
+const WIDE_CELL = /\p{Emoji_Presentation}|[\u1100-\u115F\u2329\u232A\u2E80-\uA4CF\uA960-\uA97C\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE4F\uFE50-\uFE6B\uFF00-\uFF60\uFFE0-\uFFE6\u{16FE0}-\u{18CFF}\u{1AFF0}-\u{1B2FF}\u{1F000}-\u{1FAFF}\u{20000}-\u{3FFFF}\uFE0F]/u
+export const widthOf = (text: string) => {
+  if (!/[^\x20-\x7e]/.test(text)) return text.length
+  let n = 0
+  for (const { segment } of graphemes.segment(text)) n += WIDE_CELL.test(segment) ? 2 : 1
+  return n
+}
 
 type Style = { bold?: boolean; italic?: boolean; strike?: boolean; code?: boolean; href?: string; file?: string }
 // `whole`: a code span drawn on several rows keeps its full text on each piece.
@@ -108,7 +115,7 @@ const words = (text: string, base: Style, inLink = false) => {
 }
 
 // Packs words into rows `room` wide: glued words stay together, a unit wider than a row is broken.
-const wrap = (text: string, base: Style, room: number, size: (text: string) => number = s => s.length, ends?: (RowEnd | undefined)[]): MdSpan[][] => {
+const wrap = (text: string, base: Style, room: number, size: (text: string) => number = widthOf, ends?: (RowEnd | undefined)[]): MdSpan[][] => {
   const units: Word[][] = []
   for (const w of words(text, base)) {
     if (w.glue && units.length) units.at(-1)!.push(w)
@@ -174,7 +181,7 @@ const cells = (line: string) =>
 const DELIM = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
 export const tableAt = (lines: string[], i: number) => lines[i]!.includes('|') && i + 1 < lines.length && lines[i + 1]!.includes('|') && DELIM.test(lines[i + 1]!)
 
-const drawn = (spans: MdSpan[]) => spans.reduce((n, s) => n + s.text.length, 0)
+const drawn = (spans: MdSpan[]) => spans.reduce((n, s) => n + widthOf(s.text), 0)
 
 /** Table layout: `max` caps a long column (default 48), `gap` sets the cells between columns after the first bar (default 2), `gapMax` lets a table that fits spread its gaps up to it (default `gap`), `bar: false` drops the bar after the first column, `apart` keeps a blank row between body rows. */
 export type Fit = { max?: number; gap?: number; gapMax?: number; bar?: boolean; apart?: boolean }
@@ -248,7 +255,7 @@ const tableRows = (lines: string[], at: number[], width: number, { max = MAX, ga
   const natural = head.map((_, c) => cellsGrid.reduce((m, r) => Math.max(m, drawn(r[c]!)), 0))
   const len = head.map((_, c) => cellsGrid.reduce((n, r) => n + drawn(r[c]!), 0))
   // A glued ref (U+2420 for its spaces) stays whole, so its column is never narrower than the run holding it.
-  const must = head.map((_, c) => Math.max(0, ...cellsGrid.flatMap(r => r[c]!.map(s => s.text).join('').split(' ').filter(u => u.includes('\u2420')).map(u => u.length))))
+  const must = head.map((_, c) => Math.max(0, ...cellsGrid.flatMap(r => r[c]!.map(s => s.text).join('').split(' ').filter(u => u.includes('\u2420')).map(u => widthOf(u)))))
   // The first separator is the 3-cell bar, or a plain gap with no bar.
   const sepsAt = (g: number) => (head.length > 1 ? (bar ? 3 + (head.length - 2) * g : (head.length - 1) * g) : 0)
   const seps = sepsAt(gapCells)

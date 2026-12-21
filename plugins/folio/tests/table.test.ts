@@ -54,9 +54,11 @@ test('an indented or quoted table stays text', () => {
   expect(split('> | a |\n> |---|\n> | 1 |')).toEqual([{ text: '> | a |\n> |---|\n> | 1 |' }])
 })
 
-test('a table with a CJK character, ✅, 🚀 or ❤️ stays text', () => {
-  for (const t of ['| 中文 | b |\n|---|---|\n| 1 | 2 |', '| ✅ | b |\n|---|---|\n| 1 | 2 |', '| 🚀 | b |\n|---|---|\n| 1 | 2 |', '| ❤️ | b |\n|---|---|\n| 1 | 2 |'])
+test('a table with an emoji stays text while CJK, kana, hangul and fullwidth enter the table grid', () => {
+  for (const t of ['| ✅ | b |\n|---|---|\n| 1 | 2 |', '| 🚀 | b |\n|---|---|\n| 1 | 2 |', '| ❤️ | b |\n|---|---|\n| 1 | 2 |', '| 1️⃣ | b |\n|---|---|\n| 1 | 2 |', '| 🇯🇵 | b |\n|---|---|\n| 1 | 2 |', '| 🅰 | b |\n|---|---|\n| 1 | 2 |'])
     expect(split(t)).toEqual([{ text: t }])
+  for (const t of ['| 中文 | b |\n|---|---|\n| 1 | 2 |', '| こんにちは | b |\n|---|---|\n| 1 | 2 |', '| 한국어 | b |\n|---|---|\n| 1 | 2 |', '| （Ａ） | b |\n|---|---|\n| 1 | 2 |'])
+    expect(split(t)).toEqual([{ table: t }])
 })
 
 test('a table with ✓ or ✗ is a table part', () => {
@@ -523,4 +525,29 @@ test('a table with no glued ref lays out as before', () => {
     '                       lorem ipsum dolor sit amet            lorem ipsum dolor sit amet          ',
     '                       consectetur adipiscing elit sed do    consectetur adipiscing elit sed do  ',
   ])
+})
+
+test('padTable pads CJK columns by terminal cell width', () => {
+  expect(padTable('| 中文 | n |\n|---|---:|\n| a | 12 |')).toBe('| 中文 |  n |\n|------|---:|\n| a    | 12 |')
+})
+
+test('a CJK and ASCII reply table draws in folio compact grid aligned by terminal cell width', async ($, on) => {
+  const ui = await draw($, on, 'mcjk', 'Intro\n\n| 语言 | greeting | width |\n|---|---|---:|\n| 日本語 | こんにちは | 10 |\n| English | hello | 5 |')
+  const rows = await gridRows(ui, 'table:mcjk:1')
+  expect(rows[0]).toBe('  语言         greeting        width')
+  expect(rows[1]).toBe('─'.repeat(36))
+  expect(rows[2]).toBe('  日本語       こんにちは         10')
+  expect(rows[4]).toBe('  English      hello               5')
+  const box: any = await ui.find({ type: 'Box', key: 'table:mcjk:1' })
+  expect(flat(box.children.at(-1).children[0])).toBe('─'.repeat(36))
+  expect(box?.props.width).toBe(37)
+})
+
+test('a stacked one-row CJK table sizes its Box width by terminal cells, not code units', async ($, on) => {
+  on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
+  // Room 20, laid out at 17 (natural 10+3+10=23 -> stacked, hang 2, wrap room 15).
+  // "标题: 你好世界" is 14 cells (8 chars); Box width is gridWidth + 4 = 18.
+  const ui = await at($, 'mcjks', 'Intro\n\n| 标题 | 内容 |\n|---|---|\n| 你好世界 | 你好世界啊 |', 22)
+  const box: any = await ui.find({ type: 'Box', key: 'table:mcjks:1' })
+  expect(box?.props.width).toBe(18)
 })
