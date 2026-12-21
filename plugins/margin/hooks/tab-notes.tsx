@@ -55,7 +55,7 @@ type State = {
   loading?: Promise<void>
 }
 
-const fresh = (): State => ({ view: 'note', menuPinned: false, nameN: 0, search: '', searchN: 0, searching: false, sortBy: 'time', sortDesc: true, top: 0, taking: false, text: '', editing: false, focusSeen: false, off: false, textTop: 0, remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
+const fresh = (): State => ({ view: 'cards', menuPinned: false, nameN: 0, search: '', searchN: 0, searching: false, sortBy: 'time', sortDesc: true, top: 0, taking: false, text: '', editing: false, focusSeen: false, off: false, textTop: 0, remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
 // Module state outlives a mount; tests reset it through resetNotes.
 let state = fresh()
 
@@ -561,17 +561,6 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   st.loading ??= (async () => {
     st.root = await noteRoot($)
     await sweepTrash($, st.root, await $.clock.now())
-    const list = await listNotes($, st.root)
-    st.path = list[0]?.path
-    // No notes: open on the empty card list, not a blank draft.
-    if (!list.length) Object.assign(st, { view: 'cards', cards: list })
-    const read = st.path ? await readNote($, st.path) : undefined
-    if (read) {
-      st.text = read.text
-      st.saved = read.text
-      st.stamp = read.stamp
-    }
-    st.editing = st.text === ''
   })().catch(e => {
     st.loading = undefined
     throw e

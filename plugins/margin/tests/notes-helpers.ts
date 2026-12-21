@@ -8,7 +8,7 @@ type Body = Parameters<TestBody>
 export const NOTE = '/repo/.claude/notes/20261212-140455.txt'
 const ID = '20261212-140455.txt'
 
-type NotesOpts = { now?: number; unplaced?: boolean; trash?: Record<string, { text: string; mtimeMs: number }> }
+type NotesOpts = { now?: number; unplaced?: boolean; cards?: boolean; trash?: Record<string, { text: string; mtimeMs: number }> }
 
 // The person works in the pane, so it holds the keys: the search field draws only then.
 const focusedPane = { ...props, isFocused: true }
@@ -32,6 +32,9 @@ export const notesFiles = async ($: Body[0], on: Body[1], files: Record<string, 
   for (const [name, file] of trash) disk.set(`${root}/.claude/notes/.trash/${name}`, file)
   const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props: pane, requestId: 'margin' })
   await $.session.start({ source: 'startup', cwd: '/repo', surface: null, isInteractive: false } as any)
+  // The tab opens on the cards; most tests start in the newest note, so press its card.
+  const newest = Object.entries(files).sort(([, a], [, b]) => b.mtimeMs - a.mtimeMs)[0]?.[0]
+  if (newest !== undefined && !opts.cards) (await ui.redraw(), await ui.press({ key: `notes:card:${newest}` }), await ui.redraw())
   return ui
 }
 
