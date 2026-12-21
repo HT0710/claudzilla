@@ -171,7 +171,7 @@ export function draft(input: { keep?: unknown; drop?: unknown; clear?: unknown }
   return keep ? `/compact Keep: ${keep}.` + (drop ? ` Drop: ${drop}.` : '') : undefined
 }
 
-export type HandoffInput = { sessionId: string; path: string; now: number; numbered: string; draft?: string; summary?: string; intents?: string; overview?: { summary?: string; topics: string[] }; cwd?: string; worktrees?: { path: string; git: string }[]; firstPrompt?: string; earlierNote?: string; agentEdits?: string[] }
+export type HandoffInput = { sessionId: string; path: string; now: number; numbered: string; draft?: string; summary?: string; intents?: string; overview?: { summary?: string; topics: string[] }; cwd?: string; worktrees?: { path: string; git: string }[]; firstPrompt?: string; earlierNote?: string; agentEdits?: string[]; notes?: string[] }
 
 type Row = { type?: string; subtype?: string; content?: unknown; timestamp?: string; isSidechain?: boolean; isMeta?: boolean; isCompactSummary?: boolean; message?: { content?: unknown; model?: string } }
 type Block = { type?: string; text?: string; name?: string; input?: Record<string, unknown> }
@@ -321,6 +321,8 @@ export function handoffNote(input: HandoffInput): string {
           if (first) { commands.delete(first); commands.add(first) }
           // shortcut: a cd counts only inside its own command, carry it across calls if a later command misattributes
           let at = input.cwd
+          // A quoted path with a space does not survive the word split below.
+          for (const p of input.notes ?? []) if (i.command.includes(p)) touch(p, n, true)
           i.command.split(/\s+/).forEach((w, k, all) => {
           const word = w.replace(/^['"]+|['";]+$/g, '')
           const prev = all[k - 1] ?? ''
@@ -413,7 +415,8 @@ export function handoffNote(input: HandoffInput): string {
   add('Chain', chainEntries(input, wants?.wants, turns[turns.length - 1]?.p))
   const cited = new Set(replies.slice(-2).flatMap(t => t.match(/[^\s`'"(]*(?:docs\/(?:superpowers|chancery)\/|\.superpowers\/sdd\/|\/tmp\/)[^\s`'"()]*|[^\s`'"(]*\.ledger\.md/g) ?? []).map(p => p.replace(/[`'")\].,;:]+$/, '')))
   const list = (label: string, items: string[]) => (items.length ? [`${label}:`, ...items.map(i => `- ${i}`)] : [])
-  const paths = [...list('Written', [...written].slice(-15)), ...list('Cited', [...cited]), ...list('Commands', [...commands].slice(-5).map(c => `\`${cut(c, 200)}\``))]
+  const notes = [...touched].filter(([p]) => input.notes?.includes(p)).sort((a, b) => a[1] - b[1]).slice(-5).map(([p]) => p)
+  const paths = [...list('Short-term notes, read the ones on your ask\'s topic before starting', notes), ...list('Written', [...written].filter(p => !p.includes('/.claude/notes/')).slice(-15)), ...list('Cited', [...cited]), ...list('Commands', [...commands].slice(-5).map(c => `\`${cut(c, 200)}\``))]
   if (paths.length) add('Paths', paths.join('\n'))
   add('How to dig', [
     'If this note is your whole prompt: when the old session stopped mid-step on its own, continue that step; when the user stopped it, say which step and wait. When its last reply ended on an offer, end yours with that offer as your `Next:` line, unchanged, and wait. If that offer was to hand off or start a fresh session, this session is it: offer the work it named instead. Otherwise say in one line what you loaded, then wait for the user\'s ask.',
@@ -531,6 +534,9 @@ async function writeHandoff($: EngineInterface, ask: string): Promise<{ text: st
   }
   const [numbered, draft, summary, intents, trees, overview, head, edits] = await Promise.all([grep(NUMBERED), grep(DRAFT), grep(SUMMARY), grep(INTENTS), worktrees(), overviewRead(), grep(HEAD), grep(AGENT_EDITS)])
   const agentEdits = edits.split('\n').flatMap(l => { try { const v = Object.values(JSON.parse(`{${l}}`))[0]; return typeof v === 'string' ? [v] : [] } catch { return [] } })
+  const noteDirs = [...new Set([...trees.map(t => t.path), ...(cwd ? [cwd] : [])])].map(p => `${p}/.claude/notes`)
+  const live = noteDirs.length ? (await $.process.run(['sh', '-c', 'find "$@" -maxdepth 1 -name "*.txt" 2>/dev/null; true', 'sh', ...noteDirs]).catch(() => undefined))?.stdout ?? '' : ''
+  const notes = live.split('\n').filter(Boolean)
   let firstPrompt: string | undefined
   for (const line of head.split('\n')) {
     let row: Row
@@ -544,7 +550,7 @@ async function writeHandoff($: EngineInterface, ask: string): Promise<{ text: st
   const file = `${dir}/claudzilla-handoff/${sessionId}.md`
   let note: string
   try {
-    note = handoffNote({ sessionId, path, now: await $.clock.now(), numbered, draft: draft.trim() || undefined, summary: summary.trim() || undefined, intents, cwd, worktrees: trees, overview, firstPrompt, earlierNote, agentEdits })
+    note = handoffNote({ sessionId, path, now: await $.clock.now(), numbered, draft: draft.trim() || undefined, summary: summary.trim() || undefined, intents, cwd, worktrees: trees, overview, firstPrompt, earlierNote, agentEdits, notes })
     await $.process.run(['sh', '-c', 'mkdir -p "$1" && chmod 700 "$1"', 'sh', `${dir}/claudzilla-handoff`])
     await $.fs.write(file, note)
   } catch (err) {

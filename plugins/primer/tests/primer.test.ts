@@ -1189,7 +1189,7 @@ const NOTE = `${CFG}/claudzilla-handoff/s1.md`
 const done = (extra = {}) => ({ answer: 'x', reason: 'answer' as const, durationMs: 1, isAborted: false, turnId: 't1', ...extra })
 
 // A session idle after a reply: transcript found, greps answered, box as given.
-function handoffHost(on: Parameters<TestBody>[1], o: { find?: string; worktrees?: string[]; writeFails?: boolean; clearFails?: boolean; submitFails?: boolean; submitDrop?: boolean; filled?: boolean; drop?: boolean; git?: string; head?: string; agentEdits?: string; files?: (p: string) => string | undefined } = {}) {
+function handoffHost(on: Parameters<TestBody>[1], o: { find?: string; worktrees?: string[]; writeFails?: boolean; clearFails?: boolean; submitFails?: boolean; submitDrop?: boolean; filled?: boolean; drop?: boolean; git?: string; head?: string; agentEdits?: string; notes?: string; files?: (p: string) => string | undefined } = {}) {
   const seen = { order: [] as string[], writes: [] as [string, string][], commands: [] as string[], fills: [] as string[], submits: [] as any[], argvs: [] as string[] }
   const clock = mock.clock(on, { now: 0 })
   const base = host(on, {
@@ -1197,6 +1197,7 @@ function handoffHost(on: Parameters<TestBody>[1], o: { find?: string; worktrees?
     proc: c => {
       seen.argvs.push(c)
       if (c.includes('chmod 700')) seen.order.push('mkdir')
+      if (c.includes('/.claude/notes')) return ran(0, o.notes ?? '')
       if (c.startsWith('find ')) return ran(0, o.find ?? '/cfg/projects/p/s1.jsonl\n')
       if (c.includes('projects/*/*.jsonl')) return ran(0, o.find ?? '/cfg/projects/p/s1.jsonl\n')
       if (c.includes('worktree list')) return ran(0, (o.worktrees ?? []).map(w => `worktree ${w}\nHEAD abc\n`).join('\n'))
@@ -1306,7 +1307,7 @@ test('/claudzilla handoff passes the transcript path as $1, not in the script', 
   const { seen } = handoffHost(on)
   await $.session.start(start)
   await handoff($)
-  const sh = seen.argvs.filter(a => a.startsWith('sh -c') && !a.includes('chmod') && !a.includes('rev-parse'))
+  const sh = seen.argvs.filter(a => a.startsWith('sh -c') && !a.includes('chmod') && !a.includes('rev-parse') && !a.includes('/.claude/notes'))
   expect(sh).toHaveLength(7)
   for (const a of sh) {
     expect(a.split('/cfg/projects/p/s1.jsonl')).toHaveLength(2)
@@ -1568,6 +1569,33 @@ test('paths: written lists Edit, Write and NotebookEdit paths, deduplicated, new
   expect(sec).not.toContain('/x/f0.ts')
   expect(sec).not.toContain('/x/f1.ts')
   expect(sec).toContain('/x/f3.ts')
+})
+
+test('paths: short-term notes get their own list, read ones included, and leave Written', () => {
+  const dir = '/x/.claude/notes'
+  const rows = [
+    tool('Read', { file_path: `${dir}/read.txt` }),
+    tool('Write', { file_path: `${dir}/my task.txt` }),
+    tool('Write', { file_path: `${dir}/gone one.txt` }),
+    tool('Bash', { command: `mv "${dir}/gone one.txt" "${dir}/.trash/1 gone one.txt" && cat "${dir}/in shell.txt"` }),
+    tool('Write', { file_path: '/x/a.ts' }),
+  ]
+  const live = ['read', 'my task', 'in shell', 'untouched'].map(n => `${dir}/${n}.txt`)
+  const n = handoffNote({ sessionId: 's1', path: 'p', now: 0, numbered: tail(...rows), notes: live })
+  const sec = n.slice(n.indexOf('## Paths'), n.indexOf('## How to dig'))
+  expect(sec).toContain(`Short-term notes, read the ones on your ask's topic before starting:\n- ${dir}/read.txt\n- ${dir}/my task.txt\n- ${dir}/in shell.txt\nWritten:\n- /x/a.ts`)
+  expect(sec).not.toContain('gone one.txt')
+  expect(sec).not.toContain('untouched')
+})
+
+test('/claudzilla handoff looks for live notes in the worktrees and the working folder', async ($, on) => {
+  const { seen } = handoffHost(on, { worktrees: ['/main'], notes: '/main/.claude/notes/a.txt\n', agentEdits: '"file_path":"/main/.claude/notes/a.txt"\n' })
+  await $.session.start(start)
+  await handoff($)
+  const find = seen.argvs.find(a => a.includes('/.claude/notes'))
+  expect(find).toContain('/main/.claude/notes')
+  expect(find).toContain('/proj/.claude/notes')
+  expect(seen.writes[0]![1]).toContain('before starting:\n- /main/.claude/notes/a.txt')
 })
 
 test('paths: cited takes paths from the last 2 assistant text replies', () => {
