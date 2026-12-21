@@ -1707,24 +1707,7 @@ export const register: Register = on => {
           if (!sectionIds.has(key)) sectionIds.set(key, new Set())
           sectionIds.get(key)!.add(id)
         }
-        const shown = e.props.onScreen
-        // Whole rows only: a row cut at the window edge still needs the scroll.
-        if (shown && typeof shown === 'object' && shown.first === 0 && shown.last === shown.of - 1) {
-          if (inView.size > 500) inView.clear()
-          inView.add(id)
-        } else inView.delete(id)
-        const n = shown === undefined ? 0 : shown && typeof shown === 'object' ? shown.of : undefined
-        const at = `${id}:${e.viewport.columns}`
-        if (n !== undefined && hiddenOf.get(at) !== n) {
-          // A folded turn's rows stay hidden and never record again, so their counts must survive the cap.
-          const kept = (row: string) => foldedTurns.has(turnOfRow.get(row) ?? turnOfRow.get(row.slice(0, ID_PREFIX)) ?? '')
-          if (hiddenOf.size > 500) {
-            for (const k of hiddenOf.keys()) if (!kept(k.slice(0, k.lastIndexOf(':')))) hiddenOf.delete(k)
-            for (const k of lastOf.keys()) if (!kept(k)) lastOf.delete(k)
-          }
-          hiddenOf.set(at, n)
-          lastOf.set(id, n)
-        }
+        measure(e, id)
       }
       return out
     }
@@ -1872,7 +1855,7 @@ export const register: Register = on => {
     // placed again they would take its join. The rows of another chat place themselves as they draw.
     kept = undefined
     if (e.reason !== 'resume') {
-      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, continued, foldedTurns, turnOfRow, turnRows, turnCard, cardScreen, closed, followUps, inView, hiddenOf, lastOf, sectionIds, sectionRows, placeable, folded, drawn]) rows.clear()
+      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, continued, foldedTurns, turnOfRow, turnRows, turnCard, cardScreen, closed, followUps, waits, inView, hiddenOf, lastOf, sectionIds, sectionRows, placeable, folded, drawn]) rows.clear()
       redrawAll = () => {}
       corners.clear()
       section = { open: false, n: 0 }
@@ -2149,6 +2132,8 @@ export const register: Register = on => {
   const cardScreen = new Map<string, { first: number } | null>()
   const closed = new Set<string>()
   const followUps = new Set<string>()
+  // Waiting lines: no Fold of their own, so the turn their finish row starts takes their rows and the line itself.
+  const waits = new Set<string>()
   // Rows the engine last drew on screen: a ref press to one of them lights it without scrolling.
   const inView = new Set<string>()
   // Each row's own row count by id and width, and the section row ids seen per reply: a fold's count sums them.
@@ -2156,6 +2141,26 @@ export const register: Register = on => {
   // Each row's latest count at any width: a folded row never draws at a new width, so its count there falls back to this.
   const lastOf = new Map<string, number>()
   const sectionIds = new Map<string, Set<string>>()
+  const measure = (e: any, id: string) => {
+    const shown = e.props.onScreen
+    // Whole rows only: a row cut at the window edge still needs the scroll.
+    if (shown && typeof shown === 'object' && shown.first === 0 && shown.last === shown.of - 1) {
+      if (inView.size > 500) inView.clear()
+      inView.add(id)
+    } else inView.delete(id)
+    const n = shown === undefined ? 0 : shown && typeof shown === 'object' ? shown.of : undefined
+    const at = `${id}:${e.viewport.columns}`
+    if (n !== undefined && hiddenOf.get(at) !== n) {
+      // A folded turn's rows stay hidden and never record again, so their counts must survive the cap.
+      const kept = (row: string) => foldedTurns.has(turnOfRow.get(row) ?? turnOfRow.get(row.slice(0, ID_PREFIX)) ?? '')
+      if (hiddenOf.size > 500) {
+        for (const k of hiddenOf.keys()) if (!kept(k.slice(0, k.lastIndexOf(':')))) hiddenOf.delete(k)
+        for (const k of lastOf.keys()) if (!kept(k)) lastOf.delete(k)
+      }
+      hiddenOf.set(at, n)
+      lastOf.set(id, n)
+    }
+  }
   const hiddenRows = (turn: string, columns: number): number | undefined => {
     let sum = 0
     const prefixes = new Set<string>()
@@ -2895,7 +2900,9 @@ export const register: Register = on => {
         continued.add(afterClose)
         redraw()
       }
-      open ??= { rows: [], followUp }
+      const waited = followUp && !open && afterClose && waits.has(afterClose) ? afterClose : undefined
+      open ??= waited ? { rows: [...turnRows.get(waited) ?? [], waited], card: turnCard.get(waited), followUp } : { rows: [], followUp }
+      if (waited) { turnRows.delete(waited); turnCard.delete(waited) }
       lateTail = false
       if (kind === 'composer' && !open.card) open.card = e.requestId
       else if (isTurnMessage(e)) open.rows.push(e.requestId)
@@ -3391,6 +3398,8 @@ export const register: Register = on => {
     if (e.surface === 'terminal' && !closed.has(e.requestId)) {
       const id = e.requestId
       closed.add(id)
+      const w = e.props.waitingFor
+      if (w && (w.agents.length || w.workflows)) waits.add(id)
       closePending()
       const run = () => {
         const turn = open
@@ -3415,6 +3424,11 @@ export const register: Register = on => {
     // The turn's last reply block joins this group, so a pointer on the text Copy takes shows Copy and Fold.
     const group = `turn:${e.requestId.slice(0, ID_PREFIX)}`
     const { Box, Text, Button } = $.ui.resolve(e)
+    if (waits.has(e.requestId)) {
+      const owner = turnOfRow.get(e.requestId)
+      if (owner && foldedTurns.has(owner)) return <Box />
+      measure(e, e.requestId)
+    }
     const foldKey = `turnfold:${e.requestId}`
     const lineScreen = e.props.onScreen && typeof e.props.onScreen === 'object' ? e.props.onScreen : null
     const isFolded = foldedTurns.has(e.requestId)
@@ -3423,7 +3437,7 @@ export const register: Register = on => {
     const copyKey = `copy:turn:${e.requestId}`
     const isCopied = copied.has(copyKey)
     // Shown while Copied too, so Copy's │ never dangles.
-    const foldBox = !(turnCard.has(e.requestId) || followUps.has(e.requestId)) || !turnRows.get(e.requestId)?.length ? null : (
+    const foldBox = waits.has(e.requestId) || !(turnCard.has(e.requestId) || followUps.has(e.requestId)) || !turnRows.get(e.requestId)?.length ? null : (
       <Box flexShrink={0} {...(isFolded || isCopied ? {} : { display: 'none', hover: { display: 'flex', scope: group } })}>
         <Text>{' '}</Text>
         <Button key={foldKey} plain onPress={() => {
@@ -3464,26 +3478,19 @@ export const register: Register = on => {
       if (!counts.length) return line
       // A corner until a done row of what it waits on lands below it, then a fork.
       return (
-        <Box flexDirection="column" marginTop={covered ? -covered : undefined} hover={{ scope: group }}>
+        <Box flexDirection="column" hover={{ scope: group }}>
           {rail}
           <Box>
-            <Text color="promptBorder">{turnForks.has(e.requestId) && (!isFolded || continued.has(e.requestId)) ? '├┄' : '╰┄'}</Text>
-            {(() => {
-              const waiting = [
-                <Text color="claude">◌</Text>,
-                <Text color="inactive"> Waiting on </Text>,
-                ...counts.flatMap(([n, noun], i) => [
-                  ...(i ? [<Text color="inactive"> + </Text>] : []),
-                  <Text color="claude" bold>{String(n)}</Text>,
-                  <Text color="inactive">{` ${noun}${n === 1 ? '' : 's'}`}</Text>,
-                ]),
-              ]
-              return isFolded ? <Box flexShrink={1} overflow="hidden"><Text wrap="truncate-end">{waiting}</Text></Box> : waiting
-            })()}
-            {count}
+            <Text color="promptBorder">{turnForks.has(e.requestId) ? '├┄' : '╰┄'}</Text>
+            <Text color="claude">◌</Text>
+            <Text color="inactive"> Waiting on </Text>
+            {counts.flatMap(([n, noun], i) => [
+              ...(i ? [<Text color="inactive"> + </Text>] : []),
+              <Text color="claude" bold>{String(n)}</Text>,
+              <Text color="inactive">{` ${noun}${n === 1 ? '' : 's'}`}</Text>,
+            ])}
             <Text>{' '}</Text>
             {fill('┄')}
-            {foldBox}
           </Box>
         </Box>
       )
