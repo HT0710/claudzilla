@@ -132,7 +132,20 @@ test('the focused note field has no placeholder', async ($, on) => {
   expect(field.placeholder).toBeUndefined()
 })
 
-test('the tab opens the newest note as text', async ($, on) => {
+test('a new session opens on the cards, not a note', async ($, on) => {
+  const ui = await notesPane($, on, 'one', undefined, undefined, { cards: true })
+  expect(await ui.find({ key: 'notes:card:20261212-140455' })).toBeDefined()
+  expect(await ui.find({ key: 'notes:menu' })).toBeUndefined()
+})
+
+test('/clear keeps the open note', async ($, on) => {
+  const ui = await notesPane($, on)
+  await $.session.start({ source: 'clear', cwd: '/repo', surface: null, isInteractive: false } as any)
+  await ui.redraw()
+  expect(await ui.find({ key: 'notes:menu' })).toBeDefined()
+})
+
+test('a pressed card opens its note as text', async ($, on) => {
   const ui = await notesPane($, on)
   expect(await rowOf(ui)).toBe('one')
   expect(await keyMatching(ui, /^notes:field:\d+$/)).toBeUndefined()
