@@ -22,6 +22,6 @@ Claude keeps short-term notes for the current task. An index of them loads at se
 
 **Shared notes:** read a note before acting on its topic. Keep another session's note until its task ends or the user asks. A spec beats a note; fix the note.
 
-**Writing:** use Write or Edit, never Bash, so the tab and Vigil see it. Name it by topic: `folio-rail-gap.txt`. Check the index first: one note per task. First write, read or use this session: cite it in the reply, such as `folio-rail-gap`, with what it holds. After a write, edit or delete, add an italic line above **Next:**: `*stylus: updated folio-rail-gap.*`
+**Writing:** use Write or Edit, never Bash, so the tab and Vigil see it. Name it by topic: `folio-rail-gap.txt`. Check the index first: one note per task. First write, read or use this session: cite it in the reply, such as `folio-rail-gap`, with what it holds. After a write, edit or delete, add an italic line above **Next:**: ``*stylus: updated `folio-rail-gap`.*``
 
 **Declined writes:** do not retry; give the fact in the reply.
