@@ -10204,11 +10204,10 @@ test('a copy copies the reply as before, open or folded', async ($, on) => {
   expect(copied).toEqual(['reply tf6', 'reply tf6'])
 })
 
-test('a waiting turn line has Fold', async ($, on) => {
+test('a waiting turn line has no Fold and no Copy', async ($, on) => {
   tfOn(on)
   const ui = await tfTurn($, 'tf4', { waitingFor: { agents: [{}], workflows: 0 } })
-  expect(await ui.find({ type: 'Text', text: '▴ Fold' })).toBeDefined()
-  expect((await tfWrapper(ui, 'turnfold:turn-tf4')).props.display).toBe('none')
+  expect(await ui.find({ type: 'Text', text: '▴ Fold' })).toBeUndefined()
   expect(await ui.find({ type: 'Text', text: '⧉ Copy' })).toBeUndefined()
   expect(await ui.find({ type: 'Text', text: ' │' })).toBeUndefined()
 })
@@ -10319,7 +10318,7 @@ test('a reply triggered by an agent notification opens its own turn', async ($, 
   expect(await tfShown(b)).toBe(true)
 })
 
-for (const [name, props, fork] of [['turn line', {}, '├─ '], ['waiting line', { waitingFor: { agents: [{ id: 'x1', agentType: 'general-purpose', tool_use_id: 'a1' }], workflows: 0 } }, '├┄']] as const) {
+for (const [name, props, fork] of [['turn line', {}, '├─ ']] as const) {
   test(`a folded ${name} keeps its fork when a reply its finish row started draws below`, async ($, on) => {
     tfEngine(on)
     await tfCard($, `req_t7${fork}card`)
@@ -10444,25 +10443,89 @@ test('Fold shows after the close, without another redraw', async ($, on) => {
   expect(await tfFolds(line)).toBe(true)
 })
 
+const WAIT = { waitingFor: { agents: [{}], workflows: 0 } }
+
 test('a composer card after a waiting line opens a new turn', async ($, on) => {
   tfEngine(on)
-  const line = await tfTurn($, 'tw1', { waitingFor: { agents: [{}], workflows: 0 } })
+  await tfCard($, 'req_tw1card')
+  const first = await tfReplyRow($, 'req_tw1reply', 'first')
+  const wait = await mountTurn($, 'turn-tw1', WAIT, TF_VIEW)
   await tfSettle()
   await tfCard($, 'req_tw2card')
-  const second = await tfReplyRow($, 'req_tw2reply', 'second')
-  await tfPress(line, 'turn-tw1', second)
-  expect(await tfShown(second)).toBe(true)
+  await tfReplyRow($, 'req_tw2reply', 'second')
+  const line = await mountTurn($, 'turn-tw2', {}, TF_VIEW)
+  await tfSettle()
+  await tfPress(line, 'turn-tw2', first, wait)
+  expect(await tfShown(first)).toBe(true)
+  expect(await tfShown(wait)).toBe(true)
 })
 
-test('a folded waiting line draws ╰┄ after a finish row lands below it', async ($, on) => {
+test('the line below a waiting line folds its rows, the waiting line and the reply its finish row started', async ($, on) => {
   tfEngine(on)
-  const line = await tfTurn($, 'tw3', { waitingFor: { agents: [{}], workflows: 0 } })
-  await tfPress(line, 'turn-tw3')
-  const note = await tfNote($, 'n15')
+  const card = await tfCard($, 'req_tw3card')
+  const first = await tfReplyRow($, 'req_tw3first', 'first')
+  const wait = await mountTurn($, 'turn-tw3a', WAIT, TF_VIEW)
   await tfSettle()
-  expect(await tfBlank(note)).toBe(true)
-  expect((await line.findAll({ type: 'Box' })).some((b: any) => b.text.startsWith('╰┄'))).toBe(true)
-  expect((await line.findAll({ type: 'Box' })).some((b: any) => b.text.startsWith('├┄'))).toBe(false)
+  const note = await tfNote($, 'n15')
+  const second = await tfReplyRow($, 'req_tw3second', 'second')
+  const line = await mountTurn($, 'turn-tw3b', {}, TF_VIEW)
+  await tfSettle()
+  expect(await tfFolds(wait)).toBe(false)
+  await tfPress(line, 'turn-tw3b', card, first, wait, note, second)
+  for (const r of [first, wait, note, second]) expect(await tfBlank(r)).toBe(true)
+  expect(await tfShown(card)).toBe(true)
+  expect(await tfShown(line)).toBe(true)
+})
+
+test('two waiting lines in a row both fold into the last line, and one that turns final gets no Fold', async ($, on) => {
+  tfEngine(on)
+  await tfCard($, 'req_tw4card')
+  const first = await tfReplyRow($, 'req_tw4first', 'first')
+  const a = await mountTurn($, 'turn-tw4a', WAIT, TF_VIEW)
+  await tfSettle()
+  await tfNote($, 'n16')
+  await tfReplyRow($, 'req_tw4second', 'second')
+  const b = await mountTurn($, 'turn-tw4b', WAIT, TF_VIEW)
+  await tfSettle()
+  await tfNote($, 'n17')
+  const third = await tfReplyRow($, 'req_tw4third', 'third')
+  const line = await mountTurn($, 'turn-tw4c', {}, TF_VIEW)
+  await tfSettle()
+  await a.unmount()
+  const final = await mountTurn($, 'turn-tw4a', {}, TF_VIEW)
+  await tfSettle()
+  expect(await tfFolds(final)).toBe(false)
+  await tfPress(line, 'turn-tw4c', first, final, b, third)
+  for (const r of [first, final, b, third]) expect(await tfBlank(r)).toBe(true)
+})
+
+test('a waiting line that turns final before the reply its finish row starts gets no Fold', async ($, on) => {
+  tfEngine(on)
+  await tfCard($, 'req_tw6card')
+  await tfReplyRow($, 'req_tw6first', 'first')
+  const a = await mountTurn($, 'turn-tw6a', WAIT, TF_VIEW)
+  await tfSettle()
+  await tfNote($, 'n19')
+  await tfSettle()
+  await a.unmount()
+  const final = await mountTurn($, 'turn-tw6a', {}, TF_VIEW)
+  await tfSettle()
+  expect(await tfFolds(final)).toBe(false)
+})
+
+test('a folded line counts the waiting line it took', async ($, on) => {
+  tfEngine(on)
+  await tfCard($, 'req_tw5card')
+  await tfSized($, 'req_tw5a', 3)
+  await mountTurn($, 'turn-tw5a', { ...WAIT, onScreen: { first: 0, last: 1, of: 2 } }, TF_VIEW)
+  await tfSettle()
+  await tfNote($, 'n18')
+  const second = await tfSized($, 'req_tw5b', 4)
+  const line = await mountTurn($, 'turn-tw5b', {}, TF_VIEW)
+  await tfSettle()
+  await tfPress(line, 'turn-tw5b', second)
+  const count = (await line.findAll({ type: 'Text' })).filter((t: any) => t.props?.color === 'claude').map((t: any) => t.text)
+  expect(count).toEqual(['9'])
 })
 
 test('a burst of turns keeps each turn its own rows', async ($, on) => {
@@ -10631,17 +10694,6 @@ test('an open line shows no count and no ╌ fill', async ($, on) => {
   const texts = await tfTexts(line)
   expect(texts).not.toContain(' rows')
   expect(texts.some((t: string) => /╌/.test(t))).toBe(false)
-})
-
-test('a folded waiting line keeps its text, then the count and the ┄ fill', async ($, on) => {
-  tfEngine(on)
-  const { line } = await tfFolded($, 'c7', [['a', 4]], { waitingFor: { agents: [{}], workflows: 0 } })
-  const texts = await tfTexts(line)
-  expect(texts).toContain(' Waiting on ')
-  expect(await line.find({ type: 'Text', text: '4' })).toBeDefined()
-  expect(await line.find({ type: 'Text', text: ' rows' })).toBeDefined()
-  expect(texts.some((t: string) => /^┄+$/.test(t))).toBe(true)
-  expect(await line.find({ type: 'Text', text: '▾ Unfold' })).toBeDefined()
 })
 
 test("a sectioned reply's section rows count too", async ($, on) => {
