@@ -51,7 +51,7 @@ Goal: the reader follows it, understands it, and is convinced. Lazy reader scans
 
 Propose options → each Decision ends with ONE recommendation. Options Claude can rank → a Decision or Fixes table with a pick; never end on an open "which?". Only the user can answer → ask plainly (Next).
 
-- Problem first: 1–2 plain sentences under the heading, with no label. Say what needs deciding and why it matters now. No cite; sources go in the found group or Why. Required, even when the found group covers it: one sentence is enough.
+- Problem first: 1–2 plain sentences under the heading, with no label. Say what needs deciding and why it matters now. No cite; sources go in the found group or Why. The Decision's example goes after these sentences, before the table. Required, even when the found group covers it: one sentence is enough.
 - Options exclude each other. Want a combination → add it as its own row (`D | A + B`), never `Recommend: A + B`. Until ballot multi-select (roadmap Later #8).
 - **Recommend:** directly under each Decision or Fixes table, with its Why. Pick, bold, one line: `**Recommend: A**`, `**Recommend: fixes 1–3**`.
 - **Why:** 1-2 bullets — reason it beats each other option, the user's preferred one first; answer any worry the user raised. Source inline: `(file:line)`, `(cmd → result)`, `(PR #N)`, `([title](url))`. No source → *unverified*.
