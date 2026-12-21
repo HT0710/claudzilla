@@ -218,6 +218,15 @@ check "baton: not right after an offer" has "$out" 'never on the reply right aft
 check "baton: weak basis" has "$out" 'An uncommitted diff, a memory file or a draft only in this chat is no basis'
 check "baton: fresh when chat-only facts fit the ask" has "$out" 'fit in the handoff ask'
 check "baton: this session otherwise" has "$out" 'Otherwise use the this-session form, such as when the next step needs an uncommitted diff'
+check_eq "baton: stylus off, no note basis" 0 "$(grep -cF 'short-term note' <<<"$out")"
+printf '{"experimental":{"baton":true,"stylus":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+out=$(cn "$TX")
+check "baton: stylus on, a note is a basis" has "$out" 'Use the fresh form when a plan, a ledger, commits or a short-term note hold what the next step needs'
+check "baton: stylus on, write the note first" has "$out" "write them to the task's note in this reply, before the Run in line or the handoff Next"
+check "baton: stylus on, this session only when no file can hold it" has "$out" 'such as when the next step needs an uncommitted diff, a live screen or facts that fit no file'
+check "baton: stylus on, inline case takes a note" has "$out" 'resting on a plan, a ledger, commits or a short-term note gets'
+check "baton: stylus on, weak basis kept" has "$out" 'An uncommitted diff, a memory file or a draft only in this chat is no basis'
+printf '{"experimental":{"baton":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 : > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"done\\n**Next:** run `/claudzilla handoff go`"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
 check "baton: marker, handoff Next" silent cn "$TX"
 : > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"done\\n**Next:** paste the brief, then run `/claudzilla handoff go`"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
