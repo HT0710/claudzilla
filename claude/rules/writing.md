@@ -9,6 +9,6 @@ Persisted text: docs, memory, commit and PR text, issues, Slack and other outsid
 - Plain words a newcomer gets. No caveman shorthand: no arrows except plan `→ verify:` lines, no dropped articles, no internal nicknames.
 - One idea per bullet or paragraph, under 40 words. If longer, split it.
 - No em or en dashes as connectors; use a period, comma or colon.
-- No parentheses inside parentheses. Make it its own sentence.
+- No parentheses inside parentheses, except inside code spans. Make it its own sentence.
 - One term per thing, the same one everywhere.
 - No AI tells: `delve`, `seamless`, `robust`, `leverage`, `comprehensive`, `it's worth noting`.
