@@ -997,10 +997,10 @@ const drawsLine = (next?: Part) => !!next && !('rule' in next) && !('head' in ne
 const drawsRule = (p: Part, next?: Part) =>
   'rule' in p && !(p.rule === '━' && next && 'label' in next && next.label === 'tldr') && !(p.rule === '─' && (!next || ('label' in next && next.label === 'next')))
 
-// Whether a line ends what is drawn up to part `k`: a drawn rule, or a label's group line; `start` when nothing is drawn yet.
+// Whether a line ends what is drawn up to part `k`: a drawn rule, or a TL;DR's group line; `start` when nothing is drawn yet.
 // `after` is the first part of the row below, if any.
 const lineAt = (parts: Part[], k: number, start = false, after?: Part): boolean =>
-  k < 0 ? start : 'rule' in parts[k]! ? drawsRule(parts[k]!, parts[k + 1] ?? after) || lineAt(parts, k - 1, start) : 'label' in parts[k]!
+  k < 0 ? start : 'rule' in parts[k]! ? drawsRule(parts[k]!, parts[k + 1] ?? after) || lineAt(parts, k - 1, start) : 'label' in parts[k]! && parts[k]!.label === 'tldr'
 
 // A label line: the bold label and a full-width promptBorder line, as `● TL;DR ━━━` or `Next ───`.
 function labelLine(ui: Elements, word: string, glyph: string, top: number, column: number, bullet: boolean): RenderElement {
@@ -1017,12 +1017,12 @@ function labelLine(ui: Elements, word: string, glyph: string, top: number, colum
 }
 
 // The line under a heading, drawn in the blank row the part after it opens with; `column` is that part's indent.
-function headLine(ui: Elements, column: number): RenderElement {
+function headLine(ui: Elements, column: number, color = DIVIDER): RenderElement {
   const { Box, Text } = ui
   return (
     <Box paddingLeft={column} height={1}>
       <Box width={1} flexGrow={1} height={1} overflow="hidden">
-        <Text color={DIVIDER}>{'─'.repeat(400)}</Text>
+        <Text color={color}>{'─'.repeat(400)}</Text>
       </Box>
     </Box>
   )
@@ -1306,8 +1306,9 @@ async function drawText(
     })
     return out
   }
-  // A group line: a blank row, then a full-width line in the table rule colour; the part after it brings the blank row under it.
-  const groupLine = () => <Box marginTop={1}>{headLine(elements, indent)}</Box>
+  // A group line: a blank row, then a full-width line in promptBorder; the part after it brings the blank row under it.
+  // A TL;DR's line keeps 2 blank rows under it.
+  const groupLine = (tldr = false) => <Box marginTop={1} marginBottom={tldr ? 1 : 0}>{headLine(elements, indent, 'promptBorder')}</Box>
   // A line drawn before a part stands in for the 2 blank rows of a `##` heading or a label line.
   const lined = (k: number) => lineAt(parts, k, !!opts.afterLine)
   for (const [i, p] of parts.entries()) {
@@ -1317,12 +1318,17 @@ async function drawText(
     const lift = (row: any) => (under && !('table' in p) && !('text' in p && p.text.startsWith('|')) ? <Box marginTop={-1}>{row}</Box> : row)
     if ('rule' in p) {
       if (!drawsRule(p, parts[i + 1] ?? opts.after)) continue
+      // A `---` break adds nothing at the start, the end, or right after a drawn line, which keeps its own blank rows.
+      if (p.rule === '┈' && (i === 0 || !(parts[i + 1] ?? opts.after) || ('rule' in parts[i - 1]! && drawsRule(parts[i - 1]!, p)))) continue
       rows.push(
         p.rule === '━' ? (
           <Box paddingLeft={indent} marginTop={1}>
             <Text wrap="truncate">{p.rule.repeat(room)}</Text>
           </Box>
-        ) : groupLine(),
+        ) : p.rule === '┈' ? (
+          // A `---` break draws no line: its blank row and the next part's make 2.
+          <Box height={1} />
+        ) : groupLine(i > 0 && 'label' in parts[i - 1]! && parts[i - 1]!.label === 'tldr'),
       )
     } else if ('code' in p) {
       const { lang, body } = p.code
@@ -1536,10 +1542,10 @@ async function drawText(
         rows.push(labelLine(elements, tldr ? 'TL;DR' : 'Next', tldr ? '━' : '─', top, indent, isFirst))
         isFirst = false
       }
-      // A label's text ends in a group line, unless a drawn rule comes next and draws it.
-      const closing = !!label && !(parts[i + 1] && 'rule' in parts[i + 1]! && drawsRule(parts[i + 1]!, parts[i + 2] ?? opts.after))
+      // A TL;DR's text ends in a promptBorder group line, unless a drawn rule comes next and draws it; Next's ends in none.
+      const closing = label === 'tldr' && !(parts[i + 1] && 'rule' in parts[i + 1]! && drawsRule(parts[i + 1]!, parts[i + 2] ?? opts.after))
       if (label && !shown[i]!.trim()) {
-        if (closing) rows.push(groupLine())
+        if (closing) rows.push(groupLine(true))
         continue
       }
       const wide = 'head' in p && i > 0 && p.text.startsWith('## ') && !lined(i - 1)
@@ -1614,7 +1620,7 @@ async function drawText(
       }
       // A `##` heading gets a second blank row over the one its part opens with.
       rows.push(isFirst ? (wide ? <Box marginTop={1}>{drawn}</Box> : drawn) : lift(<Box paddingLeft={indent} marginTop={wide ? 1 : undefined}>{drawn}</Box>))
-      if (closing) rows.push(groupLine())
+      if (closing) rows.push(groupLine(true))
       isFirst = false
     }
   }
@@ -3443,9 +3449,9 @@ export const register: Register = on => {
     const rail = Array.from({ length: covered + 1 }, () => <Text color="promptBorder">│</Text>)
     const count = hidden ? (
       <Box flexShrink={0}>
-        <Text color="inactive">{' · '}</Text>
+        <Text color={MUTED}>{' · '}</Text>
         <Text color="claude">{String(hidden)}</Text>
-        <Text color="inactive">{hidden === 1 ? ' row' : ' rows'}</Text>
+        <Text color={MUTED}>{hidden === 1 ? ' row' : ' rows'}</Text>
       </Box>
     ) : null
     const fill = (ch: string) => (
@@ -3519,9 +3525,9 @@ export const register: Register = on => {
           {/* shortcut: the props carry no budget or hidden-messages count, so a line showing them loses them; keep the engine's line once one shows. */}
           {isFolded ? (
             <Box flexShrink={1} overflow="hidden">
-              <Text color="inactive" wrap="truncate-end">{`✻ ${e.props.word} for ${durationText(e.props.durationMs)}${done ? ` · done ${done}` : ''}`}</Text>
+              <Text color={MUTED} wrap="truncate-end">{`✻ ${e.props.word} for ${durationText(e.props.durationMs)}${done ? ` · done ${done}` : ''}`}</Text>
             </Box>
-          ) : <Text color="inactive">{`✻ ${e.props.word} for ${durationText(e.props.durationMs)}${done ? ` · done ${done}` : ''} `}</Text>}
+          ) : <Text color={MUTED}>{`✻ ${e.props.word} for ${durationText(e.props.durationMs)}${done ? ` · done ${done}` : ''} `}</Text>}
           {count}
           {isFolded && <Text>{' '}</Text>}
           {fill('─')}
