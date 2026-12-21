@@ -3513,6 +3513,19 @@ export const register: Register = on => {
       const id = String(e.props.id)
       const key = rowKey(id)
       const s = sectionRows.get(key)
+      // A saved row on screen with no record here stood through a /reload-plugins: take its reply's rows back, with no
+      // new placement. After `--resume` none stands, so the reply draws whole.
+      if (!s) {
+        const rows = (await keptState($))?.value.rows[key]
+        if (rows?.some(r => r.id === id) && !sectionRows.has(key)) {
+          placeable.set(key, true)
+          const split = rows.some(r => /t\d+$/.test(r.id))
+          sectionRows.set(key, { rows: rows.map(r => ({ ...r, text: '' })), failed: false, preamble: '', blocked: true, room: 4, split })
+          if (split) ended.set(key, () => {})
+          $.ui.invalidate('ui.render')
+        }
+        return <Box />
+      }
       const row = s?.rows.find(r => r.id === id)
       const range = row?.body === undefined ? undefined : { from: row.body, to: row.to ?? row.body }
       if (!s || s.failed || expanded || !row?.text) return <Box />
@@ -3977,16 +3990,9 @@ export const register: Register = on => {
     if (!blocks) replyText.set(key, (blocks = new Map()))
     blocks.set(e.requestId, e.props.text)
     const live = e.surface === 'terminal' && !!e.viewport?.isFullscreen
-    // After a reload the placed rows still stand: take them back, with no new placement.
-    if (live && !placeable.has(key) && !sectionRows.has(key)) {
-      const rows = (await keptState($))?.value.rows[key]
-      if (rows?.length && !sectionRows.has(key)) {
-        placeable.set(key, true)
-        const split = rows.some(r => /t\d+$/.test(r.id))
-        sectionRows.set(key, { rows: rows.map(r => ({ ...r, text: '' })), failed: false, preamble: '', blocked: true, room: 4, split })
-        if (split) ended.set(key, () => {})
-      }
-    }
+    // Saved rows come back only once one of them draws: until then the reply draws whole, as placing it again would
+    // double the rows still on screen after a reload.
+    if (live && !placeable.has(key) && !sectionRows.has(key) && (await keptState($))?.value.rows[key]?.length && !sectionRows.has(key)) placeable.set(key, false)
     // Past the store read: Stop resumes only after this run, so it sees the `s.last` set below.
     const shown = String(e.props.text ?? '').trim()
     if (drawn.size > 500) drawn.clear()

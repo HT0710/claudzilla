@@ -8271,7 +8271,7 @@ test('a resume keeps section rows, and a clear drops them', async ($, on) => {
 // A reload empties folio's memory and keeps the session id and the store; a clear under the same id stands in for it.
 const sxReload = async ($: any) => $.session.end({ reason: 'clear' } as any)
 
-test('after a reload a placed reply draws its section rows again and keeps its folds', async ($, on) => {
+test('after a reload a placed reply takes its section rows back once one draws, and keeps its folds', async ($, on) => {
   on('session.end', () => ({ sessionId: 's1' }))
   on('session.id', () => ({ value: 's1' }))
   mock.store(on)
@@ -8284,6 +8284,10 @@ test('after a reload a placed reply draws its section rows again and keeps its f
   await click(await sxRow($, s2), `sec:${s2}`)
   await sxSettle()
   await sxReload($)
+  // No placed row has drawn yet to prove the saved rows still stand.
+  expect(await sxShown(await sxReply($, 'q', text))).toContain('body-b')
+  await sxRow($, s1)
+  await sxSettle()
   expect(await sxShown(await sxReply($, 'q', text))).not.toContain('body-b')
   await sxSettle()
   expect(await textOf(await sxRow($, s1), `sec:${s1}`)).toMatch(/^▾ A/)
@@ -8302,9 +8306,58 @@ test('after a reload a ref links to a placed table again', async ($, on) => {
   await sxSettle()
   await sxReload($)
   await first.unmount()
+  await sxRow($, `${sxId('u')}-s1`)
+  await sxSettle()
   await refReply($, 'u', text)
   await sxSettle()
   expect(await refBtns(await refReply($, 'w', 'see Fix 2'))).toEqual(['Fix 2'])
+})
+
+// Session s1's store with reply `tag` saved as placed, as the place loop leaves it.
+const sxSaved = (on: any, tag: string) => {
+  const rows = [{ id: `${sxId(tag)}-s1`, heading: '## A', requestId: 'row-1' }, { id: `${sxId(tag)}-s2`, heading: '## B', requestId: 'row-2' }]
+  const store = new Map<string, any>([['sections:s1', { rows: { [sxId(tag)]: rows }, folded: [] }]])
+  on('store.get', (_: any, e: any) => ({ value: store.get(e.key) }))
+  on('store.set', (_: any, e: any) => { store.set(e.key, e.value); return { value: undefined } })
+  on('store.keys', () => ({ value: [...store.keys()] }))
+  on('store.delete', (_: any, e: any) => { store.delete(e.key); return { value: undefined } })
+}
+const sxSplit = '## A\n\nbody-a\n\n## B\n\nbody-b'
+// What a session start reads, with no config files; sxSetup answers process.run.
+const sxStarts = (on: any) => {
+  on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
+  on('env.get', () => ({ value: undefined }))
+  on('fs.read', () => ({ deny: 'ENOENT' }))
+  on('command.register', (_: any, e: any) => ({ value: { command: e.name } }))
+}
+
+test('after a restart a saved reply draws whole', async ($, on) => {
+  sxStarts(on)
+  on('session.id', () => ({ value: 's1' }))
+  sxSaved(on, 'R')
+  const placed = await sxSetup($, on, undefined, false)
+  await $.session.start(start)
+  expect(await sxShown(await sxReply($, 'R', sxSplit))).toContain('body-b')
+  await sxSettle()
+  expect(placed).toEqual([])
+})
+
+test('a saved reply drawn mid-turn before its rows draws whole, with no new placement', async ($, on) => {
+  on('session.id', () => ({ value: 's1' }))
+  sxSaved(on, 'R')
+  const placed = await sxSetup($, on)
+  expect(await sxShown(await sxReply($, 'R', sxSplit))).toContain('body-b')
+  await sxSettle()
+  expect(placed).toEqual([])
+})
+
+test('after /resume a saved reply of the resumed session draws whole', async ($, on) => {
+  on('session.end', () => ({ sessionId: 's1' }))
+  on('session.id', () => ({ value: 's1' }))
+  sxSaved(on, 'R')
+  await sxSetup($, on, undefined, false)
+  await $.session.end({ reason: 'resume' } as any)
+  expect(await sxShown(await sxReply($, 'R', sxSplit))).toContain('body-b')
 })
 
 test('a session start keeps saved sections for its own and the newest 50 other sessions only', async ($, on) => {
@@ -9478,6 +9531,8 @@ test('rows saved before this change draw their tables as text', async ($, on) =>
   const rows = [{ id: rtId('Q', 's1'), heading: '## A', requestId: 'row-1' }, { id: rtId('Q', 's2'), heading: '## B', requestId: 'row-2' }]
   mock.store(on, { 'sections:s1': { rows: { [sxId('Q')]: rows }, folded: [] } })
   const placed = await sxSetup($, on)
+  await sxRow($, rtId('Q', 's2'))
+  await sxSettle()
   await sxReply($, 'Q', '## A\n\nx\n\n## B\n\n| # | what |\n|---|---|\n| 1 | alpha |\n\nafter')
   await sxSettle()
   expect(await sxShown(await sxRow($, rtId('Q', 's2')))).toContain('alpha')
