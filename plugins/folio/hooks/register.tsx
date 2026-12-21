@@ -288,22 +288,23 @@ export async function jumpTo($: EngineInterface, rows: { id: string; heading?: s
 }
 
 // Nothing awaits before the scroll: the engine honours a chat-row scroll only inside the press call.
-export async function scrollToRow($: EngineInterface, requestId: string | undefined): Promise<boolean> {
+export async function scrollToRow($: EngineInterface, requestId: string | undefined, block: 'start' | 'center' = 'start'): Promise<boolean> {
   if (!requestId) return false
-  const moved = await $.ui.scroll({ to: { requestId }, block: 'start' }).catch(() => ({ deny: 'failed' }))
+  const moved = await $.ui.scroll({ to: { requestId }, block }).catch(() => ({ deny: 'failed' }))
   return !('deny' in moved)
 }
 
 const FLASH_MS = 1500
 // `rows`: every row a range lights, `row` among them.
 type RefHit = { row: string; flash: boolean; rows?: string[] }
-type RefView = { folded: Set<string>; foldedTurns: Set<string>; flashed: { row?: string; rows?: string[] }; turnOf(row: string): string | undefined; requestOf(row: string): string | undefined }
+type RefView = { folded: Set<string>; foldedTurns: Set<string>; flashed: { row?: string; rows?: string[] }; turnOf(row: string): string | undefined; requestOf(row: string): string | undefined; shows(row: string): boolean }
 
-// A press on a ref: opens the row's section and turn, lights a table row, and scrolls to it. Nothing awaits before the scroll.
+// A press on a ref: opens the row's section and turn, lights a table row, and centres it unless it is already in view. Nothing awaits before the scroll.
 export async function pressRef($: EngineInterface, hit: RefHit, view: RefView): Promise<boolean> {
-  if (view.folded.delete(sectionIdOf(hit.row))) void keep($)
+  const unfolds = view.folded.delete(sectionIdOf(hit.row))
+  if (unfolds) void keep($)
   const turn = view.turnOf(hit.row)
-  if (turn !== undefined) view.foldedTurns.delete(turn)
+  const opens = turn !== undefined && view.foldedTurns.delete(turn)
   if (hit.flash) {
     view.flashed.row = hit.row
     view.flashed.rows = hit.rows
@@ -316,7 +317,9 @@ export async function pressRef($: EngineInterface, hit: RefHit, view: RefView): 
     })
   }
   $.ui.invalidate('ui.render')
-  return scrollToRow($, view.requestOf(hit.row))
+  // Opened rows move the target, so its last drawn place no longer counts; a heading never lights, so its press must move.
+  if (hit.flash && !unfolds && !opens && (hit.rows ?? [hit.row]).every(r => view.shows(r))) return true
+  return scrollToRow($, view.requestOf(hit.row), 'center')
 }
 
 type ToolRows = 'simple' | 'detailed'
@@ -1675,6 +1678,11 @@ export const register: Register = on => {
           sectionIds.get(key)!.add(id)
         }
         const shown = e.props.onScreen
+        // Whole rows only: a row cut at the window edge still needs the scroll.
+        if (shown && typeof shown === 'object' && shown.first === 0 && shown.last === shown.of - 1) {
+          if (inView.size > 500) inView.clear()
+          inView.add(id)
+        } else inView.delete(id)
         const n = shown === undefined ? 0 : shown && typeof shown === 'object' ? shown.of : undefined
         const at = `${id}:${e.viewport.columns}`
         if (n !== undefined && hiddenOf.get(at) !== n) {
@@ -1834,7 +1842,7 @@ export const register: Register = on => {
     // placed again they would take its join. The rows of another chat place themselves as they draw.
     kept = undefined
     if (e.reason !== 'resume') {
-      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, continued, foldedTurns, turnOfRow, turnRows, turnCard, cardScreen, closed, followUps, hiddenOf, lastOf, sectionIds, sectionRows, placeable, folded, drawn]) rows.clear()
+      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, continued, foldedTurns, turnOfRow, turnRows, turnCard, cardScreen, closed, followUps, inView, hiddenOf, lastOf, sectionIds, sectionRows, placeable, folded, drawn]) rows.clear()
       redrawAll = () => {}
       corners.clear()
       section = { open: false, n: 0 }
@@ -1976,6 +1984,7 @@ export const register: Register = on => {
         folded, foldedTurns, flashed,
         turnOf: r => turnOfRow.get(rowKey(r)),
         requestOf: r => sectionRows.get(hit.key)?.rows.find(x => x.id === r)?.requestId,
+        shows: r => inView.has(r),
       }
       return { href: `${REF_HREF}${row}#${encodeURIComponent(ref.text)}`, hit: { row, flash: !!exact, ...(rows.length > 1 ? { rows } : {}) }, view }
     }
@@ -2110,6 +2119,8 @@ export const register: Register = on => {
   const cardScreen = new Map<string, { first: number } | null>()
   const closed = new Set<string>()
   const followUps = new Set<string>()
+  // Rows the engine last drew on screen: a ref press to one of them lights it without scrolling.
+  const inView = new Set<string>()
   // Each row's own row count by id and width, and the section row ids seen per reply: a fold's count sums them.
   const hiddenOf = new Map<string, number>()
   // Each row's latest count at any width: a folded row never draws at a new width, so its count there falls back to this.

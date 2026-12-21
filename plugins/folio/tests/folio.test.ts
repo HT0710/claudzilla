@@ -9689,14 +9689,14 @@ const pressSetup = (over: Partial<Record<string, any>> = {}) => {
   const scrolls: unknown[] = []
   const timers: { ms: number; fn: () => void }[] = []
   const $ = { ui: { scroll: (a: unknown) => { scrolls.push(a); return Promise.resolve({}) }, invalidate: () => {} }, clock: { after: (ms: number, fn: () => void) => { timers.push({ ms, fn }); return Promise.resolve() } }, session: { id: () => Promise.resolve('s') }, store: { get: () => Promise.resolve(undefined), set: () => Promise.resolve() } } as any
-  const view = { folded: new Set(['k-s2']), foldedTurns: new Set(['turn-t']), flashed: {} as { row?: string }, turnOf: () => 'turn-t', requestOf: (r: string) => `row-${r}`, ...over }
+  const view = { folded: new Set(['k-s2']), foldedTurns: new Set(['turn-t']), flashed: {} as { row?: string }, turnOf: () => 'turn-t', requestOf: (r: string) => `row-${r}`, shows: () => false, ...over }
   return { $, view, scrolls, timers }
 }
 
-test('pressRef unfolds the section, scrolls to the row, and flashes it', async () => {
+test('pressRef unfolds the section, centres the row, and flashes it', async () => {
   const { $, view, scrolls, timers } = pressSetup()
   expect(await pressRef($, { row: 'k-s2t2', flash: true }, view)).toBe(true)
-  expect(scrolls).toEqual([{ to: { requestId: 'row-k-s2t2' }, block: 'start' }])
+  expect(scrolls).toEqual([{ to: { requestId: 'row-k-s2t2' }, block: 'center' }])
   expect(view.folded.size).toBe(0)
   expect(view.foldedTurns.size).toBe(0)
   expect(view.flashed.row).toBe('k-s2t2')
@@ -9731,6 +9731,31 @@ test('pressRef scrolls nothing without a requestId', async () => {
   const { $, view, scrolls } = pressSetup({ requestOf: () => undefined })
   expect(await pressRef($, { row: 'k-s2t2', flash: true }, view)).toBe(false)
   expect(scrolls).toEqual([])
+})
+
+test('pressRef on a row already in view lights it and never scrolls', async () => {
+  const { $, view, scrolls } = pressSetup({ folded: new Set(), foldedTurns: new Set(), shows: () => true })
+  expect(await pressRef($, { row: 'k-s2t2', flash: true }, view)).toBe(true)
+  expect(scrolls).toEqual([])
+  expect(view.flashed.row).toBe('k-s2t2')
+})
+
+test('pressRef scrolls to a heading in view, since a heading never lights', async () => {
+  const { $, view, scrolls } = pressSetup({ folded: new Set(), foldedTurns: new Set(), shows: () => true })
+  await pressRef($, { row: 'k-s2', flash: false }, view)
+  expect(scrolls).toEqual([{ to: { requestId: 'row-k-s2' }, block: 'center' }])
+})
+
+test('pressRef scrolls for a range when any of its rows is out of view', async () => {
+  const { $, view, scrolls } = pressSetup({ folded: new Set(), foldedTurns: new Set(), shows: (r: string) => r !== 'k-s2t3' })
+  await pressRef($, { row: 'k-s2t1', flash: true, rows: ['k-s2t1', 'k-s2t2', 'k-s2t3'] }, view)
+  expect(scrolls).toEqual([{ to: { requestId: 'row-k-s2t1' }, block: 'center' }])
+})
+
+test('pressRef still scrolls to a row in view when the press unfolds rows above it', async () => {
+  const { $, view, scrolls } = pressSetup({ shows: () => true })
+  await pressRef($, { row: 'k-s2t2', flash: true }, view)
+  expect(scrolls).toEqual([{ to: { requestId: 'row-k-s2t2' }, block: 'center' }])
 })
 
 test('foldFill splits the rule evenly, the odd cell on the right', () => {
