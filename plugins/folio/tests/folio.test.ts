@@ -10165,6 +10165,26 @@ test('a measured row height places the card, and a redraw off screen keeps it', 
   expect(await cardMargins(ui)).toEqual(measured)
 })
 
+for (const [name, text, of, line] of [
+  ['a one-line intro', 'Intro line.\n\n- see earlier Fix 2\n- a\n- b\n- c\n- d', 8, 3],
+  ['a wrapped intro', `${'word '.repeat(30).trim()}\n\n- see earlier Fix 2\n- a\n- b\n- c\n- d`, 9, 4],
+  ['a one-line intro, plain text after it', 'Intro line.\n\n- see earlier Fix 2\n\nClosing line.\n\n- a\n- b\n- c', 10, 3],
+  ['two `##` headings', '## A\n\npara a\n\n## B\n\npara b\n\n- see earlier Fix 2\n- a\n- b\n- c\n- d', 15, 10],
+  ['a wide-character intro', `${'字'.repeat(60)}\n\n- see earlier Fix 2\n- a\n- b\n- c\n- d`, 9, 4],
+] as [string, string, number, number][]) test(`a card opens on the line under its ref, below ${name}`, async ($, on) => {
+  // Without the setup's own Text draw, plain text stays an engine node, as in a live chat; with no turn running, headings place no rows.
+  await sxSetup($, (event: string, ...rest: any[]) => (rest[0]?.component === 'AssistantMessage' ? undefined : on(event, ...rest)), undefined, false)
+  await refReply($, 'E', cardFixes)
+  await sxSettle()
+  const props = { text, isFirstOfReply: true, onScreen: { first: 0, last: of - 1, of } }
+  const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: sxId('U'),
+    props, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+  await sxSettle()
+  await refGo(ui)
+  await ui.redraw(props)
+  expect(of + (await cardMargins(ui))!.top).toBe(line + 1)
+})
+
 test('a card closes in the ctrl+o view', async ($, on) => {
   on('ui.render', { component: 'TurnDuration' }, () => ({ type: 'Text' as const, children: ['turn'] }))
   const c = await cardReply($, on, `## Notes\n\nsee earlier Fix 2\n\n## Rest\n\n${cardTall}`)
