@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { HUD, ICON, PAD, TABLE_LINE } from '../hooks/kit'
 import { RAIL_COLUMNS } from '../hooks/register'
-import { cardWindow, cutLine, resetNotes, wrapCells } from '../hooks/tab-notes'
+import { cardWindow, cutLine, goCards, resetNotes, wrapCells } from '../hooks/tab-notes'
 import { escapeSent, resetSeeds } from '../hooks/tab-file'
 import { clock, disk, hold, keyMatching, lines, lists, props, realPaths, runs, store, textOf, tree, waitFor } from './explorer-helpers'
 import { NOTE, notesFiles, notesPane, recordFs, recordWrites } from './notes-helpers'
@@ -2618,6 +2618,19 @@ test('copy path: a .md note copies its real file name', async ($, on) => {
   await ui.press({ key: 'notes:menu:copy-path' })
   await waitFor(() => toasts.length > 0)
   expect(copied).toEqual(['.claude/notes/plan.md'])
+})
+
+test('going back to the list moves the focus to the back button, so it lands on no list button', async () => {
+  resetNotes()
+  const focused: string[] = []
+  // A stub `$`, because Claude Code 2.1.346 shows test hooks no `ui.focus` from a plugin.
+  await goCards({
+    session: { root: async () => '/repo' },
+    process: { run: async () => ({ exitCode: 0, stdout: '/repo/.git\n' }) },
+    fs: { list: async () => [] },
+    ui: { focus: async (a: { key: string }) => void focused.push(a.key), invalidate: () => undefined },
+  } as any)
+  expect(focused).toEqual(['notes:back'])
 })
 
 for (const [title, file, text, shown] of [

@@ -271,6 +271,8 @@ export async function goCards($: EngineInterface): Promise<void> {
   const st = state
   if (!(await settleNote($, st))) return
   st.cards = await listNotes($, st.root!, st.cards, folderOf(st))
+  // The list has this key too; focus left on the edit field would land on the list button in its place.
+  await $.ui.focus({ requestId: 'margin', key: 'notes:back' }).catch(() => undefined)
   st.view = 'cards'
   st.menuPinned = false
   st.naming = undefined
