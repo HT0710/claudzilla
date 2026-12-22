@@ -360,7 +360,7 @@ export function split(text: string, lists = true): Part[] {
   const lines = text.split('\n')
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!
-    const m = line.match(/^(\s*)(`{3,}|~{3,})(.*)$/)
+    const m = line.match(/^(\s*)(`{3,}(?!.*`)|~{3,})(.*)$/)
     const mark = m?.[2]
     // CommonMark's close: the opener's character, at least as long, nothing after it.
     if (mark && fence && mark[0] === fence[0] && mark.length >= fence.length && !m[3]!.trim()) {
