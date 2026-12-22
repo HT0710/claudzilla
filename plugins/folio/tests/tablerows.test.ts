@@ -60,3 +60,7 @@ test('cutTables: offsets locate each piece in the section', () => {
   expect(section.slice(t.at, t.end)).toBe(table(['1']))
   expect(section.slice(cuts[cuts.length - 1]!.at).trim()).toBe('after')
 })
+test('cutTables: a line that opens with inline code opens no fence', () => {
+  const lead = '## A\n\n```a``` is code'
+  expect(show(cutTables(`${lead}\n\n${table(['1'])}\n\nafter`, 80))).toEqual([lead, 'body 0', 'after'])
+})

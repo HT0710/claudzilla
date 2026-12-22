@@ -110,3 +110,7 @@ test('headingText gives the heading text folio draws', () => {
   expect(headingText('## Use `[a](b)` here')).toBe('Use [a](b) here')
   expect(headingText('### Fix')).toBe('Fix')
 })
+
+test('a line that opens with inline code hides no later heading', () => {
+  expect(heads('## A\n\n```a``` is code\n\n## B\n\nb')).toEqual(['## A', '## B'])
+})

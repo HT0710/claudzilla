@@ -44,7 +44,7 @@ export function cutTables(section: string, room: number, complete = false): Cut[
   }
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!
-    const m = line.match(/^(\s*)(`{3,}|~{3,})(.*)$/)
+    const m = line.match(/^(\s*)(`{3,}(?!.*`)|~{3,})(.*)$/)
     const mark = m?.[2]
     if (mark && fence && mark[0] === fence[0] && mark.length >= fence.length && !m[3]!.trim()) fence = ''
     else if (mark && !fence) fence = mark

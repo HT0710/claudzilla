@@ -1117,6 +1117,10 @@ test('a fence line with text after it does not close the block', () => {
   expect(split('```\n```bash\n```')).toEqual([{ code: { lang: '', body: '```bash' } }])
 })
 
+test('a line that opens with inline code starts no block', () => {
+  expect(split('```a``` is code\n\n```js\nx\n```')).toEqual([{ text: '```a``` is code' }, { code: { lang: 'js', body: 'x' } }])
+})
+
 test('a fence that never closes stays text', () => {
   expect(split('a\n```bash\nls')).toEqual([{ text: 'a' }, { text: '```bash\nls' }])
 })
