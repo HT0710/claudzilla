@@ -670,6 +670,18 @@ test('a bare note name links with the note colour; a full note path does too', a
   expect(await colored(await cellReply($, `\`${NOTES}/plan.txt\``, 84, 'n2'), '#b0c46e')).toHaveLength(1)
 })
 
+test('links: a bare x.md is a memory when there is one, else a note', async ($, on) => {
+  await ownSession($, on, { [`${MEMORY}/both.md`]: 'file', [`${NOTES}/both.md`]: 'file', [`${NOTES}/x.md`]: 'file' })
+  expect(await colored(await cellReply($, '`both.md`', 84, 'x1'), '#d08ab0')).toHaveLength(1)
+  expect(await colored(await cellReply($, '`x.md`', 84, 'x2'), '#b0c46e')).toHaveLength(1)
+})
+
+test('links: a slug looks for a memory .md, then a note .md, then a note .txt', async ($, on) => {
+  const w = await ownSession($, on, {})
+  await cellReply($, '`release-plan`', 84, 'o1')
+  expect(w.stats.filter(p => p.startsWith(MEMORY) || p.startsWith(NOTES))).toEqual([`${MEMORY}/release-plan.md`, `${NOTES}/release-plan.md`, `${NOTES}/release-plan.txt`])
+})
+
 test('a repo file with the same bare name beats the memory folder and stays teal', async ($, on) => {
   await ownSession($, on, { '/r/use-branch.md': 'file', [`${MEMORY}/use-branch.md`]: 'file' })
   const ui = await cellReply($, '`use-branch.md`', 84, 'm2')

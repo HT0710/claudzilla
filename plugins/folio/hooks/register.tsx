@@ -863,10 +863,12 @@ const isEngineRow = (tool: string, isErrored?: boolean) => tool === 'Monitor' ||
 // The engine draws no call row for input that failed its schema, only the result row.
 const isInvalidInput = (output: unknown) => typeof output === 'string' && output.startsWith('InputValidationError')
 
-// The folder a link's file sits in, by margin's own tabs: a note is .txt, a memory .md.
+// Same list as margin's NOTE_END.
+const NOTE_END = /\.(md|txt)$/
+// The folder a link's file sits in, by margin's own tabs.
 const ownOf = (path: string, own?: OwnFolders): Link['own'] => {
   const dir = path.slice(0, path.lastIndexOf('/'))
-  return dir === own?.memory && path.endsWith('.md') ? 'memory' : dir === own?.note && path.endsWith('.txt') ? 'note' : undefined
+  return dir === own?.memory && path.endsWith('.md') ? 'memory' : dir === own?.note && NOTE_END.test(path) ? 'note' : undefined
 }
 const linkColour = (l: Link) => (l.own === 'memory' ? MEMORY : l.own === 'note' ? NOTE : FILE)
 // A bare .md or .txt link wants its rendered view or its own tab, and a line would make margin show source.
@@ -889,10 +891,10 @@ async function links($: EngineInterface, text: string): Promise<Map<string, Link
       const repo = root && root !== cwd ? [`${cwd}/${p}`, `${root}/${p}`] : [`${cwd}/${p}`]
       // Last, so a repo file of the same name wins.
       if (p.includes('/') || !own) return repo
-      if (p.endsWith('.md')) return [...repo, `${own.memory}/${p}`]
+      if (p.endsWith('.md')) return [...repo, `${own.memory}/${p}`, `${own.note}/${p}`]
       if (p.endsWith('.txt')) return [...repo, `${own.note}/${p}`]
       // A slug like `use-branch` is how Claude cites a memory; a one-word span is mostly prose.
-      return p.includes('-') && !p.includes('.') ? [...repo, `${own.memory}/${p}.md`, `${own.note}/${p}.txt`] : repo
+      return p.includes('-') && !p.includes('.') ? [...repo, `${own.memory}/${p}.md`, `${own.note}/${p}.md`, `${own.note}/${p}.txt`] : repo
     }
     // A folder links only from a span with a slash: a bare word like `hooks` is prose.
     const resolved = (m: Mention) => pathsOf(m.path).find(p => files.get(p) === 'file' || (files.get(p) === 'dir' && m.path.includes('/')))
