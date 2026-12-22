@@ -65,7 +65,9 @@ test('search: ‹ back and a Notes tab pick leave the search a button', async ($
   expect(await ui.find({ key: 'notes:search-open' })).toBeDefined()
   await ui.press({ key: 'Overview' })
   await ui.redraw()
+  await ui.redraw()
   await ui.press({ key: 'Notes' })
+  await ui.redraw()
   await ui.redraw()
   expect(await ui.find({ key: 'notes:search-open' })).toBeDefined()
   expect(takes).toEqual([])
@@ -1044,7 +1046,9 @@ test('cards: the tab reopens the view left in this session', async ($, on) => {
   await toCards(ui)
   await ui.press({ key: 'Explorer' })
   await ui.redraw()
+  await ui.redraw()
   await ui.press({ key: 'Notes' })
+  await ui.redraw()
   await ui.redraw()
   expect(await cardKeys(ui)).toHaveLength(2)
 })
@@ -2508,6 +2512,7 @@ test('picking Notes again re-reads the card list', async ($, on) => {
   const ui = await notesPane($, on, null)
   store.set('tab', 'Git')
   await ui.redraw()
+  await ui.redraw()
   const before = notesLists()
   await ui.press({ key: 'wide:Notes' })
   expect(notesLists()).toBeGreaterThan(before)
@@ -2629,6 +2634,22 @@ test('the list draws an empty button at the place the note view has its back but
   expect(buttons.some(b => b.key === 'notes:trash')).toBe(true)
   // The engine keeps the focus by place, so a button with text there would stay highlighted.
   expect(textOf(buttons[at])).toBe('')
+})
+
+test('a tab switch while the pane holds the keys draws once with no buttons, so no button there stays highlighted', async ($, on) => {
+  const ui = await notesFiles($, on, two, undefined, undefined, { cards: true })
+  await ui.press({ key: 'Memory' })
+  await ui.redraw()
+  expect(await ui.findAll({ type: 'Button' })).toHaveLength(0)
+  await clock.advance(0)
+  expect(await ui.find({ key: 'memory:title' })).toBeDefined()
+})
+
+test('a tab switch with the keys in the prompt draws the tab at once', async ($, on) => {
+  const ui = await notesFiles($, on, two, props, undefined, { cards: true })
+  await ui.press({ key: 'Memory' })
+  await ui.redraw()
+  expect(await ui.find({ key: 'memory:title' })).toBeDefined()
 })
 
 test('going back to the list moves the focus to the back button, so it lands on no list button', async () => {

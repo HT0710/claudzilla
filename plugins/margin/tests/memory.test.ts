@@ -297,6 +297,7 @@ test('switching to another tab and back shows the cards', async ($, on) => {
   expect(await inReader(ui)).toBe(true)
   await tabTo($, ui, 'overview')
   await tabTo($, ui, 'memory')
+  await ui.redraw()
   expect(await inReader(ui)).toBe(false)
   expect((await cardKeys(ui)).length).toBe(3)
 })
