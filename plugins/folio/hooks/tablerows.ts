@@ -1,5 +1,5 @@
 import { type Fit, type MdRow, mdRows, tableAt } from './markdown'
-import { alignNumeric } from './table'
+import { alignNumeric, isWide } from './table'
 
 // The chat has no sideways scroll, so long columns take the whole room, not margin's cap; columns stand 3 to 6 cells apart, the wider the chat the wider the gap.
 export const tableFit: Fit = { max: Infinity, gap: 3, gapMax: 6, bar: false, apart: true }
@@ -58,7 +58,8 @@ export function cutTables(section: string, room: number, complete = false): Cut[
     const at = starts[i - body.length - 1]!
     const end = starts[j - 1]! + lines[j - 1]!.length
     const text = section.slice(at, end)
-    if (!tableGrid(text, room).asGrid) continue
+    // The engine draws a wide table whole, so each row of a cut one would draw it all again.
+    if (isWide(text) || !tableGrid(text, room).asGrid) continue
     pushText(at)
     body.forEach((_, b) => cuts.push({ table: text, body: b, at, end }))
     from = end
