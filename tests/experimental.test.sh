@@ -89,6 +89,8 @@ check "stylus rule: check the index first" grep -qF 'Check the index first' "$RE
 check "stylus rule: never write a secret" grep -qF 'Never write a secret' "$REPO/claude/experimental/stylus.md"
 check "stylus rule: no repo paths or machine names" bash -c '[ -f "$1" ] && ! grep -Eq "roadmap|how-i-work|/home/|claude/CLAUDE" "$1"' _ "$REPO/claude/experimental/stylus.md"
 check "stylus rule: at most 2,000 characters" [ "$(node -e 'process.stdout.write(String([...require("fs").readFileSync(process.argv[1],"utf8")].length))' "$REPO/claude/experimental/stylus.md")" -le 2000 ]
+check "stylus rule: no .txt left" bash -c '! grep -q "\.txt" "$1"' _ "$REPO/claude/experimental/stylus.md"
+check "claude rule: notes are .md" bash -c '! grep -q "notes/<topic>\.txt" "$1"' _ "$REPO/claude/CLAUDE.md"
 
 proj() { rm -rf "$TMP/$1"; mkdir -p "$TMP/$1/.claude/notes"; git -C "$TMP/$1" init -q -b main; echo "$TMP/$1"; }
 start() { printf '{"cwd":"%s","transcript_path":"%s"}' "$1" "${2:-$TMP/none.jsonl}" | node "$SCRIPT" --subagent SessionStart; }
