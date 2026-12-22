@@ -10,7 +10,7 @@ import { drawnHash } from './drawn-hash.mjs'
 import { callsSeen, cells as textCells, doneAt, foldLines, foldNeedsScroll, framePieces, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, newScan, opensInView, rowLines, sentAt, shouldScroll, splitAsk, stamp, stopsSeen, tidy, unpaste, widest, wrap } from './prompt'
 import type { ReadText, Scan } from './prompt'
 import { listEnd, listLine, parseList } from './lists'
-import { cardText, layCard, locate, settle, sliceShows, spanCells, type CardSpans } from './peekcard'
+import { cardText, engineLines, layCard, locate, settle, sliceShows, spanCells, type CardSpans } from './peekcard'
 import { findRefs, linkRefs, refParts, resolveRef, tablesOf, type Ref, type RefTable } from './refs'
 import { cleanSelection, forgetLines, quoteFill, setLines, type ScreenLine } from './quote'
 import { cutSections, foldCount, headingText, type SectionCut } from './sections'
@@ -1621,6 +1621,8 @@ async function drawText(
       const wide = 'head' in p && i > 0 && p.text.startsWith('## ') && !lined(i - 1)
       // Awaited on a linked chunk too: hooks beneath (panel's in-view tracking) still see it.
       let drawn = opts.own ? null : await next({ ...e, props: { ...e.props, text: shown[i]!, isFirstOfReply: isFirst } })
+      // The engine draws a blank row above its text, and no line under a `#` or `##` heading, which mdRows adds.
+      if (drawn?.type === 'engine') engineLines.set(drawn, 1 + mdRows(shown[i]!.replace(/^##? /gm, '### '), isFirst ? columns - 2 : columns - indent, {}, undefined, textCells).length)
       const chunk = found[i]
       const refHit = answered(shown[i])
       if (opts.own || chunk?.size || refHit || (opts.reach && (webIn(shown[i]!, columns) || shown[i]!.split(/\n[ \t]*\n/).some(b => lookBlock(b, columns))))) {
