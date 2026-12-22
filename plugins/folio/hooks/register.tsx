@@ -475,7 +475,8 @@ const cardIo = ($: EngineInterface, e: any) => ({
   el: $.ui.resolve(e),
   close: () => void closeCard($),
   redraw: () => $.ui.invalidate('ui.render'),
-  jump: (now: RefPress) => void pressRef($, now.hit, now.view),
+  // The scroll goes first: the engine refuses one after the press's own tick.
+  jump: (now: RefPress) => void pressRef($, now.hit, now.view).then(() => closeCard($)),
 })
 
 // The engine refuses a key or hover scope past 64 characters and draws the row empty, so a long one keeps its head and takes a hash of the whole.
@@ -2101,6 +2102,8 @@ export const register: Register = on => {
     const list = s && !s.failed && s.rows.length ? [...(own ? [own] : []), ...s.rows.map(r => r.id)] : []
     return list.includes(c.row) ? list : [c.row]
   }
+  // One hover scope for every slice, so the jump shows with the pointer on any of them.
+  const cardScope = (c: OpenCard) => capKey(`card:${c.key}`)
   const cardLines = (io: ReturnType<typeof cardIo>, c: OpenCard, { title, time, jump, body, width }: ReturnType<typeof cardText>) => {
     const { Box, Text, Button } = io.el
     const edge = (text: string) => <Text color="promptBorder">{text}</Text>
@@ -2118,14 +2121,21 @@ export const register: Register = on => {
       )
     }
     const tail = time === undefined ? '' : ` · ${time}`
-    const dashes = width - (jump ? 19 : 8) - spanCells(title) - textCells(tail)
+    const scope = cardScope(c)
     // `✕` presses on 3 cells, so it takes the blank one on each side from its neighbours.
     return [
       line(
         edge('╭─ '),
         <Text>{spans(title)}{tail}</Text>,
-        edge(` ${'─'.repeat(Math.max(0, dashes))}${jump ? ' ' : ''}`),
-        ...(jump ? [button('jump', '[ ↑ jump ]', REF, () => { const now = c.hit.press(); if (now) io.jump(now) })] : []),
+        edge(' '),
+        <Box width={1} flexGrow={1} height={1} overflow="hidden">{edge('─'.repeat(width))}</Box>,
+        ...(jump ? [
+          <Box display="none" hover={{ display: 'flex', scope }}>
+            {edge(' ')}
+            {button('jump', '↑ Jump', 'text', () => { const now = c.hit.press(); if (now) io.jump(now) })}
+            {edge(' │')}
+          </Box>,
+        ] : []),
         button('close', ' ✕ ', undefined, io.close),
         edge('╮'),
       ),
@@ -2188,7 +2198,7 @@ export const register: Register = on => {
     return [
       ...Array.from({ length: grow }, () => <Text> </Text>),
       // The three vertical parts add up to 0, so a wrong height can only misplace a slice, never change the row's own.
-      <Box flexDirection="column" width={content.width} marginLeft={4} marginTop={slice.top - full} marginBottom={full - slice.top - slice.count}>
+      <Box flexDirection="column" hover={{ scope: cardScope(c) }} width={content.width} marginLeft={4} marginTop={slice.top - full} marginBottom={full - slice.top - slice.count}>
         {cardLines(io, c, content).slice(slice.from, slice.from + slice.count)}
       </Box>,
     ]

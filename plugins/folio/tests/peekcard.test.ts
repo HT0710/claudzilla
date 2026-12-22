@@ -143,7 +143,7 @@ const text = (spans: { text: string }[]) => spans.map(s => s.text).join('')
 
 test('cardText: a 2-cell row is as wide as its longest line, at least 24', () => {
   const short = cardText(hitOf(['#', 'fix'], [['2', 'x']]), '22:37', true, 84)
-  expect({ width: short.width, time: short.time, jump: short.jump, title: text(short.title) }).toEqual({ width: 33, time: '22:37', jump: true, title: 'Fixes' })
+  expect({ width: short.width, time: short.time, jump: short.jump, title: text(short.title) }).toEqual({ width: 31, time: '22:37', jump: true, title: 'Fixes' })
   expect(short.body.map(text)).toEqual(['#: 2', 'fix: x'])
   expect(short.body[0]![0]!.bold).toBe(true)
   expect(cardText(hitOf(['#', 'fix'], [['2', 'x']]), undefined, false, 84).width).toBe(24)
@@ -178,7 +178,7 @@ test('cardText: the heading is cut to 8 cells, then the time goes, then the jump
     const c = cardText(hit, '17:14', true, columns)
     return [text(c.title), c.time, c.jump]
   }
-  expect(at(48)).toEqual(['Decision 1 — …', '17:14', true])
-  expect(at(40)).toEqual(['Decision 1 — …', undefined, true])
-  expect(at(26)).toEqual(['Decision 1…', undefined, false])
+  expect(at(46)).toEqual(['Decision 1 — …', '17:14', true])
+  expect(at(38)).toEqual(['Decision 1 — …', undefined, true])
+  expect(at(24)).toEqual(['Decision…', undefined, false])
 })

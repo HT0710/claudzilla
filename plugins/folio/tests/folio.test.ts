@@ -9218,7 +9218,17 @@ const refGo = async (ui: any) => {
 
 // The card's slice on one row: the Box that opens with a card edge.
 const cardBox = async (ui: any) => (await ui.findAll({ type: 'Box' })).find((b: any) => b.props.marginBottom !== undefined && b.props.width > 1 && /^[╭│╰]/.test(leafText(b.children?.[0] ?? {})))
-const cardLines = async (ui: any): Promise<string[]> => ((await cardBox(ui))?.children ?? []).map(leafText)
+// Text as drawn, at rest or with the pointer on the card; a hidden part gives none.
+const seenText = (n: any, hot = false): string => {
+  if (typeof n === 'string') return n
+  if ((hot ? n.hover?.display ?? n.props?.display : n.props?.display) === 'none') return ''
+  // The edge's filler takes the cells its line has left.
+  if (n.props?.flexGrow) return '\0'
+  const s = (n.children ?? []).map((c: any) => seenText(c, hot)).join('')
+  return n.props?.width > 1 ? s.replace('\0', () => '─'.repeat(Math.max(0, n.props.width - cells(s.replace('\0', ''))))) : s
+}
+const cardLines = async (ui: any): Promise<string[]> => ((await cardBox(ui))?.children ?? []).map((c: any) => seenText(c))
+const cardHotHead = async (ui: any): Promise<string> => seenText((await walked(ui)).find((b: any) => b.type === 'Box' && b.props?.marginBottom !== undefined && /^╭/.test(leafText(b.children?.[0] ?? {}))).children[0], true)
 
 const refText = async (ui: any, text: string) => (await ui.findAll({ type: 'Text' })).find((t: any) => t.text === text)
 
@@ -9364,7 +9374,7 @@ test('a ref in a reply with a refused section draws plain, and a later reply\'s 
   expect(await refBtns(Q)).toEqual(['▸ Fix 2'])
   await refGo(Q)
   expect((await cardLines(Q)).join('\n')).toContain('what: x')
-  expect((await Q.findAll({ type: 'Button' })).some((b: any) => b.text === '[ ↑ jump ]')).toBe(false)
+  expect((await Q.findAll({ type: 'Button' })).some((b: any) => b.text === '↑ Jump')).toBe(false)
 })
 
 const sandBoxes = async (ui: any) => (await ui.findAll({ type: 'Box' })).filter((b: any) => b.props.backgroundColor === '#c8b88a')
@@ -9769,12 +9779,16 @@ const refWide = async (ui: any) => (await ui.findAll({ type: 'Text' })).map(leaf
 test('a peek shows its heading and each cell as a line', async ($, on) => {
   const ui = await refPeek($, on, refFixes, 'see earlier Fix 2')
   const lines = await cardLines(ui)
-  expect(lines[0]).toMatch(/^╭─ Fixes ─+ \[ ↑ jump \] ✕ ╮$/)
+  expect(lines[0]).toMatch(/^╭─ Fixes ─+ ✕ ╮$/)
+  const hot = await cardHotHead(ui)
+  expect(hot).toMatch(/^╭─ Fixes ─+ ↑ Jump │ ✕ ╮$/)
+  expect(cells(hot)).toBe(24)
   expect(lines.slice(1, -1).map(l => l.replace(/ +│$/, ''))).toEqual(['│ #: 2', '│ what: x'])
   expect(lines.at(-1)).toMatch(/^╰─+╯$/)
-  expect(new Set(lines.map(cells))).toEqual(new Set([25]))
+  expect(new Set(lines.map(cells))).toEqual(new Set([24]))
+  expect((await refText(ui, '↑ Jump'))?.props.color).toBe('text')
   const box = await cardBox(ui)
-  expect(box.children.every((c: any) => c.props.backgroundColor === DEFAULTS.margin.card && c.props.width === 25)).toBe(true)
+  expect(box.children.every((c: any) => c.props.backgroundColor === DEFAULTS.margin.card && c.props.width === 24)).toBe(true)
 })
 
 test('a range peek draws every row once under one header', async ($, on) => {
@@ -9799,7 +9813,7 @@ test('a peek with no placed row draws no jump', async ($, on) => {
   await sxSettle()
   await refGo(ui)
   expect((await cardLines(ui)).join('\n')).toContain('what: x')
-  expect((await ui.findAll({ type: 'Button' })).some((b: any) => b.text === '[ ↑ jump ]')).toBe(false)
+  expect((await ui.findAll({ type: 'Button' })).some((b: any) => b.text === '↑ Jump')).toBe(false)
 })
 
 test("a peek's jump key stays within 64 characters", async ($, on) => {
@@ -9812,7 +9826,7 @@ test("a peek's jump key stays within 64 characters", async ($, on) => {
   await sxSettle()
   await refGo(one)
   const buttons = await one.findAll({ type: 'Button' })
-  expect(buttons.some((b: any) => b.text === '[ ↑ jump ]')).toBe(true)
+  expect(buttons.some((b: any) => b.text === '↑ Jump')).toBe(true)
   expect(buttons.every((b: any) => String(b.props.key).length <= 64)).toBe(true)
 })
 
@@ -9834,7 +9848,7 @@ test('a peek header shows the full heading and the prompt card time', async ($, 
     await sxSettle()
     await refGo(ui)
     const head = (await cardLines(ui))[0]!
-    expect(head).toContain('[ ↑ jump ] ✕ ╮')
+    expect(await cardHotHead(ui)).toContain('↑ Jump │ ✕ ╮')
     expect(cells(head)).toBeLessThanOrEqual(columns - 6)
     if (columns === 84) expect(head).toContain('╭─ Decision 1 — retry on flaky wifi · 17:14 ')
     else expect(head).toMatch(/╭─ [^·]*… /)
@@ -9866,14 +9880,14 @@ test('a peek for a ref in a list item stays within the columns, with the heading
   const lines = await cardLines(ui)
   for (const l of lines) expect(cells(l)).toBeLessThanOrEqual(34)
   expect(lines[0]).toContain('Decision')
-  expect(lines[0]).toContain('[ ↑ jump ]')
+  expect(await cardHotHead(ui)).toContain('↑ Jump')
 })
 
 test('a peek header drops the time before the jump', async ($, on) => {
   const ui = await refTimed($, on, 0, refDecision, 'see earlier 1A', '^', 36)
   const head = (await cardLines(ui))[0]!
   expect(head).toContain('Decision')
-  expect(head).toContain('[ ↑ jump ]')
+  expect(await cardHotHead(ui)).toContain('↑ Jump')
   expect(head).not.toContain('17:14')
 })
 
@@ -10297,19 +10311,19 @@ test('a text change under a grown card ends on its line and asks for no more dra
 // shortcut: the harness has no way to raise ui.key, so Escape is checked live only; test it here once it has one.
 const cardNotes = `## Notes\n\nsee earlier Fix 2\n\n## Rest\n\n${cardTall}`
 
-test('the jump in a card leaves the card open', async ($, on) => {
+test('the jump in a card closes the card', async ($, on) => {
   await sxSetup($, on)
   await refReply($, 'E', `## Notes\n\nx\n\n## Fixes\n\n${refTable(['1', '2'])}`)
   await sxSettle()
   const ui = await refReply($, 'U', `see earlier Fix 2\n\n${cardTall}`)
   await sxSettle()
   await refGo(ui)
-  const jump = (await ui.findAll({ type: 'Button' })).find((b: any) => b.text === '[ ↑ jump ]')
+  const jump = (await ui.findAll({ type: 'Button' })).find((b: any) => b.text === '↑ Jump')
   expect(jump).toBeDefined()
   await ui.press({ key: jump!.props.key as string })
   await sxSettle()
-  expect(await cardLines(ui)).toHaveLength(4)
-  expect(await refBtns(ui)).toEqual(['▾ Fix 2'])
+  expect(await cardLines(ui)).toEqual([])
+  expect(await refBtns(ui)).toEqual(['▸ Fix 2'])
 })
 
 test('a new session id closes the card when no session.end arrives', async ($, on) => {
