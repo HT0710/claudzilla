@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import { memoryFolder } from './memory-files'
-import { NOTE_DIR, noteRoot } from './notes-file'
+import { NOTE_DIR, NOTE_END, noteRoot } from './notes-file'
 
 export type OwnTab = 'Notes' | 'Memory'
 
@@ -18,7 +18,7 @@ export async function readFolders($: EngineInterface): Promise<void> {
 export function ownTab(path: string, line = 1): OwnTab | undefined {
   if (line > 1) return undefined
   const folder = path.slice(0, path.lastIndexOf('/'))
-  if (folder === folders?.Notes && path.endsWith('.txt')) return 'Notes'
+  if (folder === folders?.Notes && NOTE_END.test(path)) return 'Notes'
   if (folder === folders?.Memory && path.endsWith('.md')) return 'Memory'
   return undefined
 }
