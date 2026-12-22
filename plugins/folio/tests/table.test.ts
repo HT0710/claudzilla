@@ -1,6 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 
+import { mdRows } from '../hooks/markdown'
 import { split } from '../hooks/register'
+import { tableFit } from '../hooks/tablerows'
 import { alignNumeric, padTable } from '../hooks/table'
 
 test('a numeric column aligns right, a placeholder included', () => {
@@ -486,4 +488,39 @@ test('a table that stacks at room - 3 but fits a grid at room - 4 draws as a gri
   const texts: any[] = await ui.findAll({ type: 'Text' })
   expect(texts.some(t => t.props.color === 'promptBorder' && /^─+$/.test(flat(t)))).toBe(true)
   expect(await ui.find({ type: 'Button', key: 'copy:table:fl:1' })).toBeTruthy()
+})
+
+const refGrid = (cell: string) => {
+  const L = 'lorem ipsum dolor sit amet consectetur adipiscing elit sed do '
+  return `| # | fix | why | risk |\n|---|---|---|---|\n| 1 | see ${cell} ok plus tail text | ${L.repeat(2)} | ${L.repeat(2)} |\n| 2 | b | ${L.repeat(2)} | ${L.repeat(2)} |`
+}
+const rowsOf = (table: string, width: number) => mdRows(table, width - 3, tableFit).map(r => ('spans' in r ? r.spans.map(s => s.text).join('') : ''))
+const GLUED = 'earlier\u2420Finding\u242012'
+
+test('a glued ref in a table column is never cut, in the grid or the stacked form', () => {
+  for (let width = 40; width <= 110; width++) expect(rowsOf(refGrid(GLUED), width).some(t => t.includes(GLUED))).toBe(true)
+  expect(new Set(rowsOf(refGrid(GLUED), 100).map(t => t.length)).size).toBe(1)
+  const list = 'Findings\u24201,\u20202,\u20203,\u20204\u2420and\u20205'
+  for (let width = 60; width <= 110; width++) expect(rowsOf(refGrid(list), width).some(t => t.includes(list))).toBe(true)
+})
+
+test('a glued run too wide for its room breaks only at a glue mark', () => {
+  const tokens = rowsOf(refGrid(GLUED), 16).join(' ').split(/[\s\u2420]+/)
+  expect(tokens.filter(t => t && 'Finding'.startsWith(t) && t !== 'Finding')).toEqual([])
+})
+
+test('a table with no glued ref lays out as before', () => {
+  expect(rowsOf(refGrid('earlier Finding 12'), 100)).toEqual([
+    '#    fix               why                                   risk                                ',
+    '─────────────────────────────────────────────────────────────────────────────────────────────────',
+    '1    see earlier       lorem ipsum dolor sit amet            lorem ipsum dolor sit amet          ',
+    '     Finding 12 ok     consectetur adipiscing elit sed do    consectetur adipiscing elit sed do  ',
+    '     plus tail text    lorem ipsum dolor sit amet            lorem ipsum dolor sit amet          ',
+    '                       consectetur adipiscing elit sed do    consectetur adipiscing elit sed do  ',
+    '                                                                                                 ',
+    '2    b                 lorem ipsum dolor sit amet            lorem ipsum dolor sit amet          ',
+    '                       consectetur adipiscing elit sed do    consectetur adipiscing elit sed do  ',
+    '                       lorem ipsum dolor sit amet            lorem ipsum dolor sit amet          ',
+    '                       consectetur adipiscing elit sed do    consectetur adipiscing elit sed do  ',
+  ])
 })

@@ -147,9 +147,12 @@ const wrap = (text: string, base: Style, room: number, size: (text: string) => n
     }
     for (const w of unit) {
       if (used + size(w.text) <= room) { add(w.text, w.style, w.link, w.cid, w.whole); continue }
+      // A glued ref breaks only where a glue mark stood, never inside a word.
+      let prev = ''
       for (const { segment: g } of graphemes.segment(w.text)) {
-        if (used && used + size(g) > room) flush('cut')
+        if (used && used + size(g) > room && (prev === '\u2420' || !w.text.includes('\u2420'))) flush('cut')
         add(g, w.style, w.link, w.cid, w.whole)
+        prev = g
       }
     }
   }
@@ -202,35 +205,36 @@ const spread = (w: number[], natural: number[], len: number[], spare: number, ma
 }
 
 // Step 5 widths: short columns unwrapped, long ones clamped to MIN..cap. They may overflow the room.
-const scrollWidths = (natural: number[], len: number[], width: number, max: number, seps: number): number[] => {
+const scrollWidths = (natural: number[], len: number[], must: number[], width: number, max: number, seps: number): number[] => {
   const long = longCols(natural)
   const room = roomFor(natural, width, seps)
   const total = long.reduce((n, c) => n + len[c]!, 0)
   const w = natural.map((n, c) =>
-    long.includes(c) ? Math.min(Math.min(n, max), Math.max(MIN, Math.floor((room * len[c]!) / total))) : n,
+    long.includes(c) ? Math.min(Math.min(n, max), Math.max(MIN, must[c]!, Math.floor((room * len[c]!) / total))) : n,
   )
   return spread(w, natural, len, room - long.reduce((n, c) => n + w[c]!, 0), max)
 }
 
-// Step 7 widths: long columns share the room, none under FLOOR. Undefined when there is none, or the room is too small.
-const fitWidths = (natural: number[], len: number[], width: number, max: number, seps: number): number[] | undefined => {
+// Step 7 widths: long columns share the room, none under FLOOR or its longest glued run `must`. Undefined when there is none, or the room is too small.
+const fitWidths = (natural: number[], len: number[], must: number[], width: number, max: number, seps: number): number[] | undefined => {
   const long = longCols(natural)
   const room = roomFor(natural, width, seps)
-  if (!long.length || room < FLOOR * long.length) return undefined
+  const floor = (c: number) => Math.max(FLOOR, must[c]!)
+  if (!long.length || room < long.reduce((n, c) => n + floor(c), 0)) return undefined
   const w = [...natural]
   const fixed = new Set<number>()
   for (;;) {
     const pool = long.filter(c => !fixed.has(c))
     const total = pool.reduce((n, c) => n + len[c]!, 0)
-    const share = (c: number) => Math.floor(((room - FLOOR * fixed.size) * len[c]!) / total)
-    const low = pool.filter(c => share(c) < FLOOR)
+    const share = (c: number) => Math.floor(((room - [...fixed].reduce((n, f) => n + floor(f), 0)) * len[c]!) / total)
+    const low = pool.filter(c => share(c) < floor(c))
     if (!low.length) {
       for (const c of pool) w[c] = Math.min(share(c), Math.min(natural[c]!, max))
       break
     }
     for (const c of low) fixed.add(c)
   }
-  for (const c of fixed) w[c] = FLOOR
+  for (const c of fixed) w[c] = floor(c)
   return spread(w, natural, len, room - long.reduce((n, c) => n + w[c]!, 0), max)
 }
 
@@ -243,6 +247,8 @@ const tableRows = (lines: string[], at: number[], width: number, { max = MAX, ga
   const cellsGrid = [draw(head, { bold: true }), ...body.map(r => draw(r, {}))]
   const natural = head.map((_, c) => cellsGrid.reduce((m, r) => Math.max(m, drawn(r[c]!)), 0))
   const len = head.map((_, c) => cellsGrid.reduce((n, r) => n + drawn(r[c]!), 0))
+  // A glued ref (U+2420 for its spaces) stays whole, so its column is never narrower than the run holding it.
+  const must = head.map((_, c) => Math.max(0, ...cellsGrid.flatMap(r => r[c]!.map(s => s.text).join('').split(' ').filter(u => u.includes('\u2420')).map(u => u.length))))
   // The first separator is the 3-cell bar, or a plain gap with no bar.
   const sepsAt = (g: number) => (head.length > 1 ? (bar ? 3 + (head.length - 2) * g : (head.length - 1) * g) : 0)
   const seps = sepsAt(gapCells)
@@ -305,8 +311,8 @@ const tableRows = (lines: string[], at: number[], width: number, { max = MAX, ga
     const extra = g < gapMax && rest > 0 && rest < gaps ? rest : 0
     return grid(extra ? t.map((x, c) => (c === t.length - 1 ? x + extra : x)) : t, g, extra)
   }
-  const scroll = scrollWidths(natural, len, width, max, seps)
-  const fit = sum(scroll) <= width ? scroll : fitWidths(natural, len, width, max, seps)
+  const scroll = scrollWidths(natural, len, must, width, max, seps)
+  const fit = sum(scroll) <= width ? scroll : fitWidths(natural, len, must, width, max, seps)
   const wrapped = fit && tight(fit)
   if (wrapped && head.length === 1) return wrapped
   // A cell with marks of its own stays unbolded: ** around them would collide with their delimiters.
