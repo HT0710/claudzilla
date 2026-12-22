@@ -15,8 +15,11 @@ const textOf = (node: any): string =>
 
 const sized = (width: number, height: number, o: Partial<Located> = {}): Size => ({ width, height, fuzzyAbove: false, fuzzyBelow: false, unknown: false, ...o })
 
+// Each engine node's estimated lines, because the node itself holds no text to count.
+export const engineLines = new WeakMap<object, number>()
+
 function measure(node: any, key: string, room: number): Size {
-  if (node?.type === 'engine') return sized(room, 0, { fuzzyAbove: true, fuzzyBelow: true, unknown: true })
+  if (node?.type === 'engine') return sized(room, engineLines.get(node) ?? 0, { fuzzyAbove: true, fuzzyBelow: true, unknown: true })
   const props = node?.props ?? {}
   if (node?.type === 'Box') return box(node, key, room)
   if (node?.type === 'Code') return sized(room, String(props.source).split('\n').length)
