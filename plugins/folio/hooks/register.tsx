@@ -2190,7 +2190,8 @@ export const register: Register = on => {
     p?.run()
   }
   // A prompt sent mid-turn and a finish row fold with their turn; a bash or plugin message stays.
-  const isTurnMessage = (e: any) => e.component !== 'UserMessage' || e.props.origin?.kind === 'composer' || e.props.origin?.kind === 'task-notification'
+  const isCommand = (e: any) => e.component === 'UserMessage' && /^\/[\w:-]+(\s|$)/.test(e.props.text ?? '')
+  const isTurnMessage = (e: any) => e.component !== 'UserMessage' || !isCommand(e) && (e.props.origin?.kind === 'composer' || e.props.origin?.kind === 'task-notification')
   const hideNow = (e: any) => {
     if (!foldedTurns.size || e.surface !== 'terminal' || !e.viewport?.isFullscreen || expanded || e.requestId === 'placeholder' || !isTurnMessage(e)) return false
     let line: string | undefined
@@ -2879,7 +2880,7 @@ export const register: Register = on => {
       return
     }
     placed.add(e.requestId)
-    const kind = e.component === 'UserMessage' ? e.props.origin?.kind : undefined
+    const kind = e.component === 'UserMessage' && !isCommand(e) ? e.props.origin?.kind : undefined
     if (pending && (noteSince && kind !== 'task-notification' || kind === 'composer' && (open?.card || open?.rows.length))) {
       const afterNote = noteSince
       closePending()
