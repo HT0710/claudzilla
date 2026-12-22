@@ -119,7 +119,7 @@ test('search: the ring moving onto a card closes the empty field into the button
   await toCards(ui)
   await openSearch(ui)
   expect(await keyMatching(ui, /^notes:search:\d+$/)).toBeDefined()
-  await $.ui.focus({ component: 'Pane', requestId: 'margin', element: 'notes:card:beta', origin: { kind: 'person' } } as any)
+  await $.ui.focus({ component: 'Pane', requestId: 'margin', element: 'notes:card:beta.txt', origin: { kind: 'person' } } as any)
   await ui.redraw()
   expect(await keyMatching(ui, /^notes:search:\d+$/)).toBeUndefined()
   expect(await ui.find({ key: 'notes:search-open' })).toBeDefined()
@@ -134,7 +134,7 @@ test('the focused note field has no placeholder', async ($, on) => {
 
 test('a new session opens on the cards, not a note', async ($, on) => {
   const ui = await notesPane($, on, 'one', undefined, undefined, { cards: true })
-  expect(await ui.find({ key: 'notes:card:20261212-140455' })).toBeDefined()
+  expect(await ui.find({ key: 'notes:card:20261212-140455.txt' })).toBeDefined()
   expect(await ui.find({ key: 'notes:menu' })).toBeUndefined()
 })
 
@@ -150,22 +150,22 @@ const openTrashList = async ($: Parameters<Parameters<typeof test>[1]>[0], on: P
 test('trash: the header button lists trashed notes under a Trash title, named without the time stamp', async ($, on) => {
   const ui = await openTrashList($, on)
   expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('Trash')
-  expect(await ui.find({ key: 'notes:card:20261220-211218 old' })).toBeDefined()
+  expect(await ui.find({ key: 'notes:card:20261220-211218 old.txt' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'old' })).toBeDefined()
-  expect(await ui.find({ key: 'notes:card:20261212-140455' })).toBeUndefined()
+  expect(await ui.find({ key: 'notes:card:20261212-140455.txt' })).toBeUndefined()
   expect(await ui.find({ key: 'notes:new' })).toBeUndefined()
   await ui.press({ key: 'notes:back' })
   await ui.redraw()
   expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('Notes')
-  expect(await ui.find({ key: 'notes:card:20261212-140455' })).toBeDefined()
+  expect(await ui.find({ key: 'notes:card:20261212-140455.txt' })).toBeDefined()
 })
 
 test('trash: one note trashed twice gives two cards, and restore takes the pressed one', async ($, on) => {
   const { renames } = recordFs(on)
   const ui = await openTrashList($, on, { '20261219-100000 todo.txt': { text: 'first', mtimeMs: 1 }, '20261220-100000 todo.txt': { text: 'second', mtimeMs: 1 } })
-  expect(await ui.find({ key: 'notes:card:20261219-100000 todo' })).toBeDefined()
-  expect(await ui.find({ key: 'notes:card:20261220-100000 todo' })).toBeDefined()
-  await ui.press({ key: 'notes:card:20261219-100000 todo:restore' })
+  expect(await ui.find({ key: 'notes:card:20261219-100000 todo.txt' })).toBeDefined()
+  expect(await ui.find({ key: 'notes:card:20261220-100000 todo.txt' })).toBeDefined()
+  await ui.press({ key: 'notes:card:20261219-100000 todo.txt:restore' })
   await waitFor(() => renames.length > 0)
   expect(renames[0]!.from).toBe('/repo/.claude/notes/.trash/20261219-100000 todo.txt')
 })
@@ -177,7 +177,7 @@ test('trash: an empty trash shows its empty card', async ($, on) => {
 
 test('trash: a card opens its note read-only, with restore in place of mention and the menu', async ($, on) => {
   const ui = await openTrashList($, on)
-  await ui.press({ key: 'notes:card:20261220-211218 old' })
+  await ui.press({ key: 'notes:card:20261220-211218 old.txt' })
   await ui.redraw()
   expect(await rowOf(ui)).toBe('old text')
   expect(await ui.find({ key: 'notes:untrash' })).toBeDefined()
@@ -188,13 +188,13 @@ test('trash: a card opens its note read-only, with restore in place of mention a
   expect(await keyMatching(ui, /^notes:field:\d+$/)).toBeUndefined()
   await ui.press({ key: 'notes:back' })
   await ui.redraw()
-  expect(await ui.find({ key: 'notes:card:20261220-211218 old' })).toBeDefined()
+  expect(await ui.find({ key: 'notes:card:20261220-211218 old.txt' })).toBeDefined()
 })
 
 test('trash: restore moves the note back under its name and opens it', async ($, on) => {
   const { renames } = recordFs(on)
   const ui = await openTrashList($, on)
-  await ui.press({ key: 'notes:card:20261220-211218 old' })
+  await ui.press({ key: 'notes:card:20261220-211218 old.txt' })
   await ui.redraw()
   await ui.press({ key: 'notes:untrash' })
   await waitFor(() => renames.length > 0)
@@ -206,7 +206,7 @@ test('trash: restore moves the note back under its name and opens it', async ($,
 test('trash: restore over a taken name picks the next free one', async ($, on) => {
   const { renames } = recordFs(on)
   const ui = await openTrashList($, on, { '20261220-211218 20261212-140455.txt': { text: 'twin', mtimeMs: 1 } })
-  await ui.press({ key: 'notes:card:20261220-211218 20261212-140455:restore' })
+  await ui.press({ key: 'notes:card:20261220-211218 20261212-140455.txt:restore' })
   await waitFor(() => renames.length > 0)
   expect(renames[0]!.to).toBe('/repo/.claude/notes/20261212-140455 2.txt')
 })
@@ -396,14 +396,14 @@ test('save: clearing the field saves an empty file', async ($, on) => {
   expect(notesOnly(writes)).toEqual([{ path: NOTE, text: '' }])
 })
 
-test('draft: the first save is Untitled.txt, and the next draft is Untitled 2.txt', async ($, on) => {
+test('draft: the first save is Untitled.md, and the next draft is Untitled 2.md', async ($, on) => {
   const writes = recordWrites(on)
   const ui = await notesPane($, on, null)
   await newNote(ui)
   await send(ui, 'first', 'change')
   await clock.advance(1000)
   await waitFor(() => notesOnly(writes).length > 0)
-  expect(notesOnly(writes)).toEqual([{ path: '/repo/.claude/notes/Untitled.txt', text: 'first' }])
+  expect(notesOnly(writes)).toEqual([{ path: '/repo/.claude/notes/Untitled.md', text: 'first' }])
   await ui.press({ key: 'notes:back' })
   await ui.redraw()
   await ui.press({ key: 'notes:new' })
@@ -411,8 +411,8 @@ test('draft: the first save is Untitled.txt, and the next draft is Untitled 2.tx
   await send(ui, 'second', 'change')
   await clock.advance(1000)
   await waitFor(() => notesOnly(writes).length > 1)
-  expect(notesOnly(writes)[1]).toEqual({ path: '/repo/.claude/notes/Untitled 2.txt', text: 'second' })
-  expect(disk.get('/repo/.claude/notes/Untitled.txt')!.text).toBe('first')
+  expect(notesOnly(writes)[1]).toEqual({ path: '/repo/.claude/notes/Untitled 2.md', text: 'second' })
+  expect(disk.get('/repo/.claude/notes/Untitled.md')!.text).toBe('first')
 })
 
 test('draft: + new then back with nothing typed writes no file', async ($, on) => {
@@ -459,7 +459,7 @@ test('draft: no free Untitled name toasts and keeps the typed text', async ($, o
   await ui.redraw()
   await toCards(ui)
   await waitFor(() => notesOnly(writes).length > 0)
-  expect(notesOnly(writes)).toEqual([{ path: '/repo/.claude/notes/Untitled 7.txt', text: 'mine' }])
+  expect(notesOnly(writes)).toEqual([{ path: '/repo/.claude/notes/Untitled 7.md', text: 'mine' }])
 })
 
 test('save: a rejected write keeps the text, and the next change saves', async ($, on) => {
@@ -702,7 +702,7 @@ test('save: a write that throws toasts, and the text stays unsaved', async ($, o
   expect(disk.get(NOTE)!.text).toBe('one')
 })
 
-test('deleted: typing after a deleted note starts a draft saved as Untitled.txt', async ($, on) => {
+test('deleted: typing after a deleted note starts a draft saved as Untitled.md', async ($, on) => {
   const writes = recordWrites(on)
   const ui = await notesPane($, on)
   disk.delete(NOTE)
@@ -710,7 +710,7 @@ test('deleted: typing after a deleted note starts a draft saved as Untitled.txt'
   await until(async () => (await ui.find({ key: 'notes:bar' })) !== undefined, ui)
   await send(ui, 'fresh', 'submit')
   await waitFor(() => notesOnly(writes).length === 1)
-  expect(notesOnly(writes)[0]).toEqual({ path: '/repo/.claude/notes/Untitled.txt', text: 'fresh' })
+  expect(notesOnly(writes)[0]).toEqual({ path: '/repo/.claude/notes/Untitled.md', text: 'fresh' })
 })
 
 const gone = async (ui: Awaited<ReturnType<typeof notesPane>>) => {
@@ -1006,14 +1006,14 @@ test('back: the list draws an empty notes:back button', async ($, on) => {
 test('cards: newest change first', async ($, on) => {
   const ui = await notesFiles($, on, two)
   await toCards(ui)
-  expect(await cardKeys(ui)).toEqual(['notes:card:b', 'notes:card:a'])
+  expect(await cardKeys(ui)).toEqual(['notes:card:b.txt', 'notes:card:a.txt'])
   expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('Notes')
 })
 
 test('cards: a click opens the note as text', async ($, on) => {
   const ui = await notesFiles($, on, two)
   await toCards(ui)
-  await ui.press({ key: 'notes:card:b' })
+  await ui.press({ key: 'notes:card:b.txt' })
   await ui.redraw()
   expect(await rowOf(ui)).toBe('second note')
   expect(await rowOf(ui, 1)).toBe('more')
@@ -1071,8 +1071,8 @@ test('cards: a note saved elsewhere appears on the next tick', async ($, on) => 
   tree.set('/repo/.claude/notes', [...tree.get('/repo/.claude/notes')!, { name: 'c.txt', kind: 'file' }])
   disk.set('/repo/.claude/notes/c.txt', { text: 'third', mtimeMs: 9 })
   await clock.advance(5000)
-  for (let i = 0; i < 100 && !(await cardKeys(ui)).includes('notes:card:c'); i++) (await new Promise(done => setTimeout(done, 5)), await ui.redraw())
-  expect((await cardKeys(ui))[0]).toBe('notes:card:c')
+  for (let i = 0; i < 100 && !(await cardKeys(ui)).includes('notes:card:c.txt'); i++) (await new Promise(done => setTimeout(done, 5)), await ui.redraw())
+  expect((await cardKeys(ui))[0]).toBe('notes:card:c.txt')
 })
 
 const longName = 'n'.repeat(60)
@@ -1081,7 +1081,7 @@ const cardRow = (text: string, i: number) => text.split('\n')[i]!
 test('cards: a long name keeps its age and is cut with …', async ($, on) => {
   const ui = await notesFiles($, on, { [longName]: { text: 'body', mtimeMs: Date.now() } })
   await toCards(ui)
-  const row = cardRow(textOf(await ui.find({ key: `notes:card:${longName}` })), 1)
+  const row = cardRow(textOf(await ui.find({ key: `notes:card:${longName}.txt` })), 1)
   expect(row.slice(0, 2)).toBe('│ ')
   const inner = row.slice(2, -2)
   expect([...inner].length).toBe(row.length - 4)
@@ -1092,7 +1092,7 @@ test('cards: a long name keeps its age and is cut with …', async ($, on) => {
 test("cards: a long first line is cut with … at the card's inner width", async ($, on) => {
   const ui = await notesFiles($, on, { a: { text: 'x'.repeat(80), mtimeMs: 1 } })
   await toCards(ui)
-  const row = cardRow(textOf(await ui.find({ key: 'notes:card:a' })), 2)
+  const row = cardRow(textOf(await ui.find({ key: 'notes:card:a.txt' })), 2)
   expect(row).toBe(`│ ${'x'.repeat(props.bodyColumns - 4 - 7)}… │`)
 })
 
@@ -1100,9 +1100,9 @@ test('cards: the card and its edge fill hold a Box, so the pointer does not inve
   const ui = await notesFiles($, on, { a: { text: 'body', mtimeMs: 1 } })
   await toCards(ui)
   const first = (n: any) => [n?.children ?? n?.props?.children].flat()[0]
-  for (const key of ['notes:card:a', 'notes:card:a:fill']) expect(first(await ui.find({ key }))?.type).toBe('Box')
-  expect(await ui.find({ key: 'notes:card:a:end' })).toBeUndefined()
-  expect((await ui.find({ key: 'notes:card:a:cover' }))?.props).toMatchObject({ position: 'absolute', top: 0, left: 0, width: 1 })
+  for (const key of ['notes:card:a.txt', 'notes:card:a.txt:fill']) expect(first(await ui.find({ key }))?.type).toBe('Box')
+  expect(await ui.find({ key: 'notes:card:a.txt:end' })).toBeUndefined()
+  expect((await ui.find({ key: 'notes:card:a.txt:cover' }))?.props).toMatchObject({ position: 'absolute', top: 0, left: 0, width: 1 })
 })
 
 const found = { alpha: { text: 'first note', mtimeMs: 1 }, beta: { text: 'a line\nsecond needle here', mtimeMs: 3 } }
@@ -1119,23 +1119,23 @@ test('search: filters by name and by text, ignoring case', async ($, on) => {
   const ui = await notesFiles($, on, found)
   await toCards(ui)
   await find(ui, 'ALPHA')
-  expect(await cardKeys(ui)).toEqual(['notes:card:alpha'])
+  expect(await cardKeys(ui)).toEqual(['notes:card:alpha.txt'])
   await find(ui, 'needle')
-  expect(await cardKeys(ui)).toEqual(['notes:card:beta'])
+  expect(await cardKeys(ui)).toEqual(['notes:card:beta.txt'])
 })
 
 test('search: a text match shows the matching line as the preview', async ($, on) => {
   const ui = await notesFiles($, on, found)
   await toCards(ui)
   await find(ui, 'needle')
-  expect(cardRow(textOf(await ui.find({ key: 'notes:card:beta' })), 2)).toContain('second needle here')
+  expect(cardRow(textOf(await ui.find({ key: 'notes:card:beta.txt' })), 2)).toContain('second needle here')
 })
 
 test("preview: a match past the card's right edge shows in the second row", async ($, on) => {
   const ui = await notesFiles($, on, { a: { text: `${'x'.repeat(120)}needle`, mtimeMs: 1 } }, { ...props, isFocused: true, bodyColumns: 46 })
   await toCards(ui)
   await find(ui, 'needle')
-  expect(cardRow(textOf(await ui.find({ key: 'notes:card:a' })), 2)).toContain('needle')
+  expect(cardRow(textOf(await ui.find({ key: 'notes:card:a.txt' })), 2)).toContain('needle')
 })
 
 test('search: the empty field shows the white search icon and the faint label type to find', async ($, on) => {
@@ -1191,17 +1191,17 @@ test('sort: newest first; the key button switches to names A to Z, and the arrow
     const button = (await ui.find({ key }))!
     expect(colourOf(button)).toBe('claude')
   }
-  expect(await cardKeys(ui)).toEqual(['notes:card:beta', 'notes:card:alpha'])
+  expect(await cardKeys(ui)).toEqual(['notes:card:beta.txt', 'notes:card:alpha.txt'])
   await press('notes:sort-key')
   expect(textOf(await ui.find({ key: 'notes:sort-key' }))).toBe('name')
   expect(textOf(await ui.find({ key: 'notes:sort-dir' }))).toBe(' ↑ ')
-  expect(await cardKeys(ui)).toEqual(['notes:card:alpha', 'notes:card:beta'])
+  expect(await cardKeys(ui)).toEqual(['notes:card:alpha.txt', 'notes:card:beta.txt'])
   await press('notes:sort-dir')
-  expect(await cardKeys(ui)).toEqual(['notes:card:beta', 'notes:card:alpha'])
+  expect(await cardKeys(ui)).toEqual(['notes:card:beta.txt', 'notes:card:alpha.txt'])
   await press('notes:sort-key')
   await press('notes:sort-dir')
   expect(textOf(await ui.find({ key: 'notes:sort-dir' }))).toBe(' ↑ ')
-  expect(await cardKeys(ui)).toEqual(['notes:card:alpha', 'notes:card:beta'])
+  expect(await cardKeys(ui)).toEqual(['notes:card:alpha.txt', 'notes:card:beta.txt'])
 })
 
 test('search: Enter opens the top card', async ($, on) => {
@@ -1229,7 +1229,7 @@ test('search: an empty field shows every card', async ($, on) => {
 test('preview: a note starting with a blank line shows its first non-empty line', async ($, on) => {
   const ui = await notesFiles($, on, { a: { text: '\n\nreal first', mtimeMs: 1 } })
   await toCards(ui)
-  expect(cardRow(textOf(await ui.find({ key: 'notes:card:a' })), 2)).toContain('real first')
+  expect(cardRow(textOf(await ui.find({ key: 'notes:card:a.txt' })), 2)).toContain('real first')
 })
 
 test('search: a query longer than the row keeps the field within the tab width', async ($, on) => {
@@ -1282,13 +1282,13 @@ test('cards: the wheel and the tick redraw the pane alone', async ($, on) => {
   await toCards(ui)
   full = 0
   await wheelOn($, 4)
-  expect((await cardKeys(ui))[0]).toBe('notes:card:c09')
+  expect((await cardKeys(ui))[0]).toBe('notes:card:c09.txt')
   const dir = [...tree.keys()].find(k => k.endsWith('/notes'))!
   disk.set(`${dir}/c11.txt`, { text: 'note 11', mtimeMs: 11 })
   tree.set(dir, [...tree.get(dir)!, { name: 'c11.txt', kind: 'file' } as never])
   await clock.advance(5000)
-  for (let i = 0; i < 40 && (await cardKeys(ui))[0] !== 'notes:card:c10'; i++) await new Promise(done => setTimeout(done, 5))
-  expect((await cardKeys(ui))[0]).toBe('notes:card:c10')
+  for (let i = 0; i < 40 && (await cardKeys(ui))[0] !== 'notes:card:c10.txt'; i++) await new Promise(done => setTimeout(done, 5))
+  expect((await cardKeys(ui))[0]).toBe('notes:card:c10.txt')
   expect(full).toBe(0)
 })
 
@@ -1296,9 +1296,9 @@ test('scroll: with 10 cards in 13 viewport rows, ↓ 7 more shows on the last ro
   const ui = await notesFiles($, on, many, tall)
   await toCards(ui)
   expect(textOf(await ui.find({ key: 'notes:down-row' }))).toContain('↓ 7 more')
-  expect((await ui.find({ key: 'notes:clip:c07' }))!.props.height).toBe(1)
-  expect((await ui.find({ key: 'notes:clip:c10' }))!.props.height).toBe(4)
-  expect(await ui.find({ key: 'notes:card:c06' })).toBeUndefined()
+  expect((await ui.find({ key: 'notes:clip:c07.txt' }))!.props.height).toBe(1)
+  expect((await ui.find({ key: 'notes:clip:c10.txt' }))!.props.height).toBe(4)
+  expect(await ui.find({ key: 'notes:card:c06.txt' })).toBeUndefined()
   expect(await railAt(ui, 17)).not.toContain('┼')
 })
 
@@ -1324,13 +1324,13 @@ test('scroll: ↓ turns the page by the cards fully shown, and ↑ 3 more shows 
   await toCards(ui)
   await ui.press({ key: 'notes:down' })
   await ui.redraw()
-  expect((await cardKeys(ui))[0]).toBe('notes:card:c07')
+  expect((await cardKeys(ui))[0]).toBe('notes:card:c07.txt')
   expect(textOf(await ui.find({ key: 'notes:up-row' }))).toContain('↑ 3 more')
   expect(textOf(await ui.find({ key: 'notes:up-row' }))).not.toContain('total')
   expect(await railAt(ui, 3)).not.toContain('┤')
   await ui.press({ key: 'notes:up' })
   await ui.redraw()
-  expect((await cardKeys(ui))[0]).toBe('notes:card:c10')
+  expect((await cardKeys(ui))[0]).toBe('notes:card:c10.txt')
 })
 
 test('scroll: at the top the up row shows the sort buttons and, faint at its right end, the count; it is not in TabDraw.rules', async ($, on) => {
@@ -1357,10 +1357,10 @@ test('scroll: the wheel moves one row, and no list zone is returned while the mo
   const shift = async () => (await ui.find({ key: 'notes:rows' }))!.props.marginTop
   await wheelOn($, 1)
   await ui.redraw()
-  expect((await cardKeys(ui))[0]).toBe('notes:card:c10')
+  expect((await cardKeys(ui))[0]).toBe('notes:card:c10.txt')
   expect(await shift()).toBe(-1)
   // One row off the first card's top gives the fourth card a second row.
-  expect((await ui.find({ key: 'notes:clip:c07' }))!.props.height).toBe(2)
+  expect((await ui.find({ key: 'notes:clip:c07.txt' }))!.props.height).toBe(2)
   store.set('modal', { key: 'notes-delete', top: 0 })
   await ui.redraw()
   await wheelOn($, 1)
@@ -1374,7 +1374,7 @@ test('scroll: a new search starts at the top', async ($, on) => {
   await ui.press({ key: 'notes:down' })
   await ui.redraw()
   await find(ui, 'note')
-  expect((await cardKeys(ui))[0]).toBe('notes:card:c10')
+  expect((await cardKeys(ui))[0]).toBe('notes:card:c10.txt')
 })
 
 test('menu: pressing a rail tab unpins the card', async ($, on) => {
@@ -1666,7 +1666,7 @@ const cardPress = async (ui: Ui, name: string, part: 'at' | 'trash') => (await u
 test("hover: each card's bottom edge holds @ and trash, hidden until hovered", async ($, on) => {
   const ui = await notesFiles($, on, two)
   await toCards(ui)
-  for (const name of ['a', 'b']) {
+  for (const name of ['a.txt', 'b.txt']) {
     expect((await ui.find({ key: `notes:card:${name}:edge` }))!.props.display).toBe('none')
     expect(await hoverOf(ui, `notes:card:${name}:edge`)).toEqual({ scope: `notes:hover:${fnv1a(name)}`, display: 'flex' })
     expect(textOf(await ui.find({ key: `notes:card:${name}:at` }))).toBe(' @ ')
@@ -1680,7 +1680,7 @@ test("hover: @ fills the card's note path, with no trailing space", async ($, on
   on('prompt.fill', (_, e) => (filled.push(e as any), { isFilled: true }) as any)
   const ui = await notesFiles($, on, two)
   await toCards(ui)
-  await cardPress(ui, 'a', 'at')
+  await cardPress(ui, 'a.txt', 'at')
   await waitFor(() => filled.length > 0)
   expect(filled[0]).toMatchObject({ text: '@.claude/notes/a.txt', mode: 'append' })
 })
@@ -1689,7 +1689,7 @@ test('hover: trash opens the confirm modal for that card', async ($, on) => {
   recordFs(on)
   const ui = await notesFiles($, on, two)
   await toCards(ui)
-  await cardPress(ui, 'a', 'trash')
+  await cardPress(ui, 'a.txt', 'trash')
   expect(textOf(await ui.find({ key: 'notes:delete-title' }))).toBe('Delete a?')
 })
 
@@ -1697,11 +1697,11 @@ test('delete: a successful delete from a card removes that card and keeps the li
   const { renames } = recordFs(on)
   const ui = await notesFiles($, on, two, props, '/repo', { now: NOW })
   await toCards(ui)
-  await cardPress(ui, 'a', 'trash')
+  await cardPress(ui, 'a.txt', 'trash')
   await ui.press({ key: 'm:notes:delete' })
   await ui.redraw()
   expect(renames).toEqual([{ from: '/repo/.claude/notes/a.txt', to: `${TRASH}/20261213-231500 a.txt` }])
-  expect(await cardKeys(ui)).toEqual(['notes:card:b'])
+  expect(await cardKeys(ui)).toEqual(['notes:card:b.txt'])
   expect(await shown(ui)).toBe(false)
 })
 
@@ -1711,12 +1711,12 @@ test('delete: a miss from a card keeps the card list and toasts', async ($, on) 
   const ui = await notesFiles($, on, two)
   await toCards(ui)
   disk.set('/repo/.claude/notes/a.txt', { text: 'first note', mtimeMs: 2 })
-  await cardPress(ui, 'a', 'trash')
+  await cardPress(ui, 'a.txt', 'trash')
   await ui.press({ key: 'm:notes:delete' })
   await ui.redraw()
   expect(toasts).toEqual([FLAG])
   expect(renames).toEqual([])
-  expect(await cardKeys(ui)).toEqual(['notes:card:b', 'notes:card:a'])
+  expect(await cardKeys(ui)).toEqual(['notes:card:b.txt', 'notes:card:a.txt'])
   expect(await ui.find({ key: 'notes:new' })).toBeDefined()
 })
 
@@ -1725,16 +1725,16 @@ test('delete: from a card, while the modal shows the tab fades and no list zone 
   recordFs(on)
   const ui = await notesFiles($, on, many, tall)
   await toCards(ui)
-  await cardPress(ui, 'c10', 'trash')
+  await cardPress(ui, 'c10.txt', 'trash')
   expect(await ui.find({ key: 'modal' })).toBeDefined()
   expect(await ui.find({ key: 'notes:new' })).toBeUndefined()
   // Faded cards keep the bar column, so the cover still lands in the pad, not on the card's left border.
-  const clip = await ui.find({ key: 'notes:clip:c10' })
+  const clip = await ui.find({ key: 'notes:clip:c10.txt' })
   expect([clip?.children ?? clip?.props?.children].flat().map((n: any) => n?.props?.paddingLeft).slice(0, 2)).toEqual([1, undefined])
   await wheelOn($, 1)
   await ui.press({ key: 'm:notes:cancel' })
   await ui.redraw()
-  expect((await cardKeys(ui))[0]).toBe('notes:card:c10')
+  expect((await cardKeys(ui))[0]).toBe('notes:card:c10.txt')
 })
 
 test('hover: names sharing their first 60 characters get different scopes', async ($, on) => {
@@ -1742,8 +1742,8 @@ test('hover: names sharing their first 60 characters get different scopes', asyn
   const b = `${'n'.repeat(60)}b`
   const ui = await notesFiles($, on, { [a]: { text: 'x', mtimeMs: 1 }, [b]: { text: 'y', mtimeMs: 2 } })
   await toCards(ui)
-  const sa = (await hoverOf(ui, `notes:card:${a}:edge`)).scope
-  const sb = (await hoverOf(ui, `notes:card:${b}:edge`)).scope
+  const sa = (await hoverOf(ui, `notes:card:${a}.txt:edge`)).scope
+  const sb = (await hoverOf(ui, `notes:card:${b}.txt:edge`)).scope
   expect(sa).not.toBe(sb)
   expect(sa.length).toBeLessThanOrEqual(64)
 })
@@ -1751,7 +1751,7 @@ test('hover: names sharing their first 60 characters get different scopes', asyn
 test("hover: pressing the bottom edge's fill opens the note", async ($, on) => {
   const ui = await notesFiles($, on, two)
   await toCards(ui)
-  await ui.press({ key: 'notes:card:a:fill' })
+  await ui.press({ key: 'notes:card:a.txt:fill' })
   await ui.redraw()
   expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('a')
 })
@@ -1790,7 +1790,7 @@ test('rename: a draft with unsaved typing is written under its new name with tha
   await send(ui, 'hello', 'change')
   await renameTo(ui, 'plan')
   expect(toasts).toEqual([])
-  expect(notesOnly(writes)).toEqual([{ path: '/repo/.claude/notes/plan.txt', text: 'hello' }])
+  expect(notesOnly(writes)).toEqual([{ path: '/repo/.claude/notes/plan.md', text: 'hello' }])
   await clock.advance(2000)
   expect(notesOnly(writes)).toHaveLength(1)
   expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('plan')
@@ -1804,7 +1804,7 @@ test('rename: an empty draft is renamed to an empty file', async ($, on) => {
   await ui.press({ key: 'notes:new' })
   await ui.redraw()
   await renameTo(ui, 'blank')
-  expect(notesOnly(writes)).toEqual([{ path: '/repo/.claude/notes/blank.txt', text: '' }])
+  expect(notesOnly(writes)).toEqual([{ path: '/repo/.claude/notes/blank.md', text: '' }])
   expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('blank')
 })
 
@@ -1902,14 +1902,14 @@ test('emptied: a named note emptied and left is kept', async ($, on) => {
   recordWrites(on)
   const ui = await notesFiles($, on, two)
   await toCards(ui)
-  await ui.press({ key: 'notes:card:b' })
+  await ui.press({ key: 'notes:card:b.txt' })
   await ui.redraw()
   await editField(ui)
   await clearField(ui)
   await toCards(ui)
   expect(removes).toEqual([])
   expect(disk.get('/repo/.claude/notes/b.txt')!.text).toBe('')
-  expect(await cardKeys(ui)).toContain('notes:card:b')
+  expect(await cardKeys(ui)).toContain('notes:card:b.txt')
 })
 
 test('emptied: a renamed draft emptied and left is kept', async ($, on) => {
@@ -1928,8 +1928,8 @@ test('emptied: a renamed draft emptied and left is kept', async ($, on) => {
   await ui.redraw()
   await toCards(ui)
   expect(removes).toEqual([])
-  expect(disk.get('/repo/.claude/notes/plan.txt')!.text).toBe('')
-  expect(notesOnly(writes).every(w => w.path.endsWith('/plan.txt'))).toBe(true)
+  expect(disk.get('/repo/.claude/notes/plan.md')!.text).toBe('')
+  expect(notesOnly(writes).every(w => w.path.endsWith('/plan.md'))).toBe(true)
 })
 
 test('emptied: a file changed elsewhere is kept and its card shows', async ($, on) => {
@@ -1945,7 +1945,7 @@ test('emptied: a file changed elsewhere is kept and its card shows', async ($, o
   await toCards(ui)
   expect(removes).toEqual([])
   expect(disk.get(NOTE)!.text).toBe('theirs')
-  expect(await cardKeys(ui)).toEqual(['notes:card:20261212-140455'])
+  expect(await cardKeys(ui)).toEqual(['notes:card:20261212-140455.txt'])
   expect(toasts).toEqual([])
 })
 
@@ -1961,7 +1961,7 @@ test('emptied: a remove the engine answers with isDeleted false keeps the file a
   await toCards(ui)
   expect(removes.map(r => r.path)).toEqual([NOTE])
   expect(disk.has(NOTE)).toBe(true)
-  expect(await cardKeys(ui)).toEqual(['notes:card:20261212-140455'])
+  expect(await cardKeys(ui)).toEqual(['notes:card:20261212-140455.txt'])
   expect(toasts).toEqual([])
 })
 
@@ -1976,7 +1976,7 @@ test('emptied: a rejected remove toasts, keeps the file and its card, and still 
   await toCards(ui)
   expect(toasts).toEqual(['Could not delete the note.'])
   expect(disk.has(NOTE)).toBe(true)
-  expect(await cardKeys(ui)).toEqual(['notes:card:20261212-140455'])
+  expect(await cardKeys(ui)).toEqual(['notes:card:20261212-140455.txt'])
 })
 
 const moveElsewhere = () => {
@@ -2048,7 +2048,7 @@ test('follow: opening another card while the follow waits leaves that card alone
   await waitFor(() => waiting.length > 0)
   hold.reads = undefined
   await toCards(ui)
-  await ui.press({ key: 'notes:card:c' })
+  await ui.press({ key: 'notes:card:c.txt' })
   await ui.redraw()
   await editField(ui)
   waiting.forEach(release => release())
@@ -2464,7 +2464,7 @@ test('opening another note starts at the top', async ($, on) => {
   await ui.redraw()
   expect(await upRow(ui)).toMatch(/↑ 3 more/)
   await toCards(ui)
-  await ui.press({ key: 'notes:card:second' })
+  await ui.press({ key: 'notes:card:second.txt' })
   await ui.redraw()
   expect((await upRow(ui)).trim()).toBe('')
 })
@@ -2582,3 +2582,40 @@ for (const [label, text] of [['an emoji', '😀'], ['a family emoji', '👨‍�
     await waitFor(() => notesOnly(writes).length > 0)
     expect(notesOnly(writes)).toEqual([{ path: NOTE, text: '' }])
   })
+
+test('a.md and a.txt made outside the tab both list and both open', async ($, on) => {
+  const ui = await notesFiles($, on, { 'a.md': { text: 'from md', mtimeMs: 2 }, 'a.txt': { text: 'from txt', mtimeMs: 1 } }, props, '/repo', { cards: true })
+  await ui.redraw()
+  for (const [key, text] of [['notes:card:a.md', 'from md'], ['notes:card:a.txt', 'from txt']] as const) {
+    await ui.press({ key })
+    await ui.redraw()
+    expect(await rowOf(ui)).toBe(text)
+    await toCards(ui)
+  }
+})
+
+test('rename: Enter in the unchanged field of a.md.txt renames nothing', async ($, on) => {
+  const { renames } = recordFs(on)
+  const ui = await notesFiles($, on, { 'a.md.txt': { text: 'x', mtimeMs: 1 } })
+  await renameTo(ui, 'a.md')
+  expect(await nameKey(ui)).toBeUndefined()
+  expect(renames).toEqual([])
+})
+
+test('restore: a trashed a.md.txt comes back as a.md.txt', async ($, on) => {
+  const { renames } = recordFs(on)
+  const ui = await openTrashList($, on, { '20261220-211218 a.md.txt': { text: 'x', mtimeMs: 1 } })
+  await ui.press({ key: 'notes:card:20261220-211218 a.md.txt:restore' })
+  await waitFor(() => renames.length > 0)
+  expect(renames[0]!.to).toBe('/repo/.claude/notes/a.md.txt')
+})
+
+test('copy path: a .md note copies its real file name', async ($, on) => {
+  const toasts = toastsOf(on)
+  const copied: string[] = []
+  on('ui.copy', (_, e) => (copied.push(e.text), { value: { isCopied: true } }) as any)
+  const ui = await notesFiles($, on, { 'plan.md': { text: 'x', mtimeMs: 1 } })
+  await ui.press({ key: 'notes:menu:copy-path' })
+  await waitFor(() => toasts.length > 0)
+  expect(copied).toEqual(['.claude/notes/plan.md'])
+})

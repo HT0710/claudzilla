@@ -4,7 +4,7 @@ import type { Modal } from '../types'
 import { CARD as MENU_BG, HUD, PAD, basicGlyphs, redrawPane } from './kit'
 import { contentFrame, modalFrame } from './modal'
 import type { TabCtx, TabDraw } from './kit'
-import { NOTE_DIR, cleanName, createDraft, createNamed, ensureExclude, isUnnamed, listNotes, noteRoot, readNote, removeNote, renameNote, resetFallback, saveNote, statNote, sweepTrash, TRASH_DIR, trashNote, trashText } from './notes-file'
+import { NOTE_DIR, cleanName, createDraft, createNamed, ensureExclude, isUnnamed, listNotes, noteBase, noteRoot, readNote, removeNote, renameNote, resetFallback, saveNote, statNote, sweepTrash, TRASH_DIR, trashNote, trashText } from './notes-file'
 import type { NoteRow, Stamp } from './notes-file'
 import { cellsOf, expandTabs } from './explorer-layout'
 import { cardList, cardWindow, cue, cutLine, leaveSearch } from './card-list'
@@ -255,7 +255,7 @@ async function settleNote($: EngineInterface, st: State): Promise<boolean> {
   }
   st.root ??= await noteRoot($)
   if (st.path && st.deleted && st.lost.trim() !== '') {
-    const kept = await trashText($, st.root, nameOf(st), st.lost, await $.clock.now()).catch(() => false)
+    const kept = await trashText($, st.root, fileOf(st), st.lost, await $.clock.now()).catch(() => false)
     if (!kept) {
       $.ui.toast('Could not save the note.')
       return false
@@ -386,7 +386,7 @@ export async function deleteNow($: EngineInterface, ctx: TabCtx): Promise<void> 
   let out: Awaited<ReturnType<typeof trashNote>> = 'miss'
   if (!changed) {
     try {
-      out = await trashNote($, (st.root ??= await noteRoot($)), c.path, c.name, last, await $.clock.now())
+      out = await trashNote($, (st.root ??= await noteRoot($)), c.path, fileOf(c), last, await $.clock.now())
     } catch {
       st.confirm = c
       return $.ui.toast('Could not delete the note.')
@@ -454,7 +454,8 @@ export function notesEscape(): boolean {
 async function renameTo($: EngineInterface, raw: string): Promise<void> {
   const st = state
   const name = cleanName(raw)
-  if (!name || name === nameOf(st)) return void ((st.naming = undefined), $.ui.invalidate('ui.render'))
+  // The unchanged field of `a.md.txt` holds `a.md`, which `cleanName` would cut to `a`.
+  if (raw.trim() === nameOf(st) || !name || name === nameOf(st)) return void ((st.naming = undefined), $.ui.invalidate('ui.render'))
   let was: string | undefined
   let cut = false
   st.renaming = true
@@ -530,7 +531,8 @@ const trashedAt = (name: string): number | undefined => {
   return m ? new Date(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +m[6]!).getTime() : undefined
 }
 const folderOf = (st: State): string => (st.trash ? TRASH_DIR : NOTE_DIR)
-const nameOf = (st: State): string => st.path?.slice(st.path.lastIndexOf('/') + 1).replace(/\.txt$/, '').replace(st.trash ? STAMP : /$^/, '') ?? 'Untitled'
+const fileOf = (st: { path?: string }): string => st.path?.slice(st.path.lastIndexOf('/') + 1) ?? ''
+const nameOf = (st: State): string => (st.path ? noteBase(fileOf(st)).replace(st.trash ? STAMP : /$^/, '') : 'Untitled')
 
 const DELETE_BODY = 'It moves to .claude/notes/.trash and is removed after 30 days.'
 // Content cells of the delete card: the body breaks after `.trash` into two even rows.
@@ -671,8 +673,8 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
         ? {
             prefix: 'notes',
             title: 'Trash',
-            // Keyed by the file name, since one note trashed twice gives two cards of one name; dated by when it was trashed.
-            cards: (st.cards ?? []).map(c => ({ ...c, id: c.name, name: c.name.replace(STAMP, ''), stamp: { ...c.stamp, mtimeMs: trashedAt(c.name) ?? c.stamp.mtimeMs } })),
+            // Dated by when it was trashed.
+            cards: (st.cards ?? []).map(c => ({ ...c, id: fileOf(c), name: c.name.replace(STAMP, ''), stamp: { ...c.stamp, mtimeMs: trashedAt(c.name) ?? c.stamp.mtimeMs } })),
             empty: { title: 'Trash is empty', lines: ['Deleted notes stay here for 30 days.'] },
             noMatch: query => `No deleted note matches "${query}".`,
             onOpen: path => openNote($, path),
@@ -682,7 +684,8 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
         : {
             prefix: 'notes',
             title: 'Notes',
-            cards: st.cards ?? [],
+            // Keyed by the file name, since `a.md` and `a.txt`, or one note trashed twice, share a name.
+            cards: (st.cards ?? []).map(c => ({ ...c, id: fileOf(c) })),
             empty: { title: 'No notes yet', lines: ['Your own notes for this project.', '+ new to start one.'] },
             noMatch: query => `No note matches "${query}".`,
             onOpen: path => openNote($, path),
@@ -778,7 +781,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     >
       <Box flexDirection="column" borderStyle="round" borderColor="promptBorder" backgroundColor={MENU_BG} paddingLeft={1}>
         {item('copy-path', 'Copy path', async () => {
-          const rel = `${NOTE_DIR}/${name}.txt`
+          const rel = `${NOTE_DIR}/${fileOf(st)}`
           if (await copyText($, rel)) $.ui.toast(`copied ${rel}`)
         })}
         {item('copy-abs', 'Copy absolute path', async p => {

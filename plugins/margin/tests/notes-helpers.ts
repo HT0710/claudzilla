@@ -13,7 +13,10 @@ type NotesOpts = { now?: number; unplaced?: boolean; cards?: boolean; trash?: Re
 // The person works in the pane, so it holds the keys: the search field draws only then.
 const focusedPane = { ...props, isFocused: true }
 
-// A Notes tab on repo `/repo` whose folder holds `files` (name without .txt to text and mtime).
+// A key with no ending is a `.txt` note.
+const fileName = (key: string) => (/\.(md|txt)$/.test(key) ? key : `${key}.txt`)
+
+// A Notes tab on repo `/repo` whose folder holds `files` (file name to text and mtime).
 export const notesFiles = async ($: Body[0], on: Body[1], files: Record<string, { text: string; mtimeMs: number }>, pane: typeof props = focusedPane, root = '/repo', opts: NotesOpts = {}) => {
   resetNotes()
   await setup($, on)
@@ -25,8 +28,8 @@ export const notesFiles = async ($: Body[0], on: Body[1], files: Record<string, 
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('tool.register', (_, e) => ({ value: { tool: `mcp__margin__${e.name}` } }) as any)
   store.set('tab', 'Notes')
-  tree.set(`${root}/.claude/notes`, Object.keys(files).map(name => ({ name: `${name}.txt`, kind: 'file' })))
-  for (const [name, file] of Object.entries(files)) disk.set(`${root}/.claude/notes/${name}.txt`, file)
+  tree.set(`${root}/.claude/notes`, Object.keys(files).map(name => ({ name: fileName(name), kind: 'file' })))
+  for (const [name, file] of Object.entries(files)) disk.set(`${root}/.claude/notes/${fileName(name)}`, file)
   const trash = Object.entries(opts.trash ?? {})
   if (trash.length) tree.set(`${root}/.claude/notes/.trash`, trash.map(([name]) => ({ name, kind: 'file' }) as never))
   for (const [name, file] of trash) disk.set(`${root}/.claude/notes/.trash/${name}`, file)
@@ -34,7 +37,7 @@ export const notesFiles = async ($: Body[0], on: Body[1], files: Record<string, 
   await $.session.start({ source: 'startup', cwd: '/repo', surface: null, isInteractive: false } as any)
   // The tab opens on the cards; most tests start in the newest note, so press its card.
   const newest = Object.entries(files).sort(([, a], [, b]) => b.mtimeMs - a.mtimeMs)[0]?.[0]
-  if (newest !== undefined && !opts.cards) (await ui.redraw(), await ui.press({ key: `notes:card:${newest}` }), await ui.redraw())
+  if (newest !== undefined && !opts.cards) (await ui.redraw(), await ui.press({ key: `notes:card:${fileName(newest)}` }), await ui.redraw())
   return ui
 }
 

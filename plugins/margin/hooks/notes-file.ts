@@ -3,6 +3,8 @@ import type { EngineInterface } from 'claude-code'
 import { gitArgs, projectRoot, statOf } from './explorer-load'
 
 export const NOTE_DIR = '.claude/notes'
+export const NOTE_END = /\.(md|txt)$/
+export const noteBase = (file: string): string => file.replace(NOTE_END, '')
 
 export async function noteRoot($: EngineInterface): Promise<string> {
   const start = await $.session.root().catch(() => '')
@@ -34,13 +36,13 @@ export async function listNotes($: EngineInterface, root: string, known: readonl
   const dir = `${root}/${folder}`
   const list = await $.fs.list(dir).catch(() => [])
   const rows = await Promise.all(
-    list.filter(x => x.kind === 'file' && x.name.endsWith('.txt')).map(async (x): Promise<NoteRow | undefined> => {
+    list.filter(x => x.kind === 'file' && NOTE_END.test(x.name)).map(async (x): Promise<NoteRow | undefined> => {
       const path = `${dir}/${x.name}`
       const stamp = await statNote($, path)
       if (!stamp) return undefined
       const old = known.find(k => k.path === path && k.stamp.mtimeMs === stamp.mtimeMs && k.stamp.size === stamp.size)
       const text = old ? old.text : await $.fs.read(path).then(String, () => undefined)
-      return text === undefined ? undefined : { path, name: x.name.slice(0, -4), text, stamp }
+      return text === undefined ? undefined : { path, name: noteBase(x.name), text, stamp }
     }),
   )
   return rows.filter((r): r is NoteRow => !!r).sort((a, b) => b.stamp.mtimeMs - a.stamp.mtimeMs)
@@ -76,7 +78,7 @@ export async function ensureExclude($: EngineInterface, root: string): Promise<v
   const run = (...args: string[]) => $.process.run(gitArgs(...args), { cwd: root }).catch(() => undefined)
   const path = await run('rev-parse', '--git-path', 'info/exclude')
   if (path?.exitCode !== 0) return
-  const [tracked, ignored] = await Promise.all([run('ls-files', NOTE_DIR), run('check-ignore', '-q', '--no-index', `${NOTE_DIR}/x.txt`)])
+  const [tracked, ignored] = await Promise.all([run('ls-files', NOTE_DIR), run('check-ignore', '-q', '--no-index', `${NOTE_DIR}/x.md`)])
   if (tracked?.stdout.trim() || ignored?.exitCode === 0) return
   const rel = path.stdout.split('\n')[0]!.trim()
   const file = rel.startsWith('/') ? rel : `${root}/${rel}`
@@ -91,7 +93,7 @@ export function cleanName(raw: string): string {
   const name = raw
     .trim()
     .replace(/[/\u0000-\u001f\u007f]/g, '')
-    .replace(/\.txt$/, '')
+    .replace(NOTE_END, '')
     .replace(/^\.+/, '')
     .trim()
   return Array.from(name).slice(0, 100).join('')
@@ -99,15 +101,15 @@ export function cleanName(raw: string): string {
 
 export const isUnnamed = (name: string): boolean => /^(Untitled( \d+)?|\d{8}-\d{6})$/.test(name)
 
-export async function nameTaken($: EngineInterface, root: string, file: string, self?: string, strict = false): Promise<boolean> {
+export async function nameTaken($: EngineInterface, root: string, name: string, self?: string, strict = false): Promise<boolean> {
   const list = await $.fs.list(`${root}/${NOTE_DIR}`).catch(e => { if (strict) throw e; return [] })
-  const key = file.toLowerCase()
-  return list.some(x => x.name !== self && x.name.toLowerCase() === key)
+  const keys = [`${name}.md`, `${name}.txt`].map(k => k.toLowerCase())
+  return list.some(x => x.name !== self && keys.includes(x.name.toLowerCase()))
 }
 
 export async function createNamed($: EngineInterface, root: string, name: string, text: string): Promise<{ path: string; stamp: Stamp; ignored: boolean } | 'taken'> {
-  if (await nameTaken($, root, `${name}.txt`)) return 'taken'
-  const path = `${root}/${NOTE_DIR}/${name}.txt`
+  if (await nameTaken($, root, name)) return 'taken'
+  const path = `${root}/${NOTE_DIR}/${name}.md`
   const out = await saveNote($, path, text, 0)
   return out === 'miss' ? 'taken' : { path, ...out }
 }
@@ -122,8 +124,8 @@ export async function createDraft($: EngineInterface, root: string, text: string
 
 // strict: the source file lives in the folder, so a failed list is an error, and `rename` would replace a file at `to`.
 export async function renameNote($: EngineInterface, root: string, from: string, name: string): Promise<string | 'taken'> {
-  if (await nameTaken($, root, `${name}.txt`, from.slice(from.lastIndexOf('/') + 1), true)) return 'taken'
-  const to = `${root}/${NOTE_DIR}/${name}.txt`
+  if (await nameTaken($, root, name, from.slice(from.lastIndexOf('/') + 1), true)) return 'taken'
+  const to = `${root}/${NOTE_DIR}/${name}${NOTE_END.exec(from)?.[0] ?? ''}`
   await $.fs.rename(from, to)
   return to
 }
@@ -148,28 +150,29 @@ export function timeId(ms: number): string {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
 }
 
-async function trashPath($: EngineInterface, root: string, name: string, ms: number): Promise<string> {
+async function trashPath($: EngineInterface, root: string, file: string, ms: number): Promise<string> {
   const dir = `${root}/${TRASH_DIR}`
   const taken = new Set((await $.fs.list(dir).catch(() => [])).map(x => x.name.toLowerCase()))
+  const ext = NOTE_END.exec(file)?.[0] ?? ''
   for (let n = 1; ; n++) {
     const head = `${timeId(ms)} `
-    const tail = `${n === 1 ? '' : ` ${n}`}.txt`
-    const cut = Array.from(name)
+    const tail = `${n === 1 ? '' : ` ${n}`}${ext}`
+    const cut = Array.from(noteBase(file))
     while (cut.length && new TextEncoder().encode(head + cut.join('') + tail).length > 255) cut.pop()
-    const file = head + cut.join('') + tail
-    if (!taken.has(file.toLowerCase())) return `${dir}/${file}`
+    const out = head + cut.join('') + tail
+    if (!taken.has(out.toLowerCase())) return `${dir}/${out}`
   }
 }
 
-export async function trashNote($: EngineInterface, root: string, path: string, name: string, last: Stamp, ms: number): Promise<'moved' | 'miss'> {
+export async function trashNote($: EngineInterface, root: string, path: string, file: string, last: Stamp, ms: number): Promise<'moved' | 'miss'> {
   const now = await statNote($, path)
   if (!now || !sameStamp(now, last)) return 'miss'
-  await $.fs.rename(path, await trashPath($, root, name, ms))
+  await $.fs.rename(path, await trashPath($, root, file, ms))
   return 'moved'
 }
 
-export async function trashText($: EngineInterface, root: string, name: string, text: string, ms: number): Promise<boolean> {
-  return (await saveNote($, await trashPath($, root, name, ms), text, 0)) !== 'miss'
+export async function trashText($: EngineInterface, root: string, file: string, text: string, ms: number): Promise<boolean> {
+  return (await saveNote($, await trashPath($, root, file, ms), text, 0)) !== 'miss'
 }
 
 export async function sweepTrash($: EngineInterface, root: string, ms: number): Promise<void> {
