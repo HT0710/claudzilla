@@ -58,7 +58,7 @@ Shape:
 ## Order — sequence, not trigger
 
 - `subagent-driven-development` / `executing-plans` done → `verification-before-completion` → `finishing-a-development-branch`. Skill text says "use finishing" → verification first.
-- Finishing Step 1 (run tests) ≠ verification.
+- Finishing Step 1 (run tests) → skip when the full suite passed after the last edit. Step 1 never replaces the push / PR verification.
 - Finishing option that pushes / merges / opens PR = user asked. Reorganize (git.md) → re-run verification that turn → push.
 
 ## Spec/plan files — local only by default
