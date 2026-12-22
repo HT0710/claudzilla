@@ -44,6 +44,7 @@ The test: every changed line traces directly to the request.
 
 Multi-step work states a plan as `[step] → verify: [check]` lines.
 Trivial one-liner → no test (YAGNI).
+Run the tests that cover your change, then the full suite once before the commit. Re-run a passing test only after a code change or for the push / PR check. Risky change or flaky bug → check as much as needed.
 Non-trivial service/API change → integration or e2e run locally before "works".
 
 ## 3. Investigate Before Acting
