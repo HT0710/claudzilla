@@ -2619,3 +2619,15 @@ test('copy path: a .md note copies its real file name', async ($, on) => {
   await waitFor(() => toasts.length > 0)
   expect(copied).toEqual(['.claude/notes/plan.md'])
 })
+
+for (const [title, file, text, shown] of [
+  ['a .md note drops leading # marks from its first line', 'a.md', '\n## Plan\nbody', 'Plan'],
+  ['other # marks in a .md note stay', 'a.md', '# Plan # 2', 'Plan # 2'],
+  ['a .md note keeps a # that is no heading', 'a.md', '#235 waits', '#235 waits'],
+  ['a .txt note keeps its # marks', 'a.txt', '# keep', '# keep'],
+] as const)
+  test(`card preview: ${title}`, async ($, on) => {
+    const ui = await notesFiles($, on, { [file]: { text, mtimeMs: 1 } }, undefined, undefined, { cards: true })
+    await ui.redraw()
+    expect(await ui.find({ type: 'Text', text: new RegExp(`^${shown}$`) })).toBeDefined()
+  })

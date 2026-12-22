@@ -534,6 +534,8 @@ const trashedAt = (name: string): number | undefined => {
 }
 const folderOf = (st: State): string => (st.trash ? TRASH_DIR : NOTE_DIR)
 const fileOf = (st: { path?: string }): string => st.path?.slice(st.path.lastIndexOf('/') + 1) ?? ''
+// undefined keeps the card list's own first line.
+const mdPreview = (c: { path: string; text: string }): string | undefined => (c.path.endsWith('.md') ? c.text.split('\n').find(l => l.trim())?.replace(/^#{1,6}\s+/, '') : undefined)
 const nameOf = (st: State): string => (st.path ? noteBase(fileOf(st)).replace(st.trash ? STAMP : /$^/, '') : 'Untitled')
 
 const DELETE_BODY = 'It moves to .claude/notes/.trash and is removed after 30 days.'
@@ -675,8 +677,8 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
         ? {
             prefix: 'notes',
             title: 'Trash',
-            // Dated by when it was trashed.
-            cards: (st.cards ?? []).map(c => ({ ...c, id: fileOf(c), name: c.name.replace(STAMP, ''), stamp: { ...c.stamp, mtimeMs: trashedAt(c.name) ?? c.stamp.mtimeMs } })),
+            // Keyed by the file name, since one note trashed twice shares a name. Dated by when it was trashed.
+            cards: (st.cards ?? []).map(c => ({ ...c, id: fileOf(c), desc: mdPreview(c), name: c.name.replace(STAMP, ''), stamp: { ...c.stamp, mtimeMs: trashedAt(c.name) ?? c.stamp.mtimeMs } })),
             empty: { title: 'Trash is empty', lines: ['Deleted notes stay here for 30 days.'] },
             noMatch: query => `No deleted note matches "${query}".`,
             onOpen: path => openNote($, path),
@@ -686,8 +688,8 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
         : {
             prefix: 'notes',
             title: 'Notes',
-            // Keyed by the file name, since `a.md` and `a.txt`, or one note trashed twice, share a name.
-            cards: (st.cards ?? []).map(c => ({ ...c, id: fileOf(c) })),
+            // Keyed by the file name, since `a.md` and `a.txt` share a name.
+            cards: (st.cards ?? []).map(c => ({ ...c, id: fileOf(c), desc: mdPreview(c) })),
             empty: { title: 'No notes yet', lines: ['Your own notes for this project.', '+ new to start one.'] },
             noMatch: query => `No note matches "${query}".`,
             onOpen: path => openNote($, path),
