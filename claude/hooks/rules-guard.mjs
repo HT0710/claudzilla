@@ -45,13 +45,13 @@ const GATE = ["deny", "remind", "off"];
 const HOLD = ["ask", ...GATE];
 const LEVELS = {
   pushVerify: GATE, prSkill: GATE, forcePush: HOLD, discard: HOLD, hookBypass: HOLD, mainCommit: GATE,
-  commitSubject: GATE, writing: ["remind", "deny", "off"], sessionLink: GATE, envStaged: GATE, worktreePath: GATE, quoteGlob: GATE,
-  debugTrigger: ["remind", "off"], reviewTrigger: ["remind", "off"], debugGate: ["remind", "off"], commitBody: ["remind", "off"], releaseSync: ["off", "remind"],
+  commitSubject: GATE, writing: GATE, sessionLink: GATE, envStaged: GATE, worktreePath: GATE, quoteGlob: GATE,
+  debugTrigger: ["remind", "off"], reviewTrigger: ["remind", "off"], debugGate: ["remind", "off"], commitBody: ["remind", "off"], releaseSync: ["remind", "off"],
   specExclude: ["on", "off"], nearLimit: ["ask", "continue"],
   doneClaim: ["now", "flag", "off"], tldr: ["flag", "off"], nextLabel: ["flag", "off"], emoji: ["flag", "off"], brInTable: ["flag", "off"], boxAlign: ["flag", "off"], tableWidth: ["flag", "off"],
 };
 const DEFAULTS = {
-  rules: Object.fromEntries(Object.entries(LEVELS).map(([id, l]) => [id, l[0]])),
+  rules: { ...Object.fromEntries(Object.entries(LEVELS).map(([id, l]) => [id, l[0]])), writing: "remind", releaseSync: "off" },
   keywords: {
     debug: ["bug", "error", "fail", "broken", "crash", "exception", "traceback", "not working", "doesn't work", "doesnt work"],
     review: ["code review", "review comment", "review feedback", "reviewer said", "reviewer says", "PR comment"],
