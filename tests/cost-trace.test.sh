@@ -17,6 +17,8 @@ js() { SCRIPT="$SCRIPT" FX="$FX" node --input-type=module -e "const m = await im
 O=claude-opus-5-5 H=claude-haiku-5-5
 check_eq "costOf: Opus 5.5 input price" 4 "$(js "out(m.costOf('$O', {input_tokens: 1e6}))")"
 check_eq "costOf: Sonnet 5.5 output price" 10 "$(js "out(m.costOf('claude-sonnet-5-5', {output_tokens: 1e6}))")"
+check_eq "costOf: Opus 5.6 input price" 4 "$(js "out(m.costOf('claude-opus-5-6', {input_tokens: 1e6}))")"
+check_eq "costOf: Sonnet 5.6 output price" 10 "$(js "out(m.costOf('claude-sonnet-5-6', {output_tokens: 1e6}))")"
 check_eq "costOf: Haiku 5.5 cache read" 0.001 "$(js "out(+m.costOf('$H', {cache_read_input_tokens: 1e5}).toFixed(4))")"
 check_eq "costOf: Haiku over 100K cache read is 5x" 0.05 "$(js "out(+m.costOf('$H', {cache_read_input_tokens: 1e6}).toFixed(4))")"
 check_eq "costOf: cache writes split, 1.25x and 2x" 6.2 "$(js "out(+m.costOf('$O', {cache_creation_input_tokens: 1e6, cache_creation: {ephemeral_5m_input_tokens: 6e5, ephemeral_1h_input_tokens: 4e5}}).toFixed(4))")"

@@ -8,12 +8,14 @@ import { fileURLToPath } from "node:url";
 import { isOn } from "./experimental.mjs";
 import { TRACE_DIR } from "./trace.mjs";
 
-// USD per million tokens, read 2026-11-12 from the claude-api skill model table (cached 2026-11-03).
+// USD per million tokens, read 2026-12-22 from the claude-api skill model table (cached 2026-12-10).
 // Keys are Anthropic model ids; update when prices change. Unlisted ids stay unpriced.
 const std = (input, output, cacheRead = input / 10) => ({ input, output, cacheRead });
 export const PRICES = {
   "claude-fable-5-2": std(8, 40, 0.2),
+  "claude-opus-5-6": std(4, 20, 0.2),
   "claude-opus-5-5": std(4, 20, 0.2),
+  "claude-sonnet-5-6": std(2, 10, 0.1),
   "claude-sonnet-5-5": std(2, 10, 0.1),
   "claude-haiku-5-5": { ...std(0.1, 0.5, 0.01), long: { input: 0.5, output: 2.5 } },
   "claude-opus-4-8": std(5, 25),
@@ -44,7 +46,7 @@ export function costOf(model, usage) {
   return (inp * rin + out * (long ? p.long.output : p.output) + read * rread + w5m * rin * 1.25 + w1h * rin * 2) / 1e6;
 }
 
-export const FAMILY_ID = { opus: "claude-opus-5-5", sonnet: "claude-sonnet-5-5", haiku: "claude-haiku-5-5", fable: "claude-fable-5-2" };
+export const FAMILY_ID = { opus: "claude-opus-5-6", sonnet: "claude-sonnet-5-6", haiku: "claude-haiku-5-5", fable: "claude-fable-5-2" };
 
 // Unknown ids price at their family's current model; fast mode prices at standard rates (an underestimate).
 export function priceOf(model, usage) {
