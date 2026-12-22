@@ -3,6 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { cells, doneAt, foldFill, foldLines, framePieces, opensInView, shouldScroll, splitAsk, stamp } from '../hooks/prompt'
 import { DEFAULTS } from '../hooks/palette'
 import { drawnHash } from '../hooks/drawn-hash.mjs'
+import { locate } from '../hooks/peekcard'
 import { agentLabel, cutPath, durationText, jumpTo, pressRef, runText, scrollToRow, split, writeTargets } from '../hooks/register'
 
 const text = '━━━━\n\n**TL;DR** x\n\n──\n\n## H\n\n┈┈\n\nmore\n\n```text\n━━━━\n```\n\n━━━━'
@@ -8454,7 +8455,7 @@ test('after a reload a ref links to a placed table again', async ($, on) => {
   await sxSettle()
   await refReply($, 'u', text)
   await sxSettle()
-  expect(await refBtns(await refReply($, 'w', 'see Fix 2'))).toEqual(['Fix 2'])
+  expect(await refHrefs(await refReply($, 'w', '## see Fix 2'))).toHaveLength(1)
 })
 
 // Session s1's store with reply `tag` saved as placed, as the place loop leaves it.
@@ -9215,6 +9216,10 @@ const refGo = async (ui: any) => {
   await sxSettle()
 }
 
+// The card's slice on one row: the Box that opens with a card edge.
+const cardBox = async (ui: any) => (await ui.findAll({ type: 'Box' })).find((b: any) => b.props.marginBottom !== undefined && b.props.width > 1 && /^[╭│╰]/.test(leafText(b.children?.[0] ?? {})))
+const cardLines = async (ui: any): Promise<string[]> => ((await cardBox(ui))?.children ?? []).map(leafText)
+
 const refText = async (ui: any, text: string) => (await ui.findAll({ type: 'Text' })).find((t: any) => t.text === text)
 
 test('a prose ref is a Button in the ref colour, not a Markdown link', async ($, on) => {
@@ -9348,7 +9353,7 @@ test('a ref in the ctrl+o view draws plain', async ($, on) => {
   expect(await refBtns(reply)).toEqual([])
 })
 
-test('a ref in a reply with a refused section draws plain, and so does a later reply\'s ref to it', async ($, on) => {
+test('a ref in a reply with a refused section draws plain, and a later reply\'s ref to it gives a peek with no jump', async ($, on) => {
   await sxSetup($, on, id => (id.endsWith('-s2') ? { isPlaced: false, reason: 'no' } : { isPlaced: true, requestId: `row-${id}` }))
   const R = await refReply($, 'i', `## Fixes\n\nsee Fix 2\n\n${refTable(['1', '2'])}\n\n## B\n\nb`)
   await sxSettle()
@@ -9356,7 +9361,10 @@ test('a ref in a reply with a refused section draws plain, and so does a later r
   expect(await refBtns(await refRow($, `${sxId('i')}-s1`))).toEqual([])
   const Q = await refReply($, 'j', 'see Fix 2')
   await sxSettle()
-  expect(await refBtns(Q)).toEqual([])
+  expect(await refBtns(Q)).toEqual(['▸ Fix 2'])
+  await refGo(Q)
+  expect((await cardLines(Q)).join('\n')).toContain('what: x')
+  expect((await Q.findAll({ type: 'Button' })).some((b: any) => b.text === '[ ↑ jump ]')).toBe(false)
 })
 
 const sandBoxes = async (ui: any) => (await ui.findAll({ type: 'Box' })).filter((b: any) => b.props.backgroundColor === '#c8b88a')
@@ -9472,7 +9480,9 @@ test('a press on a row in a folded turn unfolds the turn', async ($, on) => {
   const [row] = await rowsOf()
   await tfPress(line, 'turn-T', reply, row!)
   expect(await sxDrawn(row!)).toBe('')
-  const later = await refReply($, 'B', 'see Fix 2')
+  // A later block of the same reply, so the ref jumps; a ref in a later reply peeks.
+  const later = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: `${R}-b2`,
+    props: { text: 'see Fix 2', isFirstOfReply: false }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
   await sxSettle()
   await refGo(later)
   await row!.redraw()
@@ -9580,6 +9590,758 @@ const rtReply = `## A\n\n${rtTable}\n\nafter\n\n## B\n\nx`
 const rtSeen = async (ui: any) => `${await sxShown(ui)}|${await sxDrawn(ui)}`
 // Text nodes nest, so a cell counts once, at the Text that holds the word itself.
 const rtLeaves = async (ui: any, word: string) => (await ui.findAll({ type: 'Text' })).filter((t: any) => leafText(t).includes(word) && !(t.children ?? []).some((c: any) => typeof c !== 'string' && leafText(c).includes(word))).length
+
+test('a same-reply ref jumps and draws no marker', async ($, on) => {
+  await sxSetup($, on)
+  await refReply($, 'D', `## Notes\n\nsee Fix 2\n\n${refFixes}`)
+  await sxSettle()
+  expect(await refBtns(await refRow($, `${sxId('D')}-s1`))).toEqual(['Fix 2'])
+})
+
+test('an earlier ref draws a marker, and a second press closes its peek', async ($, on) => {
+  await sxSetup($, on)
+  await refReply($, 'E', refFixes)
+  await sxSettle()
+  const ui = await refReply($, 'U', 'see earlier Fix 2')
+  await sxSettle()
+  expect(await refBtns(ui)).toEqual(['▸ Fix 2'])
+  await refGo(ui)
+  expect(await refBtns(ui)).toEqual(['▾ Fix 2'])
+  await refGo(ui)
+  expect(await refBtns(ui)).toEqual(['▸ Fix 2'])
+})
+
+test('an earlier ref skips a table of its own reply with the same name', async ($, on) => {
+  await sxSetup($, on)
+  await refReply($, 'V', refFixes)
+  await sxSettle()
+  const ui = await refReply($, 'J', `## Fixes\n\n${refTable(['1'])}\n\nsee Fix 2 and earlier Fix 2`)
+  await sxSettle()
+  expect(await refBtns(ui)).toEqual(['▸ Fix 2'])
+})
+
+test('two identical earlier refs toggle their own peeks', async ($, on) => {
+  await sxSetup($, on)
+  await refReply($, 'F', refFixes)
+  await sxSettle()
+  const ui = await refReply($, 'Y', 'see earlier Fix 2 and earlier Fix 2')
+  await sxSettle()
+  await refGo(ui)
+  expect(await refBtns(ui)).toEqual(['▾ Fix 2', '▸ Fix 2'])
+})
+
+test('an earlier ref to a reply the chat no longer holds draws plain', async ($, on) => {
+  on('session.end', () => ({ sessionId: 's1' }))
+  on('session.id', () => ({ value: 's1' }))
+  mock.store(on)
+  await sxSetup($, on)
+  await refReply($, 'M', refFixes)
+  await sxSettle()
+  await sxReload($)
+  const ui = await refReply($, 'N', 'see earlier Fix 2')
+  await sxSettle()
+  expect(await refBtns(ui)).toEqual([])
+})
+
+test('an earlier table with no placed row still gives a peek', async ($, on) => {
+  await sxSetup($, on)
+  await refReply($, 'O', `## Fixes\n\n${refTable(['1', '2'])}`)
+  await sxSettle()
+  const ui = await refReply($, 'X', 'see earlier Fix 2')
+  await sxSettle()
+  expect(await refBtns(ui)).toEqual(['▸ Fix 2'])
+})
+
+test('an earlier ref keeps its key within 64 characters', async ($, on) => {
+  await sxSetup($, on)
+  await refReply($, 'C', refFixes)
+  await sxSettle()
+  const id = `${sxId('B')}-b1-${'x'.repeat(26)}`
+  const text = `${Array.from({ length: 11 }, (_, n) => `para ${n}`).join('\n\n')}\n\nsee earlier Fix 2`
+  const one = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: id,
+    props: { text, isFirstOfReply: true }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+  await sxSettle()
+  const buttons = await refKeys(one)
+  expect(buttons.map((b: any) => b.text)).toEqual(['▸ Fix 2'])
+  expect(buttons.every((b: any) => b.props.key.length <= 64)).toBe(true)
+})
+
+test('a peek in a sectioned row redraws when opened', async ($, on) => {
+  await sxSetup($, on)
+  await refReply($, 'G', refFixes)
+  await sxSettle()
+  await refReply($, 'Z', '## Notes\n\nsee earlier Fix 2\n\n## End\n\nx')
+  await sxSettle()
+  await refGo(await sxRow($, `${sxId('Z')}-s1`))
+  expect(await refBtns(await sxRow($, `${sxId('Z')}-s1`))).toEqual(['▾ Fix 2'])
+  // The ref ends its row, so the card lies on the next one.
+  const end = await sxRow($, `${sxId('Z')}-s2`)
+  await end.redraw()
+  expect((await cardLines(end)).length).toBeGreaterThan(0)
+})
+
+test('a plain ref turns into a jump when its own table lands', async ($, on) => {
+  await sxSetup($, on)
+  await refReply($, 'I', refFixes)
+  await sxSettle()
+  const first = await refReply($, 'K', '## Notes\n\nsee Fix 2 below\n\n## End\n\nx')
+  await sxSettle()
+  const row = await sxRow($, `${sxId('K')}-s1`)
+  expect(await refBtns(row)).toEqual(['▸ Fix 2'])
+  await refGo(row)
+  expect(await refBtns(await sxRow($, `${sxId('K')}-s1`))).toEqual(['▾ Fix 2'])
+  await first.unmount()
+  const second = await refReply($, 'K', `## Notes\n\nsee Fix 2 below\n\n## End\n\nx\n\n${refFixes}`)
+  await sxSettle()
+  const jumped = await sxRow($, `${sxId('K')}-s1`)
+  expect(await refBtns(jumped)).toEqual(['Fix 2'])
+  expect(await cardLines(jumped)).toEqual([])
+  // The card is plugin state the test cannot read, so drawing the peek again shows the jump closed it.
+  await second.unmount()
+  await refReply($, 'K', '## Notes\n\nsee Fix 2 below\n\n## End\n\nx')
+  await sxSettle()
+  expect(await refBtns(await sxRow($, `${sxId('K')}-s1`))).toEqual(['▸ Fix 2'])
+})
+
+test('a quote and a list item ref to a table with no placed row draw no link', async ($, on) => {
+  await sxSetup($, on)
+  await refReply($, 'L', refFixes)
+  await sxSettle()
+  await refReply($, 'R', '## Notes\n\n> see earlier Fix 2\n\n- see earlier Fix 2\n\n## End\n\nx')
+  await sxSettle()
+  const ui = await refRow($, `${sxId('R')}-s1`)
+  expect(await refHrefs(ui)).toEqual([])
+  // The quote draws plain; the list item, a Button row as prose is, peeks (spec Design 4).
+  expect(await refBtns(ui)).toEqual(['▸ Fix 2'])
+})
+
+test('an earlier ref stays whole when its line wraps', async ($, on) => {
+  await sxSetup($, on)
+  await refReply($, 'S', refFixes)
+  await sxSettle()
+  await refReply($, 'T', '## Notes\n\naaaaaaaaaaaaaaaa earlier Fix 2\n\n## End\n\nx')
+  await sxSettle()
+  const ui = await refRow($, `${sxId('T')}-s1`, 20)
+  const box = (await ui.findAll({ type: 'Box' })).find((b: any) => b.children.some((c: any) => c.type === 'Text' && leafText(c) === 'earlier '))
+  expect(box?.children.some((c: any) => c.type === 'Button' && leafText(c) === '▸ Fix 2')).toBe(true)
+})
+
+test('a marker row stays within the columns', async ($, on) => {
+  await sxSetup($, on)
+  await refReply($, 'W', refFixes)
+  await sxSettle()
+  await refReply($, 'H', '## Notes\n\naaaa bbbb cccc earlier Fix 2\n\n## End\n\nx')
+  await sxSettle()
+  const ui = await refRow($, `${sxId('H')}-s1`, 24)
+  const box = (await ui.findAll({ type: 'Box' })).find((b: any) => b.children.some((c: any) => c.type === 'Text' && leafText(c) === 'earlier '))
+  // The row's frame lines are wide Texts clipped by their Box, so the width check is on the row that holds the ref.
+  const texts = (n: any): any[] => [...(n.type === 'Text' ? [n] : []), ...(n.children ?? []).flatMap((c: any) => typeof c === 'string' ? [] : texts(c))]
+  expect(texts(box).length).toBeGreaterThan(1)
+  for (const t of texts(box)) expect(leafText(t).length).toBeLessThanOrEqual(24)
+  expect(box?.children.some((c: any) => c.type === 'Button' && leafText(c) === '▸ Fix 2')).toBe(true)
+})
+
+test('a peek ref in a grid cell keeps the columns aligned', async ($, on) => {
+  await sxSetup($, on)
+  await refReply($, 'a', refFixes)
+  await sxSettle()
+  const ui = await refReply($, 'g', '| # | what | z |\n|---|---|---|\n| 1 | earlier Fix 2 | q |\n| 2 | plain words | q |')
+  await sxSettle()
+  // The header and body rows are the nodes that open with the lead and the # column; the marker cells count in the row.
+  const rows = [...new Set((await ui.findAll({ type: 'Box' })).concat(await ui.findAll({ type: 'Text' })).map((n: any) => leafText(n)).filter((t: string) => /^ {2}[#12] .* [zq] *$/.test(t)))] as string[]
+  expect(rows.length).toBe(3)
+  expect(new Set(rows.map(t => t.length)).size).toBe(1)
+  expect(new Set(rows.map(t => t.search(/[zq] *$/))).size).toBe(1)
+})
+
+const refPeek = async ($: any, on: any, a: string, b: string, columns = 84) => {
+  await sxSetup($, on)
+  await refReply($, 'f', a)
+  await sxSettle()
+  const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: sxId('b'),
+    props: { text: b, isFirstOfReply: true }, viewport: { columns, rows: 20, isFullscreen: true } })
+  await sxSettle()
+  await refGo(ui)
+  return ui
+}
+const refWide = async (ui: any) => (await ui.findAll({ type: 'Text' })).map(leafText)
+
+test('a peek shows its heading and each cell as a line', async ($, on) => {
+  const ui = await refPeek($, on, refFixes, 'see earlier Fix 2')
+  const lines = await cardLines(ui)
+  expect(lines[0]).toMatch(/^╭─ Fixes ─+ ✕ ╮$/)
+  expect(lines.slice(1, -1).map(l => l.replace(/ +│$/, ''))).toEqual(['│ #: 2', '│ what: x'])
+  expect(lines.at(-1)).toMatch(/^╰─+╯$/)
+  expect(new Set(lines.map(cells))).toEqual(new Set([24]))
+  const box = await cardBox(ui)
+  expect(box.children.every((c: any) => c.props.backgroundColor === DEFAULTS.margin.card && c.props.width === 24)).toBe(true)
+})
+
+test('a range peek draws every row once under one header', async ($, on) => {
+  const ui = await refPeek($, on, '### Fixes\n\n| # | what |\n|---|---|\n| 1 | aa |\n| 2 | bb |\n| 3 | cc |', 'see earlier Fixes 1–3')
+  const lines = await cardLines(ui)
+  expect(lines.filter(l => l.includes('Fixes'))).toHaveLength(1)
+  for (const c of ['aa', 'bb', 'cc']) expect(lines.filter(l => l.includes(`what: ${c} `))).toHaveLength(1)
+})
+
+test('a peek line wider than the chat is cut with …', async ($, on) => {
+  const ui = await refPeek($, on, `### Fixes\n\n| # | what |\n|---|---|\n| 2 | ${'y'.repeat(60)} |`, 'see earlier Fix 2', 40)
+  const lines = await cardLines(ui)
+  for (const l of lines) expect(cells(l)).toBe(34)
+  expect(lines.some(l => l.includes('y…'))).toBe(true)
+})
+
+test('a peek with no placed row draws no jump', async ($, on) => {
+  const ui = await refPeek($, on, refFixes, 'see earlier Fix 2')
+  expect((await cardLines(ui)).join('\n')).toContain('what: x')
+  expect((await ui.findAll({ type: 'Button' })).some((b: any) => b.text === '[ ↑ jump ]')).toBe(false)
+})
+
+test("a peek's jump key stays within 64 characters", async ($, on) => {
+  await sxSetup($, on)
+  await refReply($, 'f', `## Notes\n\nx\n\n${refFixes}\n\n## End\n\nx`)
+  await sxSettle()
+  const id = `${sxId('B')}-b1-${'x'.repeat(26)}`
+  const one = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: id,
+    props: { text: `${Array.from({ length: 11 }, (_, n) => `para ${n}`).join('\n\n')}\n\nsee earlier Fix 2`, isFirstOfReply: true }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+  await sxSettle()
+  await refGo(one)
+  const buttons = await one.findAll({ type: 'Button' })
+  expect(buttons.some((b: any) => b.text === '[ ↑ jump ]')).toBe(true)
+  expect(buttons.every((b: any) => String(b.props.key).length <= 64)).toBe(true)
+})
+
+test('a peek header shows the full heading and the prompt card time', async ($, on) => {
+  tfEngine(on, false)
+  on('clock.every', () => ({ value: undefined }))
+  const sent = new Date()
+  sent.setHours(17, 14, 0, 0)
+  transcript(on, '/t/s.jsonl', [{ type: 'user', uuid: 'req_t1card', timestamp: sent.toISOString() }])
+  await sxSetup($, on, undefined, true, 0, () => ({ value: undefined }))
+  await tfCard($, 'req_t1card')
+  await refReply($, 'f', `## Notes\n\nx\n\n### Decision 1 — retry on flaky wifi\n\n| # | option |\n|---|---|\n| A | no |\n| B | yes |\n\n## End\n\nx`)
+  await tfSettle()
+  await mountTurn($, 'turn-T', {}, TF_VIEW)
+  await tfSettle()
+  for (const columns of [84, 40]) {
+    const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: sxId(columns === 84 ? 'b' : 'c'),
+      props: { text: 'see earlier 1A', isFirstOfReply: true }, viewport: { columns, rows: 20, isFullscreen: true } })
+    await sxSettle()
+    await refGo(ui)
+    const head = (await cardLines(ui))[0]!
+    expect(head).toContain('[ ↑ jump ] ✕ ╮')
+    expect(cells(head)).toBeLessThanOrEqual(columns - 6)
+    if (columns === 84) expect(head).toContain('╭─ Decision 1 — retry on flaky wifi · 17:14 ')
+    else expect(head).toMatch(/╭─ [^·]*… /)
+  }
+})
+
+const refTimed = async ($: any, on: any, days: number, a: string, b: string, tag: string, columns: number) => {
+  tfEngine(on, false)
+  on('clock.every', () => ({ value: undefined }))
+  const sent = new Date()
+  sent.setDate(sent.getDate() - days)
+  sent.setHours(17, 14, 0, 0)
+  transcript(on, '/t/s.jsonl', [{ type: 'user', uuid: 'req_t1card', timestamp: sent.toISOString() }])
+  await sxSetup($, on, undefined, true, 0, () => ({ value: undefined }))
+  await tfCard($, 'req_t1card')
+  await refReply($, 'f', a)
+  await tfSettle()
+  await mountTurn($, 'turn-T', {}, TF_VIEW)
+  await tfSettle()
+  const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: sxId(tag),
+    props: { text: b, isFirstOfReply: true }, viewport: { columns, rows: 20, isFullscreen: true } })
+  await sxSettle()
+  await refGo(ui)
+  return ui
+}
+const refDecision = `## Notes\n\nx\n\n### Decision 1 — retry on flaky wifi\n\n| # | option |\n|---|---|\n| A | ${'no'.repeat(30)} |\n| B | yes |\n\n## End\n\nx`
+test('a peek for a ref in a list item stays within the columns, with the heading and jump drawn', async ($, on) => {
+  const ui = await refTimed($, on, 3, refDecision, '- see earlier 1A', '~', 40)
+  const lines = await cardLines(ui)
+  for (const l of lines) expect(cells(l)).toBeLessThanOrEqual(34)
+  expect(lines[0]).toContain('Decision')
+  expect(lines[0]).toContain('[ ↑ jump ]')
+})
+
+test('a peek header drops the time before the jump', async ($, on) => {
+  const ui = await refTimed($, on, 0, refDecision, 'see earlier 1A', '^', 36)
+  const head = (await cardLines(ui))[0]!
+  expect(head).toContain('Decision')
+  expect(head).toContain('[ ↑ jump ]')
+  expect(head).not.toContain('17:14')
+})
+
+test('a peek for a ref in a table header cell draws in the reply row', async ($, on) => {
+  const ui = await refPeek($, on, refFixes, '| # | earlier Fix 2 |\n|---|---|\n| 1 | other |')
+  expect((await cardLines(ui)).join('\n')).toContain('what: x')
+})
+
+test('a peek heading with a code span draws no backticks', async ($, on) => {
+  const ui = await refPeek($, on, '### Fixes for `api.ts`\n\n| # | what |\n|---|---|\n| 1 | a |\n| 2 | b |', 'see earlier Fix 2')
+  const lines = await cardLines(ui)
+  expect(lines[0]).toContain('api.ts')
+  expect(lines.join('')).not.toContain('`')
+})
+
+test('a peek for a ref in a table cell draws the card in that reply row', async ($, on) => {
+  const ui = await refPeek($, on, refFixes, '| # | what |\n|---|---|\n| 1 | earlier Fix 2 |\n| 2 | other |')
+  expect((await cardLines(ui)).join('\n')).toContain('what: x')
+})
+
+test('a peeked cell holding a ref draws no Button', async ($, on) => {
+  const ui = await refPeek($, on, '### Fixes\n\n| # | what |\n|---|---|\n| 1 | a |\n| 2 | see Fix 1 |', 'see earlier Fix 2')
+  expect(await refBtns(ui)).toEqual(['▾ Fix 2'])
+  expect((await cardLines(ui)).join('\n')).toContain('see Fix 1')
+})
+
+const refFindings = `### Findings\n\n${refTable(['1', '12'])}`
+const refCols = (cell: string) => `| # | fix | why |\n|---|---|---|\n| 1 | ${cell} ok plus tail text | ${'lorem ipsum dolor sit amet '.repeat(5)} |\n| 2 | b | ${'lorem ipsum dolor sit amet '.repeat(5)} |`
+
+for (const columns of [82, 83, 84]) {
+  test(`a ref in a table column stays whole and opens its own row at ${columns} columns`, async ($, on) => {
+    const ui = await refPeek($, on, refFindings, refCols('earlier Finding 12'), columns)
+    expect(await refBtns(ui)).toEqual(['▾ Finding 12'])
+    expect((await cardLines(ui)).join('\n')).toContain('what: x')
+  })
+}
+
+const refAt = ($: any, tag: string, text: string, columns: number) => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: sxId(tag),
+  props: { text, isFirstOfReply: true }, viewport: { columns, rows: 20, isFullscreen: true } })
+
+test('an open peek stays on its own ref when a resize rewraps the line', async ($, on) => {
+  await sxSetup($, on)
+  await refReply($, 'o', `### Findings\n\n${refTable(['1', '2', '3'])}`)
+  await sxSettle()
+  const text = 'aaaa earlier Finding 1 then bbbbbbbb earlier Finding 2 and cccccccc earlier Finding 3 to end'
+  const first = await refAt($, 'p', text, 84)
+  await sxSettle()
+  await first.press({ key: (await refKeys(first))[2].props.key })
+  await sxSettle()
+  expect(await refBtns(first)).toEqual(['▸ Finding 1', '▸ Finding 2', '▾ Finding 3'])
+  await first.unmount()
+  for (const columns of [76, 60, 50, 44]) {
+    const ui = await refAt($, 'p', text, columns)
+    await sxSettle()
+    expect(await refBtns(ui)).toEqual(['▸ Finding 1', '▸ Finding 2', '▾ Finding 3'])
+    await ui.unmount()
+  }
+})
+
+test('an open peek on a table cell stays open when the table turns stacked', async ($, on) => {
+  await sxSetup($, on)
+  await refReply($, 'q', refFixes)
+  await sxSettle()
+  const long = 'lorem ipsum dolor sit amet '.repeat(3)
+  const text = `| # | what | why |\n|---|---|---|\n| 1 | a | ${long} |\n| 2 | earlier Fix 2 | ${long} |`
+  const wide = await refAt($, 'r', text, 120)
+  await sxSettle()
+  await wide.press({ key: (await refKeys(wide))[0].props.key })
+  await sxSettle()
+  expect(await refBtns(wide)).toEqual(['▾ Fix 2'])
+  await wide.unmount()
+  const narrow = await refAt($, 'r', text, 44)
+  await sxSettle()
+  expect(await refBtns(narrow)).toEqual(['▾ Fix 2'])
+})
+
+test('earlier before a bold ref keeps its meaning and peeks the earlier reply', async ($, on) => {
+  await sxSetup($, on)
+  await refReply($, 'm', '### Findings\n\n| # | what |\n|---|---|\n| 1 | a |\n| 2 | marker-cell |')
+  await sxSettle()
+  const ui = await refReply($, 'n', `### Findings\n\n${refTable(['1', '2'])}\n\nsee earlier **Finding 2** now`)
+  await sxSettle()
+  expect(await refBtns(ui)).toEqual(['▸ Finding 2'])
+  await refGo(ui)
+  expect((await cardLines(ui)).join('\n')).toContain('marker-cell')
+})
+
+const cardFixes = `### Fixes\n\n${refTable(['1', '2'])}`
+const cardTall = Array.from({ length: 6 }, (_, n) => `para ${n}`).join('\n\n')
+// A sectioned reply under an earlier one, its rows mounted; a press redraws every row twice, as heights settle over draws.
+const cardReply = async ($: any, on: any, text: string, id = sxId('U'), columns = 84) => {
+  await sxSetup($, on)
+  await refReply($, 'E', cardFixes)
+  await sxSettle()
+  const reply = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: id,
+    props: { text, isFirstOfReply: true }, viewport: { columns, rows: 20, isFullscreen: true } })
+  await sxSettle()
+  const key = id.slice(0, 24)
+  const sections = text.split(/^## /m).length - 1
+  const rows = [reply, ...(await Promise.all(Array.from({ length: sections }, (_, n) => sxMount($, `${key}-s${n + 1}`, columns))))]
+  const redraw = async () => {
+    for (let pass = 0; pass < 3; pass++) for (const r of rows) await r.redraw()
+  }
+  const press = async (row: any, nth = 0) => {
+    await row.press({ key: (await refKeys(row))[nth].props.key })
+    await sxSettle()
+    await redraw()
+  }
+  return { rows, press, redraw, cards: () => Promise.all(rows.map(cardLines)) }
+}
+const cardMargins = async (ui: any) => {
+  const box = await cardBox(ui)
+  return box && { top: box.props.marginTop, count: box.children.length, bottom: box.props.marginBottom, left: box.props.marginLeft, width: box.props.width }
+}
+
+test('a card spans the rows under its ref', async ($, on) => {
+  let redraws = 0
+  on('ui.invalidate', (_: any, e: any, next: any) => (redraws++, next(e)))
+  const c = await cardReply($, on, `## Notes\n\nsee earlier Fix 2\n\nafter\n\n## Rest\n\n${cardTall}`)
+  await c.press(c.rows[1])
+  const slices = await c.cards()
+  expect(slices[0]).toEqual([])
+  const lines = slices.flat()
+  expect(lines).toHaveLength(4)
+  expect([lines[0]![0], lines[1]![0], lines[2]![0], lines[3]![0]]).toEqual(['╭', '│', '│', '╰'])
+  expect(slices.filter(s => s.length).length).toBeGreaterThan(1)
+  for (const row of c.rows.slice(1)) {
+    const m = await cardMargins(row)
+    if (m) expect(m.top + m.count + m.bottom).toBe(0)
+  }
+  // Settled rows drawn again with the same inputs ask for no further draw.
+  const settled = redraws
+  expect(settled).toBeGreaterThan(0)
+  await c.redraw()
+  expect(redraws).toBe(settled)
+})
+
+test('a card near the reply\'s end opens upward', async ($, on) => {
+  const c = await cardReply($, on, `${cardTall}\n\nsee earlier Fix 2`)
+  await c.press(c.rows[0])
+  expect(await cardMargins(c.rows[0])).toMatchObject({ top: -5, count: 4, bottom: 1 })
+  // A text that drops the ref closes the card, so the same ref comes back shut.
+  const props = (text: string) => ({ text, isFirstOfReply: true })
+  await c.rows[0].redraw(props('gone'))
+  await c.rows[0].redraw(props(`${cardTall}\n\nsee earlier Fix 2`))
+  expect(await refBtns(c.rows[0])).toEqual(['▸ Fix 2'])
+})
+
+test('a short reply grows only on its last row', async ($, on) => {
+  const c = await cardReply($, on, '## Notes\n\nsee earlier Fixes 1–2\n\n## B\n\nb')
+  const height = async (row: any) => locate(await row.drawn(), 'none', 84).height
+  const before = [await height(c.rows[1]), await height(c.rows[2])]
+  await c.press(c.rows[1])
+  const [, one, two] = await c.cards()
+  expect(one!.length + two!.length).toBe(6)
+  expect(await height(c.rows[1])).toBe(before[0])
+  expect(await height(c.rows[2])).toBeGreaterThan(before[1]!)
+  expect(await cardMargins(c.rows[2])).toMatchObject({ bottom: 0, count: two!.length, top: -two!.length })
+  await c.press(c.rows[1])
+  expect(await height(c.rows[2])).toBe(before[1])
+})
+
+test('opening a second card closes the first', async ($, on) => {
+  const c = await cardReply($, on, `## Notes\n\nsee earlier Fix 1\n\nsee earlier Fix 2\n\n## Rest\n\n${cardTall}`)
+  await c.press(c.rows[1])
+  expect((await c.cards()).flat().join('')).toContain('#: 1')
+  await c.press(c.rows[1], 1)
+  const lines = (await c.cards()).flat()
+  expect(await refBtns(c.rows[1])).toEqual(['▸ Fix 1', '▾ Fix 2'])
+  expect(lines.filter(l => l.startsWith('╭'))).toHaveLength(1)
+  expect(lines.join('')).toContain('#: 2')
+  expect(lines.join('')).not.toContain('#: 1')
+})
+
+test('folding the ref\'s section closes the card', async ($, on) => {
+  const c = await cardReply($, on, `## Notes\n\nsee earlier Fix 2\n\n## Rest\n\n${cardTall}`)
+  const sec = `sec:${sxId('U').slice(0, 24)}-s1`
+  await c.press(c.rows[1])
+  expect((await c.cards()).flat().length).toBeGreaterThan(0)
+  await click(c.rows[1], sec)
+  await sxSettle()
+  await c.redraw()
+  expect((await c.cards()).flat()).toEqual([])
+  await click(c.rows[1], sec)
+  await sxSettle()
+  await c.redraw()
+  expect(await refBtns(c.rows[1])).toEqual(['▸ Fix 2'])
+  expect((await c.cards()).flat()).toEqual([])
+})
+
+test('folding the ref\'s turn closes the card', async ($, on) => {
+  tfEngine(on, false)
+  on('clock.every', () => ({ value: undefined }))
+  await sxSetup($, on, undefined, true, 0, () => ({ value: undefined }))
+  await refReply($, 'E', cardFixes)
+  await sxSettle()
+  await tfCard($, 'req_t1card')
+  const reply = await sxReply($, 'U', `see earlier Fix 2\n\n${cardTall}`)
+  await tfSettle()
+  const line = await mountTurn($, 'turn-T', {}, TF_VIEW)
+  await tfSettle()
+  await reply.redraw()
+  await refGo(reply)
+  expect((await cardLines(reply)).length).toBe(4)
+  await click(line, 'turnfold:turn-T')
+  await sxSettle()
+  await click(line, 'turnfold:turn-T')
+  await sxSettle()
+  await reply.redraw()
+  expect(await refBtns(reply)).toEqual(['▸ Fix 2'])
+  expect(await cardLines(reply)).toEqual([])
+})
+
+test('a folded section under the card still takes its slice', async ($, on) => {
+  const c = await cardReply($, on, `## Notes\n\nsee earlier Fix 2\n\n## Rest\n\n${cardTall}`)
+  const sec = `sec:${sxId('U').slice(0, 24)}-s2`
+  await click(c.rows[2], sec)
+  await sxSettle()
+  expect(await textOf(c.rows[2], sec)).toMatch(/^▸ Rest/)
+  await c.press(c.rows[1])
+  expect((await c.cards())[2]!.length).toBeGreaterThan(0)
+  expect((await c.cards()).flat()).toHaveLength(4)
+})
+
+test('a card in a reply whose id is longer than its key reaches the section rows', async ($, on) => {
+  const c = await cardReply($, on, `see earlier Fix 2\n\n## Notes\n\n${cardTall}\n\n## Rest\n\nx`, `req_${'L'.repeat(32)}`)
+  await c.press(c.rows[0])
+  const slices = await c.cards()
+  expect(slices.flat()).toHaveLength(4)
+  expect(slices[1]!.length).toBeGreaterThan(0)
+})
+
+test('a card never covers column 0', async ($, on) => {
+  const c = await cardReply($, on, `## Notes\n\nsee earlier Fix 2\n\n## Rest\n\n${cardTall}`, sxId('U'), 40)
+  await c.press(c.rows[1])
+  const margins = (await Promise.all(c.rows.map(cardMargins))).filter(Boolean)
+  expect(margins.length).toBeGreaterThan(0)
+  for (const m of margins) {
+    expect(m!.left).toBe(4)
+    expect(m!.width).toBeLessThanOrEqual(34)
+  }
+})
+
+test('a second press on the ref and the card\'s ✕ both close it', async ($, on) => {
+  const c = await cardReply($, on, `## Notes\n\nsee earlier Fix 2\n\n## Rest\n\n${cardTall}`)
+  await c.press(c.rows[1])
+  const x = (await Promise.all(c.rows.map(r => r.findAll({ type: 'Button' })))).flatMap((bs, i) => bs.filter((b: any) => b.text === ' ✕ ').map((b: any) => [c.rows[i], b.props.key]))
+  expect(x).toHaveLength(1)
+  await (x[0]![0] as any).press({ key: x[0]![1] })
+  await sxSettle()
+  await c.redraw()
+  expect((await c.cards()).flat()).toEqual([])
+  expect(await refBtns(c.rows[1])).toEqual(['▸ Fix 2'])
+})
+
+test('a measured row height places the card, and a redraw off screen keeps it', async ($, on) => {
+  await sxSetup($, on)
+  await refReply($, 'E', cardFixes)
+  await sxSettle()
+  const shown = (of: number) => ({ text: 'see earlier Fix 2', isFirstOfReply: true, onScreen: { first: 0, last: of - 1, of } })
+  const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: sxId('U'),
+    props: shown(12), viewport: { columns: 84, rows: 20, isFullscreen: true } })
+  await sxSettle()
+  await refGo(ui)
+  await ui.redraw()
+  const measured = await cardMargins(ui)
+  expect(measured!.top + measured!.count + measured!.bottom).toBe(0)
+  expect(measured!.bottom).toBeGreaterThan(5)
+  await ui.redraw({ ...shown(12), onScreen: null })
+  expect(await cardMargins(ui)).toEqual(measured)
+})
+
+test('a card closes in the ctrl+o view', async ($, on) => {
+  on('ui.render', { component: 'TurnDuration' }, () => ({ type: 'Text' as const, children: ['turn'] }))
+  const c = await cardReply($, on, `## Notes\n\nsee earlier Fix 2\n\n## Rest\n\n${cardTall}`)
+  await c.press(c.rows[1])
+  expect((await c.cards()).flat().length).toBeGreaterThan(0)
+  await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'TurnDuration', requestId: 'turn-h',
+    props: { word: 'Cooked', durationMs: 1000, isExpanded: true }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+  await c.redraw()
+  expect((await c.cards()).flat()).toEqual([])
+})
+
+// One reply row under an earlier 5-row table, its `onScreen.of` fed from the lines of the previous draw.
+const cardOne = async ($: any, on: any, text: string, columns = 84) => {
+  await sxSetup($, on)
+  await refReply($, 'E', `### Fixes\n\n${refTable(['1', '2', '3', '4', '5'])}`)
+  await sxSettle()
+  const props = (of?: number) => ({ text, isFirstOfReply: true, onScreen: of === undefined ? null : { first: 0, last: of - 1, of } })
+  const mount = (cols: number, of?: number) => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: sxId('U'),
+    props: props(of), viewport: { columns: cols, rows: 20, isFullscreen: true } })
+  const ui = await mount(columns)
+  await sxSettle()
+  const lines = async (row: any, cols = columns) => locate(await row.drawn(), 'none', cols).height
+  const settle = async () => {
+    for (let n = 0; n < 6; n++) await ui.redraw(props(await lines(ui)))
+  }
+  return { ui, mount, props, lines, settle }
+}
+
+test('a card follows a code card that wraps and unwraps under it', async ($, on) => {
+  const c = await cardOne($, on, `see earlier Fixes 1–5\n\n\`\`\`text\n${'x'.repeat(250)}\n\`\`\``)
+  const closed = await c.lines(c.ui)
+  const key = `wrap:${sxId('U')}:1`
+  // The slice's first line in the row, and the row's lines: line 2 is under the ref, and the card ends on line 14.
+  const at = async () => {
+    const full = await c.lines(c.ui)
+    return [full + (await cardMargins(c.ui))!.top, full]
+  }
+  const wrap = async () => {
+    await c.ui.press({ key })
+    await c.settle()
+  }
+  await refGo(c.ui)
+  await c.settle()
+  expect(await at()).toEqual([2, Math.max(14, closed)])
+  await wrap()
+  expect(await at()).toEqual([2, Math.max(14, closed + 3)])
+  await wrap()
+  expect(await at()).toEqual([2, Math.max(14, closed)])
+  await refGo(c.ui)
+  await wrap()
+  await refGo(c.ui)
+  await c.settle()
+  await wrap()
+  expect(await at()).toEqual([2, Math.max(14, closed)])
+})
+
+test('a grown row whose first count at a new width is wrong takes the next one', async ($, on) => {
+  const c = await cardOne($, on, 'see earlier Fixes 1–3')
+  const closed = await c.lines(c.ui)
+  await refGo(c.ui)
+  await c.settle()
+  const grown = await c.lines(c.ui)
+  expect(grown).toBe(10)
+  await c.ui.unmount()
+  const narrow = await c.mount(60, grown)
+  await sxSettle()
+  expect(await c.lines(narrow, 60)).toBe(grown)
+  // The engine counts two lines more than folio did, so the row needs two blank lines fewer.
+  await narrow.redraw(c.props(grown + 2))
+  expect(await c.lines(narrow, 60)).toBe(grown - 2)
+  expect((await cardMargins(narrow))!.top).toBe(-8)
+  expect(closed).toBe(2)
+})
+
+test('a card with wide characters draws lines of one width', async ($, on) => {
+  const ui = await refPeek($, on, `### Fixes\n\n| # | what |\n|---|---|\n| 2 | ${'日本語'.repeat(30)} |`, 'see earlier Fix 2', 40)
+  const lines = await cardLines(ui)
+  expect(lines).toHaveLength(4)
+  expect(new Set(lines.map(cells))).toEqual(new Set([34]))
+})
+
+test('a row under a command\'s output counts its blank line out of the row\'s lines', async ($, on) => {
+  on('ui.render', { component: 'CommandOutput' }, () => ({ type: 'Text' as const, children: ['command'] }))
+  await sxSetup($, on)
+  await refReply($, 'E', cardFixes)
+  await sxSettle()
+  await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'CommandOutput', requestId: 'cmd1', props: { command: 'rename', args: 'x', text: 'x', isErrored: false }, viewport: VIEW })
+  const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: sxId('U'),
+    props: { text: 'see earlier Fix 2', isFirstOfReply: true, onScreen: { first: 0, last: 12, of: 13 } }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+  await sxSettle()
+  await refGo(ui)
+  const m = (await cardMargins(ui))!
+  // 12 lines of its own, the card on lines 2 to 5.
+  expect([12 + m.top, m.bottom]).toEqual([2, 6])
+})
+
+// Feeds each draw the lines of the one before, and returns where the card starts and the row's lines.
+const cardFed = async (c: Awaited<ReturnType<typeof cardOne>>, text: string) => {
+  let of = await c.lines(c.ui)
+  const at = async () => {
+    of = await c.lines(c.ui)
+    return [of + (await cardMargins(c.ui))!.top, of]
+  }
+  const feed = async (next = text) => {
+    await c.ui.redraw({ ...c.props(of), text: next })
+    await sxSettle()
+    return at()
+  }
+  // The engine has counted the shut row before the press.
+  await c.ui.redraw(c.props(of))
+  return { at, feed }
+}
+
+test('a grown card stays on its line on every draw around a Wrap and an Unwrap', async ($, on) => {
+  const text = `see earlier Fixes 1–5\n\n\`\`\`text\n${'x'.repeat(250)}\n\`\`\``
+  const c = await cardOne($, on, text)
+  const d = await cardFed(c, text)
+  await refGo(c.ui)
+  expect(await d.at()).toEqual([2, 14])
+  expect(await d.feed()).toEqual([2, 14])
+  for (const _ of ['wrap', 'unwrap']) {
+    await c.ui.press({ key: `wrap:${sxId('U')}:1` })
+    await sxSettle()
+    expect(await d.at()).toEqual([2, 14])
+    for (let n = 0; n < 3; n++) expect(await d.feed()).toEqual([2, 14])
+  }
+})
+
+test('a text change under a grown card ends on its line and asks for no more draws', async ($, on) => {
+  let redraws = 0
+  on('ui.invalidate', (_: any, e: any, next: any) => (redraws++, next(e)))
+  const [short, long] = ['see earlier Fixes 1–5\n\na', 'see earlier Fixes 1–5\n\na\n\nb']
+  const c = await cardOne($, on, short)
+  expect(await c.lines(c.ui)).toBe(4)
+  const d = await cardFed(c, short)
+  await refGo(c.ui)
+  expect(await d.at()).toEqual([2, 14])
+  expect(await d.feed()).toEqual([2, 14])
+  for (let n = 0; n < 3; n++) expect(await d.feed(long)).toEqual([2, 14])
+  const settled = redraws
+  expect(await d.feed(long)).toEqual([2, 14])
+  expect(redraws).toBe(settled)
+  // The row's own lines are the longer text's: the card shut, it has 6.
+  await refGo(c.ui)
+  expect(await c.lines(c.ui)).toBe(6)
+})
+
+// shortcut: the harness has no way to raise ui.key, so Escape is checked live only; test it here once it has one.
+const cardNotes = `## Notes\n\nsee earlier Fix 2\n\n## Rest\n\n${cardTall}`
+
+test('the jump in a card leaves the card open', async ($, on) => {
+  await sxSetup($, on)
+  await refReply($, 'E', `## Notes\n\nx\n\n## Fixes\n\n${refTable(['1', '2'])}`)
+  await sxSettle()
+  const ui = await refReply($, 'U', `see earlier Fix 2\n\n${cardTall}`)
+  await sxSettle()
+  await refGo(ui)
+  const jump = (await ui.findAll({ type: 'Button' })).find((b: any) => b.text === '[ ↑ jump ]')
+  expect(jump).toBeDefined()
+  await ui.press({ key: jump!.props.key as string })
+  await sxSettle()
+  expect(await cardLines(ui)).toHaveLength(4)
+  expect(await refBtns(ui)).toEqual(['▾ Fix 2'])
+})
+
+test('a new session id closes the card when no session.end arrives', async ($, on) => {
+  let id = 's1'
+  on('session.id', () => ({ value: id }))
+  on('ui.render', { component: 'UserMessage' }, () => ({ type: 'Text' as const, children: ['you'] }))
+  const c = await cardReply($, on, cardNotes)
+  await c.press(c.rows[1])
+  id = 's2'
+  await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'u9',
+    props: { text: 'hi', origin: { kind: 'composer' } }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+  await sxSettle()
+  await c.redraw()
+  expect((await c.cards()).flat()).toEqual([])
+})
+
+test('a card in a reply that still streams stays under its ref', async ($, on) => {
+  const c = await cardOne($, on, 'see earlier Fixes 1–5')
+  await refGo(c.ui)
+  await c.settle()
+  let text = 'see earlier Fixes 1–5'
+  for (const more of [' and then', ' some', '\n\nnext', ' words', '\n\n- a list', '\n- goes on']) {
+    text += more
+    for (let n = 0; n < 4; n++) await c.ui.redraw({ ...c.props(await c.lines(c.ui)), text })
+    const m = (await cardMargins(c.ui))!
+    expect((await c.lines(c.ui)) + m.top).toBe(2)
+    expect(await refBtns(c.ui)).toEqual(['▾ Fixes 1–5'])
+  }
+})
+
+test('a plain ref stops at own table without its row', async ($, on) => {
+  await sxSetup($, on)
+  await refReply($, 'Q', refFixes)
+  await sxSettle()
+  const ui = await refReply($, 'k', `## Fixes\n\n${refTable(['1'])}\n\nsee Fix 2`)
+  await sxSettle()
+  expect(await refBtns(ui)).toEqual([])
+})
 
 test('a ref table places one row per body row, then the next section', async ($, on) => {
   const placed = await sxSetup($, on)

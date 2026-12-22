@@ -10,6 +10,7 @@ import { drawnHash } from './drawn-hash.mjs'
 import { callsSeen, cells as textCells, doneAt, foldLines, foldNeedsScroll, framePieces, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, newScan, opensInView, rowLines, sentAt, shouldScroll, splitAsk, stamp, stopsSeen, tidy, unpaste, widest, wrap } from './prompt'
 import type { ReadText, Scan } from './prompt'
 import { listEnd, listLine, parseList } from './lists'
+import { cardText, layCard, locate, settle, sliceShows, spanCells, type CardSpans } from './peekcard'
 import { findRefs, linkRefs, refParts, resolveRef, tablesOf, type Ref, type RefTable } from './refs'
 import { cleanSelection, forgetLines, quoteFill, setLines, type ScreenLine } from './quote'
 import { cutSections, foldCount, headingText, type SectionCut } from './sections'
@@ -25,6 +26,7 @@ let MUTED = DEFAULTS.shared.muted
 let DIVIDER = DEFAULTS.shared.tableLine
 let CARD = DEFAULTS.shared.prompt
 let REF = DEFAULTS.shared.ref
+let CARD_BG = DEFAULTS.margin.card
 let FILE = DEFAULTS.shared.file
 let WEB = DEFAULTS.shared.web
 let MEMORY = DEFAULTS.shared.memory
@@ -445,7 +447,44 @@ export function runText(lang: string, body: string): string | undefined {
 
 // Copy buttons pressed in the last 2 s: key to the press that set it, so an older press's timer leaves a newer one lit.
 const copied = new Map<string, number>()
+// The open peek card. `key`: the ref Button's key; `row`: the chat row holding it; `reply`: that row's reply key; `line`: the ref's line at a width; `seen`: the rows with a card line on screen.
+type OpenCard = { key: string; row: string; reply: string; hit: RefFound; line?: { columns: number; n: number }; seen: Set<string> }
+let card: OpenCard | undefined
+// Reply to the requestId of its own row, which a section row cannot derive.
+const ownRows = new Map<string, string>()
+// `${row}:${columns}` to that row's own lines, growth excluded; `tree`: the counted height and text.
+const rowHeights = new Map<string, { n: number; measured: boolean; tree: string }>()
+// Each row's previous draw while a card was open: its width and tree, the blank lines it grew by, and its last `of` with the growth that `of` holds.
+const drawnAt = new Map<string, { at: string; grow: number; of?: number; under: number }>()
+const MARK_SHUT = '▸ '
+const MARK_OPEN = '▾ '
+// Holds a peek marker's two cells in the glued text, stripped before refs parse, so the reply's own text is never cut.
+const PEEK_CELLS = '\u2421\u2421'
 let presses = 0
+
+function closeCard($: EngineInterface) {
+  if (!card) return false
+  card = undefined
+  drawnAt.clear()
+  $.ui.invalidate('ui.render')
+  return true
+}
+
+// The card draws from inside the plugin's closure, and $ goes only to a function declared at the top of the file.
+const cardIo = ($: EngineInterface, e: any) => ({
+  el: $.ui.resolve(e),
+  close: () => void closeCard($),
+  redraw: () => $.ui.invalidate('ui.render'),
+  jump: (now: RefPress) => void pressRef($, now.hit, now.view),
+})
+
+// The engine refuses a key or hover scope past 64 characters and draws the row empty, so a long one keeps its head and takes a hash of the whole.
+const capKey = (key: string) => {
+  if (key.length <= 64) return key
+  let h = 0x811c9dc5
+  for (let c = 0; c < key.length; c++) h = Math.imul(h ^ key.charCodeAt(c), 0x01000193)
+  return `${key.slice(0, 54)}~${(h >>> 0).toString(36)}`
+}
 
 async function copy($: EngineInterface, key: string, text: string, surface: Parameters<EngineInterface['ui']['copy']>[0]['surface']) {
   const done = await $.ui.copy({ text, surface })
@@ -1032,7 +1071,10 @@ function headLine(ui: Elements, column: number, color = DIVIDER): RenderElement 
 
 // A ref's link, and a press that finds its row again, since the table may split after the link drew.
 type RefPress = { hit: RefHit; view: RefView }
-type RefResolver = (ref: Ref) => { href: string; press: () => RefPress | undefined } | undefined
+// `peek`: the table sits in an earlier reply, so a press toggles its peek; `href` is empty when that table placed no row.
+// `fresh` resolves the ref again: a cached draw can hold a hit from before its table placed or its time was read.
+type RefFound = { href: string; press: () => RefPress | undefined; fresh: () => RefFound | undefined; peek: boolean; table: RefTable & { key: string; row?: string }; js: number[]; at?: number }
+type RefResolver = (ref: Ref) => RefFound | undefined
 const REF_HREF = 'file:///folio-ref/'
 // A web link in `md`, as folio would draw its rows.
 const webIn = (md: string, width: number) => mdRows(md, width).some(r => 'spans' in r && r.spans.some(sp => !!sp.href))
@@ -1116,27 +1158,46 @@ async function drawText(
   }
   const pressableRow = (r: Row, chunk: Chunk) => r.spans.some(sp => (sp.code && chunk?.has(sp.whole ?? sp.text)) || !!sp.href || (plainSpan(sp) && answered(sp.text)))
   // Draws a row's spans: a ref or file link is a Button, a web link a hover-scoped Text holding a Link, the rest Text. `base` keeps each key unique per drawn row.
-  // The engine refuses a key or hover scope past 64 characters and draws the row empty, so a long one keeps its head and takes a hash of the whole.
-  const capKey = (key: string) => {
-    if (key.length <= 64) return key
-    let h = 0x811c9dc5
-    for (let c = 0; c < key.length; c++) h = Math.imul(h ^ key.charCodeAt(c), 0x01000193)
-    return `${key.slice(0, 54)}~${(h >>> 0).toString(36)}`
-  }
-  const pieceOf = (base: string, chunk: Chunk, lit = false, look = { dim: false, quote: false }) => {
+  // The chat row drawn here: a section row by its id, else the reply's own row.
+  const row = String((e as { props: { id?: string } }).props.id ?? e.requestId)
+  // Uses of one ref text per holder so far, which keeps an open card on its ref when a resize rewraps the line.
+  const uses = new Map<string, number>()
+  const pieceOf = (base: string, holder: string, chunk: Chunk, lit = false, look = { dim: false, quote: false }) => {
     const piece = (sp: Row['spans'][number], k: number): any => {
       if (plainSpan(sp) && answered(sp.text)) {
         return refParts(sp.text).map((part, m) => {
           const hit = typeof part === 'string' ? undefined : opts.refs!(part)
           if (typeof part === 'string' || !hit) return piece({ ...sp, text: typeof part === 'string' ? part : part.text }, k * 100 + m)
-          const key = capKey(`ref:${base}:${k}:${m}`)
+          const at = `${holder}|${part.text}`
+          const nth = uses.get(at) ?? 0
+          uses.set(at, nth + 1)
+          const state = `${at}|${nth}`
+          // A quote keeps the jump, as a heading's link does, so a quoted ref to a table with no placed row draws plain.
+          const peek = hit.peek && !look.quote
+          // A jump takes its own key, so a card whose ref turns into one finds its Button gone.
+          const key = capKey(`ref:${state}${peek ? '' : '|jump'}`)
           const hover = { ...HOT, scope: key }
           const [lead, tail] = part.pad ?? [0, 0]
           // Muted, not dimColor: the theme's dim grey can match the terminal's own text colour.
           const plain = (text: string) => text && <Text {...(lit ? { color: LIT } : look.dim ? { color: MUTED } : {})} bold={sp.bold} italic={sp.italic || look.quote} strikethrough={sp.strike}>{text}</Text>
+          if (!peek && !hit.href) return plain(part.text)
+          const mark = peek ? (card?.key === key ? MARK_OPEN : MARK_SHUT) : ''
           return (
-            <Button key={key} plain hover={hover} onPress={() => { const now = hit.press(); if (now) void pressRef($, now.hit, now.view) }}>
+            <Button key={key} plain hover={hover} onPress={() => {
+              if (peek) {
+                if (card?.key === key) return void closeCard($)
+                // Another reply's rows redraw with no growth, unseen by `drawnAt`.
+                if (card && card.reply !== rowKey(row).slice(0, ID_PREFIX)) drawnAt.clear()
+                const now = hit.fresh()
+                card = { key, row, reply: rowKey(row).slice(0, ID_PREFIX), hit: now?.peek ? now : hit, seen: new Set() }
+                $.ui.invalidate('ui.render')
+                return
+              }
+              const now = hit.press()
+              if (now) void pressRef($, now.hit, now.view)
+            }}>
               {plain(part.text.slice(0, lead))}
+              {mark && <Text color={lit ? LIT : REF} hover={hover}>{mark}</Text>}
               <Text color={lit ? LIT : REF} hover={hover} bold={sp.bold} italic={sp.italic || look.quote} strikethrough={sp.strike}>{part.text.slice(lead, part.text.length - tail)}</Text>
               {plain(part.text.slice(part.text.length - tail))}
             </Button>
@@ -1181,19 +1242,21 @@ async function drawText(
     const parts = refParts(md)
     return parts.map((p, i) => {
       const next = parts[i + 1]
-      if (typeof p === 'string') return typeof next === 'object' && next.pad && opts.refs!(next) ? glue(p) : p
-      return opts.refs!(p) ? glue(p.text) : p.text
+      if (typeof p === 'string') return typeof next === 'object' && opts.refs!(next) && (next.pad || (next.earlier && /^[Ee]arlier $/.test(p))) ? glue(p) : p
+      const hit = opts.refs!(p)
+      const lead = p.pad?.[0] ?? 0
+      return hit ? glue(`${p.text.slice(0, lead)}${hit.peek ? PEEK_CELLS : ''}${p.text.slice(lead)}`) : p.text
     }).join('')
   }
   const piecesOf = (md: string, width: number, base: string, chunk: Chunk, look = false) => {
     const rows = mdRows(glued(md), width, {}, undefined, textCells)
-    opts.into.push(...rows.flatMap(r => ('spans' in r ? [{ text: r.spans.map(s => s.text).join('').replace(/\u2420/g, ' '), end: r.end }] : [])))
+    opts.into.push(...rows.flatMap(r => ('spans' in r ? [{ text: r.spans.map(s => s.text).join('').replace(/\u2420/g, ' ').replaceAll(PEEK_CELLS, MARK_SHUT), end: r.end }] : [])))
     const whole = rows.every(r => !('spans' in r) || r.spans.every(sp => sp.italic || !sp.text.trim()))
     return rows.map((r, n) => {
       if (!('spans' in r)) return null
-      r = padFollow({ ...r, spans: r.spans.map(sp => ({ ...sp, text: sp.text.replace(/\u2420/g, ' ') })) }, chunk)
+      r = padFollow({ ...r, spans: r.spans.map(sp => ({ ...sp, text: sp.text.replace(/\u2420/g, ' ').replaceAll(PEEK_CELLS, '') })) }, chunk)
       const pressable = pressableRow(r, chunk)
-      const piece = pieceOf(`${base}:${n}`, chunk, false, { dim: look && (whole || !!r.quote), quote: look && !!r.quote })
+      const piece = pieceOf(`${base}:${n}`, base, chunk, false, { dim: look && (whole || !!r.quote), quote: look && !!r.quote })
       const bar = look && r.quote ? <Text color={FAINT}>{'▎ '.repeat(r.quote)}</Text> : null
       const pad = r.indent ? <Text>{' '.repeat(r.indent)}</Text> : null
       return pressable ? <Box key={capKey(`${base}:${n}`)}>{bar}{pad}{r.spans.map(piece)}</Box> : <Text key={capKey(`${base}:${n}`)}>{bar}{pad}{r.spans.map(piece)}</Text>
@@ -1422,10 +1485,12 @@ async function drawText(
       rows.push(isFirst ? <Box marginTop={1}><Text color="text">● </Text>{card}</Box> : lift(<Box marginLeft={indent} marginTop={1}>{card}</Box>))
       isFirst = false
     } else if ('table' in p) {
-      const { grid, asGrid } = tableGrid(shown[i]!, room)
+      const { grid, asGrid } = tableGrid(glued(shown[i]!), room)
       // A body row is the run of rows up to and through the blank row after it; the first also takes the header and rule.
       const rowsAt = [asGrid ? grid.findIndex(isRule) + 1 : 0]
       grid.forEach((r, n) => { if (n >= rowsAt[0]! && 'line' in r && r.line === 'row' && n + 1 < grid.length) rowsAt.push(n + 1) })
+      // The body row a grid line belongs to, the same in the grid, the stacked and a split table; the header is -1.
+      const bodyRow = (n: number) => rowsAt.filter(at => at <= n).length - 1
       const slice = i === parts.findIndex(x => 'table' in x) ? opts.body : undefined
       const lo = !slice || slice.from === 0 ? 0 : rowsAt[slice.from] ?? grid.length
       const hi = slice ? rowsAt[slice.to + 1] ?? grid.length : grid.length
@@ -1454,33 +1519,36 @@ async function drawText(
       // The terminal ignores mono, and Claude Code 2.1.326 refuses it there. Both forms keep a blank row above, as code cards do.
       // Under a card or a table, 2: one row leaves their bottom edge looking like part of this table.
       const prev = parts[i - 1]
+      const lines = (
+        grid.map((r, n) => {
+          if (!('spans' in r) || n < lo || n >= hi) return null
+          if (asGrid && isRule(r)) return divider(`rule:${e.requestId}:${i}`, 'promptBorder')
+          // The blank row `apart` leaves between body rows draws as a line.
+          if (asGrid && n > 1 && r.spans.every(sp => !sp.code && !sp.text.trim())) return divider(`div:${e.requestId}:${i}:${n}`)
+          // The stacked form's row line sits at the text, as wide as markdown.ts drew it.
+          if (!asGrid && r.line === 'row') return <Text key={`div:${e.requestId}:${i}:${n}`}>{lead}{edge('─'.repeat(r.spans.reduce((w, sp) => w + sp.text.length, 0)), DIVIDER)}</Text>
+          const pad = r.indent ? <Text>{' '.repeat(2 + r.indent)}</Text> : lead
+          r = padFollow({ ...r, spans: r.spans.map(sp => ({ ...sp, text: sp.text.replace(/\u2420/g, ' ').replaceAll(PEEK_CELLS, '') })) }, chunk)
+          const pressable = pressableRow(r, chunk)
+          const lit = !!opts.lit && n >= rowsAt[0]!
+          const piece = pieceOf(`${e.requestId}:${i}:${n}`, `${e.requestId}:${i}:r${bodyRow(n)}`, chunk, lit)
+          // The engine refuses a Button inside a Text, so a row with a pressable span is a Box of pieces.
+          return pressable || lit ? (
+            <Box {...(lit ? { backgroundColor: REF, width: gridWidth + 2 } : {})}>
+              {pad}
+              {r.spans.map(piece)}
+            </Box>
+          ) : (
+            <Text>
+              {pad}
+              {r.spans.map(piece)}
+            </Text>
+          )
+        })
+      )
       const tableBox = (
         <Box key={`table:${e.requestId}:${i}`} {...(e.surface === 'terminal' ? {} : { mono: true })} flexDirection="column" paddingTop={lo > 0 ? 0 : prev && ('code' in prev || 'table' in prev) ? 2 : 1} width={asGrid ? gridWidth + 3 : gridWidth + 4} {...(isFirst ? {} : { marginLeft: indent })}>
-          {grid.map((r, n) => {
-            if (!('spans' in r) || n < lo || n >= hi) return null
-            if (asGrid && isRule(r)) return divider(undefined, 'promptBorder')
-            // The blank row `apart` leaves between body rows draws as a line.
-            if (asGrid && n > 1 && r.spans.every(sp => !sp.code && !sp.text.trim())) return divider(`div:${e.requestId}:${i}:${n}`)
-            // The stacked form's row line sits at the text, as wide as markdown.ts drew it.
-            if (!asGrid && r.line === 'row') return <Text key={`div:${e.requestId}:${i}:${n}`}>{lead}{edge('─'.repeat(r.spans.reduce((w, sp) => w + sp.text.length, 0)), DIVIDER)}</Text>
-            const pad = r.indent ? <Text>{' '.repeat(2 + r.indent)}</Text> : lead
-            r = padFollow(r, chunk)
-            const pressable = pressableRow(r, chunk)
-            const lit = !!opts.lit && n >= rowsAt[0]!
-            const piece = pieceOf(`${e.requestId}:${i}:${n}`, chunk, lit)
-            // The engine refuses a Button inside a Text, so a row with a pressable span is a Box of pieces.
-            return pressable || lit ? (
-              <Box {...(lit ? { backgroundColor: REF, width: gridWidth + 2 } : {})}>
-                {pad}
-                {r.spans.map(piece)}
-              </Box>
-            ) : (
-              <Text>
-                {pad}
-                {r.spans.map(piece)}
-              </Text>
-            )
-          })}
+          {lines}
           {asGrid && hi === grid.length ? bottom : null}
         </Box>
       )
@@ -1499,7 +1567,7 @@ async function drawText(
             const base = mine.length ? linked(item.text, new Map(mine.map(([span, l]) => [span, l.href]))) : item.text
             const text = opts.refs ? linkRefs(base, ref => {
               const hit = opts.refs!(ref)
-              if (!hit || (at.size >= 256 && !at.has(hit.href))) return undefined
+              if (!hit?.href || (at.size >= 256 && !at.has(hit.href))) return undefined
               at.set(hit.href, { press: hit.press })
               return hit.href
             }) : base
@@ -1565,7 +1633,7 @@ async function drawText(
           const base = mine.length ? linked(md, new Map(mine.map(([span, l]) => [span, l.href]))) : md
           const text = opts.refs ? linkRefs(base, ref => {
             const hit = opts.refs!(ref)
-            if (!hit || (at.size >= 256 && !at.has(hit.href))) return undefined
+            if (!hit?.href || (at.size >= 256 && !at.has(hit.href))) return undefined
             at.set(hit.href, { press: hit.press })
             return hit.href
           }) : base
@@ -1633,7 +1701,8 @@ async function drawText(
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await t.start(traceIo($))
-    const { shared, hud } = (await readPalette($)).palette
+    const { shared, hud, margin } = (await readPalette($)).palette
+    CARD_BG = margin.card
     LIT = shared.lit
     FAINT = shared.faint
     MUTED = shared.muted
@@ -1688,6 +1757,9 @@ export const register: Register = on => {
     }
     return {}
   })
+
+  // A card scrolled out of view leaves Escape to the prompt, where it interrupts the turn.
+  on('ui.key', { component: 'Prompt', key: 'escape' }, ($, e, next) => (card?.seen.size && closeCard($) ? {} : next(e)))
 
   // The engine asks for the card once more while /clear still has the old session id, then keeps that answer.
   on('classic.SessionStart', async ($, e, next) => {
@@ -1838,7 +1910,8 @@ export const register: Register = on => {
     // A /clear or resume goes on under a new session id, which needs its own cols file.
     wroteColumns = ''
     transcriptPath = ''
-    for (const rows of [queued, delivered, unsure, rescans, hooking, refOrder, replyText, ended]) rows.clear()
+    for (const rows of [queued, delivered, unsure, rescans, hooking, refOrder, replyText, ended, ownRows, rowHeights, drawnAt]) rows.clear()
+    card = undefined
     running = false
     idle = undefined
     resumed = undefined
@@ -1987,21 +2060,27 @@ export const register: Register = on => {
   // The reply's own tables first, then earlier replies' newest first; none in the ctrl+o view or a failed reply.
   const refsFor = (key: string): RefResolver | undefined => {
     if (expanded || sectionRows.get(key)?.failed) return undefined
-    const resolve = (ref: Ref, search: ReturnType<typeof replyTables>[]): (RefPress & { href: string }) | undefined => {
+    const resolve = (ref: Ref, search: ReturnType<typeof replyTables>[]) => {
       const hit = resolveRef(ref, search)
-      if (!hit?.row) return undefined
-      const exact = hit.rows?.[hit.cells.indexOf(ref.cell)]
-      const row = exact ?? hit.row
+      if (!hit) return undefined
+      const peek = hit.key !== key
       // A range such as `Fixes 1–3` lights every row it names; the press jumps to its first.
       const [lo, hi] = [Number(ref.cell), Number(ref.to ?? ref.cell)].sort((a, b) => a - b)
-      const rows = ref.to ? hit.cells.flatMap((c, i) => (Number(c) >= lo! && Number(c) <= hi! && hit.rows?.[i] ? [hit.rows[i]!] : [])) : []
+      const js = ref.to ? hit.cells.flatMap((c, i) => (Number(c) >= lo! && Number(c) <= hi! ? [i] : [])) : [hit.cells.indexOf(ref.cell)]
+      // The earlier reply's prompt time: its turn line, the turn's card, the card's sent time.
+      const card = turnCard.get(turnOfRow.get(hit.key) ?? '')
+      const at = peek && card ? scans.get(transcriptPath)?.times.get(card.slice(0, ID_PREFIX)) : undefined
+      if (!hit.row) return peek ? { href: '', hit: undefined, view: undefined, peek, table: hit, js, at } : undefined
+      const exact = hit.rows?.[hit.cells.indexOf(ref.cell)]
+      const row = exact ?? hit.row
+      const rows = ref.to ? js.flatMap(i => (hit.rows?.[i] ? [hit.rows[i]!] : [])) : []
       const view: RefView = {
         folded, foldedTurns, flashed,
         turnOf: r => turnOfRow.get(rowKey(r)),
         requestOf: r => sectionRows.get(hit.key)?.rows.find(x => x.id === r)?.requestId,
         shows: r => inView.has(r),
       }
-      return { href: `${REF_HREF}${row}#${encodeURIComponent(ref.text)}`, hit: { row, flash: !!exact, ...(rows.length > 1 ? { rows } : {}) }, view }
+      return { href: `${REF_HREF}${row}#${encodeURIComponent(ref.text)}`, hit: { row, flash: !!exact, ...(rows.length > 1 ? { rows } : {}) }, view, peek, table: hit, js, at }
     }
     const tables = () => {
       const order = [...refOrder]
@@ -2009,10 +2088,110 @@ export const register: Register = on => {
       return [key, ...(at < 0 ? [] : order.slice(0, at).reverse())].map(replyTables)
     }
     let search: ReturnType<typeof replyTables>[] | undefined
-    return ref => {
-      const now = resolve(ref, (search ??= tables()))
-      return now && { href: now.href, press: () => resolve(ref, tables()) }
+    const give = (ref: Ref, within: ReturnType<typeof replyTables>[]): RefFound | undefined => {
+      const now = resolve(ref, within)
+      return now && { href: now.href, peek: now.peek, table: now.table, js: now.js, at: now.at, fresh: () => give(ref, tables()), press: () => { const r = resolve(ref, tables()); return r?.hit && r.view ? { hit: r.hit, view: r.view } : undefined } }
     }
+    return ref => give(ref, (search ??= tables()))
+  }
+  // The chat rows the open card may cover, in order.
+  const cardRows = (c: OpenCard) => {
+    const s = sectionRows.get(c.reply)
+    const own = isBare(c.reply) ? undefined : ownRows.get(c.reply)
+    const list = s && !s.failed && s.rows.length ? [...(own ? [own] : []), ...s.rows.map(r => r.id)] : []
+    return list.includes(c.row) ? list : [c.row]
+  }
+  const cardLines = (io: ReturnType<typeof cardIo>, c: OpenCard, { title, time, jump, body, width }: ReturnType<typeof cardText>) => {
+    const { Box, Text, Button } = io.el
+    const edge = (text: string) => <Text color="promptBorder">{text}</Text>
+    const spans = (line: CardSpans) => line.map(sp => (
+      <Text {...(sp.muted ? { color: MUTED } : sp.code ? { color: 'permission' } : {})} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
+    ))
+    const line = (...parts: any[]) => <Box width={width} backgroundColor={CARD_BG}>{parts}</Box>
+    const button = (name: string, label: string, color: string | undefined, onPress: () => void) => {
+      const key = capKey(`${name}:${c.key}`)
+      const hover = { ...HOT, scope: key }
+      return (
+        <Button key={key} plain hover={hover} onPress={onPress}>
+          <Text {...(color ? { color } : {})} hover={hover}>{label}</Text>
+        </Button>
+      )
+    }
+    const tail = time === undefined ? '' : ` · ${time}`
+    const dashes = width - (jump ? 19 : 8) - spanCells(title) - textCells(tail)
+    // `✕` presses on 3 cells, so it takes the blank one on each side from its neighbours.
+    return [
+      line(
+        edge('╭─ '),
+        <Text>{spans(title)}{tail}</Text>,
+        edge(` ${'─'.repeat(Math.max(0, dashes))}${jump ? ' ' : ''}`),
+        ...(jump ? [button('jump', '[ ↑ jump ]', REF, () => { const now = c.hit.press(); if (now) io.jump(now) })] : []),
+        button('close', ' ✕ ', undefined, io.close),
+        edge('╮'),
+      ),
+      ...body.map(l => line(edge('│ '), <Text>{spans(l)}{' '.repeat(Math.max(0, width - 4 - spanCells(l)))}</Text>, edge(' │'))),
+      line(edge(`╰${'─'.repeat(width - 2)}╯`)),
+    ]
+  }
+  // The blank lines and card slice to draw under a row's `tree`; `margin`: the lines `onScreen.of` counts outside it.
+  const cardSlice = (io: ReturnType<typeof cardIo>, e: any, tree: RenderElement, row: string, text: string, margin: number, aborted: boolean) => {
+    const c = card
+    if (!c || aborted || e.surface !== 'terminal' || !e.viewport?.isFullscreen || rowKey(row).slice(0, ID_PREFIX) !== c.reply) return undefined
+    const columns: number = e.viewport.columns ?? 80
+    const at = locate(tree, c.key, columns)
+    if (row === c.row && at.line === undefined) {
+      io.close()
+      return undefined
+    }
+    // The counted height, too: a code card's Wrap, Run output and Hide change the tree but not the text.
+    const id = `${at.height}:${text}`
+    const size = `${row}:${columns}`
+    const was = drawnAt.get(row)
+    const shown = e.props.onScreen
+    const of: number | undefined = shown && typeof shown === 'object' ? shown.of : undefined
+    // A changed `of` holds the previous draw's growth; an unchanged one still holds what it held, so a repeat draw counts the same.
+    const under = of === undefined || of === was?.of ? was?.under ?? 0 : was?.grow ?? 0
+    // `of` says nothing after a new width or tree.
+    const measured = of !== undefined && (was === undefined || was.at === `${columns}:${id}`) ? of - margin - under : undefined
+    let changed = false
+    const kept = rowHeights.get(size)
+    const now = settle(at, measured)
+    if (!now) {
+      if (kept && kept.tree !== id) changed = rowHeights.delete(size)
+    } else if (measured !== undefined || !kept?.measured || kept.tree !== id) {
+      changed = kept?.n !== now.height
+      if (rowHeights.size > 500) rowHeights.clear()
+      rowHeights.set(size, { n: now.height, measured: measured !== undefined, tree: id })
+    }
+    const own = rowHeights.get(size)?.n
+    if (row === c.row) {
+      const line = settle(at, own)?.line
+      if (line !== undefined && (c.line?.columns !== columns || c.line.n !== line)) {
+        c.line = { columns, n: line }
+        changed = true
+      }
+    }
+    const rows = cardRows(c)
+    const content = cardText(c.hit, c.hit.at === undefined ? undefined : stamp(c.hit.at), !!c.hit.href, columns)
+    const lay = c.line?.columns === columns ? layCard(rows.map(r => rowHeights.get(`${r}:${columns}`)?.n), rows.indexOf(c.row), c.line.n, content.body.length + 2) : undefined
+    const slice = lay?.slices[rows.indexOf(row)]
+    if (sliceShows(slice, shown, margin)) c.seen.add(row)
+    else c.seen.delete(row)
+    const grow = slice ? Math.max(0, slice.top + slice.count - own!) : 0
+    // A new width or tree can leave `of` the same number with another growth in it, so the next draw takes the newest.
+    drawnAt.set(row, { at: `${columns}:${id}`, grow, of: was && was.at !== `${columns}:${id}` ? undefined : of ?? was?.of, under })
+    // Every stored value that changed asks for one more draw, and a second draw with the same inputs changes none.
+    if (changed || (was !== undefined && was.at !== `${columns}:${id}`)) io.redraw()
+    if (!slice) return undefined
+    const { Box, Text } = io.el
+    const full = own! + grow
+    return [
+      ...Array.from({ length: grow }, () => <Text> </Text>),
+      // The three vertical parts add up to 0, so a wrong height can only misplace a slice, never change the row's own.
+      <Box flexDirection="column" width={content.width} marginLeft={4} marginTop={slice.top - full} marginBottom={full - slice.top - slice.count}>
+        {cardLines(io, c, content).slice(slice.from, slice.from + slice.count)}
+      </Box>,
+    ]
   }
   // Reply texts drawn, a Stop waiting for its reply's draw, and whether the chat draws live at all.
   const drawn = new Set<string>()
@@ -3446,13 +3625,15 @@ export const register: Register = on => {
         <Button key={foldKey} plain onPress={() => {
           const folding = !foldedTurns.delete(e.requestId)
           if (folding) foldedTurns.add(e.requestId)
+          // The fold hook still draws the rows under it, so the holder's ref never goes missing.
+          if (folding && card && turnOfRow.get(rowKey(card.row)) === e.requestId) closeCard($)
           const press = e.requestId
           quietCopy.add(press)
           void $.clock.after(QUIET_MS, () => { quietCopy.delete(press); $.ui.invalidate('ui.render') })
-          const card = turnCard.get(e.requestId)
-          const moves = folding && !!card && foldNeedsScroll(cardScreen.get(card), lineScreen)
+          const prompt = turnCard.get(e.requestId)
+          const moves = folding && !!prompt && foldNeedsScroll(cardScreen.get(prompt), lineScreen)
           $.ui.invalidate('ui.render')
-          if (moves) void $.ui.scroll({ to: { requestId: card! }, block: 'start' }).catch(() => undefined)
+          if (moves) void $.ui.scroll({ to: { requestId: prompt! }, block: 'start' }).catch(() => undefined)
         }}>
           <Text color="text">{isFolded ? '▾ Unfold' : '▴ Fold'}</Text>
         </Button>
@@ -3579,7 +3760,11 @@ export const register: Register = on => {
       }
       const row = s?.rows.find(r => r.id === id)
       const range = row?.body === undefined ? undefined : { from: row.body, to: row.to ?? row.body }
-      if (!s || s.failed || expanded || !row?.text) return <Box />
+      if (!s || s.failed || expanded || !row?.text) {
+        const none = <Box />
+        if (card) cardSlice(cardIo($, e), e, none, id, '', 0, next.signal.aborted)
+        return none
+      }
       const foldable = !!row.heading && !!Button
       const isFolded = foldable ? folded.has(id) : !row.heading && folded.has(sectionIdOf(id))
       const planned = () => (foldable ? planRows(key, s, ended.has(key)) : [])
@@ -3593,7 +3778,10 @@ export const register: Register = on => {
       // The row below decides whether a separator ending this row draws.
       const below = s.rows[at + 1]?.text
       const after = below ? split(below)[0] : undefined
-      const tree = `${id}:${e.viewport.columns}:${range?.from}-${range?.to}:${afterLine}:${after ? ('label' in after ? after.label : 'part') : ''}:${body}:${lit}`
+      // Only the ref's own row draws the open marker.
+      const openHere = () => (card?.row === id ? card.key : '')
+      const opened = openHere()
+      const tree = `${id}:${e.viewport.columns}:${range?.from}-${range?.to}:${afterLine}:${after ? ('label' in after ? after.label : 'part') : ''}:${body}:${lit}:${opened}`
       const hit = sectionTrees.get(tree)
       let drawn = hit?.drawn
       const lines: ScreenLine[] = hit?.lines ?? []
@@ -3607,7 +3795,7 @@ export const register: Register = on => {
         // A path or sha that missed is asked again after MISS_MS, and a code card's Run, Wrap and Hide change outside copy(): neither tree is kept.
         const missed = split(body).some(p => 'code' in p || ('text' in p ? hasUnlinked(p.text) : 'list' in p ? hasUnlinked(p.list) : 'table' in p && hasUnlinked(alignNumeric(p.table))))
         // A draw cut short may lack links the next one has.
-        if (!missed && !refMissed && !next.signal.aborted) {
+        if (!missed && !refMissed && !next.signal.aborted && openHere() === opened) {
           if (sectionTrees.size > 500) sectionTrees.clear()
           sectionTrees.set(tree, { drawn, lines })
         }
@@ -3655,14 +3843,18 @@ export const register: Register = on => {
       // Rail first so the text paints over it, as the reply rail does; a reach would cover the last letter of the row above.
       // shortcut: the rail ends at 200 rows; raise it once a longer section shows up.
       // A row cut by the view's top edge gets its rail at full length, so the row itself clips it.
-      const own = (
+      const frame = (under?: RenderElement[]) => (
         <Box flexDirection="column" overflow="hidden">
           <Box position="absolute" top={0} bottom={0} width={1} overflow="hidden"><Text color="promptBorder">{Array(200).fill('│').join('\n')}</Text></Box>
           {head}
           {underLine ? headLine(elements, 2) : null}
           {underLine && body && !first.startsWith('|') ? <Box marginTop={-1}>{drawn}</Box> : drawn}
+          {under}
         </Box>
       )
+      const bare = frame()
+      const under = card && cardSlice(cardIo($, e), e, bare, id, `${isFolded}:${afterLine}:${range?.from}-${range?.to}:${body}`, 0, next.signal.aborted)
+      const own = under ? frame(under) : bare
       // A bare reply draws no row of its own, so its first section reaches up over the prompt's engine rows instead.
       const prompt = id.endsWith('-s1') && isBare(key) ? [...promptReply].find(([, r]) => r.slice(0, ID_PREFIX) === key)?.[0] : undefined
       const imgs = prompt ? promptHeight(prompt, e.viewport.columns ?? 80) : 0
@@ -4012,6 +4204,7 @@ export const register: Register = on => {
     try { if (columns) sid = await $.session.id() } catch {}
     // Keyed by session too: a /clear can go on under a new id with no session.end reaching folio.
     if (sid && `${sid}:${columns}${full}` !== wroteColumns) {
+      if (wroteColumns && !wroteColumns.startsWith(`${sid}:`)) closeCard($)
       wroteColumns = `${sid}:${columns}${full}`
       try {
         const dir = await privateDir($)
@@ -4049,9 +4242,9 @@ export const register: Register = on => {
     if (drawn.size > 500) drawn.clear()
     drawn.add(shown)
     drew?.(shown)
-    const h = drawnHash(shown)
-    if (live && !placing.recent.includes(h)) {
-      if (placing.recent.push(h) > 20) placing.recent.shift()
+    const hash = drawnHash(shown)
+    if (live && !placing.recent.includes(hash)) {
+      if (placing.recent.push(hash) > 20) placing.recent.shift()
       mark($, placing)
     }
     if (!placeable.has(key)) {
@@ -4065,12 +4258,19 @@ export const register: Register = on => {
       const afterPrompt = [...promptReply].some(([p, r]) => r === e.requestId && !/^\/[\w:-]+(\s|$)/.test(prompts.get(p) ?? ''))
       const drawn = await drawText($, e, source, { first: !!e.props.isFirstOfReply, indent: e.props.isFirstOfReply ? 2 : 0, own: false, refs: refsFor(key), reach: live && !expanded, into, afterPrompt, after }, next)
       if (!next.signal.aborted) setLines(e.requestId, into)
-      return drawn
+      // The outer hook's blank line under a break row is inside `onScreen.of`.
+      const under = card && cardSlice(cardIo($, e), e, drawn, e.requestId, source, breaks.has(rowBefore.get(e.requestId) ?? '') ? 1 : 0, next.signal.aborted)
+      if (!under) return drawn
+      const { Box } = $.ui.resolve(e)
+      return <Box flexDirection="column">{drawn}{under}</Box>
     }
     if (!cut) return draw(e.props.text)
     let s = sectionRows.get(key)
     if (!s) {
-      if (sectionRows.size > 500) sectionRows.clear()
+      if (sectionRows.size > 500) {
+        sectionRows.clear()
+        ownRows.clear()
+      }
       sectionRows.set(key, s = { rows: [], failed: false, preamble: '', blocked: false, room: 4, split: true })
       noteSections(key, 'cut', { sections: cut.sections.length, bare: !cut.preamble })
     }
@@ -4081,6 +4281,7 @@ export const register: Register = on => {
     s.cut = cut
     s.room = Math.max((e.viewport?.columns ?? 80) - 4, 4)
     s.preamble = cut.preamble
+    ownRows.set(key, e.requestId)
     if (expanded) return draw(e.props.text)
     // A row that is neither this reply nor one of its own rows landed after it: later text joins the last row.
     if (!s.blocked && prevRow && prevRow !== e.requestId && !s.rows.some(r => r.requestId === prevRow)) {
