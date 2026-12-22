@@ -218,6 +218,12 @@ export async function cardList($: EngineInterface, ctx: TabCtx, st: ListState, o
       <Box key={`${prefix}:title`} width={W} justifyContent="center">
         <Text bold color={HUD.label}>{opts.title}</Text>
       </Box>
+      {/* The engine keeps the focus by place: an open note has its title button before back, so this keeps back second here too. */}
+      {prefix === 'notes' && (
+        <Button plain key="notes:slot" onPress={() => undefined}>
+          <Text></Text>
+        </Button>
+      )}
       {/* Back in Trash; elsewhere empty and inert, so the focus ring the note view's back press leaves stays here, not on + new. */}
       <Box position="absolute" top={0} left={0}>
         <Button plain key={`${prefix}:back`} onPress={() => void opts.onBack?.()}>
