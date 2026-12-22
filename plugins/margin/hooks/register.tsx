@@ -1801,15 +1801,17 @@ export const register: Register = (on, options) => {
     const draw = t.span('pane.draw')
     const elements = $.ui.resolve(e)
     const { Box, Button, Text } = elements
-    if (blankOnce.next) {
+    // A tab saved before it was hidden falls back to the first shown.
+    const saved = await read($, tab)
+    const current = TABS.find(one => one === saved) ?? TABS[0]!
+    // A tab switch leaves the focus as a closed field does, on whichever button is drawn in its place.
+    if (blankOnce.next || (lastTab !== undefined && lastTab !== current && e.props.isFocused)) {
       blankOnce.next = false
+      lastTab = undefined
       $.clock.after(0, async () => $.ui.invalidate('ui.render'))
       draw.end({ blank: true })
       return <Box />
     }
-    // A tab saved before it was hidden falls back to the first shown.
-    const saved = await read($, tab)
-    const current = TABS.find(one => one === saved) ?? TABS[0]!
     // History drawn after another tab, or after a move the pane missed: its rows may be stale.
     if (current === 'History' && (lastTab !== 'History' || moveUnplaced)) $.clock.after(0, () => settle($))
     lastTab = current

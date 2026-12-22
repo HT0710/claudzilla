@@ -173,6 +173,7 @@ test('a memory link in the reader stays in the Memory tab, any other file opens 
   await ui.redraw()
   await ui.press({ key: (await links())[1]! })
   await ui.redraw()
+  await ui.redraw()
   expect(await inExplorer(ui)).toBe(true)
 })
 
