@@ -2103,6 +2103,7 @@ check "block: another session's branch switch denies git merge" denied "$out"
 check "block: the reason names both branches" has "$out" "from main to topic"
 check "block: the reason names git branch --show-current" has "$out" "Run git branch --show-current, then retry."
 check "block: the reason says when it was last seen" has "$out" "changed since you last saw it at"
+check "block: the reason asks for the italic line" has "$out" "Add one italic line at the end of the reply, right above **Next:**"
 check "vigil name: the block reason starts with vigil:" has "$out" '"permissionDecisionReason":"vigil: Blocked: '
 check_eq "block: no deny text names the Read tool" 0 "$(grep -c 'Read' <<<"$out")"
 out=$(vkb "git merge --ff-only origin/main")
@@ -2155,6 +2156,7 @@ echo zz >> "$VKT/memory/a.md"
 out=$(vkb "sed -i s/a/b/ $VKT/memory/a.md")
 check "block: sed -i on a changed memory file is denied" denied "$out"
 check "block: the memory reason says to cat the file with Bash" has "$out" "Run cat $VKT/memory/a.md with Bash, then retry."
+check "block: the memory reason asks for the italic line" has "$out" "Add one italic line at the end of the reply"
 check "block: a redirect into a changed memory file is denied" denied "$(vkb "echo q >> $VKT/memory/a.md")"
 check_eq "block: an Edit of a changed memory file is allowed" 0 "$(blocked "$(cd "$VK" && hook PreToolUse tool_name=Edit "tool_input.file_path=$VKT/memory/a.md" "transcript_path=$VKT/t.jsonl")")"
 vkrun "cat $VKT/memory/a.md"
@@ -2271,7 +2273,7 @@ rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 # --- bursar warn: warning line on watched PreToolUse calls ---
 printf '{"experimental":{"bursar":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 WARN_T="$TMP/warn.jsonl"
-WARN_LINE='bursar: Over estimate: spent $1.70, 7 min of ~$0.80, 3 min. Send a full side-panel report with a new estimate for the whole turn.'
+WARN_LINE='bursar: Over estimate: spent $1.70, 7 min of ~$0.80, 3 min. Send a full side-panel report with a new estimate for the whole turn. If that estimate passes the notice or ask level, give the `*bursar: …*` notice or the Decision before the next step.'
 # warn_rep <est usd> <est min>: a full report with a fresh tool_use id, left in WARN_ID
 warn_rep() { WARN_ID="t$RANDOM$RANDOM"; printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"%s","name":"mcp__margin__intent","input":{%s,"estimate":{"usd":%s,"min":%s}}}]}}\n' "$WARN_ID" "$R" "$1" "$2" >> "$WARN_T"; }
 # warn_spent <input tokens> [model]: one finished main-chat request, a minute ago
