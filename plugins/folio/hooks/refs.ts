@@ -11,7 +11,7 @@ const PICK = /\b([1-9]\d?)([A-Z])\b/
 const SEP = '(?:, and|,| and) '
 const MORE = new RegExp(`${SEP}(${NUM})\\b`, 'g')
 // A word ref, its listed numbers, and the one character after the last, which the last number's press area takes.
-const ANY = new RegExp(String.raw`(\b[Ee]arlier )?(?:${WORD.source}((?:${SEP}${NUM}\b)*)([^\w\0]?)|${PICK.source})`, 'g')
+const ANY = new RegExp(String.raw`(\b[Ee]arlier )?(?:${WORD.source}((?:${SEP}${NUM}\b)*)([^\w\0\ud800-\udfff]?)|${PICK.source})`, 'g')
 const LISTED = new RegExp(String.raw`^ (${NUM})\W?$`)
 const cells = (n: string): { cell: string; to?: string } => {
   const [cell, to] = n.split(/[-–]/)
