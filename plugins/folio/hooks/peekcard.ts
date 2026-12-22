@@ -156,9 +156,9 @@ export function cardText(hit: { table: RefTable; js: number[] }, time: string | 
   const all = hit.js.flatMap(j => peekLines(hit.table, j)).map(spansOf)
   const body = all.length > BODY_MAX ? [...all.slice(0, BODY_MAX - 1), [{ text: `… ${all.length - BODY_MAX + 1} more lines`, muted: true }]] : all
   const heading = spansOf(hit.table.heading)
-  // Borders, gaps, `✕` and one dash take 9 cells; the jump and its gap 11 more.
-  const jumpOn = jump && max - 20 >= 1
-  const fixed = jumpOn ? 20 : 9
+  // Borders, gaps, `✕` and one dash take 9 cells; the jump, its gap and its `│` 9 more.
+  const jumpOn = jump && max - 18 >= 1
+  const fixed = jumpOn ? 18 : 9
   const tail = time === undefined ? 0 : cells(` · ${time}`)
   const timeOn = !!tail && max - fixed - tail >= Math.min(8, spanCells(heading))
   const title = fit(heading, max - fixed - (timeOn ? tail : 0))
