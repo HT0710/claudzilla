@@ -10772,6 +10772,18 @@ test('a prompt after an Esc-cancelled prompt keeps its own card', async ($, on) 
   expect(await tfShown(card2)).toBe(true)
 })
 
+test('a slash command before a prompt leaves the prompt as its turn card', async ($, on) => {
+  tfEngine(on)
+  await tfCard($, 'req_c1cmd', '/model')
+  const card = await tfCard($, 'req_c2card', 'deep check')
+  const reply = await tfReplyRow($, 'req_c2reply', 'checked')
+  const line = await mountTurn($, 'turn-c2', {}, TF_VIEW)
+  await tfSettle()
+  await tfPress(line, 'turn-c2', reply, card)
+  expect(await tfBlank(reply)).toBe(true)
+  expect(await tfShown(card)).toBe(true)
+})
+
 const rfFold = async ($: any, on: any, tag: string, text: string, n: number) => {
   await sxSetup($, on)
   await sxReply($, tag, text)
