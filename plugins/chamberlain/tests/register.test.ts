@@ -523,6 +523,34 @@ test('ballot removes the override key', async ($, on) => {
   expect(JSON.parse(files['/cfg/claudzilla.json'] as string).ballot?.suggestion).toBeUndefined()
   expect(liveSet.calls).toEqual([['promptSuggestionEnabled', false]])
 })
+test('an unset row shows both while Claude Code suggestions are on, and ballot then turns them off', async ($, on) => {
+  const files = host(on)
+  files[OVR] = JSON.stringify({ promptSuggestionEnabled: true })
+  // Claude Code leaves the key out at its default, true.
+  on('settings.read', () => ({ value: liveSet.calls.length ? { promptSuggestionEnabled: false } : {} }) as any)
+  await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
+  const ui = await mount($)
+  expect((await bodyProps(ui)).views['ballot.suggestion']).toMatchObject({ value: 'both', start: 'both' })
+  await setSuggestion(ui, 'ballot')
+  expect(JSON.parse(files[OVR] as string)).toEqual({})
+  expect((await bodyProps(ui)).views['ballot.suggestion'].value).toBe('ballot')
+})
+test('an unset row shows ballot while Claude Code suggestions are off', async ($, on) => {
+  host(on)
+  on('settings.read', () => ({ value: { promptSuggestionEnabled: false } }) as any)
+  await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
+  expect((await bodyProps(await mount($))).views['ballot.suggestion'].value).toBe('ballot')
+})
+test('a pick of ballot stays shown when the live flip is refused', async ($, on) => {
+  const files = host(on)
+  files['/cfg/claudzilla.json'] = JSON.stringify({ ballot: { suggestion: 'both' } })
+  on('settings.read', () => ({ value: { promptSuggestionEnabled: true } }) as any)
+  await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
+  const ui = await mount($)
+  liveSet.reply = { deny: 'locked' }
+  await setSuggestion(ui, 'ballot')
+  expect((await bodyProps(ui)).views['ballot.suggestion']).toMatchObject({ value: 'ballot', later: true })
+})
 test('ballot with no overrides file writes no overrides file', async ($, on) => {
   const files = host(on)
   await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })

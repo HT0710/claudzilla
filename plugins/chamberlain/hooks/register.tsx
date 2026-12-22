@@ -56,13 +56,18 @@ async function readFiles($: EngineInterface): Promise<Files> {
   return { layers, texts, paths }
 }
 
+// Only `false` is off: Claude Code leaves the key out at its default, true.
+const claudeSuggests = ($: EngineInterface) => $.settings.read({ key: 'promptSuggestionEnabled' }).then(v => v !== false, () => false)
+
 async function refresh($: EngineInterface) {
   files = await readFiles($)
   views = {}
   for (const row of rows) {
     const { value, from } = resolve(row, files.layers)
     const target = targetFor(row, from)
-    views[row.path] = { value, from, start: start[row.path] ?? value, writes: await display($, target), link: files.paths[target] ? href(files.paths[target], lineOf(files.texts[target], row.path)) : '', ...(row.path === 'ballot.suggestion' && suggestionLater && { later: true }) }
+    // `ballot` with Claude Code's own suggestion on acts as `both`; showing `both` also lets a pick of `ballot` save.
+    const now = row.path === 'ballot.suggestion' && value === 'ballot' && !suggestionLater && (await claudeSuggests($)) ? 'both' : value
+    views[row.path] = { value: now, from, start: start[row.path] ?? now, writes: await display($, target), link: files.paths[target] ? href(files.paths[target], lineOf(files.texts[target], row.path)) : '', ...(row.path === 'ballot.suggestion' && suggestionLater && { later: true }) }
   }
 }
 
@@ -87,9 +92,8 @@ function load($: EngineInterface): Promise<void> {
     }
     version = await readVersion($, dir)
     rows = rowsFrom((await script('rules-guard.mjs', '--describe')) as Omit<Row, 'section'>[], (await script('experimental.mjs', '--list')) as Experimental[], version)
-    files = await readFiles($)
-    start = Object.fromEntries(rows.map(r => [r.path, resolve(r, (files as Files).layers).value]))
     await refresh($)
+    start = Object.fromEntries(rows.map(r => [r.path, views[r.path]?.value]))
   })().catch(err => { loading = undefined; throw err }))
 }
 

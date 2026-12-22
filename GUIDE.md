@@ -486,7 +486,7 @@ An answer you send speaks in your voice, so the history reads as you wrote it: C
 
 **Which suggestion waits:** the Settings pane has a BALLOT section with a `suggestion` row. It is saved for this machine only, in the config folder's `claudzilla.json`, and a change applies from the next reply.
 
-Choosing `both` or `claude` also sets `promptSuggestionEnabled` to `true` in `settings.overrides.json`. Choosing `ballot` removes that key, even one you set by hand.
+Choosing `both` or `claude` also sets `promptSuggestionEnabled` to `true` in `settings.overrides.json`. Choosing `ballot` removes that key, even one you set by hand. If Claude Code's own suggestion is on while the row is unset or says `ballot`, the pane shows `both`, because that is how it runs.
 
 - **`ballot`** (the default): only ballot's suggestion waits in the prompt box, and Claude Code's own stays off.
 - **`both`:** ballot's pick waits when the reply gave one, and Claude Code's own suggestion waits when it did not. This turns Claude Code's suggestion on, which sends a hidden request after each reply.
