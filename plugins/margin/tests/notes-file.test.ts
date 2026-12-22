@@ -79,10 +79,20 @@ test('listNotes: newest change first, named without .txt', async () => {
   expect(rows[0]).toEqual({ path: `${N}/b.txt`, name: 'b', text: 'B', stamp: { mtimeMs: 3, size: 1 } })
 })
 
-test('listNotes: skips folders and non-.txt files', async () => {
-  const disk = notes(['a.txt', 'A', 1], ['x.md', 'X', 2])
-  const $ = engine({ disk, list: [file('a.txt', 1), file('x.md', 2), { name: 'd.txt', kind: 'dir', size: 0, mtimeMs: 3 }] })
+test('listNotes: skips folders and other endings', async () => {
+  const disk = notes(['a.txt', 'A', 1], ['x.log', 'X', 2])
+  const $ = engine({ disk, list: [file('a.txt', 1), file('x.log', 2), { name: 'd.txt', kind: 'dir', size: 0, mtimeMs: 3 }] })
   expect((await listNotes($, '/repo')).map(r => r.name)).toEqual(['a'])
+})
+
+test('listNotes: a.md.txt is named a.md', async () => {
+  const $ = engine({ disk: notes(['a.md.txt', 'X', 5]), list: [file('a.md.txt', 5)] })
+  expect((await listNotes($, '/repo'))[0]?.name).toBe('a.md')
+})
+
+test('listNotes: a .md note is named without its ending', async () => {
+  const $ = engine({ disk: notes(['m.md', 'M', 4]), list: [file('m.md', 4)] })
+  expect((await listNotes($, '/repo'))[0]).toEqual({ path: `${N}/m.md`, name: 'm', text: 'M', stamp: { mtimeMs: 4, size: 1 } })
 })
 
 test('listNotes: no folder gives []', async () => {
@@ -182,6 +192,13 @@ test('ensureExclude: appends .claude/notes/ once', async () => {
   expect(disk.get(EX)!.text).toBe('*.log\n.claude/notes/\n')
 })
 
+test('ensureExclude: asks git about x.md', async () => {
+  const asked: string[] = []
+  const run = (argv: string[]) => (argv.includes('check-ignore') && asked.push(argv.at(-1)!), gitRun({ ignored: 0 })(argv))
+  await ensureExclude(engine({ disk: new Map(), run }), '/repo')
+  expect(asked).toEqual(['.claude/notes/x.md'])
+})
+
 test('ensureExclude: skips a folder git ignores', async () => {
   const writes: string[] = []
   await ensureExclude(engine({ disk: new Map(), writes, run: gitRun({ ignored: 0 }) }), '/repo')
@@ -227,6 +244,11 @@ test('ensureExclude: a missing exclude file gets just the line', async () => {
 
 test('cleanName: trims, drops a .txt ending and leading dots', () => {
   expect(cleanName('  .Ideas.txt ')).toBe('Ideas')
+  expect(cleanName('Ideas.md')).toBe('Ideas')
+})
+
+test('cleanName: a.md.txt is a.md', () => {
+  expect(cleanName('a.md.txt')).toBe('a.md')
 })
 
 test('cleanName: removes slashes and control characters', () => {
@@ -253,19 +275,43 @@ test('cleanName: never splits an emoji at the 100 character cut', () => {
   expect(cleanName('x'.repeat(99) + '😀😀')).toBe('x'.repeat(99) + '😀')
 })
 
-test('createDraft: an empty folder gives Untitled.txt', async () => {
+test('createDraft: an empty folder gives Untitled.md', async () => {
   const disk: Disk = new Map()
   const out = await createDraft(engine({ disk, list: [] }), '/repo', 'hi')
-  expect(out?.path).toBe(`${N}/Untitled.txt`)
-  expect(disk.get(`${N}/Untitled.txt`)?.text).toBe('hi')
+  expect(out?.path).toBe(`${N}/Untitled.md`)
+  expect(disk.get(`${N}/Untitled.md`)?.text).toBe('hi')
 })
 
-test('createDraft: with Untitled.txt taken, the draft is Untitled 2.txt', async () => {
+test('createDraft: with Untitled.md taken, the draft is Untitled 2.md', async () => {
+  const disk = notes(['Untitled.md', 'old', 5])
+  const out = await createDraft(engine({ disk, list: [file('Untitled.md', 5)] }), '/repo', 'new')
+  expect(out?.path).toBe(`${N}/Untitled 2.md`)
+  expect(disk.get(`${N}/Untitled 2.md`)?.text).toBe('new')
+  expect(disk.get(`${N}/Untitled.md`)?.text).toBe('old')
+})
+
+test('createDraft: an Untitled.txt makes the draft Untitled 2.md', async () => {
   const disk = notes(['Untitled.txt', 'old', 5])
   const out = await createDraft(engine({ disk, list: [file('Untitled.txt', 5)] }), '/repo', 'new')
-  expect(out?.path).toBe(`${N}/Untitled 2.txt`)
-  expect(disk.get(`${N}/Untitled 2.txt`)?.text).toBe('new')
-  expect(disk.get(`${N}/Untitled.txt`)?.text).toBe('old')
+  expect(out?.path).toBe(`${N}/Untitled 2.md`)
+})
+
+test('createNamed: a name taken by a .md file is taken', async () => {
+  const writes: string[] = []
+  expect(await createNamed(engine({ disk: notes(['Ideas.md', 'old', 5]), writes, list: [file('Ideas.md', 5)] }), '/repo', 'ideas', 'x')).toBe('taken')
+  expect(writes).toEqual([])
+})
+
+test('renameNote: a .md note keeps its .md ending', async () => {
+  const disk = notes(['a.md', 'text', 5])
+  expect(await renameNote(engine({ disk, list: [file('a.md', 5)] }), '/repo', `${N}/a.md`, 'b')).toBe(`${N}/b.md`)
+  expect(disk.get(`${N}/b.md`)?.text).toBe('text')
+})
+
+test('renameNote: a name taken by a .md file is taken', async () => {
+  const disk = notes(['a.txt', 'one', 5], ['b.md', 'two', 6])
+  expect(await renameNote(engine({ disk, list: [file('a.txt', 5), file('b.md', 6)] }), '/repo', `${N}/a.txt`, 'b')).toBe('taken')
+  expect(disk.get(`${N}/b.md`)?.text).toBe('two')
 })
 
 test('createNamed: a name taken in another case is refused', async () => {
@@ -342,9 +388,16 @@ test('timeId: local time as YYYYMMDD-HHMMSS', () => {
 test('trashNote: moves the note to .trash/<time> <name>.txt', async () => {
   const disk = notes(['plan.txt', 'hi', 5])
   const $ = engine({ disk, list: [] })
-  expect(await trashNote($, '/repo', `${N}/plan.txt`, 'plan', (await statNote($, `${N}/plan.txt`))!, NOW)).toBe('moved')
+  expect(await trashNote($, '/repo', `${N}/plan.txt`, 'plan.txt', (await statNote($, `${N}/plan.txt`))!, NOW)).toBe('moved')
   expect(disk.has(`${N}/plan.txt`)).toBe(false)
   expect(disk.get(tp('20261213-231500 plan.txt'))?.text).toBe('hi')
+})
+
+test('trashNote: a .md note keeps .md in the trash', async () => {
+  const disk = notes(['plan.md', 'hi', 5])
+  const $ = engine({ disk, list: [] })
+  expect(await trashNote($, '/repo', `${N}/plan.md`, 'plan.md', (await statNote($, `${N}/plan.md`))!, NOW)).toBe('moved')
+  expect(disk.get(tp('20261213-231500 plan.md'))?.text).toBe('hi')
 })
 
 test('trashNote: a taken trash name gets 2, then 3', async () => {
@@ -352,7 +405,7 @@ test('trashNote: a taken trash name gets 2, then 3', async () => {
     const disk = notes(['plan.txt', 'hi', 5])
     const renames: string[] = []
     const $ = engine({ disk, renames, list: list.map(n => file(n, 1)) })
-    await trashNote($, '/repo', `${N}/plan.txt`, 'plan', (await statNote($, `${N}/plan.txt`))!, NOW)
+    await trashNote($, '/repo', `${N}/plan.txt`, 'plan.txt', (await statNote($, `${N}/plan.txt`))!, NOW)
     expect(renames).toEqual([tp(want)])
   }
 })
@@ -362,7 +415,7 @@ test('trashNote: a name too long for its trash file is cut to fit 255 bytes', as
   const disk = notes([`${name}.txt`, 'hi', 5])
   const renames: string[] = []
   const $ = engine({ disk, renames, list: [] })
-  expect(await trashNote($, '/repo', `${N}/${name}.txt`, name, (await statNote($, `${N}/${name}.txt`))!, NOW)).toBe('moved')
+  expect(await trashNote($, '/repo', `${N}/${name}.txt`, `${name}.txt`, (await statNote($, `${N}/${name}.txt`))!, NOW)).toBe('moved')
   const file = renames[0]!.slice(renames[0]!.lastIndexOf('/') + 1)
   expect(new TextEncoder().encode(file).length).toBeLessThanOrEqual(255)
   expect(file.startsWith('20261213-231500 界')).toBe(true)
@@ -372,28 +425,28 @@ test('trashNote: a name too long for its trash file is cut to fit 255 bytes', as
 test('trashNote: a version that changed since the read is not moved', async () => {
   const disk = notes(['plan.txt', 'hi', 5])
   const renames: string[] = []
-  expect(await trashNote(engine({ disk, renames, list: [] }), '/repo', `${N}/plan.txt`, 'plan', { mtimeMs: 4, size: 2 }, NOW)).toBe('miss')
+  expect(await trashNote(engine({ disk, renames, list: [] }), '/repo', `${N}/plan.txt`, 'plan.txt', { mtimeMs: 4, size: 2 }, NOW)).toBe('miss')
   expect(renames).toEqual([])
   expect(disk.get(`${N}/plan.txt`)?.text).toBe('hi')
 })
 
 test('trashNote: a missing file gives miss', async () => {
   const renames: string[] = []
-  expect(await trashNote(engine({ disk: new Map(), renames, list: [] }), '/repo', `${N}/plan.txt`, 'plan', { mtimeMs: 4, size: 2 }, NOW)).toBe('miss')
+  expect(await trashNote(engine({ disk: new Map(), renames, list: [] }), '/repo', `${N}/plan.txt`, 'plan.txt', { mtimeMs: 4, size: 2 }, NOW)).toBe('miss')
   expect(renames).toEqual([])
 })
 
 test('trashText: writes the text create-only under a free trash name', async () => {
   const disk: Disk = new Map([[tp('20261213-231500 plan.txt'), { text: 'old', mtimeMs: 1 }]])
   const $ = engine({ disk, list: [file('20261213-231500 plan.txt', 1)] })
-  expect(await trashText($, '/repo', 'plan', 'new', NOW)).toBe(true)
+  expect(await trashText($, '/repo', 'plan.txt', 'new', NOW)).toBe(true)
   expect(disk.get(tp('20261213-231500 plan 2.txt'))?.text).toBe('new')
   expect(disk.get(tp('20261213-231500 plan.txt'))?.text).toBe('old')
-  expect(await trashText(engine({ disk: new Map(), list: [], write: 'refused' }), '/repo', 'plan', 'x', NOW)).toBe(false)
+  expect(await trashText(engine({ disk: new Map(), list: [], write: 'refused' }), '/repo', 'plan.txt', 'x', NOW)).toBe(false)
 })
 
 test('sweepTrash: removes files more than 30 days old, keeps newer ones and ones with no time', async () => {
-  const names = ['20261101-000000 old.txt', '20261113-231459 edge.txt', '20261113-231500 edge.txt', '20261201-000000 new.txt', 'kept.txt', '20261212-000000 20261001-000000.txt']
+  const names = ['20261101-000000 old.txt', '20261101-000000 old.md', '20261113-231459 edge.txt', '20261113-231500 edge.txt', '20261201-000000 new.txt', 'kept.txt', '20261212-000000 20261001-000000.txt']
   const disk: Disk = new Map(names.map(n => [tp(n), { text: 'x', mtimeMs: 1 }]))
   await sweepTrash(engine({ disk, list: names.map(n => file(n, 1)) }), '/repo', NOW)
   expect([...disk.keys()].map(k => k.slice(T.length + 1)).sort()).toEqual(['20261113-231500 edge.txt', '20261201-000000 new.txt', 'kept.txt'].concat('20261212-000000 20261001-000000.txt').sort())
