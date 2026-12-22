@@ -45,7 +45,8 @@ Goal: the reader follows it, understands it, and is convinced. Lazy reader scans
   - User must write their own words (what they saw, an open choice) → ask it plainly, no `say`.
   - Offer or open item in the reply ("when you ask, I'll X", spec not updated, question waiting) → it is the Next line, never only in prose. Skill gate excepted (`superpowers.md` Shape).
   - Scope caveats (skipped, not checked) → ≤2 lines above `**Next:**`, never after it; overrides any end-with rule. *unverified* stays on its claim.
-  - Order of end lines: `**Done:**` → caveats → `**Picks:**` → any hook-requested line → `**Next:**`.
+  - End notes: one italic block above `**Next:**`: caveat lines first, then `*<part>: …*` lines, where a hook or plugin names itself, such as `*vigil: …*`; one note per line, each its own `*…*`, every line but the last ending in `\` so it breaks, no blank line between them. Part lines don't count toward the 2 caveat lines.
+  - Order of end lines: `**Done:**` → caveats → part lines → `**Picks:**` → any other hook-requested line → `**Next:**`.
 
 ## Decisions
 
