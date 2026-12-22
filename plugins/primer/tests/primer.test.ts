@@ -1598,6 +1598,22 @@ test('/claudzilla handoff looks for live notes in the worktrees and the working 
   expect(seen.writes[0]![1]).toContain('before starting:\n- /main/.claude/notes/a.txt')
 })
 
+test('handoff: a .md note is listed with the .txt notes', () => {
+  const dir = '/x/.claude/notes'
+  const live = [`${dir}/a.md`, `${dir}/b.txt`]
+  const n = handoffNote({ sessionId: 's1', path: 'p', now: 0, numbered: tail(...live.map(file_path => tool('Read', { file_path }))), notes: live })
+  expect(n).toContain(`before starting:\n- ${dir}/a.md\n- ${dir}/b.txt`)
+})
+
+test('handoff: the find command lists .md and .txt notes', async ($, on) => {
+  const { seen } = handoffHost(on, { worktrees: ['/main'] })
+  await $.session.start(start)
+  await handoff($)
+  const find = seen.argvs.find(a => a.includes('/.claude/notes'))
+  expect(find).toContain('-name "*.md"')
+  expect(find).toContain('-name "*.txt"')
+})
+
 test('paths: cited takes paths from the last 2 assistant text replies', () => {
   const n = note(asst([{ type: 'text', text: 'old docs/superpowers/specs/old.md' }]), asst([{ type: 'text', text: 'see docs/superpowers/plans/x.md and docs/chancery/a/ledger.md.' }]), asst([{ type: 'text', text: 'run /tmp/baton-ctx/ctx.py' }]))
   const sec = n.slice(n.indexOf('## Paths'))

@@ -1156,6 +1156,9 @@ hook PreToolUse tool_name=Write tool_input.file_path="$Z/sub/.claude/notes/a.txt
 check_eq "note: a subfolder write adds no second line" 1 "$(grep -cx '\.claude/notes/' "$Z/.git/info/exclude")"
 hook PreToolUse tool_name=Write tool_input.file_path=/x/.claude/notes/a.txt >/dev/null
 check_eq "note: a write is not work to check" false "$(state .edited)"
+new_session
+check "writing: a .md note in the notes folder is quiet" silent hook PreToolUse tool_name=Write tool_input.file_path=/x/.claude/notes/a.md 'tool_input.content=Fast — and safe.'
+check "writing: the same content outside the notes folder is not quiet" not silent hook PreToolUse tool_name=Write tool_input.file_path=/x/memory/a.md 'tool_input.content=Fast — and safe.'
 hook PreToolUse tool_name=Bash 'tool_input.command=echo x >> .claude/notes/todo.txt' >/dev/null
 check_eq "note: a shell append is not work to check" false "$(state .edited)"
 ZT=$(repo); mkdir -p "$ZT/.claude/notes"; touch "$ZT/.claude/notes/a.txt"; git -C "$ZT" add .claude
@@ -2620,6 +2623,8 @@ nvpost() { (cd "$NV" && hook PostToolUse tool_name=Bash "tool_input.command=$1" 
 new_session; NVS=$SID; nvp >/dev/null
 printf 'x\n' > "$NV/.claude/notes/ext.txt"
 check "stylus vigil: note changed outside the session is reported" has "$(nvp)" "1 note changed (ext.txt)."
+printf 'm\n' > "$NV/.claude/notes/ext.md"
+check "stylus vigil: a change to a .md note gives a note line" has "$(nvp)" "1 note changed (ext.md)."
 (cd "$NV" && hook PreToolUse tool_name=Write "tool_input.file_path=$NV/.claude/notes/b.txt" "transcript_path=$NVT/t.jsonl" >/dev/null)
 printf 'b2\n' > "$NV/.claude/notes/b.txt"; (cd "$NV" && hook Stop last_assistant_message=hi "transcript_path=$NVT/t.jsonl" >/dev/null); printf 'y\n' > "$NV/.claude/notes/y.txt"
 out=$(nvp)

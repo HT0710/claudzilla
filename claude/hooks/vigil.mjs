@@ -143,7 +143,7 @@ export function fingerprints(repos, { cfgDir, memDir, noteDir, transcript } = {}
   });
   safe(() => {
     if (!noteDir) return;
-    for (const e of readdirSync(noteDir, { withFileTypes: true })) if (e.isFile() && e.name.endsWith(".txt")) fp[`note:${e.name}`] = stamp(join(noteDir, e.name), { size: true });
+    for (const e of readdirSync(noteDir, { withFileTypes: true })) if (e.isFile() && (e.name.endsWith(".md") || e.name.endsWith(".txt"))) fp[`note:${e.name}`] = stamp(join(noteDir, e.name), { size: true });
   });
   safe(() => {
     if (!cfgDir) return;
@@ -365,7 +365,7 @@ export function refreshPlan(cmd, cwd, memDir, noteDir) {
   const plan = [], { gitParse, home } = deps;
   for (const { t, cwd: cur } of segments(cmd, cwd)) {
     if (memDir) plan.push({ repo: null, keys: wordFiles(memDir, ".md", cur, t).map((f) => `memory:${basename(f)}`) });
-    if (noteDir) plan.push({ repo: null, keys: wordFiles(noteDir, ".txt", cur, t).map((f) => `note:${basename(f)}`) });
+    if (noteDir) plan.push({ repo: null, keys: [".md", ".txt"].flatMap((ext) => wordFiles(noteDir, ext, cur, t)).map((f) => `note:${basename(f)}`) });
     if (t[0] === "git") {
       const { dir, sub, a } = gitParse(t, cur), repo = repoOf(dir);
       if (repo) plan.push({ repo, keys: gitKeys(repo, sub, a) });
@@ -413,7 +413,7 @@ function recordBash(s, cmd, cwd, memDir, noteDir, now) {
     if (FILE_READERS.has(t[0])) for (const w of words) {
       const p = resolve(cur, home(w));
       try {
-        if (statSync(p).isFile() && !(memDir && fileIn(memDir, p, ".md")) && !(noteDir && fileIn(noteDir, p, ".txt"))) note(s, `file:${p}`, now, stamp(p, { size: true }));
+        if (statSync(p).isFile() && !(memDir && fileIn(memDir, p, ".md")) && !(noteDir && (fileIn(noteDir, p, ".md") || fileIn(noteDir, p, ".txt")))) note(s, `file:${p}`, now, stamp(p, { size: true }));
       } catch { /* not a file */ }
     }
     for (const w of t) if (w.startsWith("/tmp/") && existsSync(w)) note(s, `tmp:${w}`, now, "exists");
@@ -576,7 +576,7 @@ export function vigilPreTool(d, dir) {
   const memDir = memoryDir(d.transcript_path), noteDir = deps.noteDir?.(d) ?? "", p = d.tool_input?.file_path ?? d.tool_input?.notebook_path;
   const writing = WRITE_TOOLS.has(d.tool_name) && typeof p === "string";
   const f = writing && memDir ? fileIn(memDir, resolve(p), ".md") : null;
-  const nf = writing && noteDir ? fileIn(noteDir, resolve(p), ".txt") : null;
+  const nf = writing && noteDir ? fileIn(noteDir, resolve(p), ".md") ?? fileIn(noteDir, resolve(p), ".txt") : null;
   if (WRITE_TOOLS.has(d.tool_name) && typeof p === "string") {
     // Our own write is not a change: drop the Bash read of the same file.
     const key = `file:${resolve(p)}`;
