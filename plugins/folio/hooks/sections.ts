@@ -19,7 +19,7 @@ export function cutSections(text: string): SectionCut | undefined {
     else if (mark && !fence) fence = mark
     else if (!fence && /^###? /.test(line)) heads.push(i)
   }
-  if (heads.length < 2) return undefined
+  if (!heads.length) return undefined
   const last = heads[heads.length - 1]!
   let endAt = lines.length
   while (endAt - 1 > last) {

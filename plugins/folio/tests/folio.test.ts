@@ -8177,11 +8177,11 @@ test('a reply first drawn with no turn running places nothing and draws whole', 
   expect(await sxShown(ui)).toContain('body')
 })
 
-test('a reply with one section places nothing', async ($, on) => {
+test('a reply with one section places a row for it', async ($, on) => {
   const placed = await sxSetup($, on)
   await sxReply($, 'C', 'lead\n\n## A\n\nbody')
   await sxSettle()
-  expect(placed).toEqual([])
+  expect(placed).toEqual([`${sxId('C')}-s1`])
 })
 
 test('the reply row keeps only the preamble', async ($, on) => {
@@ -8271,7 +8271,7 @@ test('a heading after the end row is placed adds no row', async ($, on) => {
 
 test('a foreign row before the first placement draws the reply whole', async ($, on) => {
   const placed = await sxSetup($, on)
-  await sxReply($, 'M', 'lead\n\n## A\n\na')
+  await sxReply($, 'M', 'lead')
   await $.ui.mount({ plugin: 'herald', surface: 'terminal', component: 'Placed', requestId: 'herald-2', props: { id: 'x', plugin: 'herald' }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
   const ui = await sxReply($, 'M', 'lead\n\n## A\n\na\n\n## B\n\nb')
   await sxSettle()
@@ -9615,7 +9615,7 @@ test('an earlier ref skips a table of its own reply with the same name', async (
   await sxSetup($, on)
   await refReply($, 'V', refFixes)
   await sxSettle()
-  const ui = await refReply($, 'J', `## Fixes\n\n${refTable(['1'])}\n\nsee Fix 2 and earlier Fix 2`)
+  const ui = await refReply($, 'J', `see Fix 2 and earlier Fix 2\n\n## Fixes\n\n${refTable(['1'])}`)
   await sxSettle()
   expect(await refBtns(ui)).toEqual(['▸ Fix 2'])
 })
@@ -9704,7 +9704,7 @@ test('a plain ref turns into a jump when its own table lands', async ($, on) => 
 })
 
 test('a quote and a list item ref to a table with no placed row draw no link', async ($, on) => {
-  await sxSetup($, on)
+  await sxSetup($, on, id => (id.startsWith(sxId('L')) ? { isPlaced: false, reason: 'no' } : { isPlaced: true, requestId: `row-${id}` }))
   await refReply($, 'L', refFixes)
   await sxSettle()
   await refReply($, 'R', '## Notes\n\n> see earlier Fix 2\n\n- see earlier Fix 2\n\n## End\n\nx')
@@ -9769,12 +9769,12 @@ const refWide = async (ui: any) => (await ui.findAll({ type: 'Text' })).map(leaf
 test('a peek shows its heading and each cell as a line', async ($, on) => {
   const ui = await refPeek($, on, refFixes, 'see earlier Fix 2')
   const lines = await cardLines(ui)
-  expect(lines[0]).toMatch(/^╭─ Fixes ─+ ✕ ╮$/)
+  expect(lines[0]).toMatch(/^╭─ Fixes ─+ \[ ↑ jump \] ✕ ╮$/)
   expect(lines.slice(1, -1).map(l => l.replace(/ +│$/, ''))).toEqual(['│ #: 2', '│ what: x'])
   expect(lines.at(-1)).toMatch(/^╰─+╯$/)
-  expect(new Set(lines.map(cells))).toEqual(new Set([24]))
+  expect(new Set(lines.map(cells))).toEqual(new Set([25]))
   const box = await cardBox(ui)
-  expect(box.children.every((c: any) => c.props.backgroundColor === DEFAULTS.margin.card && c.props.width === 24)).toBe(true)
+  expect(box.children.every((c: any) => c.props.backgroundColor === DEFAULTS.margin.card && c.props.width === 25)).toBe(true)
 })
 
 test('a range peek draws every row once under one header', async ($, on) => {
@@ -9792,7 +9792,12 @@ test('a peek line wider than the chat is cut with …', async ($, on) => {
 })
 
 test('a peek with no placed row draws no jump', async ($, on) => {
-  const ui = await refPeek($, on, refFixes, 'see earlier Fix 2')
+  await sxSetup($, on, () => ({ isPlaced: false, reason: 'no' }))
+  await refReply($, 'f', refFixes)
+  await sxSettle()
+  const ui = await refReply($, 'b', 'see earlier Fix 2')
+  await sxSettle()
+  await refGo(ui)
   expect((await cardLines(ui)).join('\n')).toContain('what: x')
   expect((await ui.findAll({ type: 'Button' })).some((b: any) => b.text === '[ ↑ jump ]')).toBe(false)
 })
@@ -9949,8 +9954,9 @@ test('earlier before a bold ref keeps its meaning and peeks the earlier reply', 
   await sxSetup($, on)
   await refReply($, 'm', '### Findings\n\n| # | what |\n|---|---|\n| 1 | a |\n| 2 | marker-cell |')
   await sxSettle()
-  const ui = await refReply($, 'n', `### Findings\n\n${refTable(['1', '2'])}\n\nsee earlier **Finding 2** now`)
+  await refReply($, 'n', `### Findings\n\n${refTable(['1', '2'])}\n\nsee earlier **Finding 2** now`)
   await sxSettle()
+  const ui = await refRow($, rtId('n', 's1r1'))
   expect(await refBtns(ui)).toEqual(['▸ Finding 2'])
   await refGo(ui)
   expect((await cardLines(ui)).join('\n')).toContain('marker-cell')
