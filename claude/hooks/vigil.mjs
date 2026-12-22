@@ -528,6 +528,9 @@ export function stateChanges(tool, input, cwd, memDir) {
 
 const ago = (ms) => { const h = Math.floor(ms / HOUR_MS); return h >= 1 ? `${h}h` : `${Math.floor(ms / 60000)} min`; };
 
+// Asked in the block itself: a rule only in session-start text got the line in about half of blocks.
+const CITE_ASK = " Add one italic line at the end of the reply, right above **Next:** if it has one, such as `*vigil: blocked the commit, main got new commits; re-read with git log, then committed.*`.";
+
 // The first key that differs from what Claude last saw, as deny text, else null.
 function blockOf(e, snap, fp, d) {
   const was = (k) => snap[k], cur = (k) => fp[k] ?? ABSENT;
@@ -585,7 +588,7 @@ export function vigilPreTool(d, dir) {
   const ok = update(dir, d.session_id, (s) => {
     if (!s.snap) return s;
     const fp = fingerprints([...reposOf(d, s), ...entries.map((e) => e.repo)], ctxOf(d));
-    for (const e of entries) { const b = blockOf(e, s.snap, fp, d); if (b) { res.deny = b; return s; } }
+    for (const e of entries) { const b = blockOf(e, s.snap, fp, d); if (b) { res.deny = b + CITE_ASK; return s; } }
     notes.push(...remindersOf(entries, s, Date.now()));
     return s;
   });

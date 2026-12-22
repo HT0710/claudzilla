@@ -554,7 +554,7 @@ function estimateWarning(d, s) {
   try { usd = turnUsd(d.transcript_path, s.turn.ms, Date.now(), s.turn.bytes); } catch { /* spend unknown */ }
   const over = (usd !== null && usd > newest.est.usd) || mins > newest.est.min;
   const line = over
-    ? `bursar: Over estimate: spent ${usd === null ? "cost —" : `$${usd.toFixed(2)}`}, ${Math.floor(mins * 10) / 10} min of ~$${newest.est.usd.toFixed(2)}, ${Math.round(newest.est.min * 10) / 10} min. Send a full side-panel report with a new estimate for the whole turn.`
+    ? `bursar: Over estimate: spent ${usd === null ? "cost —" : `$${usd.toFixed(2)}`}, ${Math.floor(mins * 10) / 10} min of ~$${newest.est.usd.toFixed(2)}, ${Math.round(newest.est.min * 10) / 10} min. Send a full side-panel report with a new estimate for the whole turn. If that estimate passes the notice or ask level, give the \`*bursar: …*\` notice or the Decision before the next step.`
     : null;
   return { newest, line, sent: false };
 }
