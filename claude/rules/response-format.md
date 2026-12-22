@@ -34,7 +34,7 @@ Goal: the reader follows it, understands it, and is convinced. Lazy reader scans
   - Findings table too long to scan and spans 2+ areas, or `**Picks:**` line wider than W cols → group by area. Turn 1: Overview table (`# | group | items | worst | recommend`) + detail for the recommended group only. Later turns: one group each, `#` restarts. Overview rows = "Group 2".
   - Decisions: heading `Decision <n> — <topic>`, options `A, B`; referenced as `<n><letter>` (`1B`). Lone decision → heading `Decision — <topic>`, options `A, B`.
   - Refer by table name: "Finding 2", "Fix 2", "Group 2", "1B". A table you refer to sits under its own heading, whose first word is the ref word in plural: `### Findings`, `### Fixes`. Picks use the `Decision <n> — <topic>` heading; groups use `### Overview`.
-  - A ref points at the newest table of that name, this reply first. A row from an older table with a reused name gets restated, not referred to.
+  - A ref points at the newest table of that name, this reply first. For an earlier reply's table, write `earlier` before the ref (`earlier Fix 2`), which skips this reply's tables. Refer to an earlier row instead of restating it.
 - List otherwise: `**label** — sentence` bullets, or a numbered list. One idea per bullet, one line if possible.
   - Nest only for a parent's own details or steps, never as decoration. Numbers only when order matters (steps), at any level; else bullets. Each level picks its own marker; a numbered parent's children are bullets unless they run in order.
 - End with **Next:** — single action. Nothing pending → last line `Nothing pending.`, no `Next:` label. A plain answer to a question may omit it.
