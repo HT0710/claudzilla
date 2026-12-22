@@ -167,3 +167,7 @@ test('tablesOf: a line that opens with inline code opens no fence', () => {
   expect(tablesOf('```a``` is code\n\n### Fixes\n\n| # | a |\n|---|---|\n| 1 | x |').length).toBe(1)
   expect(tablesOf('~~~ a`b\n### Fixes\n| # | a |\n|---|---|\n| 1 | x |\n~~~').length).toBe(0)
 })
+
+test('refParts: an emoji after a listed number stays whole', () => {
+  expect(refParts('Fixes 1, 2😀 done').at(-1)).toBe('😀 done')
+})
