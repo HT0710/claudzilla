@@ -2620,6 +2620,17 @@ test('copy path: a .md note copies its real file name', async ($, on) => {
   expect(copied).toEqual(['.claude/notes/plan.md'])
 })
 
+test('the list draws an empty button at the place the note view has its back button', async ($, on) => {
+  const ui = await notesPane($, on)
+  const at = (await ui.findAll({ type: 'Button' })).findIndex(b => b.key === 'notes:back')
+  await ui.press({ key: 'notes:back' })
+  await ui.redraw()
+  const buttons = await ui.findAll({ type: 'Button' })
+  expect(buttons.some(b => b.key === 'notes:trash')).toBe(true)
+  // The engine keeps the focus by place, so a button with text there would stay highlighted.
+  expect(textOf(buttons[at])).toBe('')
+})
+
 test('going back to the list moves the focus to the back button, so it lands on no list button', async () => {
   resetNotes()
   const focused: string[] = []
