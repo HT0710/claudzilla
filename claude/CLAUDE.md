@@ -73,7 +73,7 @@ A memory index line is a catalogue entry, not the fact — open the file. Before
 
 A memory asserting what code currently does carries `verified: <repo>@<sha>` in its metadata, and its index line states the conclusion, not the topic. Sha behind the remote → re-verify: a confidently wrong "not fixed" or "unpushed" costs more than a missing memory.
 
-Asked to save, change or read a note ("note this"; not release or handoff notes) → `.claude/notes/<topic>.txt` at the git root (worktree → its main clone; no repo → the project folder), which margin's Notes tab shows. Never write one unasked. "Remember" → memory, not a note.
+Asked to save, change or read a note ("note this"; not release or handoff notes) → `.claude/notes/<topic>.md` at the git root (worktree → its main clone; no repo → the project folder), which margin's Notes tab shows. Never write one unasked. "Remember" → memory, not a note.
 
 ## Stack rules
 
