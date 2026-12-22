@@ -65,12 +65,12 @@ test('a heading followed only by end lines has an empty body', () => {
 })
 
 test('##foo and #### are not headings', () => {
-  expect(cutSections('## A\n\na\n\n##foo\n\n#### x')).toBeUndefined()
+  expect(cutSections('##foo\n\n#### x')).toBeUndefined()
 })
 
-test('one section is not cut', () => {
-  expect(cutSections('## A\n\na')).toBeUndefined()
-  expect(cutSections('TL;DR\n\n## A\n\na')).toBeUndefined()
+test('one section is cut', () => {
+  expect(cutSections('## A\n\na')).toEqual({ preamble: '', sections: [{ heading: '## A', text: '## A\n\na' }], end: '' })
+  expect(cutSections('TL;DR\n\n## A\n\na\n\n**Next:** go')).toEqual({ preamble: 'TL;DR', sections: [{ heading: '## A', text: '## A\n\na' }], end: '**Next:** go' })
 })
 
 test('a whitespace-only line at an edge is dropped', () => {
