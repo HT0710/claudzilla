@@ -509,6 +509,30 @@ export function mdLayout(md: string, width: number, fit: Fit = {}, cells?: (text
 
 export const mdRows = (md: string, width: number, fit: Fit = {}, cells?: (text: string) => number, prose?: (text: string) => number): MdRow[] => mdLayout(md, width, fit, cells, prose).rows
 
+export type LinkCell = { row: number; col: number; width: number; span: MdSpan }
+
+// Both mirror how mdView draws a row: a space, 2 cells per quote level, the indent, then the spans.
+const lead = (row: Extract<MdRow, { spans: MdSpan[] }>) => 1 + 2 * (row.quote ?? 0) + row.indent
+
+export function linkCells(rows: MdRow[], cells: (text: string) => number): LinkCell[] {
+  return rows.flatMap((r, row) => {
+    if ('code' in r || r.line) return []
+    let col = lead(r)
+    return r.spans.flatMap((span): LinkCell[] => {
+      const from = col
+      const width = cells(span.text)
+      col += width
+      return span.file || span.href ? [{ row, col: from, width, span }] : []
+    })
+  })
+}
+
+export function rowCells(row: MdRow, cells: (text: string) => number): number {
+  if ('code' in row) return 0
+  // A rule draws one dash per character, whatever its spans hold.
+  return row.spans.reduce((n, sp) => n + (row.line ? sp.text.length : cells(sp.text)), lead(row))
+}
+
 // The first row of the last item or block starting at or above source line `line`.
 export function mdTopFor(lines: readonly number[], line: number): number {
   let top = 0
