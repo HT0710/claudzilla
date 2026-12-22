@@ -610,7 +610,7 @@ test('ifVersion miss at tab level', async ($, on) => {
   await waitFor(() => toasts.length > 0)
   expect(toasts).toEqual([CHANGED])
   await ui.redraw()
-  expect(await rowOf(ui)).toBe('one a')
+  expect(await rowOf(ui)).toBe(' one a')
 })
 
 test('a save leads to a redraw', async ($, on) => {
@@ -763,7 +763,7 @@ test('deleted: typing while restore writes keeps the typed text', async ($, on) 
   await new Promise(done => setTimeout(done, 50))
   await ui.redraw()
   expect(writes[writes.length - 1].text).toBe('typed')
-  expect(await rowOf(ui)).toBe('typed')
+  expect(await rowOf(ui)).toBe(' typed')
 })
 
 const mention = async (ui: Ui) => ui.press({ key: 'notes:mention' })
@@ -2586,7 +2586,7 @@ for (const [label, text] of [['an emoji', '😀'], ['a family emoji', '👨‍�
 test('a.md and a.txt made outside the tab both list and both open', async ($, on) => {
   const ui = await notesFiles($, on, { 'a.md': { text: 'from md', mtimeMs: 2 }, 'a.txt': { text: 'from txt', mtimeMs: 1 } }, props, '/repo', { cards: true })
   await ui.redraw()
-  for (const [key, text] of [['notes:card:a.md', 'from md'], ['notes:card:a.txt', 'from txt']] as const) {
+  for (const [key, text] of [['notes:card:a.md', ' from md'], ['notes:card:a.txt', 'from txt']] as const) {
     await ui.press({ key })
     await ui.redraw()
     expect(await rowOf(ui)).toBe(text)

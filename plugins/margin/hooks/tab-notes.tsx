@@ -1,16 +1,18 @@
 import { atom, read } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type { Modal } from '../types'
-import { CARD as MENU_BG, HUD, PAD, basicGlyphs, redrawPane } from './kit'
+import { CARD as MENU_BG, HUD, PAD, TABLE_FIT, basicGlyphs, mdView, redrawPane } from './kit'
 import { contentFrame, modalFrame } from './modal'
 import type { TabCtx, TabDraw } from './kit'
+import { linkCells, mdRows, rowCells } from './markdown'
+import type { MdRow } from './markdown'
 import { NOTE_DIR, cleanName, createDraft, createNamed, ensureExclude, isUnnamed, listNotes, noteBase, noteRoot, readNote, removeNote, renameNote, resetFallback, saveNote, statNote, sweepTrash, TRASH_DIR, trashNote, trashText } from './notes-file'
 import type { NoteRow, Stamp } from './notes-file'
 import { cellsOf, expandTabs } from './explorer-layout'
 import { cardList, cardWindow, cue, cutLine, leaveSearch } from './card-list'
 import { wrapLines } from './tab-overview'
 import { OPEN_EDITOR_SH, SHOW_IN_FOLDER_SH } from './explorer-load'
-import { capWidth, copyText, escapeSent, fitField, openWanted, paneBase, seedOf } from './tab-file'
+import { capWidth, copyText, escapeSent, fitField, openLink, openWanted, paneBase, seedOf } from './tab-file'
 
 const modal = atom({ plugin: 'margin', key: 'modal' } as const, null as Modal | null)
 
@@ -38,7 +40,7 @@ type State = {
   textTop: number
   // The focus ring was last seen outside the edit field. A reload leaves the ring where it is, so it keeps this too.
   off: boolean
-  laid?: { text: string; width: number; rows: string[] }
+  laid?: { text: string; width: number; md: boolean; rows: (string | MdRow)[] }
   // The text as last read or saved; a rename elsewhere is followed by matching it.
   saved?: string
   stamp?: Stamp
@@ -722,7 +724,9 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const live = !!st.path
   // One text row always stays, so there is a row to click.
   const room = Math.max(1, rows - 4 - (st.deleted ? 1 : 0))
-  if (st.laid?.text !== st.text || st.laid?.width !== W) st.laid = { text: st.text, width: W, rows: wrapCells(st.text, W - 1) }
+  // A draft has no path yet, and saves as `.md`.
+  const md = !st.path?.endsWith('.txt')
+  if (st.laid?.text !== st.text || st.laid.width !== W || st.laid.md !== md) st.laid = { text: st.text, width: W, md, rows: md ? mdRows(st.text, W - 1, TABLE_FIT, cellsOf, cellsOf) : wrapCells(st.text, W - 1) }
   const all = st.laid.rows
   const top = Math.max(0, Math.min(st.textTop, all.length - room))
   st.textTop = top
@@ -741,6 +745,53 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
       <Text>{''}</Text>
     </Button>
   )
+  const shown = Array.from({ length: room }, (_, i) => all[top + i])
+  const mdShown = md ? (shown.filter(r => r !== undefined) as MdRow[]) : []
+  // A link and a code card cannot nest in the text Button: they lie over it, and the row under a link draws as plain text.
+  const strip = (r: MdRow): MdRow => ('code' in r ? r : { ...r, spans: r.spans.map(({ href, file, ...sp }) => sp) })
+  const inRow = (row: string | MdRow | undefined) => {
+    if (typeof row === 'object' && !('code' in row)) return [mdView(ctx.el, [strip(row)], undefined, 'm'), ' '.repeat(Math.max(0, W - rowCells(row, cellsOf)))]
+    const line = typeof row === 'string' ? row : ''
+    return line + ' '.repeat(Math.max(0, W - cellsOf(line)))
+  }
+  // The engine refuses a Button that draws only blanks, so such a view names it.
+  const bare = shown.every(r => r === undefined || (typeof r === 'string' ? !r.trim() : 'code' in r || !r.spans.some(sp => sp.text.trim())))
+  const codeOver = () =>
+    mdShown.map((r, row) =>
+      'code' in r ? (
+        <Box key={`notes:code:${row}`} position="absolute" top={row} left={PAD} width={W} height={1}>
+          {mdView(ctx.el, [r], undefined, 'm')}
+        </Box>
+      ) : null,
+    )
+  const linkOver = () => {
+    // Relative links were written in the notes folder, also those of a trashed note.
+    const folder = `${st.root}/${NOTE_DIR}`
+    // Wide characters can push a table's link past the text area.
+    const inView = linkCells(mdShown, cellsOf).filter(c => c.col < W)
+    return inView.map(({ row, col, width, span }, n) => {
+      const at = mdShown[row] as Extract<MdRow, { spans: unknown }>
+      const it = span.italic || (!!at.quote && !at.level) || undefined
+      const label = (
+        <Text color={span.file || span.code ? 'permission' : at.level && at.level < 3 ? HUD.label : undefined} bold={span.bold} italic={it} strikethrough={span.strike} wrap="truncate-end">
+          {span.text}
+        </Text>
+      )
+      return (
+        <Box key={`notes:over:${row}:${n}`} position="absolute" top={row} left={PAD + col} width={Math.min(width, W - col)} height={1}>
+          {span.file ? (
+            <Button plain key={`notes:link:${row}:${n}`} onPress={() => void openLink($, ctx, folder, span.file!)}>
+              {label}
+            </Button>
+          ) : (
+            <Text>
+              <ctx.el.Link href={span.href!}>{label}</ctx.el.Link>
+            </Text>
+          )}
+        </Box>
+      )
+    })
+  }
   // The card is 8 rows at top 1; a shorter body lifts it beside the menu button and drops the divider.
   const short = rows < 10
   const unpin = () => {
@@ -888,6 +939,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
             <Button
               plain
               key="notes:text"
+              label={bare ? 'edit note' : undefined}
               onPress={async () => {
                 if (st.trash) return
                 st.editing = true
@@ -902,9 +954,10 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
             >
               <Box key="notes:text-rows" height={room} flexShrink={0} flexDirection="column" overflow="hidden">
                 {/* A press lands only on drawn cells, so blanks fill the rest of the block. */}
-                {Array.from({ length: room }, (_, i) => all[top + i]).map((row, i) => (
-                  <Box key={`notes:${row === undefined ? 'fill' : 'row'}:${i}`} flexShrink={0}>
-                    <Text>{(row ?? '') + ' '.repeat(Math.max(0, W - cellsOf(row ?? '')))}</Text>
+                {shown.map((row, i) => (
+                  <Box key={`notes:${row === undefined ? 'fill' : 'row'}:${i}`} flexShrink={0} {...(md && { width: W, height: 1, overflow: 'hidden' as const })}>
+                    {/* Wrapped, a row of wide characters would show only its blank first line. */}
+                    <Text wrap={md ? 'truncate-end' : undefined}>{inRow(row)}</Text>
                   </Box>
                 ))}
               </Box>
@@ -912,6 +965,8 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
             <Box key="notes:text-cover" position="absolute" top={0} left={0} width={1}>
               <Text>{Array(room).fill(' ').join('\n')}</Text>
             </Box>
+            {codeOver()}
+            {linkOver()}
           </Box>,
           below > 0 ? cue(ctx.el, W, 'notes:down', '↓', below, () => setTop(top + Math.max(1, room))) : blank('notes:down'),
         ]
