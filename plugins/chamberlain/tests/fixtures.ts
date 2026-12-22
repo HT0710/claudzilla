@@ -100,8 +100,8 @@ export const DESCRIBE: Omit<Row, 'section'>[] = [
   "path": "rulesGuard.rules.writing",
   "kind": "choice",
   "choices": [
-   "remind",
    "deny",
+   "remind",
    "off"
   ],
   "default": "remind",
@@ -213,8 +213,8 @@ export const DESCRIBE: Omit<Row, 'section'>[] = [
   "path": "rulesGuard.rules.releaseSync",
   "kind": "choice",
   "choices": [
-   "off",
-   "remind"
+   "remind",
+   "off"
   ],
   "default": "off",
   "description": "Each gh pr merge in a repo with a release/* branch reminds Claude to rebase the newest release branch onto main.",
