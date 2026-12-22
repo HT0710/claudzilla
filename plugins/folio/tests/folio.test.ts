@@ -9788,7 +9788,7 @@ test('a peek shows its heading and each cell as a line', async ($, on) => {
   expect(new Set(lines.map(cells))).toEqual(new Set([24]))
   expect((await refText(ui, '↑ Jump'))?.props.color).toBe('text')
   const box = await cardBox(ui)
-  expect(box.children.every((c: any) => c.props.backgroundColor === DEFAULTS.margin.card && c.props.width === 24)).toBe(true)
+  expect(box.children.every((c: any) => c.props.backgroundColor === undefined && c.props.width === 24)).toBe(true)
 })
 
 test('a range peek draws every row once under one header', async ($, on) => {

@@ -26,7 +26,6 @@ let MUTED = DEFAULTS.shared.muted
 let DIVIDER = DEFAULTS.shared.tableLine
 let CARD = DEFAULTS.shared.prompt
 let REF = DEFAULTS.shared.ref
-let CARD_BG = DEFAULTS.margin.card
 let FILE = DEFAULTS.shared.file
 let WEB = DEFAULTS.shared.web
 let MEMORY = DEFAULTS.shared.memory
@@ -1702,8 +1701,7 @@ async function drawText(
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await t.start(traceIo($))
-    const { shared, hud, margin } = (await readPalette($)).palette
-    CARD_BG = margin.card
+    const { shared, hud } = (await readPalette($)).palette
     LIT = shared.lit
     FAINT = shared.faint
     MUTED = shared.muted
@@ -2110,7 +2108,8 @@ export const register: Register = on => {
     const spans = (line: CardSpans) => line.map(sp => (
       <Text {...(sp.muted ? { color: MUTED } : sp.code ? { color: 'permission' } : {})} bold={sp.bold} italic={sp.italic} strikethrough={sp.strike}>{sp.text}</Text>
     ))
-    const line = (...parts: any[]) => <Box width={width} backgroundColor={CARD_BG}>{parts}</Box>
+    // No fill, so the terminal's own background shows: every cell needs a character to hide the text under it.
+    const line = (...parts: any[]) => <Box width={width}>{parts}</Box>
     const button = (name: string, label: string, color: string | undefined, onPress: () => void) => {
       const key = capKey(`${name}:${c.key}`)
       const hover = { ...HOT, scope: key }
