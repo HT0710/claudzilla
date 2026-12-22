@@ -535,7 +535,7 @@ async function writeHandoff($: EngineInterface, ask: string): Promise<{ text: st
   const [numbered, draft, summary, intents, trees, overview, head, edits] = await Promise.all([grep(NUMBERED), grep(DRAFT), grep(SUMMARY), grep(INTENTS), worktrees(), overviewRead(), grep(HEAD), grep(AGENT_EDITS)])
   const agentEdits = edits.split('\n').flatMap(l => { try { const v = Object.values(JSON.parse(`{${l}}`))[0]; return typeof v === 'string' ? [v] : [] } catch { return [] } })
   const noteDirs = [...new Set([...trees.map(t => t.path), ...(cwd ? [cwd] : [])])].map(p => `${p}/.claude/notes`)
-  const live = noteDirs.length ? (await $.process.run(['sh', '-c', 'find "$@" -maxdepth 1 -name "*.txt" 2>/dev/null; true', 'sh', ...noteDirs]).catch(() => undefined))?.stdout ?? '' : ''
+  const live = noteDirs.length ? (await $.process.run(['sh', '-c', 'find "$@" -maxdepth 1 \\( -name "*.md" -o -name "*.txt" \\) 2>/dev/null; true', 'sh', ...noteDirs]).catch(() => undefined))?.stdout ?? '' : ''
   const notes = live.split('\n').filter(Boolean)
   let firstPrompt: string | undefined
   for (const line of head.split('\n')) {

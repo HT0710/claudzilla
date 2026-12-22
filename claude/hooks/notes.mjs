@@ -67,7 +67,7 @@ export function indexText(folder, now, budget) {
   const files = [];
   try {
     for (const e of readdirSync(folder, { withFileTypes: true })) {
-      if (!e.name.endsWith(".txt")) continue;
+      if (!e.name.endsWith(".md") && !e.name.endsWith(".txt")) continue;
       try {
         const p = join(folder, e.name), st = lstatSync(p);
         if (st.isFile()) files.push({ p, name: e.name, mtime: st.mtimeMs });

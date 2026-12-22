@@ -99,11 +99,13 @@ fresh; cp "$REPO/claude/experimental/stylus.md" "$FEAT/"; conf '{"experimental":
 N=$(proj index); NOTES=$N/.claude/notes
 printf 'line of b\n' >"$NOTES/b.txt"; ago "$NOTES/b.txt" 7200
 printf 'first line of a\n' >"$NOTES/a.txt"; ago "$NOTES/a.txt" 172800
-printf 'not a note\n' >"$NOTES/old.md"
+printf 'not a note\n' >"$NOTES/old.log"
+printf 'md note\n' >"$NOTES/c.md"; ago "$NOTES/c.md" 10800
 check_eq "stylus index: newest first, with age and first line" '- b.txt · 2h · line of b
+- c.md · 3h · md note
 - a.txt · 2d · first line of a' "$(idx "$N" | grep '^- ')"
 check "stylus index: header names the folder" has "$(idx "$N")" "Notes (short-term, in $NOTES/; read a body when the ask needs it):"
-check "stylus index: only .txt files are listed" bash -c 'grep -q "^- b.txt" <<<"$1" && ! grep -q "old.md" <<<"$1"' _ "$(idx "$N")"
+check "stylus index: only .txt and .md files are listed" bash -c 'grep -q "^- c.md" <<<"$1" && ! grep -q "old.log" <<<"$1"' _ "$(idx "$N")"
 printf '\n\nreal first\n' >"$NOTES/blank.txt"
 check "stylus index: a leading blank line is skipped" has "$(idx "$N")" "- blank.txt · now · real first"
 printf '%0100d\n' 0 >"$NOTES/long.txt"

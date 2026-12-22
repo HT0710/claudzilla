@@ -1318,7 +1318,7 @@ function onPreTool(d) {
 }
 // Reminder for new writing slips in a .md Write or Edit; null when quiet.
 function mdWritingMsg(d, cfg, file, s) {
-  if (!file.endsWith(".md") || file.startsWith("/tmp/") || cfg.rules.writing === "off" || writingExempt(file, s.skills)) return null;
+  if (!file.endsWith(".md") || file.startsWith("/tmp/") || cfg.rules.writing === "off" || writingExempt(file, s.skills) || file.includes(`/${NOTE_DIR}/`)) return null;
   const i = d.tool_input ?? {}, edit = d.tool_name === "Edit";
   const text = edit ? i.new_string : d.tool_name === "Write" ? i.content : null;
   if (typeof text !== "string") return null;
