@@ -89,7 +89,7 @@ function stageOf(e: Experimental, release: string): Pick<Row, 'stage'> {
   if (!now || !first || !e.since) return {}
   const defaultSince = e.defaultSince ?? null
   const dflt = defaultSince ? releaseOf(defaultSince) : undefined
-  const word = !before(first, now) && !before(now, first) ? 'new' : dflt && before(dflt, now) ? 'proven' : 'trial'
+  const word = !before(first, now) && !before(now, first) ? 'new' : dflt && !before(now, dflt) ? 'proven' : 'trial'
   return { stage: { word, since: e.since, defaultSince } }
 }
 
