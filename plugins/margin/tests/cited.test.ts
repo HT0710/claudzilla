@@ -175,3 +175,21 @@ test('a memory link in the reader stays in the Memory tab, any other file opens 
   await ui.redraw()
   expect(await inExplorer(ui)).toBe(true)
 })
+
+for (const [name, file] of [
+  ['a .md file in the notes folder is Notes', 'plan.md'],
+  ['a.md.txt in the notes folder is Notes', 'a.md.txt'],
+] as const)
+  test(`ownTab: ${name}`, { plugins: [folio] }, async ($, on) => {
+    const ui = await notesFiles($, on, { ...notes, [file]: { text: 'own text', mtimeMs: T - 2000 } })
+    await show($, ui, { path: `/repo/.claude/notes/${file}`, line: 1 })
+    expect(await inExplorer(ui)).toBe(false)
+    expect(textOf(await ui.drawn())).toContain('own text')
+  })
+
+test('ownTab: a .md file in the memory folder is still Memory', { plugins: [folio] }, async ($, on) => {
+  const ui = await memoryPane($, on, memories)
+  await show($, ui, { path: `${FOLDER}/tip.md`, line: 1 })
+  expect(await inExplorer(ui)).toBe(false)
+  expect(textOf(await ui.find({ key: 'memory:title' })).trim()).toBe('A tip')
+})
