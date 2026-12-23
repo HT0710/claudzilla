@@ -210,6 +210,14 @@ function readNow(key) {
 
 export const branchName = (v) => (v.startsWith("detached|") ? null : v.includes("|") ? v.slice(0, v.lastIndexOf("|")) : v);
 
+// Sessions in other worktrees must build the same key, so shared refs use the common dir.
+export function logKeyOf(key, repo) {
+  const kind = key.slice(0, key.indexOf(":"));
+  if (kind === "head") return key;
+  if (kind === "worktrees") return `worktrees:${realOf(repo.common)}`;
+  return kind === "ref" || kind === "remote" ? `${kind}:${realOf(repo.common)}:${key.slice(`${kind}:${repo.top}:`.length)}` : null;
+}
+
 // Which keys differ from what Claude last saw, as note lines. The caller stores `noted`.
 export function changes(s, fp, now, room = NOTE_CAP) {
   const snap = s.snap ?? {}, noted = { ...s.noted }, differ = new Map();
