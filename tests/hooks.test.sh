@@ -2690,4 +2690,32 @@ check_eq "logkey: a HEAD key is unchanged" "head:$VW" "$(vlk log "head:$VW" "$VW
 check "logkey: HEAD keys stay per worktree" [ "$(vlk log "head:$VR" "$VR")" != "$(vlk log "head:$VW" "$VW")" ]
 check_eq "logkey: a link key has no log form" null "$(vlk log "link:x" "$VR")"
 
+# --- vigil: action log module ---
+printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+# va <js> [args]: run js with the module as `a`, node:fs as `fs`, a fresh log folder as `dir` and the args as `x`
+va() { node --input-type=module -e 'import * as a from "'"$REPO"'/claude/hooks/actions.mjs"; import * as fs from "node:fs";
+const [dir, ...x] = process.argv.slice(1), NOW = Date.UTC(2026, 0, 2, 12), DAY = 864e5, f = (t = NOW) => `${dir}/actions-${a.day(t)}.jsonl`;
+const rec = (sid, k) => ({ sid, kind: k, keys: [k], summary: k }), kinds = (r) => r.recs.map((e) => e.kind).join();
+const out = (...v) => process.stdout.write(v.join(" "));
+'"$1" "$(mktemp -d "$TMP/act.XXXX")" "${@:2}"; }
+check_eq "append: one line with t, sid, kind, keys, summary" "{\"t\":$(node -p 'Date.UTC(2026,0,2,12)'),\"sid\":\"s\",\"kind\":\"git\",\"keys\":[\"git\"],\"summary\":\"git\"}|600" "$(va 'a.append(dir, rec("s", "git"), NOW); out(fs.readFileSync(f(), "utf8").replace("\n", "|") + (fs.statSync(f()).mode & 0o777).toString(8))')"
+check "append: a day file that is a directory is silent and does not throw" silent va 'fs.mkdirSync(f()); a.append(dir, rec("s", "git"), NOW)'
+check_eq "readNew: an unfinished last line is held back" "0 0" "$(va 'fs.writeFileSync(f(), "{\"sid\":\"o\""); const r = a.readNew(dir, { day: a.day(NOW), pos: 0 }, "me", NOW); out(r.recs.length, r.cur.pos)')"
+check_eq "readNew: once its newline is written the line is read" "é漢🦖 next true" "$(va 'a.append(dir, rec("o", "é漢🦖"), NOW); fs.appendFileSync(f(), "{\"sid\":\"o\",\"kind\":\"next\""); const one = a.readNew(dir, { day: a.day(NOW), pos: 0 }, "me", NOW); fs.appendFileSync(f(), "}\n"); const two = a.readNew(dir, one.cur, "me", NOW); out(kinds(one), kinds(two), two.cur.pos === fs.statSync(f()).size)')"
+check_eq "readNew: a missing file gives no lines" "0 0" "$(va 'const r = a.readNew(dir, a.startCursor(dir, NOW), "me", NOW); out(r.recs.length, r.cur.pos)')"
+check_eq "startCursor: points at the end of today's file" "b" "$(va 'a.append(dir, rec("o", "é"), NOW); const c = a.startCursor(dir, NOW); a.append(dir, rec("o", "b"), NOW); out(kinds(a.readNew(dir, c, "me", NOW)))')"
+check_eq "readNew: own session lines are dropped" "theirs" "$(va 'a.append(dir, rec("me", "mine"), NOW); a.append(dir, rec("o", "theirs"), NOW); out(kinds(a.readNew(dir, { day: a.day(NOW), pos: 0 }, "me", NOW)))')"
+check_eq "readNew: a day change reads the old file's rest, then the new day" "a,b true" "$(va 'const y = NOW - DAY; a.append(dir, rec("o", "seen"), y); const c = a.startCursor(dir, y); a.append(dir, rec("o", "a"), y); a.append(dir, rec("o", "b"), NOW); const r = a.readNew(dir, c, "me", NOW); out(kinds(r), r.cur.day === a.day(NOW) && r.cur.pos === fs.statSync(f()).size)')"
+check_eq "readNew: past 1 MiB it reads the last 1 MiB, whole lines only" "1048 52 1099 1100000" "$(va 'for (let i = 0; i < 1100; i++) { const s = JSON.stringify({ sid: "o", i: 1000 + i, p: "" }); fs.appendFileSync(f(), s.replace("\"p\":\"", "\"p\":\"" + "x".repeat(999 - s.length)) + "\n"); } const r = a.readNew(dir, { day: a.day(NOW), pos: 0 }, "me", NOW); out(r.recs.length, r.recs[0].i - 1000, r.recs.at(-1).i - 1000, r.cur.pos)')"
+check_eq "findLines: every sid since the time, across days" "b,c" "$(va 'a.append(dir, rec("o", "a"), NOW - DAY - 1); a.append(dir, rec("o", "b"), NOW - DAY); a.append(dir, rec("me", "c"), NOW); out(a.findLines(dir, NOW - DAY, NOW).map((e) => e.kind).join())')"
+check "summaryOf: a 48-hex token is masked and the home folder becomes ~" [ "$(va 'out(a.summaryOf("cat  " + process.env.HOME + "/k\n " + "ab12".repeat(12)))')" = "cat ~/k [masked]" ]
+check_eq "summaryOf: cut to 200 characters" 200 "$(va 'out(a.summaryOf("a ".repeat(300)).length)')"
+check_eq "append: a long summary is dropped, the line stays" "git false" "$(va 'a.append(dir, { ...rec("s", "git"), summary: "é".repeat(2100) }, NOW); const r = JSON.parse(fs.readFileSync(f(), "utf8")); out(r.kind, "summary" in r)')"
+check_eq "append: a line still 4096 bytes or more is not written" 0 "$(va 'a.append(dir, { ...rec("s", "git"), keys: ["é".repeat(2100)] }, NOW); out(fs.readdirSync(dir).length)')"
+check_eq "sessionName: the matching session file's name" "itsm-c4" "$(va 'fs.mkdirSync(`${dir}/sessions`); fs.writeFileSync(`${dir}/sessions/1.json`, "{bad"); fs.writeFileSync(`${dir}/sessions/2.json`, JSON.stringify({ sessionId: "s7", name: "" })); fs.writeFileSync(`${dir}/sessions/3.json`, JSON.stringify({ sessionId: "s7", name: "itsm-c4" })); out(a.sessionName(dir, "s7"))')"
+check_eq "sessionName: no file or bad JSON gives empty" "||" "$(va 'const none = a.sessionName(dir, "s7"); fs.mkdirSync(`${dir}/sessions`); fs.writeFileSync(`${dir}/sessions/1.json`, "{bad"); out(`${none}|${a.sessionName(dir, "s7")}|`)')"
+check_eq "prune: a file 8 days old is removed, one 6 days old stays" "1 true" "$(va 'a.append(dir, rec("s", "old"), NOW - 8 * DAY); a.append(dir, rec("s", "new"), NOW - 6 * DAY); a.prune(dir, NOW); out(fs.readdirSync(dir).length, fs.existsSync(f(NOW - 6 * DAY)))')"
+vkmk; new_session; mkdir -p "$STATE"; old="$STATE/actions-$(node -p "new Date(Date.now()-9*864e5).toISOString().slice(0,10)").jsonl"; : > "$old"; vkp >/dev/null
+check "prune: the first prompt removes a 9-day-old action file" [ ! -e "$old" ]
+
 summary hooks
