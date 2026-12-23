@@ -1071,6 +1071,41 @@ function headLine(ui: Elements, column: number, color = DIVIDER): RenderElement 
   )
 }
 
+// A section's heading row: the arrow in the rail's column, the title, and the hidden line count when folded.
+function foldHead(ui: Elements, o: { id: string; heading: string; isFolded: boolean; hidden: number; cols: number; top: number; onPress: () => void }): RenderElement {
+  const { Box, Text, Button } = ui
+  const { id, heading, isFolded, hidden, cols, top, onPress } = o
+  const arrow = { text: isFolded ? '▸ ' : '▾ ', color: 'promptBorder', bold: false }
+  const titleText = headingText(heading)
+  const countText = [` ${hidden}`, hidden === 1 ? ' line' : ' lines']
+  // 4 = a gap and at least 3 ╌ before the count.
+  const reserve = isFolded && hidden > 0 ? 4 + textCells(countText.join('')) : 0
+  const first = (wrap(titleText, Math.max(1, cols - 2 - reserve))[0] ?? '').trimEnd()
+  const rest = wrap(titleText.slice(first.length).trimStart(), Math.max(1, cols - 2)).map(l => l.trimEnd()).filter(Boolean)
+  const pad = (n: number) => ' '.repeat(Math.max(0, n))
+  const tail = isFolded && hidden > 0
+    ? [{ text: ' ' + '╌'.repeat(Math.max(3, cols - 2 - textCells(first) - textCells(countText.join('')) - 1)), color: DIVIDER, bold: false }, { text: countText[0]!, color: DIVIDER, bold: false }, { text: countText[1]!, color: DIVIDER, bold: false }]
+    : [{ text: pad(cols - 2 - textCells(first)), color: 'promptBorder', bold: false }]
+  const more = rest.flatMap(l => [{ text: '\n│ ', color: 'promptBorder', bold: false }, { text: l, color: 'text', bold: true }, { text: pad(cols - 2 - textCells(l)), color: 'promptBorder', bold: false }])
+  const pieces = [arrow, { text: first, color: 'text', bold: true }, ...tail, ...more]
+  // Text children keep the heading selectable, and a Box child would make the Button a card.
+  return (
+    <Box key={`hov:sec:${id}`} marginTop={top}>
+      <Button key={`sec:${id}`} plain onPress={onPress}>
+        <Text>{pieces.map(x => <Text color={x.color} bold={x.bold} hover={{ color: LIT, backgroundColor: x.color }}>{x.text}</Text>)}</Text>
+      </Button>
+    </Box>
+  )
+}
+
+function pressFold($: EngineInterface, id: string) {
+  if (!folded.delete(id)) folded.add(id)
+  void keep($)
+  // Direct, not noteSections: its dedup would drop a second fold of the same row.
+  t.event('folio.sections', { decision: folded.has(id) ? 'fold' : 'open', id: rowKey(id), row: id })
+  $.ui.invalidate('ui.render')
+}
+
 // A ref's link, and a press that finds its row again, since the table may split after the link drew.
 type RefPress = { hit: RefHit; view: RefView }
 // `peek`: the table sits in an earlier reply, so a press toggles its peek; `href` is empty when that table placed no row.
@@ -3837,33 +3872,8 @@ export const register: Register = on => {
         // A blocked reply joins the later sections to this section's last row, so they fold with it.
         const full = sec === undefined ? row.text : [sec, planned().find(r => sectionIdOf(r.id) === id && r.after)?.after].filter(Boolean).join('\n')
         const hidden = foldCount(bodyOf(full), sec === undefined ? row.held : undefined, l => wrap(headingText(l), Math.max((e.viewport?.columns ?? 80) - 2, 4)).length)
-        const arrow = { text: isFolded ? '▸ ' : '▾ ', color: 'promptBorder', bold: false }
-        const titleText = headingText(row.heading!)
-        const countText = [` ${hidden}`, hidden === 1 ? ' line' : ' lines']
-        // 4 = a gap and at least 3 ╌ before the count.
-        const reserve = isFolded && hidden > 0 ? 4 + textCells(countText.join('')) : 0
-        const first = (wrap(titleText, Math.max(1, cols - 2 - reserve))[0] ?? '').trimEnd()
-        const rest = wrap(titleText.slice(first.length).trimStart(), Math.max(1, cols - 2)).map(l => l.trimEnd()).filter(Boolean)
-        const pad = (n: number) => ' '.repeat(Math.max(0, n))
-        const tail = isFolded && hidden > 0
-          ? [{ text: ' ' + '╌'.repeat(Math.max(3, cols - 2 - textCells(first) - textCells(countText.join('')) - 1)), color: DIVIDER, bold: false }, { text: countText[0]!, color: DIVIDER, bold: false }, { text: countText[1]!, color: DIVIDER, bold: false }]
-          : [{ text: pad(cols - 2 - textCells(first)), color: 'promptBorder', bold: false }]
-        const more = rest.flatMap(l => [{ text: '\n│ ', color: 'promptBorder', bold: false }, { text: l, color: 'text', bold: true }, { text: pad(cols - 2 - textCells(l)), color: 'promptBorder', bold: false }])
-        const pieces = [arrow, { text: first, color: 'text', bold: true }, ...tail, ...more]
-        // Text children keep the heading selectable, and a Box child would make the Button a card.
-        return (
-          <Box key={`hov:sec:${id}`} marginTop={row.heading!.startsWith('## ') && !afterLine && (at > 0 || !!s.preamble) ? 2 : 1}>
-            <Button key={`sec:${id}`} plain onPress={() => {
-              if (!folded.delete(id)) folded.add(id)
-              void keep($)
-              // Direct, not noteSections: its dedup would drop a second fold of the same row.
-              t.event('folio.sections', { decision: folded.has(id) ? 'fold' : 'open', id: rowKey(id), row: id })
-              $.ui.invalidate('ui.render')
-            }}>
-              <Text>{pieces.map(x => <Text color={x.color} bold={x.bold} hover={{ color: LIT, backgroundColor: x.color }}>{x.text}</Text>)}</Text>
-            </Button>
-          </Box>
-        )
+        const top = row.heading!.startsWith('## ') && !afterLine && (at > 0 || !!s.preamble) ? 2 : 1
+        return foldHead(elements, { id, heading: row.heading!, isFolded, hidden, cols, top, onPress: () => pressFold($, id) })
       })() : undefined
       // An open section's body takes the heading's line in its own blank row, as in the live draw; a rule or `---` opener gets none.
       const first = body.split('\n', 1)[0]!
