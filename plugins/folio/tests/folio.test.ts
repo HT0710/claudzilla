@@ -10629,6 +10629,20 @@ test('a grown row whose first count at a new width is wrong takes the next one',
   expect(closed).toBe(2)
 })
 
+test('the rows a card adds hold no text, which would paint over the rail', async ($, on) => {
+  const c = await cardOne($, on, 'see earlier Fixes 1–5')
+  const shut = await c.lines(c.ui)
+  await refGo(c.ui)
+  await c.settle()
+  const { top, bottom } = (await cardMargins(c.ui))!
+  const isSlice = (k: any) => k.props?.marginTop === top && k.props.marginBottom === bottom
+  const { children } = (await c.ui.findAll({ type: 'Box' })).find((b: any) => b.children.some(isSlice))
+  const added = children[children.findIndex(isSlice) - 1]
+  expect(added.type).toBe('Box')
+  expect(added.props.height).toBe(await c.lines(c.ui) - shut)
+  expect(flat(added)).toBe('')
+})
+
 test('a card with wide characters draws lines of one width', async ($, on) => {
   const ui = await refPeek($, on, `### Fixes\n\n| # | what |\n|---|---|\n| 2 | ${'日本語'.repeat(30)} |`, 'see earlier Fix 2', 40)
   const lines = await cardLines(ui)
