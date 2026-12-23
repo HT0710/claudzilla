@@ -1475,7 +1475,7 @@ function naming(on: On, opts: { replies?: string[]; files?: Record<string, strin
     if (opts.rejectRename) throw new Error('rename refused')
     if (e.command === 'rename') files['/cfg/sessions/s1.json'] = JSON.stringify({ sessionId: w.seen.id, name: e.args, nameSource: 'user' })
     // /clear keeps the process and its name, under a new session id.
-    if (e.command === 'clear') files['/cfg/sessions/s1.json'] = JSON.stringify({ ...JSON.parse(files['/cfg/sessions/s1.json']), sessionId: (w.seen.id = 's2') })
+    if (e.command === 'clear') files['/cfg/sessions/s1.json'] = JSON.stringify({ ...JSON.parse(files['/cfg/sessions/s1.json']), sessionId: (w.seen.id = `s${Number(w.seen.id.slice(1)) + 1}`) })
     return { value: {} } as any
   })
   on('ui.place', (_, e: any) => (out.placed.push(e.id), { value: { isPlaced: true, requestId: `row-${e.id}` } }) as any)
@@ -1485,9 +1485,9 @@ function naming(on: On, opts: { replies?: string[]; files?: Record<string, strin
 }
 
 // The next prompt: the engine runs herald's prompt.submit and its classic hook, and applies the title the hook returns.
-async function send($: any, w: ReturnType<typeof naming>) {
-  await $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } })
-  const r = await $.classic.UserPromptSubmit({ prompt: 'next' })
+async function send($: any, w: ReturnType<typeof naming>, text = 'next') {
+  await $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
+  const r = await $.classic.UserPromptSubmit({ prompt: text })
   if (!r?.sessionTitle) return
   w.renames.push(r.sessionTitle)
   w.files['/cfg/sessions/s1.json'] = JSON.stringify({ sessionId: w.seen.id, name: r.sessionTitle, nameSource: 'hook' })
@@ -2282,19 +2282,106 @@ test("after a plugin's /clear (handoff), herald's old name is replaced", async (
 
 const NOTE = '# Handoff from s1\n\nWritten x.\n\n## Chain\n\nThis is session 2 of a chain. Search an earlier transcript when the ask needs it.\n\n- 1 s1 (root): rename sessions\n\n## User\'s ask\n\nbuild the plan for row 185'
 
-test("a handoff keeps herald's name with its chain number: no model call", async ($, on) => {
-  const messages = [{ role: 'user', text: 'We need to rename sessions', toolUses: [] }]
-  const w = naming(on, { replies: ['Juliet', 'Murphy'], messages })
+const HANDED = (name: string, nameSource = 'user') => ({ '/cfg/sessions/s1.json': JSON.stringify({ sessionId: 's1', name, nameSource }) })
+
+test("a handoff numbers herald's name on the note's own prompt: no model call, one rule row", async ($, on) => {
+  const w = naming(on, { replies: ['Juliet', 'Murphy'] })
   await $.session.start(start)
   await done($)
   await named($, w)
   await $.command.run(clear({ kind: 'plugin', name: 'primer' }))
-  // The new chat opens with the engine's /clear rows, then primer's note.
-  messages.splice(0, 1, { role: 'user', text: '<local-command-caveat>Caveat: local commands</local-command-caveat>', toolUses: [] }, { role: 'user', text: '<command-name>/clear</command-name>', toolUses: [] }, { role: 'user', text: NOTE, toolUses: [] })
-  await done($)
-  await named($, w, 2)
+  await send($, w, NOTE)
   expect(w.renames).toEqual(['claudzilla-juliet', '', 'claudzilla-juliet-2'])
+  await done($)
+  await until(() => w.placed.length === 2)
+  expect(w.placed[1]).toBe(ruleId('claudzilla-juliet-2'))
+  await send($, w)
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.renames.length).toBe(3)
+  expect(w.placed.length).toBe(2)
   expect(w.prompts.length).toBe(1)
+})
+
+test('a handoff numbers a name herald does not remember, such as after a plugin reload or a /rename', async ($, on) => {
+  const w = naming(on, { files: HANDED('claudzilla-juliet-2') })
+  await $.session.start(start)
+  await send($, w, NOTE.replace('session 2', 'session 3'))
+  expect(w.renames).toEqual(['claudzilla-juliet-3'])
+  expect(w.prompts).toEqual([])
+})
+
+test("where the guard skips the classic hook, the note's prompt hands the numbered name to rules-guard", async ($, on) => {
+  const w = naming(on, { files: HANDED('keepme') })
+  await $.session.start(start)
+  await $.prompt.submit({ text: NOTE, wait: false, origin: { kind: 'plugin', name: 'primer' } })
+  expect(w.written.get('/state/title-s1')).toBe('keepme-2')
+})
+
+test("a numbered name the person set stays after a plain /clear, as the plain name does", async ($, on) => {
+  const w = naming(on, { files: HANDED('keepme'), replies: ['Juliet'] })
+  await $.session.start(start)
+  await send($, w, NOTE)
+  await done($)
+  await until(() => w.placed.length === 1)
+  await $.command.run(clear({ kind: 'composer' }))
+  await done($)
+  for (let i = 0; i < 5; i++) await tick()
+  expect(w.renames).toEqual(['keepme-2', ''])
+  expect(w.prompts).toEqual([])
+})
+
+test("where the guard skips the classic hook, herald's numbered name is replaced after a /clear, even after one prompt", async ($, on) => {
+  const w = naming(on, { replies: ['Juliet', 'Murphy'] })
+  await $.session.start(start)
+  await done($)
+  await named($, w)
+  await $.command.run(clear({ kind: 'plugin', name: 'primer' }))
+  await $.prompt.submit({ text: NOTE, wait: false, origin: { kind: 'plugin', name: 'primer' } })
+  // rules-guard applies the file it was handed.
+  w.files['/cfg/sessions/s1.json'] = JSON.stringify({ sessionId: 's2', name: w.written.get('/state/title-s2'), nameSource: 'hook' })
+  await done($)
+  await until(() => w.placed.length === 2)
+  // The same note sent again before the second prompt adds no second number.
+  await $.prompt.submit({ text: NOTE, wait: false, origin: { kind: 'composer' } })
+  expect(w.written.get('/state/title-s2')).toBe('claudzilla-juliet-2')
+  await $.command.run(clear({ kind: 'composer' }))
+  await done($)
+  await until(() => w.prompts.length === 2)
+  expect(w.prompts.length).toBe(2)
+})
+
+test("a rule a person's /rename once hid shows again for a later handoff to that name", async ($, on) => {
+  const w = naming(on, { files: HANDED('keepme') })
+  await $.session.start(start)
+  await $.prompt.submit({ text: NOTE, wait: false, origin: { kind: 'plugin', name: 'primer' } })
+  await $.command.run({ ...typed, args: 'keepme' })
+  await $.command.run(clear({ kind: 'plugin', name: 'primer' }))
+  await send($, w, NOTE)
+  await done($)
+  await until(() => w.placed.length === 1)
+  expect(w.placed).toEqual([ruleId('keepme-2')])
+  expect(await rule($, w.placed[0] ?? '')).toContain('known as keepme-2')
+})
+
+test('a numbered name another session has gets a clash number', async ($, on) => {
+  const w = naming(on, { files: { ...HANDED('keepme'), '/cfg/sessions/s9.json': '{"sessionId":"s9","name":"Keepme-2","nameSource":"hook"}' } })
+  await $.session.start(start)
+  await send($, w, NOTE)
+  expect(w.renames).toEqual(['keepme-2-2'])
+})
+
+test('no number for a plain prompt, a parent with no name yet, or names off', async ($, on) => {
+  const w = naming(on, { files: HANDED('keepme') })
+  await $.session.start(start)
+  await send($, w, 'fix the bug')
+  Object.assign(w.files, SESS_DERIVED)
+  await send($, w, NOTE)
+  Object.assign(w.files, HANDED('keepme'), { '/cfg/claudzilla.json': '{"herald":{"names":"off"}}' })
+  await $.session.start(start)
+  await send($, w, NOTE)
+  expect(w.renames).toEqual([])
+  expect(w.written.has('/state/title-s1')).toBe(false)
 })
 
 test("a handoff note under the engine's title (a /branch copy) is named from the user's ask, not the note", async ($, on) => {

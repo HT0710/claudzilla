@@ -476,7 +476,7 @@ const waitKey = (id: string) => `title:${id}`
 const engineNamed = (f: any) => f?.nameSource === 'derived' || f?.nameSource === 'auto' || (f?.nameSource === 'user' && / \(Branch(?: \d+)?\)$/.test(f?.name ?? ''))
 
 // The waiting name, from module memory or, after /reload-plugins, from the store.
-async function waitingTitle($: EngineInterface, st: Naming, id: string, turns: number, dir: string): Promise<string | undefined> {
+async function waitingTitle($: EngineInterface, given: Map<string, string>, st: Naming, id: string, turns: number, dir: string): Promise<string | undefined> {
   if (st.title || st.stopped || st.byHand) return st.title
   const kept = await $.store.get(waitKey(id)).catch(() => undefined)
   if (typeof kept !== 'string') return undefined
@@ -484,6 +484,7 @@ async function waitingTitle($: EngineInterface, st: Naming, id: string, turns: n
   const own = (await sessionFiles($, dir)).find(f => f.sessionId === id)
   if (!engineNamed(own)) return undefined
   Object.assign(st, { title: kept, at: turns, rule: ruleId(kept) })
+  given.set(kept, id)
   return st.title
 }
 
@@ -561,11 +562,33 @@ async function renameTo($: EngineInterface, c: NameCtx, st: Naming, id: string, 
     if (st.rule) hide($, c.hidden, st.rule)
     return false
   }
-  if (!st.byHand) {
-    c.names.set(id, full)
-    c.given.set(full, id)
-  }
+  if (!st.byHand) c.names.set(id, full)
   return true
+}
+
+const takenNames = (files: any[]) => new Set(files.map(f => (typeof f.name === 'string' ? f.name.toLowerCase() : '')).filter(Boolean))
+
+// A handoff carries on its parent's work: the name /clear left stays, the person's too, numbered by the session's place in the chain.
+// Runs on the note's own prompt, so a session of one prompt gets its number, and needs no memory of who gave the name.
+async function numberHandoff($: EngineInterface, c: NameCtx, note: string): Promise<void> {
+  const id = await $.session.id()
+  const st = c.stateOf(id)
+  if (st.pending || st.stopped || st.byHand || st.title) return
+  const { dir, names } = await c.cfg
+  if (names === 'off') return
+  const files = await sessionFiles($, dir)
+  const own = files.find(f => f.sessionId === id && typeof f.name === 'string')
+  // A parent with no name yet leaves the engine's title: nameSession names it from the ask.
+  if (!own || engineNamed(own)) return
+  const name = chainName(own.name, note)
+  const taken = takenNames(files)
+  const full = taken.has(name.toLowerCase()) ? numbered(name, taken) : name
+  // rules-guard or the classic hook applies the title with this prompt, whichever runs; the rule row waits for the turn's end.
+  Object.assign(st, { title: full, at: c.turns(), rule: ruleId(full), later: true })
+  c.hidden.delete(ruleId(full))
+  // A name the person set stays theirs with its number, so a later /clear keeps it.
+  if (c.given.has(own.name)) c.given.set(full, id)
+  t.event('name.pick', { source: 'chain', handed: await handTitle($, id, full) })
 }
 
 // At most one naming attempt at a time per session; the model call runs detached from the turn.
@@ -582,7 +605,7 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
     const { dir, names } = await cfg
     if (names === 'off') return
     const task = names === 'task'
-    const title = await waitingTitle($, st, id, c.turns(), dir)
+    const title = await waitingTitle($, given, st, id, c.turns(), dir)
     // A turn with no prompt since the pick, such as an agent's report: the name waits on.
     if (title && st.at === c.turns()) return
     // A prompt went by and the name still waits: a guard plugin skipped the prompt hook.
@@ -594,7 +617,6 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
         await $.store.delete(waitKey(id)).catch(() => undefined)
         st.stopped = true
         c.names.set(id, title)
-        c.given.set(title, id)
         t.event('name.apply', { via: 'guard' })
         return
       }
@@ -613,11 +635,12 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
     }
     const msgs = await $.session.messages().catch(() => undefined)
     if (!msgs) return
-    const takenSet = async () => new Set((await sessionFiles($, dir)).map(f => (typeof f.name === 'string' ? f.name.toLowerCase() : '')).filter(Boolean))
+    const takenSet = async () => takenNames(await sessionFiles($, dir))
     // The pick waits for the next prompt under a rule row.
     const apply = async (full: string, data: Record<string, unknown>) => {
       t.event('name.pick', data)
       if (st.byHand) return
+      given.set(full, id)
       // A prompt went by and the classic hook never ran: a guard skips it, so a waiting title would only apply a turn late.
       // A refused /rename, such as right after the person stopped a turn, falls through: the rule shows the name and the next turn renames.
       if (c.turns() > 0 && !c.hookRan()) {
@@ -635,14 +658,6 @@ async function nameSession($: EngineInterface, c: NameCtx): Promise<void> {
       // shortcut: an id past 64 characters (a name of many non-ASCII letters) is refused, so no rule shows; keep such names in module memory if they show up.
       await $.store.set(waitKey(id), full).catch(() => undefined)
       await placeRule($, st, id, c.hidden, c.background)
-    }
-    // The first prompt, past the engine's own rows such as /clear's, which start with a tag.
-    const head = msgs.find(m => m.role === 'user' && m.text && !m.text.startsWith('<'))?.text ?? ''
-    // A handoff carries on its parent's work: herald's name stays, numbered by the session's place in the chain.
-    if (ours && isNote(head)) {
-      const name = chainName(own.name, head)
-      const taken = await takenSet()
-      return apply(taken.has(name.toLowerCase()) ? numbered(name, taken) : name, { source: 'chain' })
     }
     // A handoff note's head is the old session's state: only the user's ask after it, if any, says what this one is about.
     const said = msgs.flatMap(m => {
@@ -713,7 +728,7 @@ export const register: Register = on => {
   let cfg: Promise<Config> = Promise.resolve({ dir: '', base: 0, cold: 0, toasts: toastTimes([]), names: 'task' })
   // Session id to the name in its sessions file; found names only, so a file written later is still found.
   const names = new Map<string, string>()
-  // Name herald gave to the session id it gave it under. Module memory lasts across /clear but not /reload-plugins, after which herald keeps the name.
+  // Name herald picked to the session id it picked it for. Module memory lasts across /clear but not /reload-plugins, after which herald keeps the name.
   const given = new Map<string, string>()
   const naming = new Map<string, Naming>()
   // shortcut: module memory, so /reload-plugins draws a hidden rule again; keep it in $.store if that shows up.
@@ -732,6 +747,7 @@ export const register: Register = on => {
   }
   const wrote = (err: unknown) => t.error('waiting.write.failed', err)
   const ctx = (): WaitCtx => ({ interactive, cfg, names })
+  const nameCtx = (): NameCtx => ({ cfg, names, given, stateOf, hidden, turns: () => live.turns, hookRan: () => hookRan, sent, background: () => background })
   // Module memory, not $.store: the store is shared by every open session, and context is this session's own.
   const live: Live = { ctx: { level: 0, at: 0 }, cold: [], pinned: false, endAt: 0, tokens: 0, coldShown: false, seeded: false, turns: 0 }
 
@@ -764,7 +780,7 @@ export const register: Register = on => {
         .catch(() => [])
         .then(agents => {
           if (agents.some(a => !a.spawnedBy && !a.parentId && ['pending', 'running', 'waiting'].includes(a.status))) return
-          if (interactive) void nameSession($, { cfg, names, given, stateOf, hidden, turns: () => live.turns, hookRan: () => hookRan, sent, background: () => background }).catch(err => t.error('name.failed', err))
+          if (interactive) void nameSession($, nameCtx()).catch(err => t.error('name.failed', err))
           return announce($, ctx(), 'done', '')
         })
         .catch(wrote)
@@ -818,6 +834,7 @@ export const register: Register = on => {
     live.turns++
     t.turn()
     void t.flush(traceIo($))
+    if (interactive && isNote(e.text)) await numberHandoff($, nameCtx(), e.text).catch(err => t.error('name.failed', err))
     if (note === undefined) return next(e)
     t.event('update.note', { injected: true })
     const context = [...(e.context ?? []), note]
@@ -833,14 +850,13 @@ export const register: Register = on => {
     if (!interactive) return r
     const id = await $.session.id()
     const st = stateOf(id)
-    const title = await waitingTitle($, st, id, live.turns, (await cfg).dir)
+    const title = await waitingTitle($, given, st, id, live.turns, (await cfg).dir)
     if (!title || r.block) return r
     st.title = undefined
     void $.store.delete(waitKey(id)).catch(() => undefined)
     // The sessions file may lag the title: herald is done with this id either way.
     st.stopped = true
     names.set(id, title)
-    given.set(title, id)
     t.event('name.apply', { via: 'hook' })
     return { ...r, sessionTitle: title }
   })
