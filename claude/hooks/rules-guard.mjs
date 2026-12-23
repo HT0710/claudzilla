@@ -1170,12 +1170,15 @@ const KEYWORDS = new Set(["if", "then", "elif", "else", "while", "until", "do", 
 // ponytail: wrapper args aren't parsed; the segment is cut at the first command we check, so `sudo echo git push` over-matches.
 const WRAPPERS = new Set(["env", "timeout", "nohup", "command", "exec", "sudo", "doas", "xargs", "nice", "stdbuf"]);
 const RUNS = (x) => x === "git" || x === "gh" || x === "eval" || SHELLS.has(x);
+// `/usr/bin/git` is git; only under a bin folder and not in `SHELL=/bin/sh`, so other arguments stay as they are.
+const bare = (x = "") => x.replace(/^(?:[^=]*\/)?s?bin\/(?=[^/]+$)/, "");
 // Commands a shell -c string or eval will run are checked like the outer command.
 function expand(cmd, depth = 0) {
   const all = [];
   for (const t of segments(cmd)) {
-    while (t.length && (KEYWORDS.has(t[0]) || /^\w+=/.test(t[0]))) t.shift();
-    if (WRAPPERS.has(t[0])) { const i = t.findIndex(RUNS); if (i > 0) t.splice(0, i); }
+    while (t.length && (KEYWORDS.has(bare(t[0])) || /^\w+=/.test(t[0]))) t.shift();
+    if (WRAPPERS.has(bare(t[0]))) { const i = t.findIndex((x) => RUNS(bare(x))); if (i > 0) t.splice(0, i); }
+    if (t.length) t[0] = bare(t[0]);
     const c = t.indexOf("-c");
     if (depth < 3 && SHELLS.has(t[0]) && c > 0 && t[c + 1] !== undefined) all.push(...expand(t[c + 1], depth + 1));
     else if (depth < 3 && t[0] === "eval") all.push(...expand(t.slice(1).join(" "), depth + 1));
