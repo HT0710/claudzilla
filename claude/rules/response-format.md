@@ -26,7 +26,7 @@ Goal: the reader follows it, understands it, and is convinced. Lazy reader scans
   - Fit the width the hook states (`keep each table within W cols`); wider → fewer columns, shorter cells, or a list instead of the table.
   - Whole row ≤ W. Narrow columns (`#`, status, numbers) give their room to the one long text cell. Option name ≤ 5 words.
   - Bold header cells and `#`-column cells: numbers or option letters (`| **#** | **file** |`, `| **1** | ... |`). Other first columns stay plain.
-  - Cell = one line. No `<br>` or HTML — raw in logs and relays; `md-display.pl` patches only `<br>`, only on screen. Can't fit → reword the cell, not a side bullet.
+  - Cell = one line. No `<br>` or HTML — raw in logs and relays; the `folio` part patches only `<br>`, only on screen. Can't fit → reword the cell, not a side bullet.
 - Actionable table (rows user may pick, apply or reject: findings, fixes, options) → first column `#`, restarts at 1 per table. Lookup tables: no `#`.
   - Finding row = what's wrong + what breaks, for whom.
   - Check table (rules, tests, pass/fail) → failures and not-run only; none → one line `<cmd> → N/N pass` (the TL;DR when the check is the answer), no table. Never repeat a table's rows in prose.

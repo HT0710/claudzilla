@@ -203,7 +203,7 @@ const TDD_ASK = /\b(?:write|add|writing|adding)[ \t]+(?:(?:the|a|some|new)[ \t]+
 const triggerText = (text) => unquote(text).replace(TDD_ASK, "");
 const fresh = () => ({ skills: [], checked: false, debug: false, debugNudged: false, writingNudged: [], edited: false, ended: false, flags: [], judged: "", panel: false, reportFrom: -1 });
 // Per user and private, because tmpdir is shared on Linux: another user's planted dir or symlink would get our writes or plant state.
-// md-display.pl, hud.pl and folio use the same dir and check.
+// hud.pl and folio use the same dir and check.
 function stateDir() {
   const uid = process.getuid?.();
   const dir = join(tmpdir(), `claudzilla-rules-${uid ?? "u"}`);
@@ -1390,7 +1390,7 @@ function boxError(msg) {
 }
 
 // Claude Code passes the terminal width to hooks as COLUMNS; there is no tty to ask.
-// COLUMNS is the whole terminal; folio writes the chat's width, narrower while the margin docks (as md-display.pl reads it).
+// COLUMNS is the whole terminal; folio writes the chat's width, narrower while the margin docks (as folio's stream.mjs reads it).
 const termCols = (sid) => {
   let c = Number(process.env.COLUMNS);
   // The chat is never wider than the terminal: a file left from a wider window loses to COLUMNS.
