@@ -37,6 +37,7 @@ test('each end line kind is an end line', () => {
     'Not covered: x',
     'Not checked: x',
     '*an italic caveat*',
+    '*a caveat*\\\n*vigil: a part line.*',
   ]) {
     expect(cutSections(`## A\n\na\n\n## B\n\nb\n\n${l}`)?.end).toBe(l)
   }
