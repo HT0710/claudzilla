@@ -1952,8 +1952,9 @@ vrun "cd $VRD && cat c.txt"
 check_eq "read: a relative path resolves after cd (file never read by absolute path)" 1 "$(vr "file:$VRD/c.txt")"
 vrun "cat $VRD/f.txt"
 check_eq "read: a repeat read keeps one entry per key" 1 "$(vr "file:$VRD/f.txt")"
+git -C "$V2" remote add origin https://github.com/Ht0710/Itsm.git
 vrun "gh pr view 60"
-check_eq "read: gh pr view 60 records pr:60" 1 "$(vr pr:60)"
+check_eq "read: gh pr view 60 records pr:ht0710/itsm#60" 1 "$(vr 'pr:ht0710/itsm#60')"
 check_eq "read: gh records tool:gh" 1 "$(vr tool:gh)"
 vrun "curl -s https://x.example/rest/api/issue/ABC-123"
 check_eq "read: a curl GET naming a ticket key records ticket:<KEY>" 1 "$(vr ticket:ABC-123)"
@@ -2184,11 +2185,13 @@ vgit "$VK" switch -qc vkmoved
 check_eq "block: changed repo only read, unchanged repo written: allowed" 0 "$(blocked "$(vkb "git -C $VK status && git -C $VO switch -q oth")")"
 vgit "$VK" switch -q main
 vkold() { node -e 'const f=process.argv[1],j=JSON.parse(require("fs").readFileSync(f));j.reads=(j.reads||[]).filter(r=>r.key!==process.argv[2]);j.reads.push({key:process.argv[2],at:Date.now()-7200000});require("fs").writeFileSync(f,JSON.stringify(j))' "$STATE/vigil-$SID.json" "$1"; }
-new_session; vkp >/dev/null; vkold pr:60
+new_session; vkp >/dev/null
+git -C "$VK" remote set-url origin https://github.com/Ht0710/Itsm.git
+vkold 'pr:ht0710/itsm#60'
 out=$(vkb "gh pr merge 60")
 check_eq "remind: gh pr merge 60 with a 2 h old read is allowed" 0 "$(blocked "$out")"
-check "remind: gh pr merge 60 carries a Reminder line" has "$out" "Reminder: pr:60 was last read 2h ago."
-check "vigil name: a tool note starts with vigil:" has "$out" "vigil: Reminder: pr:60 was last read 2h ago."
+check "remind: gh pr merge 60 carries a Reminder line" has "$out" "Reminder: PR 60 in ht0710/itsm was last read 2h ago."
+check "vigil name: a tool note starts with vigil:" has "$out" "vigil: Reminder: PR 60 in ht0710/itsm was last read 2h ago."
 vkold cloud:i-0123456789abcdef0
 out=$(vkb "aws ec2 terminate-instances --instance-ids i-0123456789abcdef0")
 check "remind: aws terminate-instances carries a Reminder line" has "$out" "Reminder: cloud:i-0123456789abcdef0 was last read 2h ago."
@@ -2856,6 +2859,119 @@ SID=$A; out=$(vkp)
 check "note file: the note names the writer" has "$out" "1 note changed (x.txt), by session ${B:0:8}."
 before=$(own | wc -l); vkrun "echo more >> .claude/notes/x.txt"
 check_eq "note file: a Bash write is not logged" "$before" "$(own | wc -l)"
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json" "$STATE"/actions-*
+
+# --- vigil: pull request keys ---
+rm -f "$STATE"/actions-*
+printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+VKT="$TMP/vkpr"; mkdir -p "$VKT/memory"; : > "$VKT/t.jsonl"
+vprepo() { local r; r=$(repo); git -C "$r" remote add origin "${1:-https://github.com/Ht0710/Itsm.git}"; echo "$r"; }
+prp() { (cd "$1" && hook UserPromptSubmit prompt=hi "transcript_path=$VKT/t.jsonl"); }
+prpre() { (cd "$1" && hook PreToolUse tool_name=Bash "tool_input.command=$2" "transcript_path=$VKT/t.jsonl" "${@:3}"); }
+prpost() { (cd "$1" && hook PostToolUse tool_name=Bash "tool_input.command=$2" "transcript_path=$VKT/t.jsonl" "${@:3}" >/dev/null); }
+prrun() { prpre "$1" "$2" "${@:3}" >/dev/null; prpost "$1" "$2" "${@:3}"; }
+# two sessions on fresh repos: A in ht0710/itsm (RA), RB with another origin
+prab() { RA=$(vprepo); RB=$(vprepo https://github.com/Other/Repo.git); new_session; A=$SID; prp "$RA" >/dev/null; new_session; B=$SID; prp "$RA" >/dev/null; SID=$A; }
+pras() { local keep=$SID; SID=$B; prrun "$@"; SID=$keep; }
+prab; prrun "$RB" "gh pr view https://github.com/Ht0710/Itsm/pull/60"
+check_eq "pr keys: a PR URL names its repo" 1 "$(vr 'pr:ht0710/itsm#60')"
+prrun "$RA" "gh pr view feat"
+check_eq "pr keys: gh pr view <branch> records the branch key" 1 "$(vr 'pr:ht0710/itsm@feat')"
+prrun "$RA" "gh pr view --json state"
+check_eq "pr keys: gh pr view with no word records the current branch" 1 "$(vr "pr:ht0710/itsm@$(git -C "$RA" branch --show-current)")"
+check_eq "pr keys: and no number key" 1 "$(vs "x.reads.filter(r=>r.key.startsWith('pr:')&&r.key.includes('#')).length")"
+prab; prrun "$RA" "gh pr view 60"
+pras "$RB" "gh pr merge 60"
+check_eq "pr note: a merge of PR 60 in another repo is silent" 0 "$(grep -c 'PR 60' <<<"$(prp "$RA")")"
+pras "$RA" "gh pr merge 60"
+out=$(prp "$RA")
+check "pr note: the merge is named" has "$out" "PR 60 in ht0710/itsm was merged, by session ${B:0:8} at "
+check_eq "pr note: it notes once" 0 "$(grep -c 'PR 60' <<<"$(prp "$RA")")"
+out=$(prpre "$RA" "gh pr merge 60")
+check "pr block: gh pr merge 60 is denied" denied "$out"
+check "pr block: names the writer" has "$out" "PR 60 in ht0710/itsm was merged by session ${B:0:8} at "
+check "pr block: says when A read it" has "$out" "after you last read it at"
+check "pr block: gives the read hint" has "$out" "Run gh pr view 60, then retry."
+prrun "$RA" "gh pr view 60"
+check_eq "pr block: a read clears it" 0 "$(blocked "$(prpre "$RA" "gh pr merge 60")")"
+prab; prrun "$RA" "gh pr view feat"; pras "$RA" "gh pr merge feat"
+check "pr block: a branch key blocks" has "$(prpre "$RA" "gh pr merge feat")" "PR for branch feat in ht0710/itsm was merged by session ${B:0:8} at "
+prab; vgit "$RA" switch -qc feat
+prrun "$RA" "gh pr create --fill" "tool_response.stdout=https://github.com/Ht0710/Itsm/pull/61"
+check "pr create: writes a pr-create line with number and branch keys" has "$(own)" '"kind":"pr-create","keys":["pr:ht0710/itsm#61","pr:ht0710/itsm@feat"]'
+prpost "$RA" "gh pr create --head=other --fill" "tool_response.stdout=https://github.com/Ht0710/Itsm/pull/62"
+check "pr create: --head names the branch" has "$(own)" '"keys":["pr:ht0710/itsm#62","pr:ht0710/itsm@other"]'
+new_session; prp "$TMP" >/dev/null; prrun "$TMP" "gh pr merge 60"
+check_eq "pr keys: no repo writes no line" 0 "$(own | grep -c pr-merge)"
+prab; (cd "$RA" && hook PostToolUseFailure tool_name=Bash "tool_input.command=gh pr merge 60" "error=Exit code 1" "transcript_path=$VKT/t.jsonl" >/dev/null)
+check_eq "pr keys: a failed merge writes no line" 0 "$(own | grep -c pr-merge)"
+prab; vgit "$RA" switch -qc feat
+prpre "$RA" "gh pr merge --delete-branch" tool_use_id=t1 >/dev/null
+check_eq "pr branch: PreToolUse stores the branch" feat "$(vs "x.calls.t1.branch")"
+vgit "$RA" switch -q main; prrun "$RA" "gh pr view 5" tool_use_id=t2
+prpost "$RA" "gh pr merge --delete-branch" tool_use_id=t1
+check "pr branch: the line keeps the branch of the call's start" has "$(own)" '"kind":"pr-merge","keys":["pr:ht0710/itsm@feat"]'
+prab; prrun "$RB" "gh pr view 60 -R ht0710/itsm"; pras "$RA" "gh pr merge 60"
+check "pr block: the hint adds -R for another repo" has "$(prpre "$RB" "gh pr merge 60 -R ht0710/itsm")" "Run gh pr view 60 -R ht0710/itsm, then retry."
+prrun "$RB" "gh pr view 60 -R ht0710/itsm"
+check_eq "pr block: that read clears it" 0 "$(blocked "$(prpre "$RB" "gh pr merge 60 -R ht0710/itsm")")"
+prab; prrun "$RA" "gh pr edit 60 --body https://github.com/Other/X/pull/9"
+check "pr keys: a URL in --body is ignored" has "$(own)" '"kind":"pr-edit","keys":["pr:ht0710/itsm#60"]'
+check_eq "pr keys: and names no other repo key" 0 "$(own | grep -c 'pr:other/x#9')"
+prab; prrun "$RA" "gh run view 60"; pras "$RA" "gh run rerun 60"
+check "run note: a rerun is named" has "$(prp "$RA")" "CI run 60 in ht0710/itsm was changed, by session ${B:0:8} at "
+prab; prrun "$RA" "gh pr view 60"; pras "$RA" "gh pr edit 60 -t x"; pras "$RA" "gh pr close 60"; pras "$RA" "gh pr edit 60 -t y"
+check "pr note: a close outranks a later edit" has "$(prp "$RA")" "PR 60 in ht0710/itsm was closed, by session ${B:0:8} at "
+prab; prrun "$RA" "gh pr view 60"; pras "$RA" "gh pr merge 60"
+crd="$CLAUDE_CONFIG_DIR/.credentials.json"; had=; [ -e "$crd" ] && had=1
+for f in claudzilla.json settings.json settings.overrides.json; do echo ' ' >> "$CLAUDE_CONFIG_DIR/$f"; done
+mkdir -p "$CLAUDE_CONFIG_DIR/plugins/cache/vkpr"; [ -n "$had" ] || echo x > "$crd"
+out=$(prp "$RA")
+check_eq "pr note: it counts toward the cap" "5 1 0" "$(grep -o 'Changed since' <<<"$out" | wc -l | tr -d ' ') $(grep -c '…and 1 more' <<<"$out") $(grep -c 'PR 60' <<<"$out")"
+rmdir "$CLAUDE_CONFIG_DIR/plugins/cache/vkpr"; [ -n "$had" ] || rm -f "$crd"
+prab; vgit "$RA" switch -qc feat; prrun "$RA" "gh pr merge 2>&1"
+check "pr keys: a redirect is no word" has "$(own)" '"kind":"pr-merge","keys":["pr:ht0710/itsm@feat"]'
+# prab runs outside $(...), so each case gets a fresh session and log lines of its own
+vkey() { prab; prrun "$RA" "$1"; got=$(own | grep -o '"keys":\[[^]]*\]'); }
+for c in "gh pr merge --squash 60" "gh pr merge --squash --delete-branch 60" "gh pr edit --body 9 60" "gh pr merge -sdt 9 60" "gh pr close -c 9 60" "gh pr edit -m 9 60" "gh pr merge 2>/dev/null > $TMP/o 60"; do
+  vkey "$c"; check_eq "pr word: $c keys #60" '"keys":["pr:ht0710/itsm#60"]' "$got"
+done
+vkey "gh pr merge --squash feat"; check_eq "pr word: --squash feat keys the branch" '"keys":["pr:ht0710/itsm@feat"]' "$got"
+vkey "gh pr merge --squash 2>&1"; check_eq "pr word: a redirect target is no word" '"keys":["pr:ht0710/itsm@main"]' "$got"
+prab; prrun "$RA" "gh pr view --json state 60"
+check_eq "pr word: a value flag's value is skipped on a read" 1 "$(vr 'pr:ht0710/itsm#60')"
+prab; prrun "$RA" "cd $RB && gh pr merge"; prrun "$RA" "cd $RB && gh pr view"
+check_eq "pr cd: another repo gets no line" 0 "$(own | grep -c pr-merge)"
+check_eq "pr cd: and no read key" 0 "$(vs "(x.reads||[]).filter(r=>r.key.startsWith('pr:')).length")"
+prrun "$RA" "cd $RB && gh pr create --fill" "tool_response.stdout=https://github.com/Other/Repo/pull/7"
+check "pr cd: create elsewhere keeps only the number key" has "$(own)" '"kind":"pr-create","keys":["pr:other/repo#7"]'
+prab; mkdir "$RA/sub"; prrun "$RA" "cd sub && gh pr merge"
+check "pr cd: a subfolder keeps the branch" has "$(own)" '"kind":"pr-merge","keys":["pr:ht0710/itsm@main"]'
+prab; prrun "$RA" 'PR=60; gh pr view $PR'; pras "$RA" 'PR=75; gh pr merge $PR'
+check_eq "pr shell: a variable number gives no block" 0 "$(blocked "$(prpre "$RA" 'gh pr merge $PR')")"
+prab; prrun "$RA" "gh pr view 60"; pras "$RA" "gh pr merge 60"
+check "pr shell: the literal number beside it still blocks" denied "$(prpre "$RA" "gh pr merge 60")"
+for c in 'gh pr merge `cat n`' 'gh pr merge "$(cat n)"' 'gh pr merge 5 -R $R' 'gh pr merge 5 --repo=$OWNER/x' 'gh pr merge 5 -R itsm' 'cd "$WT" && gh pr merge' 'cd $WT && cd sub && gh pr merge' 'gh pr merge https://github.com/$O/x/pull/5'; do
+  vkey "$c"; check_eq "pr shell: $c gives no key" "" "$got"
+done
+prab; prrun "$RA" "cd \$WT && cd $RA && gh pr merge"; got=$(own | grep -o '"keys":\[[^]]*\]'); check_eq "pr shell: a later literal cd names the folder again" '"keys":["pr:ht0710/itsm@main"]' "$got"
+prab; prrun "$RA" 'gh pr create --head "$B"' "tool_response.stdout=https://github.com/Ht0710/Itsm/pull/63"
+check "pr shell: create with a variable head keeps the number key" has "$(own)" '"keys":["pr:ht0710/itsm#63"]'
+prab; prrun "$RB" "gh pr view 60 -Rht0710/itsm"
+check_eq "pr keys: -Rowner/repo is read like -R owner/repo" 1 "$(vr 'pr:ht0710/itsm#60')"
+prab; prwt=$RA-wt; vgit "$RA" worktree add -q -b wt "$prwt"
+prpre "$RA" "cd ../${prwt##*/} && gh pr merge --squash" tool_use_id=t1 >/dev/null
+prpost "$prwt" "cd ../${prwt##*/} && gh pr merge --squash" tool_use_id=t1
+check_eq "pr cwd: a moved cwd at PostToolUse writes no line" 0 "$(own | grep -c pr-merge)"
+prpre "$RA" "cd ../${prwt##*/} && git commit -q --allow-empty -m x" tool_use_id=t2 >/dev/null
+vgit "$prwt" commit -q --allow-empty -m x
+prpost "$prwt" "cd ../${prwt##*/} && git commit -q --allow-empty -m x" tool_use_id=t2
+check "pr cwd: the own git line names the worktree" has "$(own)" ':wt'
+check_eq "pr cwd: and the snapshot holds its new head" "wt|$(git -C "$prwt" rev-parse HEAD)" "$(vs "x.snap['head:$prwt'].v")"
+prab; prrun "$RA" "gh pr merge 60 --auto"; prrun "$RA" "gh pr merge 61 --disable-auto"
+check_eq "pr auto: --auto and --disable-auto log pr-edit" "2 0" "$(own | grep -c pr-edit) $(own | grep -c pr-merge)"
+prab; prrun "$RA" "gh pr create --fill --head x" "tool_response.stdout=see https://github.com/Ht0710/Itsm/pull/9 https://github.com/Ht0710/Itsm/pull/64"
+check "pr create: the last URL is the new one" has "$(own)" '"keys":["pr:ht0710/itsm#64","pr:ht0710/itsm@x"]'
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json" "$STATE"/actions-*
 
 summary hooks
