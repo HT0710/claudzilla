@@ -2705,7 +2705,9 @@ const out = (...v) => process.stdout.write(v.join(" "));
 check_eq "append: one line with t, sid, kind, keys, summary" "{\"t\":$(node -p 'Date.UTC(2026,0,2,12)'),\"sid\":\"s\",\"kind\":\"git\",\"keys\":[\"git\"],\"summary\":\"git\"}|600" "$(va 'a.append(dir, rec("s", "git"), NOW); out(fs.readFileSync(f(), "utf8").replace("\n", "|") + (fs.statSync(f()).mode & 0o777).toString(8))')"
 check "append: a day file that is a directory is silent and does not throw" silent va 'fs.mkdirSync(f()); a.append(dir, rec("s", "git"), NOW)'
 check_eq "readNew: an unfinished last line is held back" "0 0" "$(va 'fs.writeFileSync(f(), "{\"sid\":\"o\""); const r = a.readNew(dir, { day: a.day(NOW), pos: 0 }, "me", NOW); out(r.recs.length, r.cur.pos)')"
-check_eq "readNew: once its newline is written the line is read" "é漢🦖 next true" "$(va 'a.append(dir, rec("o", "é漢🦖"), NOW); fs.appendFileSync(f(), "{\"sid\":\"o\",\"kind\":\"next\""); const one = a.readNew(dir, { day: a.day(NOW), pos: 0 }, "me", NOW); fs.appendFileSync(f(), "}\n"); const two = a.readNew(dir, one.cur, "me", NOW); out(kinds(one), kinds(two), two.cur.pos === fs.statSync(f()).size)')"
+# Assigned first: bash 3.2 (macOS) brace-expands {a,b} inside an argument's "$(...)".
+got="$(va 'a.append(dir, rec("o", "é漢🦖"), NOW); fs.appendFileSync(f(), "{\"sid\":\"o\",\"kind\":\"next\""); const one = a.readNew(dir, { day: a.day(NOW), pos: 0 }, "me", NOW); fs.appendFileSync(f(), "}\n"); const two = a.readNew(dir, one.cur, "me", NOW); out(kinds(one), kinds(two), two.cur.pos === fs.statSync(f()).size)')"
+check_eq "readNew: once its newline is written the line is read" "é漢🦖 next true" "$got"
 check_eq "readNew: a missing file gives no lines" "0 0" "$(va 'const r = a.readNew(dir, a.startCursor(dir, NOW), "me", NOW); out(r.recs.length, r.cur.pos)')"
 check_eq "startCursor: points at the end of today's file" "b" "$(va 'a.append(dir, rec("o", "é"), NOW); const c = a.startCursor(dir, NOW); a.append(dir, rec("o", "b"), NOW); out(kinds(a.readNew(dir, c, "me", NOW)))')"
 check_eq "readNew: own session lines are dropped" "theirs" "$(va 'a.append(dir, rec("me", "mine"), NOW); a.append(dir, rec("o", "theirs"), NOW); out(kinds(a.readNew(dir, { day: a.day(NOW), pos: 0 }, "me", NOW)))')"
@@ -2762,7 +2764,7 @@ vkid PostToolUse t2 "ls"; vkid PostToolUse t1 "git commit -qm par"
 check_eq "a parallel ls keeps the commit's line" 1 "$(own | wc -l | tr -d ' ')"
 check_eq "the post hook drops its call entry" "" "$(vkcalls)"
 for i in $(seq 1 22); do vkid PreToolUse "c$i" "git commit -qm x"; done
-check_eq "only the newest 20 call entries are kept" "$(seq -f 'c%g' 3 22 | paste -sd,)" "$(vkcalls)"
+check_eq "only the newest 20 call entries are kept" "$(seq -f 'c%g' 3 22 | paste -sd, -)" "$(vkcalls)"
 vkmk; new_session; vkp >/dev/null; vgit "$VK" switch -qc away; vkid PreToolUse d1 "git commit -qm no"
 check_eq "a denied call keeps no entry" "" "$(vkcalls)"
 hook PostToolUse tool_name=SendMessage tool_input.to=peer >/dev/null
@@ -2835,7 +2837,8 @@ vkmk; new_session; vkp >/dev/null
 before=$(vkmem); vked Edit "$VKT/memory/a.md"
 check_eq "memory: an Edit adds one memory line" "$(expr "$before" + 1)" "$(vkmem)"
 check "memory: the line has the real path" has "$(own)" "\"memory:$(cd "$VKT/memory" && pwd -P)/a.md\""
-check "memory: the Edit line has its summary" has "$(own)" "\"summary\":\"Edit $VKT/memory/a.md\""
+# A long temp path (macOS) is masked in the summary, so only its end is compared.
+check "memory: the Edit line has its summary" grep -q '"summary":"Edit [^"]*/memory/a\.md"' <<<"$(own)"
 before=$(vkmem); vkb "echo more >> $VKT/memory/a.md" >/dev/null
 check_eq "memory: a Bash write logs nothing at PreToolUse" "$before" "$(vkmem)"
 echo more >> "$VKT/memory/a.md"; vkpost "echo more >> $VKT/memory/a.md"
@@ -3053,7 +3056,7 @@ check_eq "ticket url: and gives no block" 0 "$(blocked "$(tcpre "curl -X POST $U
 tcab; tcrun "curl -s $U/ABC-1"; tcas "curl -X POST $U/ABC-1 -d ref=ABC-2"
 check "ticket url: the ticket in the URL still blocks" denied "$(tcpre "curl -X POST $U/ABC-1")"
 new_session; tcp >/dev/null; tcpost 'curl -X POST "$JIRA/issue/ABC-3" -d ref=ABC-4'; tcpost "curl -X POST x.example/issue/ABC-5 -d ref=ABC-6"
-check_eq "ticket url: a variable or bare host is a URL" '"keys":["ticket:ABC-3"] "keys":["ticket:ABC-5"]' "$(own | grep -o '"keys":\[[^]]*\]' | paste -sd' ')"
+check_eq "ticket url: a variable or bare host is a URL" '"keys":["ticket:ABC-3"] "keys":["ticket:ABC-5"]' "$(own | grep -o '"keys":\[[^]]*\]' | paste -sd' ' -)"
 new_session; tcp >/dev/null
 for r in tool_input.run_in_background=true tool_response.backgroundTaskId=b1; do
   for c in "curl -X POST $U/ABC-3" "aws ec2 terminate-instances --instance-ids $EID" "gh pr merge https://github.com/o/r/pull/1"; do tcpost "$c" PostToolUse "$r"; done
