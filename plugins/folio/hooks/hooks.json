@@ -1,4 +1,7 @@
 {
   "modules": ["./register.tsx"],
-  "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/stop-wait.mjs\"" }] }] }
+  "hooks": {
+    "MessageDisplay": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/stream.mjs\"" }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/stop-wait.mjs\"" }] }]
+  }
 }

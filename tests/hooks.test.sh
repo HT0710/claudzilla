@@ -1314,59 +1314,48 @@ check "subst: cd into \$(...) dir fails open" silent sh_ 'cd "$(mktemp -d)" && g
 git switch -q feat/g
 cd "$REPO"
 
-# --- MessageDisplay ---
-MD="$REPO/claude/hooks/md-display.pl"
-md() { node -e 'console.log(JSON.stringify({hook_event_name:"MessageDisplay",delta:process.argv[1]}))' "$1" | perl "$MD"; }
-out=$(md $'| a | b<br>c |\ntext<br>\n')
-check "md: <br> in table row replaced" has "$out" 'b · c'
-check "md: <br> outside table kept" has "$out" 'text<br>'
-check "md: plain batch silent" [ -z "$(md $'hello\n')" ]
-check "md: bad json silent" bash -c "[ -z \"\$(echo '<br' | perl '$MD')\" ]"
-# mdm <message_id> <final 0|1> <delta>: displayContent only; COLUMNS=24 → frame 20, separator 10, group break 5
-mdm() {
-  node -e 'const [id, f, d] = process.argv.slice(1); console.log(JSON.stringify({ hook_event_name: "MessageDisplay", message_id: id, final: f === "1", delta: d }))' "$@" |
-    COLUMNS=24 perl "$MD" | node -e 'let s = ""; process.stdin.on("data", (c) => s += c).on("end", () => process.stdout.write(s ? JSON.parse(s).hookSpecificOutput.displayContent : ""))'
+# --- MessageDisplay: folio's stream hook ---
+SH="$REPO/plugins/folio/hooks/stream.mjs"
+NB=$(printf '\302\240')
+bar() { printf '━%.0s' $(seq "$1"); }
+# sdl <message_id> <index> <final 0|1> <delta> [session_id]: displayContent only; COLUMNS=44 → lines take 40 columns with their marks
+sdl() {
+  node -e 'const [id, i, f, d, sid] = process.argv.slice(1); console.log(JSON.stringify({ hook_event_name: "MessageDisplay", session_id: sid, message_id: id, index: +i, final: f === "1", delta: d }))' "$@" |
+    COLUMNS=44 node "$SH" | node -e 'let s = ""; process.stdin.on("data", (c) => s += c).on("end", () => process.stdout.write(s ? JSON.parse(s).hookSpecificOutput.displayContent : ""))'
 }
-# grep -F splits a multi-line pattern into lines; match the whole string
-sub() { [[ $1 == *"$2"* ]]; }
-H=$(printf '━%.0s' {1..20}) S=$(printf '─%.0s' {1..10}) G=$(printf '┈%.0s' {1..5})
-out=$(mdm a 0 $'**TL;DR** x\n\n## H\n')
-check "frame: heavy line above TL;DR" sub "$out" "$H"$'\n\n**TL;DR** x'
-check "frame: heavy line above TL;DR with colon" sub "$(mdm k 1 $'**TL;DR:** x\n\n## H\n')" "$H"$'\n\n**TL;DR:** x'
-check "frame: separator below TL;DR" sub "$out" $'x\n\n'"$S"
-out=$(mdm a 1 $'**Next:** go\n')
-check "frame: separator above Next" sub "$out" "$S"$'\n\n**Next:** go'
-check "frame: heavy line closes final batch" sub "$out" $'go\n\n'"$H"
-check "frame: no TL;DR, no frame" [ -z "$(mdm b 1 $'**Next:** go\n')" ]
-out=$(mdm c 1 $'text\n\n---\n\nmore\n')
-check "frame: --- shown as quarter dotted line" bash -c "grep -qF -- '$G' <<<\"\$1\" && ! grep -qx -- '---' <<<\"\$1\"" _ "$out"
-mdm d 0 $'```\n' >/dev/null
-check "frame: fenced ---, TL;DR across batches untouched" [ -z "$(mdm d 1 $'---\n**TL;DR** y\n```\n')" ]
-out=$(mdm e 0 '**TL;DR** par')
-check "frame: split TL;DR line, no separator yet" bash -c "! grep -qF -- '$S' <<<\"\$1\"" _ "$out"
-out=$(mdm e 1 $'t\n## H\n')
-check "frame: separator after split TL;DR line ends" sub "$out" $'t\n\n'"$S"
-out=$(mdm f 0 $'**TL;DR** x\n\nbody\n'; mdm f 1 $'**Picks:** 1A\n**Next:** go\n')
-check "frame: one separator above Picks, none above Next" [ "$(grep -o "$S" <<<"$out" | wc -l)" -eq 2 ]
-out=$(mdm i 0 $'**TL;DR** x\n\n'; mdm i 1 $'\n**Next:** go\n')
-check "frame: TL;DR then Next across batches, one separator" [ "$(grep -o "$S" <<<"$out" | wc -l)" -eq 1 ]
-check "frame: TL;DR then Next in one batch, one separator" [ "$(grep -o "$S" <<<"$(mdm j 1 $'**TL;DR** x\n\n**Next:** go\n')" | wc -l)" -eq 1 ]
-check "md: upper-case <BR> in table row replaced" sub "$(mdm g 1 $'| a<BR>b |\n')" 'a · b'
-mdm h 0 $'```\n~~~\n' >/dev/null
-check "frame: tilde line inside backtick fence does not close it" [ -z "$(mdm h 0 $'---\n')" ]
-check "frame: matching fence closes it" sub "$(mdm h 1 $'```\n---\n')" "$G"
-check "frame: no message_id, no frame" [ -z "$(md $'**TL;DR** x\n')" ]
-check "frame: state removed after final" bash -c "! ls '$STATE'/md-* 2>/dev/null"
-check "frame: a planted or open state dir is never used" guarded mdm gz 0 $'**TL;DR** x\n'
-check_eq "frame: state dir is private" drwx------ "$(ls -ld "$STATE" | cut -c1-10)"
-# folio writes the chat's width; a docked panel leaves it narrower than COLUMNS
-printf 34 >"$STATE/cols-mdw"
-out=$(node -e 'console.log(JSON.stringify({ hook_event_name: "MessageDisplay", session_id: "mdw", message_id: "w", final: true, delta: "**TL;DR** x\n" }))' | COLUMNS=24 perl "$MD")
-check "frame: chat width file beats COLUMNS" sub "$out" ":\"$(printf '━%.0s' {1..30})\\n"
-# fullscreen folio closes a TL;DR reply with its own turn line, so md-display leaves out the heavy closer
-printf '34 full' >"$STATE/cols-mdf"
-out=$(node -e 'console.log(JSON.stringify({ hook_event_name: "MessageDisplay", session_id: "mdf", message_id: "wf", final: true, delta: "**TL;DR** x\n" }))' | COLUMNS=24 perl "$MD")
-check "frame: fullscreen folio, heavy line above TL;DR only" [ "$(grep -o "$(printf '━%.0s' {1..30})" <<<"$out" | wc -l)" -eq 1 ]
+tldr() { printf '%s' "**TL;DR**$NB$(bar "$1")"$'\n'"$NB"$'\nx'; }
+check "stream: plain batch silent" silent sdl a 0 0 $'hello\n'
+check "stream: bad json silent" silent node "$SH" <<<'<br'
+check "stream: no message_id silent" silent node "$SH" <<<'{"delta":"**TL;DR:** x\n"}'
+check_eq "stream: TL;DR line shown in the finished form" "$(tldr 34)" "$(sdl b 0 0 $'**TL;DR:** x\n')"
+check_eq "stream: state carries to the last batch" "$NB"$'\n'"$(printf '─%.0s' $(seq 38))$NB$NB"$'\n'"$NB"$'\n'"$NB"$'\n- y\n'"$NB"$'\n'"$(bar 38)$NB$NB" "$(sdl b 1 1 '- y')"
+check "stream: state removed after final" bash -c "[ -e '$STATE/stream-a' ] && [ ! -e '$STATE/stream-b' ]"
+sdl m 0 0 $'```\n' >/dev/null; rm "$STATE/stream-m"
+check "stream: a later batch with no state stays raw" silent sdl m 1 1 $'## H\n**Next:** go\n'
+sdl k 0 0 $'a\n' >/dev/null; printf '{' >"$STATE/stream-k"
+check "stream: a later batch with broken state stays raw" silent sdl k 1 1 $'## H\n**Next:** go\n'
+# Claude Code runs up to 3 batches of a reply at once, so a batch can start before the one it follows has saved.
+overlap() {
+  local out; out=$(mktemp); sdl "$1" 0 0 $'a\n' >/dev/null
+  sdl "$1" 2 0 $'## H\n' >"$out" & sleep 0.3; sdl "$1" 1 0 "$2" >/dev/null; wait $!; cat "$out"
+}
+check_eq "stream: an early batch waits, so an open fence keeps its text" "" "$(overlap oa $'```\n')"
+check_eq "stream: an early batch waits, then draws its heading" "$NB"$'\n'"**H**$NB" "$(overlap ob $'\n')"
+sdl oc 0 0 $'a\n' >/dev/null
+check "stream: a batch whose turn never comes stays raw" silent sdl oc 2 0 $'## H\n'
+check "stream: every batch after it stays raw" silent sdl oc 3 0 $'## H\n'
+check "stream: a raw last batch is silent" silent sdl oc 4 1 '## H'
+check "stream: a raw last batch still removes the state" [ ! -e "$STATE/stream-oc" ]
+sdl od 1 0 $'b\n' >/dev/null; sdl od 0 0 $'a\n' >/dev/null
+check "stream: a late first batch does not end the raw state" grep -q '"off":true' "$STATE/stream-od"
+printf 34 >"$STATE/cols-sw"
+check_eq "stream: chat width file beats COLUMNS" "$(tldr 24)" "$(sdl w 0 0 $'**TL;DR:** x\n' sw)"
+printf abc >"$STATE/cols-sg"
+check_eq "stream: garbage width file falls back to COLUMNS" "$(tldr 34)" "$(sdl g 0 0 $'**TL;DR:** x\n' sg)"
+printf '34 full' >"$STATE/cols-sf"
+check "stream: no closing heavy line in fullscreen" not has "$(sdl f 0 1 $'**TL;DR:** x\n\ny' sf)" "$(bar 28)"
+check "stream: a planted or open state dir is never used" guarded sdl gz 0 0 $'**TL;DR:** x\n'
+check_eq "stream: state dir is private" drwx------ "$(ls -ld "$STATE" | cut -c1-10)"
 # folio's state dir check, pulled from plugins/folio/hooks/register.tsx and run for real: same answer as rules-guard's 077 test
 FOLIO_SH=$(perl -ne 'print $1 if /process\.run\(\[\x27sh\x27, \x27-c\x27, \x27([^\x27]+)\x27/' "$REPO/plugins/folio/hooks/register.tsx")
 fcheck() { sh -c "$FOLIO_SH" sh "$1"; }
@@ -1383,16 +1372,6 @@ folio_dir() {
   case "$(ls -ld "$d")" in d???--S*) [ "$(fcheck "$t")" = "$d" ] || { echo "  setgid"; return 1; } ;; *) echo "  (setgid not settable here, skipped)" ;; esac
 }
 check "folio state dir: refuses symlink, open dir and file; takes a fresh or setgid private dir" folio_dir
-
-# display.frame: traced where md-display already writes state
-MTD="$CLAUDE_CONFIG_DIR/claudzilla-trace"
-mdt() { node -e 'const [id, f, d] = process.argv.slice(1); console.log(JSON.stringify({ hook_event_name: "MessageDisplay", session_id: "mds1", message_id: id, final: f === "1", delta: d }))' "$@" | COLUMNS=24 perl "$MD"; }
-rm -rf "$MTD"
-mdt t1 0 $'plain\n' >/dev/null
-check "trace md: plain batch -> no entry" [ ! -e "$MTD/mds1.md-display.jsonl" ]
-mdt t2 0 $'**TL;DR** x\n' >/dev/null; mdt t2 1 $'**Next:** go\n' >/dev/null
-check "trace md: framed reply -> display.frame" bash -c "grep -c '\"event\":\"display.frame\"' '$MTD/mds1.md-display.jsonl' | grep -qx 2"
-check "trace md: entry carries message id" grep -q '"message":"t2"' "$MTD/mds1.md-display.jsonl"
 
 # --- trace ---
 TD="$CLAUDE_CONFIG_DIR/claudzilla-trace"
