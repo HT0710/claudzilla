@@ -93,7 +93,8 @@ export type Slice = { from: number; count: number; top: number }
 
 // Lays a card of `height` lines under line `line` of row `at`, else above it, else under it with `grow` blank lines on the last row that has lines.
 // An unknown height above makes it grow; undefined when one under the line is unknown.
-export function layCard(heights: (number | undefined)[], at: number, line: number, height: number): { slices: (Slice | undefined)[]; grow: number } | undefined {
+// A wrapped card whose `cut` lines fit under the line stays there, so a Wrap press never moves it off the pointer.
+export function layCard(heights: (number | undefined)[], at: number, line: number, height: number, cut = height): { slices: (Slice | undefined)[]; grow: number } | undefined {
   const slices: (Slice | undefined)[] = heights.map(() => undefined)
   let left = height
   for (let i = at; i < heights.length && left > 0; i++) {
@@ -119,7 +120,7 @@ export function layCard(heights: (number | undefined)[], at: number, line: numbe
       up[i] = { from: rest, count, top: end - count }
     }
   }
-  if (rest <= 0) return { slices: up, grow: 0 }
+  if (rest <= 0 && height - left < cut) return { slices: up, grow: 0 }
   let last = heights.length - 1
   while (last > at && !heights[last]) last--
   const under = slices[last]
@@ -135,7 +136,8 @@ export const sliceShows = (slice: Slice | undefined, shown: { first: number; las
 export type CardSpans = { text: string; bold?: boolean; code?: boolean; italic?: boolean; strike?: boolean; muted?: boolean }[]
 const BODY_MAX = 12
 
-const spansOf = (md: string): CardSpans => mdRows(md, 1e4, {}, undefined, cells).flatMap(r => ('spans' in r ? r.spans : []))
+const rowsOf = (md: string, room: number): CardSpans[] => mdRows(md, room, {}, undefined, cells).flatMap(r => ('spans' in r ? [r.spans] : []))
+const spansOf = (md: string): CardSpans => rowsOf(md, 1e4).flat()
 export const spanCells = (spans: CardSpans) => spans.reduce((n, sp) => n + cells(sp.text), 0)
 
 // Spans cut to `room` cells, ending in `…`; the spans after the cut are dropped.
@@ -155,11 +157,13 @@ function fit(spans: CardSpans, room: number): CardSpans {
   return [...out, { ...last, text: `${last.text}…` }]
 }
 
-// `width` is the whole card, borders included. `time` and `jump` say whether each still fits.
-export function cardText(hit: { table: RefTable; js: number[] }, time: string | undefined, jump: boolean, columns: number): { title: CardSpans; time?: string; jump: boolean; body: CardSpans[]; width: number } {
+const capped = (all: CardSpans[]): CardSpans[] => (all.length > BODY_MAX ? [...all.slice(0, BODY_MAX - 1), [{ text: `… ${all.length - BODY_MAX + 1} more lines`, muted: true }]] : all)
+
+// `width` is the whole card, borders included. `time` and `jump` say whether each still fits; `cut`: a line is too wide unless `wrapped`.
+export function cardText(hit: { table: RefTable; js: number[] }, time: string | undefined, jump: boolean, columns: number, wrapped = false): { title: CardSpans; time?: string; jump: boolean; body: CardSpans[]; width: number; cut: boolean; cutHeight: number } {
   const max = columns - 6
-  const all = hit.js.flatMap(j => peekLines(hit.table, j)).map(spansOf)
-  const body = all.length > BODY_MAX ? [...all.slice(0, BODY_MAX - 1), [{ text: `… ${all.length - BODY_MAX + 1} more lines`, muted: true }]] : all
+  const lines = hit.js.flatMap(j => peekLines(hit.table, j))
+  const body = capped(lines.map(spansOf))
   const heading = spansOf(hit.table.heading)
   // Borders, gaps, `✕` and one dash take 9 cells; the jump, its gap and its `│` 9 more.
   const jumpOn = jump && max - 18 >= 1
@@ -169,5 +173,8 @@ export function cardText(hit: { table: RefTable; js: number[] }, time: string | 
   const title = fit(heading, max - fixed - (timeOn ? tail : 0))
   const wanted = Math.max(24, spanCells(title) + fixed + (timeOn ? tail : 0), ...body.map(l => spanCells(l) + 4))
   const width = Math.min(max, wanted)
-  return { title, ...(timeOn ? { time } : {}), jump: jumpOn, body: body.map(l => fit(l, width - 4)), width }
+  const cut = body.some(l => spanCells(l) > width - 4)
+  // As a stacked table's field: every line after the first sits 2 cells in.
+  const shown = cut && wrapped ? capped(lines.flatMap(l => (spanCells(spansOf(l)) > width - 4 ? rowsOf(l, width - 6).map((sp, n) => (n ? [{ text: '  ' }, ...sp] : sp)) : [spansOf(l)]))) : body
+  return { title, ...(timeOn ? { time } : {}), jump: jumpOn, body: shown.map(l => fit(l, width - 4)), width, cut, cutHeight: body.length + 2 }
 }

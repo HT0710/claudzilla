@@ -165,6 +165,40 @@ test('cardText: a long cell is cut to columns - 6 with …', () => {
   expect(text(card.body[1]!).endsWith('…')).toBe(true)
 })
 
+test('cardText: a wrapped long cell keeps the card width and hangs 2 cells in', () => {
+  const words = Array.from({ length: 20 }, (_, n) => `word${n}`).join(' ')
+  const hit = hitOf(['#', 'fix'], [['2', words]])
+  const [shut, open] = [false, true].map(w => cardText(hit, undefined, false, 60, w))
+  expect([shut!.cut, open!.cut, open!.width]).toEqual([true, true, shut!.width])
+  const lines = open!.body.map(text)
+  expect(lines[0]).toBe('#: 2')
+  expect(lines[1]).toMatch(/^fix: word0 /)
+  expect(lines.length).toBeGreaterThan(3)
+  for (const l of lines.slice(2)) expect(l).toMatch(/^ {2}\S/)
+  for (const l of lines) expect(cells(l)).toBeLessThanOrEqual(50)
+  expect(lines.slice(1).map(l => l.trim()).join(' ')).toBe(`fix: ${words}`)
+  expect(cardText(hitOf(['#', 'fix'], [['2', 'x']]), undefined, false, 60, true).cut).toBe(false)
+})
+
+test('layCard: a card that fits below when cut stays there wrapped, and the row grows', () => {
+  expect(layCard([20], 0, 15, 4)).toEqual({ slices: [{ from: 0, count: 4, top: 16 }], grow: 0 })
+  expect(layCard([20], 0, 15, 7, 4)).toEqual({ slices: [{ from: 0, count: 7, top: 16 }], grow: 3 })
+  // Cut, it had no room below, so it stands above.
+  expect(layCard([20], 0, 15, 7, 5)).toEqual({ slices: [{ from: 0, count: 7, top: 8 }], grow: 0 })
+})
+
+test('cardText: a line that fits stays whole when another wraps', () => {
+  const fits = `${'a'.repeat(22)} ${'b'.repeat(22)}`
+  const card = cardText(hitOf(['fix', 'why'], [[fits, 'y'.repeat(80)]]), undefined, false, 60, true)
+  expect(text(card.body[0]!)).toBe(`fix: ${fits}`)
+})
+
+test('cardText: wrapped lines count toward the 12', () => {
+  const card = cardText(hitOf(['#', 'fix'], [['2', 'y'.repeat(2000)]]), undefined, false, 60, true)
+  expect(card.body).toHaveLength(12)
+  expect(text(card.body[11]!)).toMatch(/^… \d+ more lines$/)
+})
+
 test('cardText: a 5-row range of 3 cells gives 11 lines and a count of the rest', () => {
   const rows = [1, 2, 3, 4, 5].map(n => [String(n), `a${n}`, `b${n}`])
   const card = cardText(hitOf(['#', 'fix', 'file'], rows, [0, 1, 2, 3, 4]), undefined, false, 84)

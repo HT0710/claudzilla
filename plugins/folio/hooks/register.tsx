@@ -448,8 +448,8 @@ export function runText(lang: string, body: string): string | undefined {
 
 // Copy buttons pressed in the last 2 s: key to the press that set it, so an older press's timer leaves a newer one lit.
 const copied = new Map<string, number>()
-// The open peek card. `key`: the ref Button's key; `row`: the chat row holding it; `reply`: that row's reply key; `line`: the ref's line and middle column at a width; `seen`: the rows with a card line on screen.
-type OpenCard = { key: string; row: string; reply: string; hit: RefFound; line?: { columns: number; n: number; mid: number }; seen: Set<string> }
+// The open peek card. `key`: the ref Button's key; `row`: the chat row holding it; `reply`: that row's reply key; `line`: the ref's line and middle column at a width; `seen`: the rows with a card line on screen; `wrapped`: its long lines wrap.
+type OpenCard = { key: string; row: string; reply: string; hit: RefFound; line?: { columns: number; n: number; mid: number }; seen: Set<string>; wrapped?: boolean }
 let card: OpenCard | undefined
 // Reply to the requestId of its own row, which a section row cannot derive.
 const ownRows = new Map<string, string>()
@@ -2201,7 +2201,7 @@ export const register: Register = on => {
   }
   // One hover scope for every slice, so the jump shows with the pointer on any of them.
   const cardScope = (c: OpenCard) => capKey(`card:${c.key}`)
-  const cardLines = (io: ReturnType<typeof cardIo>, c: OpenCard, { title, time, jump, body, width }: ReturnType<typeof cardText>) => {
+  const cardLines = (io: ReturnType<typeof cardIo>, c: OpenCard, { title, time, jump, body, width, cut }: ReturnType<typeof cardText>) => {
     const { Box, Text, Button } = io.el
     const edge = (text: string) => <Text color="promptBorder">{text}</Text>
     const spans = (line: CardSpans) => line.map(sp => (
@@ -2220,13 +2220,14 @@ export const register: Register = on => {
     }
     const tail = time === undefined ? '' : ` · ${time}`
     const scope = cardScope(c)
+    const fill = <Box width={1} flexGrow={1} height={1} overflow="hidden">{edge('─'.repeat(width))}</Box>
     // `✕` presses on 3 cells, so it takes the blank one on each side from its neighbours.
     return [
       line(
         edge('╭─ '),
         <Text>{spans(title)}{tail}</Text>,
         edge(' '),
-        <Box width={1} flexGrow={1} height={1} overflow="hidden">{edge('─'.repeat(width))}</Box>,
+        fill,
         ...(jump ? [
           <Box display="none" hover={{ display: 'flex', scope }}>
             {edge(' ')}
@@ -2238,7 +2239,18 @@ export const register: Register = on => {
         edge('╮'),
       ),
       ...body.map(l => line(edge('│ '), <Text>{spans(l)}{' '.repeat(Math.max(0, width - 4 - spanCells(l)))}</Text>, edge(' │'))),
-      line(edge(`╰${'─'.repeat(width - 2)}╯`)),
+      line(
+        edge('╰─'),
+        fill,
+        ...(cut ? [
+          <Box display="none" hover={{ display: 'flex', scope }}>
+            {edge(' ')}
+            {button('wrap', c.wrapped ? '→ Unwrap' : '↩ Wrap', 'text', () => { c.wrapped = !c.wrapped; io.redraw() })}
+            {edge(' ')}
+          </Box>,
+        ] : []),
+        edge('─╯'),
+      ),
     ]
   }
   // The blank lines and card slice to draw under a row's `tree`; `margin`: the lines `onScreen.of` counts outside it.
@@ -2280,8 +2292,8 @@ export const register: Register = on => {
       }
     }
     const rows = cardRows(c)
-    const content = cardText(c.hit, c.hit.at === undefined ? undefined : stamp(c.hit.at), !!c.hit.href, columns)
-    const lay = c.line?.columns === columns ? layCard(rows.map(r => rowHeights.get(`${r}:${columns}`)?.n), rows.indexOf(c.row), c.line.n, content.body.length + 2) : undefined
+    const content = cardText(c.hit, c.hit.at === undefined ? undefined : stamp(c.hit.at), !!c.hit.href, columns, c.wrapped)
+    const lay = c.line?.columns === columns ? layCard(rows.map(r => rowHeights.get(`${r}:${columns}`)?.n), rows.indexOf(c.row), c.line.n, content.body.length + 2, content.cutHeight) : undefined
     const slice = lay?.slices[rows.indexOf(row)]
     if (sliceShows(slice, shown, margin)) c.seen.add(row)
     else c.seen.delete(row)
