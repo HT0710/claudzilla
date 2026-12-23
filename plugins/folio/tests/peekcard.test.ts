@@ -38,14 +38,14 @@ async function found(ui: any) {
   return locate(await ui.drawn(), refs[0].props.key, COLS)
 }
 
-const exact = (line: number, height: number, o: Partial<Located> = {}) => ({ line, height, fuzzyAbove: false, fuzzyBelow: false, unknown: false, ...o })
+const exact = (line: number, mid: number, height: number, o: Partial<Located> = {}) => ({ line, mid, height, fuzzyAbove: false, fuzzyBelow: false, unknown: false, ...o })
 
 const sections: [string, string, Located][] = [
-  ['the 1st line of a paragraph under a section heading', 'see Fix 2', exact(3, 4)],
-  ['the 3rd wrapped line of a paragraph', `${long}${long}see Fix 2`, exact(5, 6)],
-  ['the 2nd item of a list', '- one\n- see Fix 2', exact(4, 5, { fuzzyAbove: true })],
-  ['a paragraph after a fenced code card', '```text\na\nb\n```\n\nsee Fix 2', exact(8, 9)],
-  ['a paragraph after an engine Markdown paragraph', '```text\na\nb\n```\n\nplain paragraph\n\nsee Fix 2', exact(10, 11, { fuzzyAbove: true })],
+  ['the 1st line of a paragraph under a section heading', 'see Fix 2', exact(3, 8, 4)],
+  ['the 3rd wrapped line of a paragraph', `${long}${long}see Fix 2`, exact(5, 4, 6)],
+  ['the 2nd item of a list', '- one\n- see Fix 2', exact(4, 11, 5, { fuzzyAbove: true })],
+  ['a paragraph after a fenced code card', '```text\na\nb\n```\n\nsee Fix 2', exact(8, 8, 9)],
+  ['a paragraph after an engine Markdown paragraph', '```text\na\nb\n```\n\nplain paragraph\n\nsee Fix 2', exact(10, 8, 11, { fuzzyAbove: true })],
 ]
 for (const [name, body, want] of sections) {
   test(`locate: a ref in ${name}`, async ($, on) => {
@@ -59,22 +59,22 @@ const many = ['#', 'alpha', 'bravo', 'charlie', 'delta', 'echo']
 const stacked = `| ${many.join(' | ')} |\n|${'---|'.repeat(6)}\n| 1 | ${Array(5).fill(cell).join(' | ')} |\n| 2 | see earlier Fix 2 | ${Array(4).fill(cell).join(' | ')} |`
 
 test('locate: a ref in body row 2 of a grid table', async ($, on) => {
-  expect(await found(await reply($, on, `${head}| 1 | a |\n| 2 | see earlier Fix 2 |`))).toEqual(exact(5, 7))
+  expect(await found(await reply($, on, `${head}| 1 | a |\n| 2 | see earlier Fix 2 |`))).toEqual(exact(5, 26, 7))
 })
 
 test('locate: a ref in a stacked table', async ($, on) => {
-  expect(await found(await reply($, on, stacked))).toEqual(exact(9, 14))
+  expect(await found(await reply($, on, stacked))).toEqual(exact(9, 26, 14))
 })
 
 const button = { type: 'Button', props: { key: 'ref:x', label: 'Fix 2', plain: true } }
 const column = (...children: unknown[]) => ({ type: 'Box', props: { flexDirection: 'column' }, children })
 
 test('locate: an engine node before the ref is unknown and fuzzy', () => {
-  expect(locate(column({ type: 'engine' }, button), 'ref:x', COLS)).toEqual(exact(0, 1, { fuzzyAbove: true, unknown: true }))
+  expect(locate(column({ type: 'engine' }, button), 'ref:x', COLS)).toEqual(exact(0, 2, 1, { fuzzyAbove: true, unknown: true }))
 })
 
 test('locate: a wrapped Text after the ref is fuzzy below', () => {
-  expect(locate(column(button, { type: 'Text', children: ['aaaa bbbb'] }), 'ref:x', 5)).toEqual(exact(0, 3, { fuzzyBelow: true }))
+  expect(locate(column(button, { type: 'Text', children: ['aaaa bbbb'] }), 'ref:x', 5)).toEqual(exact(0, 2, 3, { fuzzyBelow: true }))
 })
 
 test('locate: a key not in the tree has no line, and a fuzzy count sets both flags', () => {
@@ -87,12 +87,20 @@ test('locate: an empty root takes no lines', () => {
 })
 
 test('locate: an array root counts as a column', () => {
-  expect(locate([{ type: 'Text', children: ['a'] }, button], 'ref:x', COLS)).toEqual(exact(1, 2))
+  expect(locate([{ type: 'Text', children: ['a'] }, button], 'ref:x', COLS)).toEqual(exact(1, 2, 2))
 })
 
 test('locate: a fixed height keeps the doubt above the ref', () => {
   const tree = { type: 'Box', props: { flexDirection: 'column', height: 4 }, children: [{ type: 'Markdown', props: { text: 'a' } }, button] }
-  expect(locate(tree, 'ref:x', COLS)).toEqual(exact(1, 4, { fuzzyAbove: true }))
+  expect(locate(tree, 'ref:x', COLS)).toEqual(exact(1, 2, 4, { fuzzyAbove: true }))
+})
+
+test('locate: the middle column counts margins, borders and neighbours in a row', () => {
+  const line = (props: object, ...children: unknown[]) => ({ type: 'Box', props, children })
+  const ref = line({ marginLeft: 2 }, { type: 'Text', children: ['ten cells '] }, button)
+  expect(locate(ref, 'ref:x', COLS).mid).toBe(14)
+  expect(locate(line({ flexDirection: 'column', borderStyle: 'round', paddingLeft: 1 }, 'a wide line above', ref), 'ref:x', COLS).mid).toBe(16)
+  expect(locate(line({}, line({ width: 20 }, 'cell'), ref), 'ref:x', COLS).mid).toBe(34)
 })
 
 const S = (from: number, count: number, top: number) => ({ from, count, top })

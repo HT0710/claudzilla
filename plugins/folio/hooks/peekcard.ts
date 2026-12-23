@@ -2,10 +2,10 @@ import { mdRows } from './markdown'
 import { cells, wrap } from './prompt'
 import { peekLines, type RefTable } from './refs'
 
-// Lines a drawn tree takes at `width`, and the 0-based line that holds the Button `key`.
+// Lines a drawn tree takes at `width`, and the 0-based line and middle column of the Button `key`.
 // `fuzzyAbove` / `fuzzyBelow`: a count by wrap or an engine node sits before / after that line; with no line, any such count sets both.
 // `unknown`: the tree holds an engine node, whose lines cannot be counted.
-export type Located = { height: number; line?: number; fuzzyAbove: boolean; fuzzyBelow: boolean; unknown: boolean }
+export type Located = { height: number; line?: number; mid?: number; fuzzyAbove: boolean; fuzzyBelow: boolean; unknown: boolean }
 
 type Size = Located & { width: number }
 
@@ -29,7 +29,7 @@ function measure(node: any, key: string, room: number): Size {
   const hard = text.split('\n').length
   const height = String(props.wrap).startsWith('truncate') ? 1 : wrap(text, room).length
   const wrapped = height > hard
-  return sized(width, height, { fuzzyAbove: wrapped, fuzzyBelow: wrapped, ...(node?.type === 'Button' && props.key === key ? { line: 0 } : {}) })
+  return sized(width, height, { fuzzyAbove: wrapped, fuzzyBelow: wrapped, ...(node?.type === 'Button' && props.key === key ? { line: 0, mid: Math.floor(width / 2) } : {}) })
 }
 
 function box(node: any, key: string, room: number): Size {
@@ -47,6 +47,7 @@ function box(node: any, key: string, room: number): Size {
     return size
   })
   const at = kids.findIndex(k => k.line !== undefined)
+  const beside = column ? 0 : kids.slice(0, Math.max(0, at)).reduce((n, k) => n + k.width, 0)
   const fuzzy = (list: Size[]) => list.some(k => k.fuzzyAbove || k.fuzzyBelow)
   let line: number | undefined
   let above: boolean
@@ -66,6 +67,7 @@ function box(node: any, key: string, room: number): Size {
     width: width + side + edge * 2,
     height: (p.marginTop ?? 0) + (p.marginBottom ?? 0) + (fixed ?? body + (p.paddingTop ?? 0) + (p.paddingBottom ?? 0) + edge * 2),
     line,
+    mid: at < 0 ? undefined : (p.marginLeft ?? 0) + (p.paddingLeft ?? 0) + edge + beside + kids[at]!.mid!,
     // A fixed height settles this box's own count, not where the ref sits inside it.
     fuzzyAbove: (fixed === undefined || at >= 0) && above,
     fuzzyBelow: fixed === undefined && below,
