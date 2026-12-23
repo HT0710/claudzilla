@@ -11,6 +11,17 @@ my @SECRETS = (
   qr/Bearer\s+[A-Za-z0-9._~+\/-]+=*/, qr/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/,
   qr/[A-Fa-f0-9]{48,}/, qr/[A-Za-z0-9+\/]{48,}={0,2}/,
 );
+# One shell word: quoted, bare and escaped pieces in a row. A quote before END closes an outer string, so the word stops there.
+my $END = qr/[\s,;)}\]|&<>]/;
+my $PIECE = qr/(?:"(?!$END|$)[^"\\]*(?:\\[\s\S][^"\\]*){0,9999}"|\\"(?!$END|$)[^"\\]*\\"|'(?!$END|$)[^']*'|(?:[^\s"'\\]+|\\[\s\S]){1,9999})/;
+my $WORD = qr/(?:\[masked\]|$PIECE(?:(?!$END)$PIECE){0,9999}|"[^"\s]*"|'[^'\s]*'|["'][^\s"']+)/;
+# Passwords typed in a command: group 1 stays, the value goes.
+my @TYPED = (
+  qr/((?:\bcurl\b|\s--next\b)[\s\S]{0,2000}?\s(?:-[A-Za-z0-9]{0,20}u(?:\s|\\\n){0,20}|--user(?:\s|=|\\\n){1,20}))(?=\[masked\]|[^\s:]*:|\\?"[^"\n]*:|\\?'[^'\n]*:)$WORD/,
+  qr/(:\/\/[^\s:\/"']*:)[^\s\/"']+(?=@)/,
+  qr/(Authorization[\\"']*\s*[:=][\\"'\s]*Basic\s+)(?:[A-Za-z0-9+\/_=-]+|\$\([^)]*\)|`[^`]*`)/i,
+  qr/(X-Api-Key[\\"']*\s*[:=]\s*|--secret-string(?:\s|=|\\\n){1,20}|PGPASSWORD=)$WORD/i,
+);
 my $JSON;
 my ($writes, %checked) = (0);
 
@@ -19,6 +30,7 @@ sub trace_mask {
   my ($s) = @_;
   my $h = $ENV{HOME} // '';
   $s =~ s/\Q$h\E/~/g if length $h;
+  $s =~ s/$_/$1\[masked]/g for @TYPED;
   $s =~ s/$_/[masked]/g for @SECRETS;
   return $s;
 }

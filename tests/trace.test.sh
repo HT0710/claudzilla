@@ -97,6 +97,21 @@ done
 for p in ballot herald folio byline primer ledger; do
   check "trace-io.ts copy in $p identical to margin" cmp -s "$REPO/plugins/margin/hooks/trace-io.ts" "$REPO/plugins/$p/hooks/trace-io.ts"
 done
+check_eq "mask: no typed password is left" "" "$(grep hunter2 "$TMP/mask.node")"
+check_eq "mask: look-alikes stay as they are" "$(grep '^same:' "$TMP/mask.in")" "$(grep '^same:' "$TMP/mask.node")"
+check_eq "mask: only the password goes, the command around it stays" 'curl -u [masked] https://x.io
+git clone https://me:[masked]@x.io/r.git
+{"x-api-key":[masked],"n":1}
+aws secretsmanager put-secret-value --secret-string [masked] --region eu
+{"command":"PGPASSWORD=[masked]","tool":"Bash"}
+{"command":"curl https://x.io -u [masked]","exit":0,"tool":"Bash"}
+{"command":"bash -c \"PGPASSWORD=[masked]","exit":0,"tool":"Bash"}' "$(grep -v -e --next -e corp "$TMP/mask.node" | grep -e '^curl -u [^&]*io$' -e '^git clone.*/me:' -e '"n":1' -e 'region eu' -e '"tool"')"
+export ML=$'curl -u \\\n  me:hunter2 https://x.io\naws x --secret-string \\\n  \'{\n "password": "hunter2"\n}\' --name a'
+WANT=$'curl -u \\\n  [masked] https://x.io\naws x --secret-string \\\n  [masked] --name a'
+check_eq "mask: node masks a value on the next line" "$WANT" "$(js "console.log(t.mask(process.env.ML))")"
+check_eq "mask: perl masks a value on the next line" "$WANT" "$(perl -e 'require $ARGV[0]; print trace_mask($ENV{ML})' "$TP" </dev/null)"
+check_eq "mask: perl stays silent on a huge quoted value" "" "$(perl -e 'require $ARGV[0]; trace_mask("PGPASSWORD=\"" . ("\\n" x 90000) . "\"")' "$TP" 2>&1 </dev/null)"
+check "mask: masking twice changes nothing" cmp -s "$TMP/mask.node" <(mask_node < "$TMP/mask.node")
 check "mask parity: fixture really masks (not a no-op)" bash -c '! grep -q -e sk-ant -e ghp_ -e AKIA -e eyJ "$1" && grep -q "~/proj/x" "$1" && grep -q "kept" "$1"' _ "$TMP/mask.perl"
 
 ENTRY="{session:'s',part:'p',event:'e',ts:'2026-01-01T00:00:00.000Z',id:'0123abcd',turn:3,data:{tok:'sk-ant-api03-'+'A'.repeat(30),long:'x'.repeat(2500),n:{a:['$HOME/f',1]}}}"
