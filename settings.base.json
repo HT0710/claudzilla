@@ -93,13 +93,6 @@
         ]
       }
     ],
-    "MessageDisplay": [
-      {
-        "hooks": [
-          { "type": "command", "command": "perl \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/md-display.pl\"" }
-        ]
-      }
-    ],
     "SessionStart": [
       {
         "hooks": [

@@ -74,14 +74,14 @@ check "content: no omc" bash -c "! grep -rqi omc '$REPO/claude' '$REPO/settings.
 
 # --- parts ---
 check "parts: every base key/hook/plugin claimed exactly once" node "$REPO/tests/parts-check.mjs" "$REPO"
-check_eq "parts: links == old LINKS set" "CLAUDE.md RTK.md agents/atlas.md agents/taster.md hooks/agent-name.mjs hooks/claudzilla-update.sh hooks/cost-trace.mjs hooks/delegate-nudge.mjs hooks/doctor.mjs hooks/experimental.mjs hooks/md-display.pl hooks/notes.mjs hooks/rules-guard.mjs hooks/trace.mjs hooks/trace.pl hooks/vigil.mjs hud rules skills/blueprint skills/claudzilla-compact skills/claudzilla-doctor skills/claudzilla-report skills/pr skills/rule-review themes/claudzilla.json" "$(node -p 'Object.values(require(process.argv[1])).flatMap(p=>p.links||[]).sort().join(" ")' "$REPO/parts.json")"
+check_eq "parts: links == old LINKS set" "CLAUDE.md RTK.md agents/atlas.md agents/taster.md hooks/agent-name.mjs hooks/claudzilla-update.sh hooks/cost-trace.mjs hooks/delegate-nudge.mjs hooks/doctor.mjs hooks/experimental.mjs hooks/notes.mjs hooks/rules-guard.mjs hooks/trace.mjs hooks/trace.pl hooks/vigil.mjs hud rules skills/blueprint skills/claudzilla-compact skills/claudzilla-doctor skills/claudzilla-report skills/pr skills/rule-review themes/claudzilla.json" "$(node -p 'Object.values(require(process.argv[1])).flatMap(p=>p.links||[]).sort().join(" ")' "$REPO/parts.json")"
 H=$(new_home); run_install "$H"; cp -a "$H/.claude" "$H/before"; run_install "$H"
 check "existing: re-run byte-identical" diff -r --exclude=.claudzilla-backup "$H/before" "$H/.claude"
 
 # --- fresh machine ---
 H=$(new_home); run_install "$H"; rc=$?
 check "fresh: exit 0" [ "$rc" -eq 0 ]
-for f in CLAUDE.md RTK.md rules themes/claudzilla.json hud agents/atlas.md agents/taster.md hooks/claudzilla-update.sh hooks/cost-trace.mjs hooks/rules-guard.mjs hooks/experimental.mjs hooks/delegate-nudge.mjs hooks/agent-name.mjs hooks/trace.mjs hooks/trace.pl hooks/md-display.pl hooks/vigil.mjs skills/pr skills/blueprint skills/rule-review skills/claudzilla-report skills/claudzilla-compact skills/claudzilla-doctor hooks/doctor.mjs; do
+for f in CLAUDE.md RTK.md rules themes/claudzilla.json hud agents/atlas.md agents/taster.md hooks/claudzilla-update.sh hooks/cost-trace.mjs hooks/rules-guard.mjs hooks/experimental.mjs hooks/delegate-nudge.mjs hooks/agent-name.mjs hooks/trace.mjs hooks/trace.pl hooks/vigil.mjs skills/pr skills/blueprint skills/rule-review skills/claudzilla-report skills/claudzilla-compact skills/claudzilla-doctor hooks/doctor.mjs; do
   check "fresh: $f linked" [ "$(readlink "$H/.claude/$f")" = "$REPO/claude/$f" ]
 done
 H2=$(new_home); mkdir -p "$H2/.claude/skills/mine"; echo x > "$H2/.claude/skills/mine/SKILL.md"; run_install "$H2"
@@ -146,7 +146,15 @@ HT=$(new_home); mkdir -p "$HT/.claude"; echo '{"env":{"CLAUDE_CODE_EXPERIMENTAL_
 check_eq "overrides: a user's 1 wins over base 0" '"1"' "$(q "$HT/.claude/settings.json" .env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS)"
 echo '{"experimental":{"steward":true}}' > "$H/.claude/claudzilla.json"
 check "fresh: experimental hook finds features via link" bash -c "CLAUDE_CONFIG_DIR='$H/.claude' node '$H/.claude/hooks/experimental.mjs' </dev/null | grep -q 'Steward'"
-check "fresh: md-display hook in settings" grep -q 'md-display.pl' "$H/.claude/settings.json"
+old_display() {  # a home from before md-display.pl was removed: its link, and its entry in the settings and the record
+  seedbase "$1"; mkdir -p "$1/.claude/hooks"; ln -s "$REPO/claude/hooks/md-display.pl" "$1/.claude/hooks/md-display.pl"
+  node -e 'const fs=require("fs"),[r,s]=process.argv.slice(1),j=JSON.parse(fs.readFileSync(r,"utf8"));j.hooks.MessageDisplay=[{hooks:[{type:"command",command:"perl \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/md-display.pl\""}]}];for(const f of [r,s])fs.writeFileSync(f,JSON.stringify(j,null,2))' "$1/.claude/.claudzilla-base.json" "$1/.claude/settings.json"
+}
+no_display() { [ ! -L "$1/.claude/hooks/md-display.pl" ] && ! grep -q 'MessageDisplay\|md-display' "$1/.claude/settings.json"; }
+HD=$(new_home); old_display "$HD"; run_install "$HD"
+check "upgrade: md-display link and settings entry removed" no_display "$HD"
+HD=$(new_home); old_display "$HD"; inst "$HD" --uninstall --yes
+check "uninstall: md-display link removed" [ ! -L "$HD/.claude/hooks/md-display.pl" ]
 check "fresh: one unfiltered Bash rules-guard hook" node -e 'const h=require(process.argv[1]).hooks.PreToolUse.filter(e=>e.matcher==="Bash").flatMap(e=>e.hooks).filter(x=>/rules-guard/.test(x.command));process.exit(h.length===1&&!h[0].if?0:1)' "$H/.claude/settings.json"
 check "fresh: rtk hook kept once" [ "$(grep -c 'rtk hook claude' "$H/.claude/settings.json")" -eq 1 ]
 check "fresh: no backup dir" [ ! -e "$H/.claude/.claudzilla-backup" ]

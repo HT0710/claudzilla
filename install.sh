@@ -220,6 +220,10 @@ unlink_part() {  # $1: part; drops its links only while they still point into th
   done
 }
 
+drop_retired() {  # links to files that no part lists anymore; same rule as unlink_part
+  case "$(readlink "$DEST/hooks/md-display.pl" 2>/dev/null || true)" in "$REPO/claude/"*) rm -f "$DEST/hooks/md-display.pl" ;; esac
+}
+
 # Claude's Bash tool has no terminal: print what Claude should ask, change nothing.
 claude_stop() {
   cat <<EOF
@@ -625,6 +629,7 @@ uninstall() {
   check_settings
   if [ -f "$DEST/.claudzilla-base.json" ] && [ -f "$DEST/settings.json" ]; then echo '{}' > "$DEST/.settings.base.claudzilla"; merge_settings "$DEST/.settings.base.claudzilla"; rm -f "$DEST/.settings.base.claudzilla"; fi
   for p in $ALL_PARTS primer; do unlink_part "$p"; done
+  drop_retired
   PICKED="" keybindings
   ids=$(node -p 'Object.values(require(process.argv[1])).flatMap(p=>p.plugins||[]).filter(i=>i.endsWith("@claudzilla")).join(" ")' "$REPO/parts.json")
   ids="$ids $(node -p 'try{(require(process.argv[1]).plugins||[]).join(" ")}catch{""}' "$rec" 2>/dev/null)"
@@ -710,6 +715,7 @@ main() {
   if picked core; then [ -e "$DEST/CLAUDE.local.md" ] || : > "$DEST/CLAUDE.local.md"; fi
   base=$(base_for $PICKED) || exit 1
   merge_settings "$base"
+  drop_retired
   rm -f "$DEST/.settings.base.claudzilla"
   for p in $ALL_PARTS; do picked "$p" || unlink_part "$p"; done
   PICKED="$PICKED primer" keybindings
