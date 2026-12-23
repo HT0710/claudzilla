@@ -8413,21 +8413,82 @@ test('a section row draws its own text', async ($, on) => {
   expect(drawn).not.toContain('body')
 })
 
-test('a resume keeps section rows, and a clear drops them', async ($, on) => {
+test('a reply placed in this process draws its full text after a resume', async ($, on) => {
   // The harness fails a $.session.end call that nothing answers.
+  on('session.end', () => ({ sessionId: 's1' }))
+  on('session.id', () => ({ value: 's1' }))
+  mock.store(on)
+  const placed = await sxSetup($, on)
+  const text = 'lead\n\n## A\n\nbody-a\n\n## B\n\nbody-b'
+  await sxReply($, 'a', text)
+  await sxSettle()
+  expect(await sxShown(await sxReply($, 'a', text))).not.toContain('body-b')
+  const before = placed.length
+  await $.session.end({ reason: 'resume' } as any)
+  const ui = await sxReply($, 'a', text)
+  expect(await sxShown(ui)).toContain('body-a')
+  expect(await sxShown(ui)).toContain('body-b')
+  expect(placed).toHaveLength(before)
+})
+
+test("after a resume a section row brings its reply's rows back from the store", async ($, on) => {
+  on('session.end', () => ({ sessionId: 's1' }))
+  on('session.id', () => ({ value: 's1' }))
+  mock.store(on)
+  await sxSetup($, on)
+  await sxReply($, 'a', 'lead\n\n## A\n\nbody\n\n## B\n\nmore\n\n## C\n\nmore\n\n## D\n\nmore')
+  await sxSettle()
+  const s2 = `${sxId('a')}-s2`
+  // Unmounted first: a mounted reply re-renders when the restored rows invalidate, and then fills their text before the first draw returns.
+  await sxMounted.get('a')?.unmount()
+  sxMounted.delete('a')
+  await $.session.end({ reason: 'resume' } as any)
+  expect(await sxDrawn(await sxRow($, s2))).toBe('')
+  await sxReply($, 'a', 'lead\n\n## A\n\nbody\n\n## B\n\nmore\n\n## C\n\nmore\n\n## D\n\nmore')
+  await sxSettle()
+  expect(await textOf(await sxRow($, s2), `sec:${s2}`)).toMatch(/^▾ B /)
+})
+
+test('a clear drops section rows', async ($, on) => {
   on('session.end', () => ({ sessionId: 's1' }))
   await sxSetup($, on)
   await sxReply($, 'a', 'lead\n\n## A\n\nbody\n\n## B\n\nmore\n\n## C\n\nmore\n\n## D\n\nmore')
   await sxSettle()
-  const key = `sec:${sxId('a')}-s2`
-  let ui = await sxRow($, `${sxId('a')}-s2`)
-  expect(await textOf(ui, key)).toMatch(/^▾ B /)
-  await $.session.end({ reason: 'resume' } as any)
-  ui = await sxRow($, `${sxId('a')}-s2`)
-  expect(await textOf(ui, key)).toMatch(/^▾ B /)
   await $.session.end({ reason: 'clear' } as any)
   expect(await sxDrawn(await sxRow($, `${sxId('a')}-s2`))).toBe('')
   expect(await sxShown(await sxReply($, 'a', 'lead\n\n## A\n\nbody\n\n## B\n\nmore\n\n## C\n\nmore\n\n## D\n\nmore'))).toContain('## B')
+})
+
+test('a fold stays with its own session across a resume', async ($, on) => {
+  let current = 's1'
+  on('session.id', () => ({ value: current }))
+  on('session.end', () => ({ sessionId: current }))
+  mock.store(on)
+  await sxSetup($, on)
+  const f1 = `${sxId('a')}-s1`
+  const f2 = `${sxId('b')}-s1`
+  await sxReply($, 'a', sxSplit)
+  await sxSettle()
+  await click(await sxRow($, f1), `sec:${f1}`)
+  current = 's2'
+  await $.session.end({ reason: 'resume' } as any)
+  for await (const _ of $.turn.step({ turnId: 't2', index: 0, model: 'm', messageCount: 1 } as any));
+  await sxReply($, 'b', sxSplit)
+  await sxSettle()
+  await click(await sxRow($, f2), `sec:${f2}`)
+  // Goes to session `sid`, where reply `tag` draws its rows back from the store.
+  const back = async (sid: string, tag: string, id: string) => {
+    current = sid
+    await $.session.end({ reason: 'resume' } as any)
+    await sxRow($, id)
+    await sxReply($, tag, sxSplit)
+    await sxSettle()
+    return sxRow($, id)
+  }
+  expect(await textOf(await back('s1', 'a', f1), `sec:${f1}`)).toMatch(/^▸ A/)
+  await click(await sxRow($, f1), `sec:${f1}`)
+  await back('s2', 'b', f2)
+  expect(await textOf(await back('s1', 'a', f1), `sec:${f1}`)).toMatch(/^▾ A/)
 })
 
 // A reload empties folio's memory and keeps the session id and the store; a clear under the same id stands in for it.
