@@ -4306,7 +4306,10 @@ export const register: Register = on => {
         if (dir) await $.fs.write(`${dir}/cols-${sid}`, `${columns}${full}`)
         // The placing file stands before the first reply draws, so stop-wait.mjs never takes this live chat for one with no file.
         if (full) mark($, placing)
-      } catch {}
+      } catch {
+        // The engine aborts a draw that a handoff's prompt replaces: the next one writes. The id stays, so a new session still closes the card.
+        wroteColumns = `${sid}:`
+      }
     }
     return next(e)
   })
