@@ -169,6 +169,10 @@ reset_proj; session a "[[\"user\",\"go\"],[\"user\",\"Another Claude session sen
 check_eq "meta peer message: still machine" 1 "$(rule debugTrigger falseFires)"
 reset_proj; session a '[["user","/compact Keep: build failed"],["text","ok"]]'; scan
 check_eq "slash command with args: trigger n/a" 0 "$(rule debugTrigger applies)"
+reset_proj; session a '[["user","/home/me/shot.png login is broken"],["text","ok"]]'; scan
+check_eq "leading file path: trigger applies" 1 "$(rule debugTrigger applies)"
+reset_proj; session a '[["user","/apps/web:deploy the login is broken"],["text","ok"]]'; scan
+check_eq "nested skill command: trigger n/a" 0 "$(rule debugTrigger applies)"
 reset_proj; session a '[["user","go"],["user","/x build failed",{meta:true}],["text","ok"]]'; scan
 check_eq "meta line starting with /: no turn" 1 "$(top turns)"
 reset_proj; session a '[["user","write the failing guard tests"],["text","ok"]]'; scan
