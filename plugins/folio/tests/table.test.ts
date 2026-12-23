@@ -529,6 +529,7 @@ test('a table with no glued ref lays out as before', () => {
 
 test('padTable pads CJK columns by terminal cell width', () => {
   expect(padTable('| 中文 | n |\n|---|---:|\n| a | 12 |')).toBe('| 中文 |  n |\n|------|---:|\n| a    | 12 |')
+  expect(padTable('| ｶﾞ | n |\n|---|---:|\n| a | 12 |')).toBe('| ｶﾞ |  n |\n|----|---:|\n| a  | 12 |')
 })
 
 test('a CJK and ASCII reply table draws in folio compact grid aligned by terminal cell width', async ($, on) => {
