@@ -2,7 +2,7 @@ export type Section = { heading: string; text: string }
 export type SectionCut = { preamble: string; sections: Section[]; end: string }
 
 const END = /^(\*\*Done:\*\*|\*\*Picks:\*\*|\*\*Next:\*\*|\*\*Compact — optional:\*\*|Nothing pending\.|Not covered:|Not checked:)/
-const ITALIC = /^\*[^*]+\*$/
+const ITALIC = /^\*[^*]+\*\\?$/
 
 const join = (lines: string[]) => lines.join('\n').replace(/^(?:[ \t]*\n)+|(?:\n[ \t]*)+$/g, '').replace(/^[ \t]+$/, '')
 
