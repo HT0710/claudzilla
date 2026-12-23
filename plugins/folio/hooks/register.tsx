@@ -7,6 +7,7 @@ import { citeLinks, pagesOf, shared, shas, type Pages } from './web'
 import { layoutOf, pairWidths, parseDiff, type Hunk as DiffHunk } from './diff'
 import { DEFAULTS, readPalette } from './palette'
 import { drawnHash } from './drawn-hash.mjs'
+import { frame, restore } from './stream-format.mjs'
 import { callsSeen, cells as textCells, doneAt, foldLines, foldNeedsScroll, framePieces, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, newScan, opensInView, rowLines, sentAt, shouldScroll, splitAsk, stamp, stopsSeen, tidy, unpaste, widest, wrap } from './prompt'
 import type { ReadText, Scan } from './prompt'
 import { listEnd, listLine, parseList } from './lists'
@@ -43,7 +44,7 @@ declare module 'claude-code' {
   }
 }
 
-// md-display.pl's frame lines: heavy, separator, group break.
+// The frame lines stream-format.mjs's `frame` adds: heavy, separator, group break.
 const RULE = /^([━─┈])\1*$/
 // A line that opens with one of these labels draws the label as a line of its own.
 const LABEL = /^\*\*(TL;DR|Next):?\*\*:?\s*/
@@ -58,6 +59,7 @@ const note = (id: string, decision: string, data: object) => {
   traced.add(key)
   t.event('folio.split', { decision, ...data })
 }
+const streamed = new Set<string>()
 const sectionTraced = new Set<string>()
 const noteSections = (id: string, decision: string, data: object) => {
   const key = `${id}:${decision}:${(data as { row?: string }).row ?? ''}`
@@ -1032,7 +1034,7 @@ function hasUnlinked(text: string): boolean {
 // Whether the part after a heading takes the heading's line: not a rule, not another heading, not a label line, not nothing.
 const drawsLine = (next?: Part) => !!next && !('rule' in next) && !('head' in next) && !('label' in next) && !('text' in next && next.text.startsWith('---'))
 
-// Whether a rule part draws: the heavy line before a TL;DR gives way to its label line, and md-display's
+// Whether a rule part draws: the heavy line before a TL;DR gives way to its label line, and the
 // separator before Next to the Next label line. A separator that ends the text, with no `after` part from the
 // row below, sits before an end line in another row.
 const drawsRule = (p: Part, next?: Part) =>
@@ -1769,6 +1771,20 @@ export const register: Register = on => {
     return out
   })
 
+  // First, so every later hook gets the framed reply, whether it streamed with marks or came back raw on a resume.
+  on('ui.render', { component: 'AssistantMessage' }, ($, e, next) => {
+    if (e.props.isSummary) return next(e)
+    const raw = String(e.props.text ?? '')
+    if (!streamed.has(e.requestId)) {
+      if (streamed.size > 500) streamed.clear()
+      streamed.add(e.requestId)
+      t.event('folio.stream', { message: e.requestId, live: running, marked: raw.split('\n').filter(l => l.endsWith('\u00a0')).length })
+    }
+    const plain = restore(raw)
+    const text = e.surface === 'terminal' ? frame(plain, !!e.viewport?.isFullscreen) : plain
+    return next(text === raw ? e : { ...e, props: { ...e.props, text } })
+  })
+
   // What the start card adds to the engine's props, read once per session id: /clear starts a new one with no session.start.
   let started: Start = { version: '' }
   let readFor: string | undefined
@@ -1878,12 +1894,13 @@ export const register: Register = on => {
     const out = await next(e)
     const limit = new Promise<void>(done => { void $.clock.after(1000, () => done()) })
     // Stop can run before the reply's first draw, and a cut reply places its rows only from that draw.
-    // shortcut: matches the engine's text exactly; a last message of several text blocks may wait the full second.
+    // shortcut: matches one whole block; a last message of several text blocks may wait the full second.
     const text = String((e as any).last_assistant_message ?? '').trim()
-    if (chatLive && cutSections(text) && !drawn.has(text)) await Promise.race([new Promise<void>(done => { drew = t => { if (t === text) done() } }), limit])
+    const want = drawnHash(text)
+    if (chatLive && cutSections(text) && !drawn.has(want)) await Promise.race([new Promise<void>(done => { drew = hash => { if (hash === want) done() } }), limit])
     drew = undefined
     // The reply's last table may still be growing until now; the turn is over, so it splits into rows.
-    const key = [...replyText].find(([, blocks]) => [...blocks.values()].some(b => b.trim() === text))?.[0] ?? [...refOrder].pop()
+    const key = [...replyText].find(([, blocks]) => [...blocks.values()].some(b => drawnHash(b.trim()) === want))?.[0] ?? [...refOrder].pop()
     const reply = key === undefined ? undefined : sectionRows.get(key)
     if (key !== undefined && reply?.cut && !reply.failed && !ended.has(key) && planRows(key, reply, true).length !== planRows(key, reply, false).length) {
       const done = new Promise<void>(resolve => ended.set(key, resolve))
@@ -2206,7 +2223,7 @@ export const register: Register = on => {
   }
   // Reply texts drawn, a Stop waiting for its reply's draw, and whether the chat draws live at all.
   const drawn = new Set<string>()
-  let drew: ((text: string) => void) | undefined
+  let drew: ((hash: string) => void) | undefined
   let chatLive = false
   const placing: Placing = { busy: 0, recent: [], marked: '', marks: Promise.resolve() }
   // shortcut: one entry per reply until session.end, an LRU cap
@@ -4205,7 +4222,7 @@ export const register: Register = on => {
     return foldCalls(elements, e.requestId, columns, '', [call], false, title, ended) ?? native
   })
 
-  // A reply still streaming skips the hook below, so md-display.pl draws its lines from this width.
+  // stream.mjs draws a streaming reply's lines at this width.
   // ` full` tells it folio's turn line closes a TL;DR reply, so it leaves out its own closing line.
   on('ui.render', { component: ['UserMessage', 'AssistantMessage'] }, async ($, e, next) => {
     const columns = e.surface === 'terminal' ? e.viewport?.columns : undefined
@@ -4249,11 +4266,10 @@ export const register: Register = on => {
     // double the rows still on screen after a reload.
     if (live && !placeable.has(key) && !sectionRows.has(key) && (await keptState($))?.value.rows[key]?.length && !sectionRows.has(key)) placeable.set(key, false)
     // Past the store read: Stop resumes only after this run, so it sees the `s.last` set below.
-    const shown = String(e.props.text ?? '').trim()
+    const hash = drawnHash(String(e.props.text ?? '').trim())
     if (drawn.size > 500) drawn.clear()
-    drawn.add(shown)
-    drew?.(shown)
-    const hash = drawnHash(shown)
+    drawn.add(hash)
+    drew?.(hash)
     if (live && !placing.recent.includes(hash)) {
       if (placing.recent.push(hash) > 20) placing.recent.shift()
       mark($, placing)
