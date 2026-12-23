@@ -2664,4 +2664,17 @@ mcfg '{"experimental":{"stylus":false}}'
 check_eq "stylus: off gives no note reminder" 0 "$(grep -c 'Stylus:' <<<"$(nvp)")"
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
+# --- vigil: full-path git and gh ---
+printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+vkmk; new_session; vkp >/dev/null
+vgit "$VK" switch -qc topic
+check "full path: /usr/bin/git merge is denied after a foreign switch" denied "$(vkb "/usr/bin/git merge --ff-only origin/main")"
+vkmk; new_session; vkp >/dev/null
+vkrun "/usr/bin/git switch -qc own"
+check_eq "full path: own /usr/bin/git switch, then git merge is allowed" 0 "$(blocked "$(vkb "git merge --ff-only origin/main")")"
+vkmk; new_session; vkp >/dev/null
+vkrun "env /usr/bin/git switch -qc own"
+check_eq "wrapper: own env /usr/bin/git switch, then git merge is allowed" 0 "$(blocked "$(vkb "git merge --ff-only origin/main")")"
+check_eq "full path: echo /usr/bin/git merge is not a git call" 0 "$(blocked "$(vkb "echo /usr/bin/git merge x")")"
+
 summary hooks
