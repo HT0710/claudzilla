@@ -931,6 +931,28 @@ test('a new session id gets the width even when no session.end arrives', async (
   expect(writes.filter(p => p.includes('/cols-'))).toEqual(['/t/claudzilla-rules-7/cols-s1', '/t/claudzilla-rules-7/cols-s2'])
 })
 
+test('a width whose write was aborted is written on the next draw', async ($, on) => {
+  const writes: string[] = []
+  let aborted = false
+  on('ui.render', { component: 'UserMessage' }, () => ({ type: 'Text' as const, children: ['you'] }))
+  on('env.get', (_: any, e: any) => ({ value: e.name === 'TMPDIR' ? '/t' : undefined }))
+  on('session.id', () => ({ value: 's1' }))
+  on('fs.write', (_: any, e: any) => { writes.push(e.path); return { value: undefined } })
+  on('process.run', (_: any, e: any) => {
+    if (e.argv.at(-1) === '/t' && !aborted) {
+      aborted = true
+      throw new Error('$.process.run(sh) aborted')
+    }
+    return { value: { exitCode: 0, stdout: '/t/claudzilla-rules-7', stderr: '' } }
+  })
+  const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'UserMessage', requestId: 'u5',
+    props: { text: 'hi', origin: { kind: 'composer' } }, viewport: { columns: 103, rows: 20 } })
+  expect(aborted).toBe(true)
+  expect(writes).toEqual([])
+  await ui.redraw()
+  expect(writes).toEqual(['/t/claudzilla-rules-7/cols-s1'])
+})
+
 test('run text keeps the block as a script, so pipes, ifs, heredocs and comments run as written', () => {
   const body = "ls |\n  wc -l  # count\nif true; then\n  echo yes\nfi\ncat <<'EOF'\nx\nEOF"
   expect(runText('bash', body)).toBe(body)
