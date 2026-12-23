@@ -312,7 +312,7 @@ export function vigilPrompt(d, { reply, machine, dir }) {
   if (!snap || engine !== ABSENT) update(dir, d.session_id, (s) => {
     if (!s.snap) {
       const fp = fingerprints(reposOf(d, s), { cfgDir, memDir: memoryDir(transcript), noteDir: deps.noteDir?.(d) ?? "", transcript });
-      return { ...s, snap: Object.fromEntries(Object.entries(fp).map(([k, v]) => [k, { v, seen: now }])) };
+      return { ...s, log: actions.startCursor(dir, now), snap: Object.fromEntries(Object.entries(fp).map(([k, v]) => [k, { v, seen: now }])) };
     }
     return s.snap.engine?.v === ABSENT ? { ...s, snap: { ...s.snap, engine: { v: engine, seen: now } } } : s;
   });
@@ -333,6 +333,34 @@ export function vigilPrompt(d, { reply, machine, dir }) {
   return lines;
 }
 
+const VERB = { "pr-merge": "was merged", "pr-edit": "was edited", "pr-close": "was closed", "pr-create": "was created", "run-edit": "was changed", ticket: "was written", cloud: "was changed" };
+const FINAL = new Set(["pr-merge", "pr-close"]);
+// A later edit must not hide that the pull request is merged or closed.
+const outranks = (a, b) => (FINAL.has(a.kind) && b.kind === "pr-edit") || (!(a.kind === "pr-edit" && FINAL.has(b.kind)) && a.t >= b.t);
+
+// Marks what Claude read that another session's line has changed since.
+function readLog(s, dir, sid, now) {
+  const { recs, cur } = actions.readNew(dir, s.log ?? actions.startCursor(dir, now), sid, now);
+  s.log = cur;
+  const at = new Map((s.reads ?? []).map((r) => [r.key, r.at])), best = {};
+  for (const r of recs) {
+    if (!VERB[r.kind] || typeof r.sid !== "string" || !Array.isArray(r.keys)) continue;
+    for (const k of r.keys) if (r.t > at.get(k) && (!best[k] || outranks(r, best[k]))) best[k] = r;
+  }
+  for (const [k, { t, sid: by, name, kind }] of Object.entries(best)) s.foreign = { ...s.foreign, [k]: { t, sid: by, name, kind } };
+}
+
+function logNotes(s) {
+  const lines = [];
+  for (const [k, f] of Object.entries(s.foreign ?? {})) {
+    const read = s.reads?.find((r) => r.key === k);
+    if (!read || s.logNoted?.[k] === f.t) continue;
+    lines.push(`Changed since you last saw it at ${hhmm(read.at)}: ${prLabel(k)} ${VERB[f.kind]}, ${byText(f, true)}.`);
+    s.logNoted = { ...s.logNoted, [k]: f.t };
+  }
+  return lines;
+}
+
 // Notes for what changed since Claude last saw it; each change notes once.
 function noteChanges(d, dir, room, recs) {
   let notes = [];
@@ -342,7 +370,8 @@ function noteChanges(d, dir, room, recs) {
     if (!ctx.noteDir) for (const m of [s.snap, s.noted ?? {}]) for (const k of Object.keys(m)) if (k.startsWith("note:")) delete m[k];
     acceptPending(s, fp, now);
     fillNewRepos(s, fp, now);
-    const r = changes(s, fp, now, room, namer(d, recs, fp, s.snap, repos, ctx));
+    readLog(s, dir, d.session_id, now);
+    const r = changes(s, fp, now, room, namer(d, recs, fp, s.snap, repos, ctx), logNotes(s));
     notes = r.notes;
     return { ...s, noted: r.noted };
   });
@@ -384,16 +413,24 @@ function gitKeys(r, sub, a) {
   return [];
 }
 
-// Each command segment with the directory it runs in, after cd tracking.
+// A shell variable or substitution hides the real value.
+const hidden = (w) => /[$`]/.test(w ?? "");
+
+// Each command segment with the directory it runs in, after cd tracking; lost: a cd went somewhere unreadable.
 function* segments(cmd, cwd) {
+  let lost = false;
   for (let t of deps.expand(cmd)) {
     // rtk hook rewrites commands: `rtk git ...` is git, `rtk read f` is cat f.
     const rtk = t[0] === "rtk";
     if (rtk) t = t.slice(1);
     if (rtk && t[0] === "proxy") t = t.slice(1);
     if (rtk && t[0] === "read") t = ["cat", ...t.slice(1).filter((w, i, a) => !/^--(max|tail)-lines$/.test(w) && !/^--(max|tail)-lines$/.test(a[i - 1]))];
-    if (t[0] === "cd" && t[1]) { cwd = resolve(cwd, deps.home(t[1])); continue; }
-    yield { t, cwd };
+    if (t[0] === "cd" && t[1]) {
+      lost = hidden(t[1]) || (lost && !isAbsolute(deps.home(t[1])));
+      cwd = resolve(cwd, deps.home(t[1]));
+      continue;
+    }
+    yield { t, cwd, lost };
   }
 }
 
@@ -431,6 +468,86 @@ const GIT_READS = new Set(["status", "log", "diff", "show", "rev-parse", "rev-li
 const TICKET = /\b[A-Z][A-Z0-9]+-[0-9]+\b/g;
 const CLOUD_ID = /^(?:i|vol|sg|subnet|vpc|ami|snap|eni|rtb|igw|nat)-[0-9a-f]{8,}$|arn:aws[\w-]*:\S+/;
 
+const originUrl = (common) => /^\[remote "origin"\][^[]*?^\s*url\s*=\s*(.+)$/m.exec(text(join(common, "config")) ?? "")?.[1].trim();
+
+function ownerRepoOf(url) {
+  const parts = String(url ?? "").replace(/\/+$/, "").replace(/\.git$/, "").split(/[/:]/).filter(Boolean);
+  return parts.length > 1 ? parts.slice(-2).join("/").toLowerCase() : null;
+}
+
+// Matched as "<sub> <word>": the gh pr and run flags that take the next word; -c and -m only do for one sub each.
+const GH_VALUE = /^(close -c|edit -m|\S+ (-[cdmrsvw]*[RqtbFieaAjB]|--(repo|jq|template|json|body|body-file|interval|exclude|color|author-email|subject|match-head-commit|(add|remove)-(assignee|label|project|reviewer)|attach|base|milestone|title|attempt|job|comment)))$/;
+
+// The first word after <sub> that is no flag, flag value or redirect.
+function ghWord(words) {
+  for (let i = 3; i < words.length; i++) {
+    const w = words[i];
+    if (/^\d*[<>]/.test(w)) { if (/[<>]&?$/.test(w)) i++; }
+    else if (!w.startsWith("-")) return w;
+    else if (GH_VALUE.test(`${words[2]} ${w}`)) i++;
+  }
+  return null;
+}
+
+// The repo, number or branch a `gh pr|run <sub>` command names.
+function repoKeyOf(words, cwd) {
+  const word = ghWord(words);
+  const i = words.findIndex((w) => /^(-R|--repo(=|$))/.test(w));
+  const flag = i < 0 ? undefined : /^(-R|--repo)$/.test(words[i]) ? words[i + 1] ?? "" : words[i].replace(/^(-R=?|--repo=)/, "");
+  if (hidden(word) || hidden(flag)) return { repo: null };
+  const url = /github\.com\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)/.exec(word ?? "");
+  const num = url?.[2] ?? (/^\d+$/.test(word ?? "") ? word : null), name = num ? null : word;
+  if (url) return { repo: url[1].toLowerCase(), num, name };
+  // A repo flag that names no owner/repo never falls back to the origin.
+  if (flag !== undefined) return { repo: ownerRepoOf(flag), num, name };
+  const r = repoOf(cwd);
+  return { repo: r ? ownerRepoOf(originUrl(r.common)) ?? realOf(r.common).toLowerCase() : null, num, name };
+}
+
+const prKey = (repo, n, isBranch) => `pr:${repo}${isBranch ? "@" : "#"}${n}`;
+const runKey = (repo, n) => `run:${repo}#${n}`;
+
+// The read key of a gh pr or run call, else null; checks, diff and status take a number only.
+function ghKey(t, cwd, branch) {
+  const { repo, num, name } = repoKeyOf(t, cwd);
+  if (!repo) return null;
+  if (t[1] === "run") return num ? runKey(repo, num) : null;
+  if (num) return prKey(repo, num);
+  const b = ["view", "merge", "edit", "close"].includes(t[2]) && (name ?? branch);
+  return b ? prKey(repo, b, true) : null;
+}
+
+// A repo with no origin is keyed by its .git path; the folder above it is the name.
+const keyParts = (key) => /^(pr|run):(\/.*?\.git(?=[#@])|[^#@]+)([#@])(.+)$/.exec(key);
+
+function prLabel(key) {
+  const [, kind, repo, mark, n] = keyParts(key) ?? [];
+  if (!kind) return key;
+  const where = repo.startsWith("/") ? basename(dirname(repo)) : repo;
+  return `${kind === "run" ? "CI run" : mark === "@" ? "PR for branch" : "PR"} ${n} in ${where}`;
+}
+
+// The branch of the folder a call runs in, for a gh call that names no pull request.
+const cwdBranch = (cwd) => { const r = repoOf(cwd); return r ? branchOf(r) : undefined; };
+// The hook folder's branch says nothing about another worktree or repo the call cd'd into.
+const branchIn = (cur, cwd, branch, lost) => (!lost && repoOf(cur)?.top === repoOf(cwd)?.top ? branch : undefined);
+const bashSegments = (d, cwd) => (d.tool_name === "Bash" ? [...segments(String(d.tool_input?.command ?? ""), cwd)] : []);
+
+// gh prints the new pull request's URL; the branch key lets a read by branch match.
+function createKeys(d, cwd, branch) {
+  // The last URL: gh prints the new one after any it warns about.
+  const url = [...String(d.tool_response?.stdout ?? "").matchAll(/github\.com\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)/g)].at(-1);
+  if (!url) return null;
+  for (const { t, cwd: cur, lost } of bashSegments(d, cwd)) {
+    if (t[0] !== "gh" || t[1] !== "pr" || t[2] !== "create") continue;
+    const i = t.findIndex((w) => w === "--head" || w === "-H");
+    const head = (i >= 0 ? t[i + 1] : t.find((w) => w.startsWith("--head="))?.slice("--head=".length)) ?? branchIn(cur, cwd, branch, lost);
+    const repo = url[1].toLowerCase();
+    return [prKey(repo, url[2]), ...(head && !hidden(head) ? [prKey(repo, head, true)] : [])];
+  }
+  return null;
+}
+
 // True when a curl command line sends data or uses a method other than GET or HEAD.
 export function curlWrites(words) {
   for (let i = 0; i < words.length; i++) {
@@ -453,11 +570,13 @@ function writeLog(d, dir, kind, keys, cmd) {
 function note(s, key, now, v) {
   s.reads = (s.reads ?? []).filter((r) => r.key !== key);
   s.reads.push(v === undefined ? { key, at: now } : { key, at: now, v });
+  delete s.foreign?.[key];
+  delete s.logNoted?.[key];
 }
 
-function recordBash(s, cmd, cwd, memDir, noteDir, now) {
+function recordBash(s, cmd, cwd, memDir, noteDir, now, branch) {
   const { gitParse, home } = deps;
-  for (const { t, cwd: cur } of segments(cmd, cwd)) {
+  for (const { t, cwd: cur, lost } of segments(cmd, cwd)) {
     const a = t.slice(1), words = a.filter((w) => !w.startsWith("-"));
     // Our own delete is not a change: drop the reads of the path and of anything under it.
     const g = t[0] === "git" ? gitParse(t, cur) : null;
@@ -481,9 +600,9 @@ function recordBash(s, cmd, cwd, memDir, noteDir, now) {
       try { process.kill(+w, 0); note(s, `pid:${w}`, now, "alive"); } catch { /* gone or not ours */ }
     }
     if (["gh", "aws", "curl"].includes(t[0])) note(s, `tool:${t[0]}`, now);
-    if (t[0] === "gh") {
-      if (t[1] === "pr" && ["view", "checks", "diff", "status"].includes(t[2])) { const n = t.slice(3).find((w) => /^\d+$/.test(w)); if (n) note(s, `pr:${n}`, now); }
-      if (t[1] === "run" && t[2] === "view") { const n = t.slice(3).find((w) => /^\d+$/.test(w)); if (n) note(s, `run:${n}`, now); }
+    if (t[0] === "gh" && ((t[1] === "pr" && ["view", "checks", "diff", "status"].includes(t[2])) || (t[1] === "run" && t[2] === "view"))) {
+      const key = ghKey(t, cur, branchIn(cur, cwd, branch, lost));
+      if (key) note(s, key, now);
     }
     const readish = t[0] === "curl" ? !curlWrites(a) : a.some((w) => ["get", "view", "show"].includes(w));
     if (readish) for (const w of t) for (const k of w.match(TICKET) ?? []) note(s, `ticket:${k}`, now);
@@ -566,17 +685,19 @@ function gitEntry(t, cur) {
 }
 
 // One entry per state-changing segment of the call, else [].
-export function stateChanges(tool, input, cwd, memDir) {
+export function stateChanges(tool, input, cwd, memDir, branch) {
   if (tool === "SendMessage") return [{ kind: "message" }];
   if (tool !== "Bash") return [];
   const out = [], cmd = String(input?.command ?? "");
-  for (const { t, cwd: cur } of segments(cmd, cwd)) {
+  for (const { t, cwd: cur, lost } of segments(cmd, cwd)) {
     if (t[0] === "git") { const e = gitEntry(t, cur); if (e) out.push(e); }
     if (memDir) for (const file of memWrites(memDir, cur, t)) out.push({ kind: "memory", file });
     const a = t.slice(1), words = a.filter((w) => !w.startsWith("-")), ids = [];
-    if (t[0] === "gh" && t[1] === "pr" && ["merge", "edit", "close"].includes(t[2])) {
-      const n = t.slice(3).find((w) => /^\d+$/.test(w));
-      out.push({ kind: "gh", fact: n ? `pr:${n}` : "tool:gh" });
+    // Auto-merge only sets a flag: the pull request stays open.
+    const sub = t[2] === "merge" && a.some((w) => /^--(disable-)?auto$/.test(w)) ? "edit" : t[2];
+    const logKind = t[0] !== "gh" ? null : t[1] === "pr" && ["merge", "edit", "close"].includes(t[2]) ? `pr-${sub}` : t[1] === "run" && ["rerun", "cancel"].includes(t[2]) ? "run-edit" : null;
+    if (logKind) {
+      out.push({ kind: "gh", fact: ghKey(t, cur, branchIn(cur, cwd, branch, lost)), logKind });
     } else if ((t[0] === "aws" && words[1] && !CLOUD_READ.test(words[1])) || (t[0] === "curl" && curlWrites(a))) {
       for (const w of t) { for (const k of w.match(TICKET) ?? []) ids.push(`ticket:${k}`); const m = CLOUD_ID.exec(w); if (m) ids.push(`cloud:${m[0]}`); }
       out.push({ kind: t[0] === "aws" ? "cloud" : "ticket", facts: ids.length ? ids : [`tool:${t[0]}`] });
@@ -599,6 +720,13 @@ function blockOf(e, s, fp, d, who) {
     if (!(snap[k] === undefined ? cur(k) !== ABSENT : differs(k))) return null;
     const rec = who(k, snap[k]?.seen ?? firstSeenOf(snap, Date.now()));
     return `Blocked: ${e.file} changed since you last saw it at ${hhmm(snap[k]?.seen ?? Date.now())}${rec ? `, ${byText(rec, false)}` : ""}. Run cat ${e.file} with Bash, then retry.`;
+  }
+  if (e.kind === "gh") {
+    const f = s.foreign?.[e.fact], read = s.reads?.find((r) => r.key === e.fact), parts = f && read && keyParts(e.fact);
+    if (!parts) return null;
+    const [, kind, repo, , n] = parts;
+    const other = /^[^/]+\/[^/]+$/.test(repo) && repo !== repoKeyOf([], d.cwd ?? process.cwd()).repo ? ` -R ${repo}` : "";
+    return `Blocked: ${prLabel(e.fact)} ${VERB[f.kind]} ${byText(f, true)}, after you last read it at ${hhmm(read.at)}. Run gh ${kind} view ${n}${other}, then retry.`;
   }
   if (e.kind !== "git") return null;
   const top = e.repo.top, folder = basename(top), head = `head:${top}`;
@@ -624,7 +752,7 @@ function remindersOf(entries, s, now) {
   const parts = [], reads = Object.fromEntries((s.reads ?? []).map((r) => [r.key, r.at]));
   const old = (k) => (reads[k] !== undefined && now - reads[k] > AGE_LIMIT_MS ? ago(now - reads[k]) : null);
   for (const e of entries) {
-    for (const k of e.kind === "gh" ? [e.fact] : e.facts ?? []) { const t = old(k); if (t) parts.push(`${k} was last read ${t} ago`); }
+    for (const k of e.kind === "gh" ? [e.fact] : e.facts ?? []) { const t = old(k); if (t) parts.push(`${k?.startsWith("pr:") ? prLabel(k) : k} was last read ${t} ago`); }
     if (e.kind === "git" && e.origin) {
       const age = fetchAgeMs(e.repo);
       if (age !== null && age > AGE_LIMIT_MS) parts.push(`${basename(e.repo.top)} was last fetched ${ago(age)} ago`);
@@ -648,8 +776,11 @@ export function vigilPreTool(d, dir) {
     update(dir, d.session_id, (s) => ({ ...s, ...((f || nf) && { pending: { ...s.pending, ...(f && { [f]: true }), ...(nf && { [`note:${nf}`]: true }) } }), reads: (s.reads ?? []).filter((r) => r.key !== key) }));
   }
   const noteList = noteChanges(d, dir, undefined, recs), notes = [...noteList], res = { notes };
-  const entries = stateChanges(d.tool_name, d.tool_input, d.cwd ?? process.cwd(), memDir);
-  if (!entries.length) return res;
+  const cwd = d.cwd ?? process.cwd(), branch = cwdBranch(cwd);
+  const entries = stateChanges(d.tool_name, d.tool_input, cwd, memDir, branch);
+  // A gh read changes nothing but still needs the branch as it is now.
+  const gh = bashSegments(d, cwd).some(({ t }) => t[0] === "gh");
+  if (!entries.length && !gh) return res;
   const id = d.tool_use_id ?? "";
   const ok = update(dir, d.session_id, (s) => {
     if (!s.snap) return s;
@@ -657,9 +788,10 @@ export function vigilPreTool(d, dir) {
     fillNewRepos(s, fp, Date.now());
     // A denied or cancelled call gets no PostToolUse, so a denied one is dropped here and the rest are capped.
     for (const e of entries) { const b = blockOf(e, s, fp, d, namer(d, recs, fp, s.snap, repos, ctx)); if (b) { res.deny = b + CITE_ASK; delete s.calls?.[id]; return s; } }
-    if (entries.some((e) => e.kind === "git")) {
+    const git = entries.some((e) => e.kind === "git");
+    if (git || gh) {
       const { [id]: mine, ...rest } = s.calls ?? {};
-      s.calls = Object.fromEntries(Object.entries({ ...rest, [id]: { ...mine, before: fp } }).slice(-20));
+      s.calls = Object.fromEntries(Object.entries({ ...rest, [id]: { ...mine, cwd, ...(git && { before: fp }), ...(gh && { branch }) } }).slice(-20));
     }
     notes.push(...remindersOf(entries, s, Date.now()));
     return s;
@@ -671,15 +803,22 @@ export function vigilPreTool(d, dir) {
 
 // failed: a PostToolUseFailure event; it refreshes what the command touched but records no reads.
 export function vigilPostTool(d, dir, failed = false) {
-  const ctx = ctxOf(d), now = Date.now(), cwd = d.cwd ?? process.cwd();
+  const ctx = ctxOf(d), now = Date.now();
   update(dir, d.session_id, (s) => {
-    if (!failed && d.tool_name === "Bash") recordBash(s, String(d.tool_input?.command ?? ""), cwd, ctx.memDir, ctx.noteDir, now);
-    else if (!failed && d.tool_name === "ListAgents") recordPeers(s, d.tool_response, d.session_id, now);
-    const id = d.tool_use_id ?? "", before = s.calls?.[id]?.before;
+    // The command resolves from where it started: cwd here can be where its own cd left it.
+    const id = d.tool_use_id ?? "", { before, branch, cwd = d.cwd ?? process.cwd() } = s.calls?.[id] ?? {};
     delete s.calls?.[id];
+    if (!failed && d.tool_name === "Bash") recordBash(s, String(d.tool_input?.command ?? ""), cwd, ctx.memDir, ctx.noteDir, now, branch);
+    else if (!failed && d.tool_name === "ListAgents") recordPeers(s, d.tool_response, d.session_id, now);
     if (d.tool_name === "SendMessage") writeLog(d, dir, "message", [], `SendMessage ${d.tool_input?.to}`);
-    const memKeys = stateChanges(d.tool_name, d.tool_input, cwd, ctx.memDir).filter((e) => e.kind === "memory").map((e) => `memory:${e.file}`);
+    const entries = stateChanges(d.tool_name, d.tool_input, cwd, ctx.memDir, branch);
+    const memKeys = entries.filter((e) => e.kind === "memory").map((e) => `memory:${e.file}`);
     if (memKeys.length) writeLog(d, dir, "memory", [...new Set(memKeys)], d.tool_input?.command);
+    if (!failed) {
+      for (const e of entries) if (e.kind === "gh" && e.fact) writeLog(d, dir, e.logKind, [e.fact], d.tool_input?.command);
+      const made = createKeys(d, cwd, branch);
+      if (made) writeLog(d, dir, "pr-create", made, d.tool_input?.command);
+    }
     if (!s.snap) return s;
     const plan = d.tool_name === "Bash" ? refreshPlan(String(d.tool_input?.command ?? ""), cwd, ctx.memDir, ctx.noteDir) : [];
     const fp = fingerprints([...reposOf(d, s), ...plan.map((e) => e.repo)], ctx);
