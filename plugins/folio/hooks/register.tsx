@@ -1928,7 +1928,7 @@ export const register: Register = on => {
     // A /clear or resume goes on under a new session id, which needs its own cols file.
     wroteColumns = ''
     transcriptPath = ''
-    for (const rows of [queued, delivered, unsure, rescans, hooking, refOrder, replyText, ended, ownRows, rowHeights, drawnAt]) rows.clear()
+    for (const rows of [queued, delivered, unsure, rescans, hooking, refOrder, replyText, ended, ownRows, rowHeights, drawnAt, sectionRows, placeable, folded]) rows.clear()
     card = undefined
     running = false
     idle = undefined
@@ -1948,7 +1948,7 @@ export const register: Register = on => {
     // placed again they would take its join. The rows of another chat place themselves as they draw.
     kept = undefined
     if (e.reason !== 'resume') {
-      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, continued, foldedTurns, turnOfRow, turnRows, turnCard, cardScreen, closed, followUps, waits, inView, hiddenOf, lastOf, sectionIds, sectionRows, placeable, folded, drawn]) rows.clear()
+      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, continued, foldedTurns, turnOfRow, turnRows, turnCard, cardScreen, closed, followUps, waits, inView, hiddenOf, lastOf, sectionIds, drawn]) rows.clear()
       redrawAll = () => {}
       corners.clear()
       section = { open: false, n: 0 }
