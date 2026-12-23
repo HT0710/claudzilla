@@ -5,6 +5,7 @@ import { DEFAULTS } from '../hooks/palette'
 import { drawnHash } from '../hooks/drawn-hash.mjs'
 import { locate } from '../hooks/peekcard'
 import { agentLabel, cutPath, durationText, jumpTo, pressRef, runText, scrollToRow, split, writeTargets } from '../hooks/register'
+import { format } from '../hooks/stream-format.mjs'
 
 const text = '━━━━\n\n**TL;DR** x\n\n──\n\n## H\n\n┈┈\n\nmore\n\n```text\n━━━━\n```\n\n━━━━'
 const props = { text, isFirstOfReply: true }
@@ -848,7 +849,19 @@ test('a desktop reply keeps its web text as sent', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: 'see PR #5' })).toBeDefined()
 })
 
-test("records the chat's width for md-display.pl once per change", async ($, on) => {
+test('a desktop reply gets no terminal lines, streamed or raw', async ($, on) => {
+  files(on, {})
+  forge(on, { origin: 'git@github.com:o/r.git' })
+  await $.session.start(start)
+  const raw = '**TL;DR:** x\n\nb\n\n---\n\nc\n\n**Next:** go'
+  const streamed = format(raw, {}, { width: 60, full: false, final: true }).text
+  for (const [n, text] of [raw, streamed].entries()) {
+    const ui = await mount($, `w1${n}`, { text, isFirstOfReply: true }, 'desktop')
+    expect(await ui.find({ type: 'Text', text: raw })).toBeDefined()
+  }
+})
+
+test("records the chat's width for the stream hook once per change", async ($, on) => {
   const writes: [string, string][] = []
   on('ui.render', { component: 'UserMessage' }, () => ({ type: 'Text' as const, children: ['you'] }))
   on('env.get', (_: any, e: any) => ({ value: e.name === 'TMPDIR' ? '/t' : undefined }))
@@ -1075,7 +1088,7 @@ test('a heading with nothing after it, with another heading, with a rule part or
     const { lines } = await headDraw($, on, `h3${n}`, text)
     expect(lines.length).toBe(0)
   }
-  for (const [n, text] of ['## H', '## H\n---\nb'].entries()) {
+  for (const [n, text] of ['## H'].entries()) {
     const { ui } = await headDraw($, on, `h4${n}`, text)
     // The engine's draw alone: the split path wraps each part in a Box.
     expect(await ui.find({ type: 'Text', text })).toBeDefined()
@@ -10524,6 +10537,29 @@ test('Stop waits for every row of a whole first reply, past the store read', asy
 
 test("a reply's key skips the rule lines drawn around its TL;DR", () => {
   expect(drawnHash('━━━━\n\n**TL;DR:** x\n\n────\n\n## A\n\nb')).toBe(drawnHash('**TL;DR:** x\n\n## A\n\nb'))
+})
+
+test("a reply's key reads <br> as ' · ' and skips group lines and ---", () => {
+  expect(drawnHash('| a<br>b |\n\n┈┈\n\nc')).toBe(drawnHash('| a · b |\n\n---\n\nc'))
+})
+
+test('a streamed, a resumed and a framed reply draw the same', async ($, on) => {
+  on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  const N = '\u00a0'
+  const seen = async (id: string, text: string) => {
+    const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: id, props: { text, isFirstOfReply: true }, viewport: { columns: 44, rows: 20, isFullscreen: true } })
+    return (await ui.findAll({ type: 'Box' })).map((b: any) => [b.text, b.props.marginTop, b.props.height])
+  }
+  const framed = await seen('sf1', '━━━━\n\n**TL;DR:** x\n\n──\n\n\na\n\n┈┈\n\n## H\n\nb')
+  expect(framed.length).toBeGreaterThan(3)
+  expect(await seen('sf2', '**TL;DR:** x\n\na\n\n---\n\n## H\n\nb')).toEqual(framed)
+  expect(await seen('sf3', `**TL;DR**${N}${'━'.repeat(34)}\n${N}\nx\n${N}\n${'─'.repeat(38)}${N}${N}\n\n${N}\na\n\n${N}${N}${N}\n**H**${N}\n${'─'.repeat(39)}${N}\nb`)).toEqual(framed)
+})
+
+test('a summary block keeps its text', async ($, on) => {
+  on('ui.render', { component: 'AssistantMessage' }, (_$, e) => ({ type: 'Text' as const, children: [e.props.text] }))
+  const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: 'sf4', props: { text: 'a\n\n---\n\nb', isFirstOfReply: true, isSummary: true }, viewport: { columns: 44, rows: 20 } })
+  expect(await ui.find({ type: 'Text', text: 'a\n\n---\n\nb' })).toBeDefined()
 })
 
 test('a live prompt draw writes the placing file before any reply', async ($, on) => {
