@@ -2697,7 +2697,8 @@ va() { node --input-type=module -e 'import * as a from "'"$REPO"'/claude/hooks/a
 const [dir, ...x] = process.argv.slice(1), NOW = Date.UTC(2026, 0, 2, 12), DAY = 864e5, f = (t = NOW) => `${dir}/actions-${a.day(t)}.jsonl`;
 const rec = (sid, k) => ({ sid, kind: k, keys: [k], summary: k }), kinds = (r) => r.recs.map((e) => e.kind).join();
 const out = (...v) => process.stdout.write(v.join(" "));
-'"$1" "$(mktemp -d "$TMP/act.XXXX")" "${@:2}"; }
+'"$1" "$(mktemp -d "$TMP/act.XXXX")" "${@:2}"
+}
 check_eq "append: one line with t, sid, kind, keys, summary" "{\"t\":$(node -p 'Date.UTC(2026,0,2,12)'),\"sid\":\"s\",\"kind\":\"git\",\"keys\":[\"git\"],\"summary\":\"git\"}|600" "$(va 'a.append(dir, rec("s", "git"), NOW); out(fs.readFileSync(f(), "utf8").replace("\n", "|") + (fs.statSync(f()).mode & 0o777).toString(8))')"
 check "append: a day file that is a directory is silent and does not throw" silent va 'fs.mkdirSync(f()); a.append(dir, rec("s", "git"), NOW)'
 check_eq "readNew: an unfinished last line is held back" "0 0" "$(va 'fs.writeFileSync(f(), "{\"sid\":\"o\""); const r = a.readNew(dir, { day: a.day(NOW), pos: 0 }, "me", NOW); out(r.recs.length, r.cur.pos)')"
@@ -2717,5 +2718,60 @@ check_eq "sessionName: no file or bad JSON gives empty" "||" "$(va 'const none =
 check_eq "prune: a file 8 days old is removed, one 6 days old stays" "1 true" "$(va 'a.append(dir, rec("s", "old"), NOW - 8 * DAY); a.append(dir, rec("s", "new"), NOW - 6 * DAY); a.prune(dir, NOW); out(fs.readdirSync(dir).length, fs.existsSync(f(NOW - 6 * DAY)))')"
 vkmk; new_session; mkdir -p "$STATE"; old="$STATE/actions-$(node -p "new Date(Date.now()-9*864e5).toISOString().slice(0,10)").jsonl"; : > "$old"; vkp >/dev/null
 check "prune: the first prompt removes a 9-day-old action file" [ ! -e "$old" ]
+
+# --- vigil: action log, git and messages ---
+rm -f "$STATE"/actions-*
+printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+VKT="$TMP/vigil-log.jsonl"; : > "$VKT"
+own() { cat "$STATE"/actions-*.jsonl 2>/dev/null | grep "\"sid\":\"$SID\"" || true; }
+vkmk; new_session; vkp >/dev/null; vkrun "git commit -q --allow-empty -m own"
+check_eq "git: an own commit writes one line" 1 "$(own | wc -l | tr -d ' ')"
+check "git: the line has the HEAD key" has "$(own)" "head:$VK"
+check "git: the line has the common-dir branch key" has "$(own)" "ref:$(cd "$VK/.git" && pwd -P):main"
+vkmk; new_session; vkp >/dev/null; vgit "$VK" switch -qc foreignX; vkrun "git status"
+check_eq "git status after a foreign switch writes no line" 0 "$(own | wc -l | tr -d ' ')"
+vkmk; new_session; vkp >/dev/null; vkrun "git switch -q main"
+check_eq "git switch to the current branch writes no line" 0 "$(own | wc -l | tr -d ' ')"
+vkmk; new_session; vkp >/dev/null
+vgit "$VKX" commit -q --allow-empty -m foreign; vgit "$VKX" push -q origin main; vgit "$VK" fetch -q origin
+vkrun "git push origin main"
+check_eq "push after a foreign fetch writes no remote line" 0 "$(own | wc -l | tr -d ' ')"
+# a foreign ref the block check ignores, so the call runs and only the before value keeps it out
+vkmk; new_session; vkp >/dev/null; vgit "$VKX" push -q origin main:other; vgit "$VK" fetch -q origin
+vkrun "git push -q origin main"
+check_eq "an allowed push claims no foreign remote ref" 0 "$(own | wc -l | tr -d ' ')"
+vkmk; new_session; vkp >/dev/null; W=$(repo)
+vkrun "git -C $W switch -q main"
+check_eq "a no-op git -C W switch on a new repo writes no line" 0 "$(own | wc -l | tr -d ' ')"
+vkmk; new_session; vkp >/dev/null
+vkb "git commit -qm fail && false" >/dev/null
+(cd "$VK" && git commit -q --allow-empty -m fail)
+(cd "$VK" && hook PostToolUseFailure tool_name=Bash "tool_input.command=git commit -qm fail && false" "error=Exit code 1" "transcript_path=$VKT" >/dev/null)
+check_eq "failed command still logs its commit" 1 "$(own | wc -l | tr -d ' ')"
+vkid() { (cd "$VK" && hook "$1" tool_name=Bash "tool_use_id=$2" "tool_input.command=$3" "transcript_path=$VKT" >/dev/null); }
+vkcalls() { node -p "Object.keys(require('$STATE/vigil-$SID.json').calls ?? {}).join()"; }
+vkmk; new_session; vkp >/dev/null
+vkid PreToolUse t1 "git commit -qm par"; vkid PreToolUse t2 "ls"
+check_eq "only a git write stores a call entry" t1 "$(vkcalls)"
+(cd "$VK" && git commit -q --allow-empty -m par)
+vkid PostToolUse t2 "ls"; vkid PostToolUse t1 "git commit -qm par"
+check_eq "a parallel ls keeps the commit's line" 1 "$(own | wc -l | tr -d ' ')"
+check_eq "the post hook drops its call entry" "" "$(vkcalls)"
+for i in $(seq 1 22); do vkid PreToolUse "c$i" "git commit -qm x"; done
+check_eq "only the newest 20 call entries are kept" "$(seq -f 'c%g' 3 22 | paste -sd,)" "$(vkcalls)"
+vkmk; new_session; vkp >/dev/null; vgit "$VK" switch -qc away; vkid PreToolUse d1 "git commit -qm no"
+check_eq "a denied call keeps no entry" "" "$(vkcalls)"
+hook PostToolUse tool_name=SendMessage tool_input.to=peer >/dev/null
+check "SendMessage writes a message line with no keys" has "$(own)" '"kind":"message","keys":[]'
+vkmk; new_session; vkp >/dev/null; vkrun "git commit -q --allow-empty -m $(printf 'ab12%.0s' {1..12})"
+check "git: the summary is masked" has "$(own)" "[masked]"
+check_eq "git: the token is not in the line" 0 "$(own | grep -c 'ab12ab12')"
+vkmk; new_session; mkdir -p "$CLAUDE_CONFIG_DIR/sessions"; printf '{"name":"itsm-c4","sessionId":"%s"}' "$SID" > "$CLAUDE_CONFIG_DIR/sessions/vklog.json"
+vkp >/dev/null; vkrun "git commit -q --allow-empty -m named"
+check "git: the line has the session name" has "$(own)" '"name":"itsm-c4"'
+rm -f "$CLAUDE_CONFIG_DIR/sessions/vklog.json" "$CLAUDE_CONFIG_DIR/claudzilla.json" "$STATE"/actions-*
+vkmk; new_session; vkp >/dev/null; vkrun "git commit -q --allow-empty -m off"
+check_eq "vigil off: no action file" 0 "$(ls "$STATE"/actions-* 2>/dev/null | wc -l | tr -d ' ')"
 
 summary hooks

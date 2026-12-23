@@ -378,7 +378,7 @@ export function refreshPlan(cmd, cwd, memDir, noteDir) {
     if (noteDir) plan.push({ repo: null, keys: [".md", ".txt"].flatMap((ext) => wordFiles(noteDir, ext, cur, t)).map((f) => `note:${basename(f)}`) });
     if (t[0] === "git") {
       const { dir, sub, a } = gitParse(t, cur), repo = repoOf(dir);
-      if (repo) plan.push({ repo, keys: gitKeys(repo, sub, a) });
+      if (repo) plan.push({ repo, keys: gitKeys(repo, sub, a), ...(gitEntry(t, cur) && { write: true }) });
     } else if (/(^|\/)install\.sh$/.test(SHELLS.has(t[0]) ? t[1] ?? "" : t[0])) plan.push({ repo: null, keys: ["link:*", "config:*"] });
   }
   return plan;
@@ -398,6 +398,13 @@ export function curlWrites(words) {
     if (m && !/^(GET|HEAD)$/i.test(m)) return true;
   }
   return false;
+}
+
+function writeLog(d, dir, kind, keys, cmd) {
+  try {
+    const name = actions.sessionName(deps.CONFIG_DIR, d.session_id);
+    actions.append(dir, { sid: d.session_id, ...(name && { name }), kind, keys, summary: actions.summaryOf(cmd) }, Date.now());
+  } catch { /* the log never breaks a tool call */ }
 }
 
 // shortcut: one entry per key, a new read replaces the old; reads are never pruned within a session.
@@ -595,10 +602,17 @@ export function vigilPreTool(d, dir) {
   const noteList = noteChanges(d, dir), notes = [...noteList], res = { notes };
   const entries = stateChanges(d.tool_name, d.tool_input, d.cwd ?? process.cwd(), memDir);
   if (!entries.length) return res;
+  const id = d.tool_use_id ?? "";
   const ok = update(dir, d.session_id, (s) => {
     if (!s.snap) return s;
     const fp = fingerprints([...reposOf(d, s), ...entries.map((e) => e.repo)], ctxOf(d));
-    for (const e of entries) { const b = blockOf(e, s.snap, fp, d); if (b) { res.deny = b + CITE_ASK; return s; } }
+    fillNewRepos(s, fp, Date.now());
+    // A denied or cancelled call gets no PostToolUse, so a denied one is dropped here and the rest are capped.
+    for (const e of entries) { const b = blockOf(e, s.snap, fp, d); if (b) { res.deny = b + CITE_ASK; delete s.calls?.[id]; return s; } }
+    if (entries.some((e) => e.kind === "git")) {
+      const { [id]: mine, ...rest } = s.calls ?? {};
+      s.calls = Object.fromEntries(Object.entries({ ...rest, [id]: { ...mine, before: fp } }).slice(-20));
+    }
     notes.push(...remindersOf(entries, s, Date.now()));
     return s;
   });
@@ -613,17 +627,29 @@ export function vigilPostTool(d, dir, failed = false) {
   update(dir, d.session_id, (s) => {
     if (!failed && d.tool_name === "Bash") recordBash(s, String(d.tool_input?.command ?? ""), cwd, ctx.memDir, ctx.noteDir, now);
     else if (!failed && d.tool_name === "ListAgents") recordPeers(s, d.tool_response, d.session_id, now);
+    const id = d.tool_use_id ?? "", before = s.calls?.[id]?.before;
+    delete s.calls?.[id];
+    if (d.tool_name === "SendMessage") writeLog(d, dir, "message", [], `SendMessage ${d.tool_input?.to}`);
     if (!s.snap) return s;
     const plan = d.tool_name === "Bash" ? refreshPlan(String(d.tool_input?.command ?? ""), cwd, ctx.memDir, ctx.noteDir) : [];
     const fp = fingerprints([...reposOf(d, s), ...plan.map((e) => e.repo)], ctx);
-    fillNewRepos(s, fp, now);
     // A "?" key is refreshed only when new to the snapshot: switching to a branch must not accept a foreign move of it.
     const keep = (k) => !k.startsWith("?") || !s.snap[k.slice(1)] || s.snap[k.slice(1)].v === ABSENT;
+    // Own changes are judged against what PreToolUse saw: the snapshot can also hold another actor's change.
+    const logKeys = new Set();
+    for (const e of before ? plan.filter((x) => x.write) : []) {
+      for (const p of e.keys.filter(keep).map((k) => k.replace(/^\?/, ""))) {
+        for (const k of Object.keys({ ...before, ...fp })) if (matches(k, p) && (fp[k] ?? ABSENT) !== (before[k] ?? ABSENT)) logKeys.add(logKeyOf(k, e.repo));
+      }
+    }
+    logKeys.delete(null);
+    fillNewRepos(s, fp, now);
     // A link's value holds its repo's HEAD, so our own HEAD-moving git command there moves every link into that repo.
     const intoRepo = (r) => Object.keys(fp).filter((k) => k.startsWith("link:") && repoOf(fp[k].slice(0, fp[k].indexOf("|")))?.top === r.top);
     const links = plan.flatMap((e) => (e.repo && e.keys.includes(`head:${e.repo.top}`) ? intoRepo(e.repo) : []));
     refresh(s, fp, [...plan.flatMap((e) => e.keys).filter(keep).map((k) => k.replace(/^\?/, "")), ...links], now);
     acceptPending(s, fp, now);
+    if (logKeys.size) writeLog(d, dir, "git", [...logKeys], d.tool_input?.command);
     return s;
   });
 }
