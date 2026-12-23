@@ -2291,12 +2291,13 @@ export const register: Register = on => {
     // Every stored value that changed asks for one more draw, and a second draw with the same inputs changes none.
     if (changed || (was !== undefined && was.at !== `${columns}:${id}`)) io.redraw()
     if (!slice) return undefined
-    const { Box, Text } = io.el
+    const { Box } = io.el
     const full = own! + grow
     // Centred on the ref, clear of the rail and the chat's right edge.
     const left = Math.max(4, Math.min(c.line!.mid - Math.floor(content.width / 2), columns - 2 - content.width))
     return [
-      ...Array.from({ length: grow }, () => <Text> </Text>),
+      // No text: even a space would paint over the rail.
+      ...(grow ? [<Box height={grow} />] : []),
       // The three vertical parts add up to 0, so a wrong height can only misplace a slice, never change the row's own.
       <Box flexDirection="column" hover={{ scope: cardScope(c) }} width={content.width} marginLeft={left} marginTop={slice.top - full} marginBottom={full - slice.top - slice.count}>
         {cardLines(io, c, content).slice(slice.from, slice.from + slice.count)}
