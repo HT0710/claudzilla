@@ -10161,6 +10161,60 @@ test('a peek line wider than the chat is cut with …', async ($, on) => {
   expect(lines.some(l => l.includes('y…'))).toBe(true)
 })
 
+test('a cut card shows Wrap in its bottom edge on hover; a press wraps it, a second cuts it again', async ($, on) => {
+  const long = Array.from({ length: 12 }, (_, n) => `word${n}`).join(' ')
+  const ui = await refPeek($, on, `### Fixes\n\n| # | what |\n|---|---|\n| 2 | ${long} |`, 'see earlier Fix 2', 40)
+  const hot = async () => seenText((await cardBox(ui))!.children.at(-1), true)
+  const press = async () => {
+    await ui.press({ key: (await ui.findAll({ type: 'Button' })).find((b: any) => /Wrap|Unwrap/.test(b.text)).props.key })
+    await sxSettle()
+  }
+  const cut = await cardLines(ui)
+  expect(cut.at(-1)).toMatch(/^╰─+╯$/)
+  expect(await hot()).toMatch(/^╰─+ ↩ Wrap ─╯$/)
+  await press()
+  const wrapped = await cardLines(ui)
+  expect(wrapped.join('\n')).toContain('word11')
+  expect(wrapped.filter(l => /^│ {3}word/.test(l)).length).toBeGreaterThan(1)
+  expect(new Set(wrapped.map(cells))).toEqual(new Set([34]))
+  expect(await hot()).toMatch(/^╰─+ → Unwrap ─╯$/)
+  await press()
+  expect(await cardLines(ui)).toEqual(cut)
+  // Closing forgets the wrap.
+  await press()
+  await refGo(ui)
+  await refGo(ui)
+  expect(await cardLines(ui)).toEqual(cut)
+})
+
+test('a row grows with its wrapped card, shrinks back, and settles', async ($, on) => {
+  let redraws = 0
+  on('ui.invalidate', (_: any, e: any, next: any) => (redraws++, next(e)))
+  const text = 'see earlier Fix 2'
+  const c = await cardOne($, on, text, 40, `| # | what |\n|---|---|\n| 2 | ${'word '.repeat(20).trim()} |`)
+  const d = await cardFed(c, text)
+  await refGo(c.ui)
+  const [top, cut] = await d.feed()
+  const press = async () => {
+    await c.ui.press({ key: (await c.ui.findAll({ type: 'Button' })).find((b: any) => /Wrap|Unwrap/.test(b.text)).props.key })
+    await sxSettle()
+  }
+  await press()
+  const tall = (await d.at())[1]!
+  expect(tall).toBeGreaterThan(cut!)
+  for (let n = 0; n < 3; n++) expect(await d.feed()).toEqual([top, tall])
+  const settled = redraws
+  await d.feed()
+  expect(redraws).toBe(settled)
+  await press()
+  for (let n = 0; n < 3; n++) expect(await d.feed()).toEqual([top, cut])
+})
+
+test('a card with no cut line draws no Wrap', async ($, on) => {
+  const ui = await refPeek($, on, refFixes, 'see earlier Fix 2')
+  expect((await ui.findAll({ type: 'Button' })).some((b: any) => b.text.includes('Wrap'))).toBe(false)
+})
+
 test('a peek with no placed row draws no jump', async ($, on) => {
   await sxSetup($, on, () => ({ isPlaced: false, reason: 'no' }))
   await refReply($, 'f', refFixes)
@@ -10567,9 +10621,9 @@ test('a card closes in the ctrl+o view', async ($, on) => {
 })
 
 // One reply row under an earlier 5-row table, its `onScreen.of` fed from the lines of the previous draw.
-const cardOne = async ($: any, on: any, text: string, columns = 84) => {
+const cardOne = async ($: any, on: any, text: string, columns = 84, table = refTable(['1', '2', '3', '4', '5'])) => {
   await sxSetup($, on)
-  await refReply($, 'E', `### Fixes\n\n${refTable(['1', '2', '3', '4', '5'])}`)
+  await refReply($, 'E', `### Fixes\n\n${table}`)
   await sxSettle()
   const props = (of?: number) => ({ text, isFirstOfReply: true, onScreen: of === undefined ? null : { first: 0, last: of - 1, of } })
   const mount = (cols: number, of?: number) => $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: sxId('U'),
