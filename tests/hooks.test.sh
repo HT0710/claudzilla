@@ -2820,4 +2820,42 @@ check "note: a settings.json change has no name" has "$out" "settings.json chang
 [ -n "$had" ] || rm -f "$CLAUDE_CONFIG_DIR/settings.json"
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json" "$STATE"/actions-*
 
+# --- vigil: action log, memory and notes ---
+rm -f "$STATE"/actions-*
+printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+# the memory folder is a symlink, so log keys and lookups must both use the real path
+VKT="$TMP/vkm"; mkdir -p "$VKT/real-memory"; ln -s real-memory "$VKT/memory"; echo a > "$VKT/memory/a.md"; echo b > "$VKT/memory/b.md"; : > "$VKT/t.jsonl"
+vkmem() { own | grep -c '"kind":"memory"'; }
+vked() { (cd "$VK" && hook PreToolUse tool_name="$1" "tool_input.file_path=$2" "transcript_path=$VKT/t.jsonl" >/dev/null); }
+vkmk; new_session; vkp >/dev/null
+before=$(vkmem); vked Edit "$VKT/memory/a.md"
+check_eq "memory: an Edit adds one memory line" "$(expr "$before" + 1)" "$(vkmem)"
+check "memory: the line has the real path" has "$(own)" "\"memory:$(cd "$VKT/memory" && pwd -P)/a.md\""
+check "memory: the Edit line has its summary" has "$(own)" "\"summary\":\"Edit $VKT/memory/a.md\""
+before=$(vkmem); vkb "echo more >> $VKT/memory/a.md" >/dev/null
+check_eq "memory: a Bash write logs nothing at PreToolUse" "$before" "$(vkmem)"
+echo more >> "$VKT/memory/a.md"; vkpost "echo more >> $VKT/memory/a.md"
+check_eq "memory: a Bash write adds one memory line at PostToolUse" "$(expr "$before" + 1)" "$(vkmem)"
+before=$(vkmem); vkb "echo q >> $VKT/memory/a.md && false" >/dev/null; echo q >> "$VKT/memory/a.md"
+(cd "$VK" && hook PostToolUseFailure tool_name=Bash "tool_input.command=echo q >> $VKT/memory/a.md && false" "error=Exit code 1" "transcript_path=$VKT/t.jsonl" >/dev/null)
+check_eq "memory: a failed Bash write adds a memory line" "$(expr "$before" + 1)" "$(vkmem)"
+vkab; SID=$B; vked Edit "$VKT/memory/a.md"; echo zz >> "$VKT/memory/a.md"; SID=$A; out=$(vkp)
+check "memory: the note names the writer" has "$out" "1 memory file changed (a.md), by session ${B:0:8}."
+vkab; SID=$B; vked Edit "$VKT/memory/a.md"; echo zz >> "$VKT/memory/a.md"; SID=$A; out=$(vkb "sed -i s/a/b/ $VKT/memory/a.md")
+check "memory: the block names the writer" has "$out" "by session ${B:0:8}. Run cat"
+vkab; SID=$B; vked Edit "$VKT/memory/a.md"; echo zz >> "$VKT/memory/a.md"; sleep 0.01
+new_session; C=$SID; vked Edit "$VKT/memory/b.md"; echo zz >> "$VKT/memory/b.md"; SID=$A; out=$(vkp)
+check "memory: two files name the newest writer" has "$out" "2 memory files changed (a.md, b.md), by session ${C:0:8}."
+printf '{"experimental":{"vigil":true,"stylus":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+VK=$(repo); mkdir -p "$VK/.claude/notes"; echo x > "$VK/.claude/notes/x.txt"
+vkab_here() { new_session; A=$SID; vkp >/dev/null; new_session; B=$SID; vkp >/dev/null; }
+vkab_here; SID=$B; vked Write "$VK/.claude/notes/x.txt"; echo zz >> "$VK/.claude/notes/x.txt"
+check "note file: the line has the note key" has "$(own)" "\"kind\":\"note\",\"keys\":[\"note:$(cd "$VK/.claude/notes" && pwd -P)/x.txt\"]"
+SID=$A; out=$(vkp)
+check "note file: the note names the writer" has "$out" "1 note changed (x.txt), by session ${B:0:8}."
+before=$(own | wc -l); vkrun "echo more >> .claude/notes/x.txt"
+check_eq "note file: a Bash write is not logged" "$before" "$(own | wc -l)"
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json" "$STATE"/actions-*
+
 summary hooks

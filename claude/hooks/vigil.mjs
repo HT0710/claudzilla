@@ -231,6 +231,10 @@ export function namedBy(recs, sid, keys, sinceMs) {
 // The log keys that can name a change of fingerprint key k; none once its repo is gone.
 function namingKeys(k, fp, snap, repos, dirs) {
   const kind = k.slice(0, k.indexOf(":"));
+  if (kind === "memory" || kind === "note") {
+    const folder = kind === "memory" ? dirs.memDir : dirs.noteDir;
+    return folder ? [`${kind}:${join(realOf(folder), k.slice(kind.length + 1))}`] : [];
+  }
   const headKeys = (r, was, cur) => {
     const b = branchName(cur);
     return [`head:${r.top}`, ...(b && b === branchName(was) ? [logKeyOf(`ref:${r.top}:${b}`, r)] : [])];
@@ -287,8 +291,14 @@ export function changes(s, fp, now, room = NOTE_CAP, who = () => null, extra = [
     noted[k] = d.cur;
     if (fact) add(d.seen ?? firstSeen, fact, who(k, d.seen ?? firstSeen));
   }
-  if (mem.length) lines.push(`Changed since you last saw it at ${hhmm(Math.min(...mem.map(([, t]) => t ?? firstSeen)))}: ${mem.length} memory file${mem.length > 1 ? "s" : ""} changed (${mem.map(([f]) => f).join(", ")}).`);
-  if (nts.length) lines.push(`Changed since you last saw it at ${hhmm(Math.min(...nts.map(([, t]) => t ?? firstSeen)))}: ${nts.length} note${nts.length > 1 ? "s" : ""} changed (${nts.map(([f]) => f).join(", ")}).`);
+  const addFiles = (kind, list, noun) => {
+    if (!list.length) return;
+    const since = Math.min(...list.map(([, t]) => t ?? firstSeen));
+    const [rec] = list.map(([f]) => who(`${kind}:${f}`, since)).filter(Boolean).sort((a, b) => b.t - a.t);
+    add(since, `${list.length} ${noun}${list.length > 1 ? "s" : ""} changed (${list.map(([f]) => f).join(", ")})`, rec);
+  };
+  addFiles("memory", mem, "memory file");
+  addFiles("note", nts, "note");
   lines.push(...extra);
   const notes = lines.length > room ? [...lines.slice(0, room), `…and ${lines.length - room} more`] : lines;
   return { notes, noted };
@@ -586,8 +596,9 @@ function blockOf(e, s, fp, d, who) {
   const differs = (k) => was(k) && was(k).v !== cur(k);
   if (e.kind === "memory") {
     const k = `memory:${basename(e.file)}`;
-    if (snap[k] === undefined ? cur(k) !== ABSENT : differs(k)) return `Blocked: ${e.file} changed since you last saw it at ${hhmm(snap[k]?.seen ?? Date.now())}. Run cat ${e.file} with Bash, then retry.`;
-    return null;
+    if (!(snap[k] === undefined ? cur(k) !== ABSENT : differs(k))) return null;
+    const rec = who(k, snap[k]?.seen ?? firstSeenOf(snap, Date.now()));
+    return `Blocked: ${e.file} changed since you last saw it at ${hhmm(snap[k]?.seen ?? Date.now())}${rec ? `, ${byText(rec, false)}` : ""}. Run cat ${e.file} with Bash, then retry.`;
   }
   if (e.kind !== "git") return null;
   const top = e.repo.top, folder = basename(top), head = `head:${top}`;
@@ -631,6 +642,9 @@ export function vigilPreTool(d, dir) {
   if (WRITE_TOOLS.has(d.tool_name) && typeof p === "string") {
     // Our own write is not a change: drop the Bash read of the same file.
     const key = `file:${resolve(p)}`;
+    // Logged before the file changes, so a failed call still leaves a line.
+    if (f) writeLog(d, dir, "memory", [`memory:${f}`], `${d.tool_name} ${p}`);
+    if (nf) writeLog(d, dir, "note", [`note:${nf}`], `${d.tool_name} ${p}`);
     update(dir, d.session_id, (s) => ({ ...s, ...((f || nf) && { pending: { ...s.pending, ...(f && { [f]: true }), ...(nf && { [`note:${nf}`]: true }) } }), reads: (s.reads ?? []).filter((r) => r.key !== key) }));
   }
   const noteList = noteChanges(d, dir, undefined, recs), notes = [...noteList], res = { notes };
@@ -664,6 +678,8 @@ export function vigilPostTool(d, dir, failed = false) {
     const id = d.tool_use_id ?? "", before = s.calls?.[id]?.before;
     delete s.calls?.[id];
     if (d.tool_name === "SendMessage") writeLog(d, dir, "message", [], `SendMessage ${d.tool_input?.to}`);
+    const memKeys = stateChanges(d.tool_name, d.tool_input, cwd, ctx.memDir).filter((e) => e.kind === "memory").map((e) => `memory:${e.file}`);
+    if (memKeys.length) writeLog(d, dir, "memory", [...new Set(memKeys)], d.tool_input?.command);
     if (!s.snap) return s;
     const plan = d.tool_name === "Bash" ? refreshPlan(String(d.tool_input?.command ?? ""), cwd, ctx.memDir, ctx.noteDir) : [];
     const fp = fingerprints([...reposOf(d, s), ...plan.map((e) => e.repo)], ctx);
