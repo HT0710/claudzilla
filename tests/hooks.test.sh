@@ -2774,4 +2774,50 @@ rm -f "$CLAUDE_CONFIG_DIR/sessions/vklog.json" "$CLAUDE_CONFIG_DIR/claudzilla.js
 vkmk; new_session; vkp >/dev/null; vkrun "git commit -q --allow-empty -m off"
 check_eq "vigil off: no action file" 0 "$(ls "$STATE"/actions-* 2>/dev/null | wc -l | tr -d ' ')"
 
+# --- vigil: names on git notes and blocks ---
+rm -f "$STATE"/actions-*
+printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+VKT="$TMP/vigil-names.jsonl"; : > "$VKT"
+# vkas <dir> <cmd>: a whole Bash call, hooks included, run from dir
+vkas() { (cd "$1" && hook PreToolUse tool_name=Bash "tool_input.command=$2" "transcript_path=$VKT" >/dev/null && bash -c "$2" >/dev/null 2>&1 && hook PostToolUse tool_name=Bash "tool_input.command=$2" "transcript_path=$VKT" >/dev/null); }
+vkab() { vkmk; new_session; A=$SID; vkp >/dev/null; new_session; B=$SID; vkp >/dev/null; }
+vkab; vkrun "git commit -q --allow-empty -m b"; SID=$A; out=$(vkp)
+check "note: another session's commit names it" has "$out" "main has new commits, by session ${B:0:8}."
+vkmk; new_session; A=$SID; vkp >/dev/null
+SID=b1234567-long; B=$SID; mkdir -p "$CLAUDE_CONFIG_DIR/sessions"; printf '{"name":"claudzilla-35","sessionId":"%s"}' "$B" > "$CLAUDE_CONFIG_DIR/sessions/b.json"
+vkp >/dev/null; vkrun "git commit -q --allow-empty -m b"; SID=$A; out=$(vkp)
+check "note: a named writer shows its name and id" has "$out" "by claudzilla-35 (b1234567)."
+rm -f "$CLAUDE_CONFIG_DIR/sessions/b.json"
+vkmk; new_session; vkp >/dev/null; vkrun "git commit -q --allow-empty -m own"; out=$(vkp)
+check_eq "own commit gives no note" 0 "$(grep -c 'Changed since' <<<"$out")"
+rm -f "$STATE"/actions-*; vkmk; new_session; vkp >/dev/null
+vksub() { (cd "$VK" && hook "$1" agent_id=sub1 tool_name=Bash "tool_input.command=git commit -qm sub" "transcript_path=$VKT" >/dev/null); }
+vksub PreToolUse; vgit "$VK" commit -q --allow-empty -m sub; vksub PostToolUse; out=$(vkp)
+check_eq "subagent commit writes one line with the session's sid" 1 "$(cat "$STATE"/actions-*.jsonl | grep -c "\"sid\":\"$SID\"")"
+check_eq "subagent line is silent" 0 "$(grep -c 'Changed since' <<<"$out")"
+new_session; vkp >/dev/null
+check_eq "first prompt stores a snapshot" true "$(vs '!!x.snap')"
+vknamed() { node --input-type=module -e 'import {namedBy} from "'"$VIG"'"; const now = Date.now(), r = (ago, o) => ({ t: now - ago, sid: "other", keys: ["k"], ...o }); const recs = eval(process.argv[1]); process.stdout.write(String(namedBy(recs, "me", ["k"], now - Number(process.argv[2]))?.sid ?? null))' "$@"; }
+check_eq "namedBy: a record older than sinceMs is not named" null "$(vknamed '[r(60000)]' 0)"
+check_eq "namedBy: the newest other session's record wins" new "$(vknamed '[r(2000, {sid: "new"}), r(9000), r(0, {sid: "me"}), r(0, {keys: ["z"]})]' 60000)"
+check_eq "namedBy: broken lines are skipped" null "$(vknamed '[r(0, {keys: undefined}), r(0, {keys: "k"}), r(0, {sid: undefined}), r(0, {t: undefined})]' 60000)"
+vkab; vkrun "git commit -q --allow-empty -m b"; SID=$A; out=$(vkb "git merge --ff-only origin/main")
+check "block: a merge after another session's commit names it" has "$out" "main has new commits, by session ${B:0:8}. Run git"
+vkmk; W9="$REPOS/wt9-$$"; vgit "$VK" worktree add -q -b wt9 "$W9"; new_session; A=$SID; vkp >/dev/null
+new_session; B=$SID; (cd "$W9" && hook UserPromptSubmit prompt=hi "transcript_path=$VKT" >/dev/null); vkas "$W9" "git commit -q --allow-empty -m wt"
+SID=$A; out=$(vkb "git branch -D wt9")
+check "block: a branch moved from another worktree names the writer" has "$out" "it moved, by session ${B:0:8}."
+VL=$(repo); ln -sfn "$VL" "$CLAUDE_CONFIG_DIR/vlink9"; vkmk; new_session; A=$SID; vkp >/dev/null
+new_session; B=$SID; (cd "$VL" && hook UserPromptSubmit prompt=hi "transcript_path=$VKT" >/dev/null); vkas "$VL" "git commit -q --allow-empty -m link"
+SID=$A; out=$(vkp)
+check "note: a linked repo change names the writer" has "$out" "link vlink9 changed, by session ${B:0:8}."
+rm -f "$CLAUDE_CONFIG_DIR/vlink9"
+vkab; vkrun "git commit -q --allow-empty -m b"; mv "$VK/.git" "$VK/gone"; SID=$A; out=$(vkp)
+check "note: a gone repo gets no name" has "$out" "repo is gone."
+vkmk; new_session; vkp >/dev/null; had=$(ls "$CLAUDE_CONFIG_DIR/settings.json" 2>/dev/null); echo ' ' >> "$CLAUDE_CONFIG_DIR/settings.json"; out=$(vkp)
+check "note: a settings.json change has no name" has "$out" "settings.json changed."
+[ -n "$had" ] || rm -f "$CLAUDE_CONFIG_DIR/settings.json"
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json" "$STATE"/actions-*
+
 summary hooks

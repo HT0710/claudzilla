@@ -219,8 +219,38 @@ export function logKeyOf(key, repo) {
   return kind === "ref" || kind === "remote" ? `${kind}:${realOf(repo.common)}:${key.slice(`${kind}:${repo.top}:`.length)}` : null;
 }
 
+const byText = (rec, timed) => `by ${typeof rec.name === "string" && rec.name ? `${rec.name} (${rec.sid.slice(0, 8)})` : `session ${rec.sid.slice(0, 8)}`}${timed ? ` at ${hhmm(rec.t)}` : ""}`;
+
+// The newest other session's line since sinceMs that names one of the keys, else null.
+export function namedBy(recs, sid, keys, sinceMs) {
+  let best = null;
+  for (const r of recs) if (typeof r.sid === "string" && r.sid !== sid && r.t >= sinceMs && Array.isArray(r.keys) && r.keys.some((k) => keys.includes(k)) && !(r.t < best?.t)) best = r;
+  return best;
+}
+
+// The log keys that can name a change of fingerprint key k; none once its repo is gone.
+function namingKeys(k, fp, snap, repos, dirs) {
+  const kind = k.slice(0, k.indexOf(":"));
+  const headKeys = (r, was, cur) => {
+    const b = branchName(cur);
+    return [`head:${r.top}`, ...(b && b === branchName(was) ? [logKeyOf(`ref:${r.top}:${b}`, r)] : [])];
+  };
+  if (kind === "link") {
+    const [real, , ...head] = (fp[k] ?? "").split("|"), r = real ? repoOf(real) : null;
+    return r ? headKeys(r, (snap[k]?.v ?? "").split("|").slice(2).join("|"), head.join("|")) : [];
+  }
+  const r = repos.find((x) => (kind === "ref" || kind === "remote" ? k.startsWith(`${kind}:${x.top}:`) : k === `${kind}:${x.top}`));
+  if (!r) return [];
+  if (kind === "head") return headKeys(r, snap[k]?.v ?? ABSENT, fp[k] ?? ABSENT);
+  return ["ref", "remote", "worktrees"].includes(kind) ? [logKeyOf(k, r)] : [];
+}
+
+const namer = (d, recs, fp, snap, repos, dirs) => (k, sinceMs) => namedBy(recs, d.session_id, namingKeys(k, fp, snap, repos.filter(Boolean), dirs), sinceMs);
+
+const firstSeenOf = (snap, now) => Math.min(now, ...Object.values(snap ?? {}).map((e) => e.seen).filter(Number.isFinite));
+
 // Which keys differ from what Claude last saw, as note lines. The caller stores `noted`.
-export function changes(s, fp, now, room = NOTE_CAP) {
+export function changes(s, fp, now, room = NOTE_CAP, who = () => null, extra = []) {
   const snap = s.snap ?? {}, noted = { ...s.noted }, differ = new Map();
   for (const k of new Set([...Object.keys(fp), ...Object.keys(snap)])) {
     const cur = fp[k] ?? ABSENT, was = snap[k]?.v ?? ABSENT;
@@ -234,8 +264,8 @@ export function changes(s, fp, now, room = NOTE_CAP) {
   for (const k of Object.keys(noted)) if (!differ.has(k)) delete noted[k];
   const fresh = [...differ].filter(([k, d]) => noted[k] !== d.cur);
   const lines = [], mem = [], nts = [];
-  const add = (seen, fact) => lines.push(`Changed since you last saw it at ${hhmm(seen ?? now)}: ${fact}.`);
-  const firstSeen = Math.min(now, ...Object.values(snap).map((e) => e.seen).filter(Number.isFinite));
+  const add = (seen, fact, rec) => lines.push(`Changed since you last saw it at ${hhmm(seen)}: ${fact}${rec ? `, ${byText(rec, false)}` : ""}.`);
+  const firstSeen = firstSeenOf(snap, now);
   for (const [k, d] of fresh) {
     const [kind, ...rest] = k.split(":"), id = rest.join(":");
     let fact = null;
@@ -255,10 +285,11 @@ export function changes(s, fp, now, room = NOTE_CAP) {
     else if (kind === "tmp") fact = differ.has(`file:${id}`) ? null : `${id} no longer exists`;
     else if (kind === "pid") fact = `process ${id} is gone`;
     noted[k] = d.cur;
-    if (fact) add(d.seen ?? firstSeen, fact);
+    if (fact) add(d.seen ?? firstSeen, fact, who(k, d.seen ?? firstSeen));
   }
   if (mem.length) lines.push(`Changed since you last saw it at ${hhmm(Math.min(...mem.map(([, t]) => t ?? firstSeen)))}: ${mem.length} memory file${mem.length > 1 ? "s" : ""} changed (${mem.map(([f]) => f).join(", ")}).`);
   if (nts.length) lines.push(`Changed since you last saw it at ${hhmm(Math.min(...nts.map(([, t]) => t ?? firstSeen)))}: ${nts.length} note${nts.length > 1 ? "s" : ""} changed (${nts.map(([f]) => f).join(", ")}).`);
+  lines.push(...extra);
   const notes = lines.length > room ? [...lines.slice(0, room), `…and ${lines.length - room} more`] : lines;
   return { notes, noted };
 }
@@ -276,6 +307,7 @@ export function vigilPrompt(d, { reply, machine, dir }) {
     return s.snap.engine?.v === ABSENT ? { ...s, snap: { ...s.snap, engine: { v: engine, seen: now } } } : s;
   });
   if (!snap) actions.prune(dir, now);
+  const recs = actions.findLines(dir, firstSeenOf(snap, now), now);
   // Esc skips the Stop hook, so the last reply's time counts too.
   const { stopMs } = read(dir, d.session_id), replyMs = Date.parse(reply?.timestamp);
   const last = Math.max(stopMs || 0, replyMs || 0), gap = Date.now() - last;
@@ -287,20 +319,20 @@ export function vigilPrompt(d, { reply, machine, dir }) {
   }
   // No tool is in flight at a prompt: a pending own write that never landed must not hide a later edit.
   update(dir, d.session_id, (s) => { delete s.pending; return s; });
-  if (snap) lines.push(...noteChanges(d, dir, Math.max(NOTE_CAP - lines.length, 0)));
+  if (snap) lines.push(...noteChanges(d, dir, Math.max(NOTE_CAP - lines.length, 0), recs));
   return lines;
 }
 
 // Notes for what changed since Claude last saw it; each change notes once.
-function noteChanges(d, dir, room) {
+function noteChanges(d, dir, room, recs) {
   let notes = [];
   update(dir, d.session_id, (s) => {
     if (!s.snap) return s;
-    const now = Date.now(), ctx = ctxOf(d), fp = fingerprints(reposOf(d, s), ctx);
+    const now = Date.now(), ctx = ctxOf(d), repos = reposOf(d, s), fp = fingerprints(repos, ctx);
     if (!ctx.noteDir) for (const m of [s.snap, s.noted ?? {}]) for (const k of Object.keys(m)) if (k.startsWith("note:")) delete m[k];
     acceptPending(s, fp, now);
     fillNewRepos(s, fp, now);
-    const r = changes(s, fp, now, room);
+    const r = changes(s, fp, now, room, namer(d, recs, fp, s.snap, repos, ctx));
     notes = r.notes;
     return { ...s, noted: r.noted };
   });
@@ -549,8 +581,8 @@ const ago = (ms) => { const h = Math.floor(ms / HOUR_MS); return h >= 1 ? `${h}h
 const CITE_ASK = " Add one italic line at the end of the reply, right above **Next:** if it has one, such as `*vigil: blocked the commit, main got new commits; re-read with git log, then committed.*`.";
 
 // The first key that differs from what Claude last saw, as deny text, else null.
-function blockOf(e, snap, fp, d) {
-  const was = (k) => snap[k], cur = (k) => fp[k] ?? ABSENT;
+function blockOf(e, s, fp, d, who) {
+  const snap = s.snap, was = (k) => snap[k], cur = (k) => fp[k] ?? ABSENT;
   const differs = (k) => was(k) && was(k).v !== cur(k);
   if (e.kind === "memory") {
     const k = `memory:${basename(e.file)}`;
@@ -564,7 +596,8 @@ function blockOf(e, snap, fp, d) {
   const k = keys.find((x) => (snap[x] ? differs(x) : cur(x) !== ABSENT));
   if (!k) return null;
   const read = repoOf(d.cwd ?? process.cwd())?.top === top ? "" : ` -C ${top}`;
-  const tail = (detail, cmd) => `Blocked: ${detail.fact} changed since you last saw it at ${hhmm(snap[k]?.seen ?? Date.now())}, ${detail.why}. Run git${read} ${cmd}, then retry.`;
+  const rec = who(k, snap[k]?.seen ?? firstSeenOf(snap, Date.now()));
+  const tail = (detail, cmd) => `Blocked: ${detail.fact} changed since you last saw it at ${hhmm(snap[k]?.seen ?? Date.now())}, ${detail.why}${rec ? `, ${byText(rec, false)}` : ""}. Run git${read} ${cmd}, then retry.`;
   if (k === head) {
     const a = branchName(snap[k].v), b = branchName(cur(k));
     const why = cur(k) === ABSENT ? "the repo is gone" : a === null || b === null || a !== b ? `from ${a ?? "detached"} to ${b ?? "detached"}` : `${b} has new commits`;
@@ -591,6 +624,7 @@ function remindersOf(entries, s, now) {
 
 export function vigilPreTool(d, dir) {
   const memDir = memoryDir(d.transcript_path), noteDir = deps.noteDir?.(d) ?? "", p = d.tool_input?.file_path ?? d.tool_input?.notebook_path;
+  const now = Date.now(), recs = actions.findLines(dir, firstSeenOf(read(dir, d.session_id).snap, now), now);
   const writing = WRITE_TOOLS.has(d.tool_name) && typeof p === "string";
   const f = writing && memDir ? fileIn(memDir, resolve(p), ".md") : null;
   const nf = writing && noteDir ? fileIn(noteDir, resolve(p), ".md") ?? fileIn(noteDir, resolve(p), ".txt") : null;
@@ -599,16 +633,16 @@ export function vigilPreTool(d, dir) {
     const key = `file:${resolve(p)}`;
     update(dir, d.session_id, (s) => ({ ...s, ...((f || nf) && { pending: { ...s.pending, ...(f && { [f]: true }), ...(nf && { [`note:${nf}`]: true }) } }), reads: (s.reads ?? []).filter((r) => r.key !== key) }));
   }
-  const noteList = noteChanges(d, dir), notes = [...noteList], res = { notes };
+  const noteList = noteChanges(d, dir, undefined, recs), notes = [...noteList], res = { notes };
   const entries = stateChanges(d.tool_name, d.tool_input, d.cwd ?? process.cwd(), memDir);
   if (!entries.length) return res;
   const id = d.tool_use_id ?? "";
   const ok = update(dir, d.session_id, (s) => {
     if (!s.snap) return s;
-    const fp = fingerprints([...reposOf(d, s), ...entries.map((e) => e.repo)], ctxOf(d));
+    const repos = [...reposOf(d, s), ...entries.map((e) => e.repo)], ctx = ctxOf(d), fp = fingerprints(repos, ctx);
     fillNewRepos(s, fp, Date.now());
     // A denied or cancelled call gets no PostToolUse, so a denied one is dropped here and the rest are capped.
-    for (const e of entries) { const b = blockOf(e, s.snap, fp, d); if (b) { res.deny = b + CITE_ASK; delete s.calls?.[id]; return s; } }
+    for (const e of entries) { const b = blockOf(e, s, fp, d, namer(d, recs, fp, s.snap, repos, ctx)); if (b) { res.deny = b + CITE_ASK; delete s.calls?.[id]; return s; } }
     if (entries.some((e) => e.kind === "git")) {
       const { [id]: mine, ...rest } = s.calls ?? {};
       s.calls = Object.fromEntries(Object.entries({ ...rest, [id]: { ...mine, before: fp } }).slice(-20));
