@@ -2974,4 +2974,94 @@ prab; prrun "$RA" "gh pr create --fill --head x" "tool_response.stdout=see https
 check "pr create: the last URL is the new one" has "$(own)" '"keys":["pr:ht0710/itsm#64","pr:ht0710/itsm@x"]'
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json" "$STATE"/actions-*
 
+# --- vigil: ticket and cloud writes ---
+rm -f "$STATE"/actions-*
+printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+VKT="$TMP/vktc"; mkdir -p "$VKT/memory"; : > "$VKT/t.jsonl"
+own() { cat "$STATE"/actions-*.jsonl 2>/dev/null | grep "\"sid\":\"$SID\"" || true; }
+TCR=$(repo)
+tcp() { (cd "$TCR" && hook UserPromptSubmit prompt=hi "transcript_path=$VKT/t.jsonl"); }
+tcpre() { (cd "$TCR" && hook PreToolUse tool_name=Bash "tool_input.command=$1" "transcript_path=$VKT/t.jsonl"); }
+tcpost() { (cd "$TCR" && hook "${2:-PostToolUse}" tool_name=Bash "tool_input.command=$1" "transcript_path=$VKT/t.jsonl" "${@:3}" >/dev/null); }
+tcrun() { tcpre "$1" >/dev/null; tcpost "$1"; }
+tcab() { new_session; A=$SID; tcp >/dev/null; new_session; B=$SID; tcp >/dev/null; SID=$A; }
+tcas() { local keep=$SID; SID=$B; tcrun "$1"; SID=$keep; }
+EID=i-0123456789abcdef0
+new_session; tcp >/dev/null
+tcpost "curl -X POST https://x.example/issue/ABC-7"
+check "ticket write: a POST writes a ticket line" has "$(own)" '"kind":"ticket","keys":["ticket:ABC-7"]'
+tcpost "curl -X POST https://x.example/issue/ABC-9" PostToolUseFailure "error=Exit code 1"
+check_eq "ticket write: a failed call writes no line" 0 "$(own | grep -c ABC-9)"
+tcpost "aws ec2 terminate-instances --instance-ids $EID"
+check "cloud write: a terminate writes a cloud line" has "$(own)" "\"kind\":\"cloud\",\"keys\":[\"cloud:$EID\"]"
+new_session; tcp >/dev/null
+tcpost "curl -X POST https://x.example/other"
+check_eq "ticket write: no id, no line" "" "$(own)"
+tcab; tcrun "curl -s https://x.example/rest/api/issue/ABC-8"; tcp >/dev/null
+tcas "curl -X POST https://x.example/issue/ABC-8"
+check "ticket note: the write is named" has "$(tcp)" "ticket ABC-8 was written, by session ${B:0:8} at "
+check_eq "ticket note: it notes once" 0 "$(grep -c 'ABC-8' <<<"$(tcp)")"
+out=$(tcpre "curl -X POST https://x.example/issue/ABC-8")
+check "ticket block: the POST is denied" denied "$out"
+check "ticket block: names the writer" has "$out" "Blocked: ticket ABC-8 was written by session ${B:0:8} at "
+check "ticket block: gives the read hint" has "$out" "Run a read of ticket ABC-8, then retry."
+tcrun "curl -s https://x.example/issue/ABC-8"
+check_eq "ticket block: a read clears it" 0 "$(blocked "$(tcpre "curl -X POST https://x.example/issue/ABC-8")")"
+tcab; tcrun "curl -s https://x.example/issue/ABC-1"; tcrun "curl -s https://x.example/issue/ABC-2"; tcas "curl -X POST https://x.example/issue/ABC-2"
+check "ticket block: the changed id of two blocks" has "$(tcpre "curl -X POST https://x.example/issue/ABC-1 https://x.example/issue/ABC-2")" "Blocked: ticket ABC-2 was written by"
+tcab; tcrun "curl -s https://x.example/other"
+tcas "curl -X POST https://x.example/other"
+check_eq "no id: no note" 0 "$(grep -c 'Changed since' <<<"$(tcp)")"
+check_eq "no id: no block" 0 "$(blocked "$(tcpre "curl -X POST https://x.example/other")")"
+tcab; tcrun "aws ec2 describe-instances --instance-ids $EID"
+tcas "aws ec2 terminate-instances --instance-ids $EID"
+out=$(tcpre "aws ec2 terminate-instances --instance-ids $EID")
+check "cloud block: the terminate is denied" denied "$out"
+check "cloud block: names the writer" has "$out" "cloud resource $EID was changed by session ${B:0:8} at "
+CT="-H 'Content-Type: application/json; charset=UTF-8'"
+new_session; tcp >/dev/null; tcpost "curl -X POST https://x.example/other $CT"
+check_eq "ticket key: a charset is no key" "" "$(own)"
+tcpost "curl -X POST https://x.example/other $CT -d '{\"ref\":\"ABC-12\",\"alg\":\"SHA-256\"}'"
+check "ticket key: the body key alone is logged" has "$(own)" '"keys":["ticket:ABC-12"]'
+DESC="aws --region us-east-1 ec2 describe-instances --instance-ids $EID"
+new_session; tcp >/dev/null; tcpost "$DESC"; tcpost "aws --profile prod ec2 describe-instances --instance-ids $EID"
+check_eq "cloud op: a describe behind a global flag writes no line" "" "$(own)"
+tcpost "aws --region us-east-1 ec2 terminate-instances --instance-ids $EID"
+check "cloud op: a terminate behind a global flag writes a line" has "$(own)" "\"kind\":\"cloud\",\"keys\":[\"cloud:$EID\"]"
+tcab; tcrun "$DESC"; tcas "aws ec2 terminate-instances --instance-ids $EID"
+check_eq "cloud op: that describe is not denied" 0 "$(blocked "$(tcpre "$DESC")")"
+tcpost "$DESC"
+check_eq "cloud op: and it lifts the block" 0 "$(blocked "$(tcpre "aws --region us-east-1 ec2 terminate-instances --instance-ids $EID")")"
+U=https://x.example/issue
+for c in "curl -G $U/ABC-2 -d q=1" "curl --get $U/ABC-2 --data-urlencode q=1" "curl -sG $U/ABC-2 -d q=1"; do
+  tcab; tcrun "curl -s $U/ABC-2"; tcas "curl -X POST $U/ABC-2"
+  tcrun "$c"; check_eq "curl get: $c is not blocked" 0 "$(blocked "$(tcpre "$c")")"
+done
+tcab; tcrun "curl -s $U/ABC-2"; tcas "curl -X POST $U/ABC-2"
+check "curl get: -G with -X POST still blocks" denied "$(tcpre "curl -G -X POST $U/ABC-2 -d q=1")"
+new_session; tcp >/dev/null
+for c in "ec2 wait instance-running --instance-ids $EID" "sts assume-role --role-arn arn:aws:iam::1:role/r" "sts assume-role-with-saml --role-arn arn:aws:iam::1:role/r" "logs tail arn:aws:logs:x:1:log-group:g" "logs filter-log-events --log-group-name arn:aws:logs:x:1:log-group:g" "dynamodb query --table-name arn:aws:dynamodb:x:1:table/t" "dynamodb scan --table-name arn:aws:dynamodb:x:1:table/t" "dynamodb batch-get-item --request-items arn:aws:dynamodb:x:1:table/t" "ec2 run-instances --subnet-id subnet-0123456789abcdef0" "--cli-error-format json ec2 describe-instances --instance-ids $EID"; do
+  tcpost "aws $c"
+done
+check_eq "cloud read: ops that change nothing write no line" "" "$(own)"
+tcab; tcrun "aws ec2 describe-instances --instance-ids $EID"; tcas "aws ec2 terminate-instances --instance-ids $EID"
+check_eq "cloud read: a wait is not blocked" 0 "$(blocked "$(tcpre "aws ec2 wait instance-terminated --instance-ids $EID")")"
+check "cloud read: the terminate beside it still blocks" denied "$(tcpre "aws ec2 terminate-instances --instance-ids $EID")"
+tcab; tcrun "curl -s $U/ABC-2"; tcas "curl -X POST $U/ABC-1 -d ref=ABC-2"
+check_eq "ticket url: a ticket in the body is not written" 0 "$(grep -c 'ABC-2' <<<"$(tcp)")"
+check_eq "ticket url: and gives no block" 0 "$(blocked "$(tcpre "curl -X POST $U/ABC-2")")"
+tcab; tcrun "curl -s $U/ABC-1"; tcas "curl -X POST $U/ABC-1 -d ref=ABC-2"
+check "ticket url: the ticket in the URL still blocks" denied "$(tcpre "curl -X POST $U/ABC-1")"
+new_session; tcp >/dev/null; tcpost 'curl -X POST "$JIRA/issue/ABC-3" -d ref=ABC-4'; tcpost "curl -X POST x.example/issue/ABC-5 -d ref=ABC-6"
+check_eq "ticket url: a variable or bare host is a URL" '"keys":["ticket:ABC-3"] "keys":["ticket:ABC-5"]' "$(own | grep -o '"keys":\[[^]]*\]' | paste -sd' ')"
+new_session; tcp >/dev/null
+for r in tool_input.run_in_background=true tool_response.backgroundTaskId=b1; do
+  for c in "curl -X POST $U/ABC-3" "aws ec2 terminate-instances --instance-ids $EID" "gh pr merge https://github.com/o/r/pull/1"; do tcpost "$c" PostToolUse "$r"; done
+  tcpost "gh pr create --fill" PostToolUse "$r" "tool_response.stdout=https://github.com/o/r/pull/2"
+  for c in "curl -s $U/ABC-4" "aws ec2 describe-instances --instance-ids $EID" "gh pr view https://github.com/o/r/pull/1"; do tcpost "$c" PostToolUse "$r"; done
+done
+check_eq "background: an unfinished call writes no line" "" "$(own)"
+check_eq "background: and records no read" 0 "$(vs "(x.reads||[]).filter(r=>/^(pr|ticket|cloud):/.test(r.key)).length")"
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json" "$STATE"/actions-*
+
 summary hooks

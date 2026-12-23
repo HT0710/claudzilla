@@ -350,12 +350,16 @@ function readLog(s, dir, sid, now) {
   for (const [k, { t, sid: by, name, kind }] of Object.entries(best)) s.foreign = { ...s.foreign, [k]: { t, sid: by, name, kind } };
 }
 
+// tool:<cmd> only feeds the reminder; it is no log or block key.
+const realFacts = (facts) => (facts ?? []).filter((k) => !k.startsWith("tool:"));
+const factLabel = (key) => (key.startsWith("ticket:") ? `ticket ${key.slice(7)}` : key.startsWith("cloud:") ? `cloud resource ${key.slice(6)}` : prLabel(key));
+
 function logNotes(s) {
   const lines = [];
   for (const [k, f] of Object.entries(s.foreign ?? {})) {
     const read = s.reads?.find((r) => r.key === k);
     if (!read || s.logNoted?.[k] === f.t) continue;
-    lines.push(`Changed since you last saw it at ${hhmm(read.at)}: ${prLabel(k)} ${VERB[f.kind]}, ${byText(f, true)}.`);
+    lines.push(`Changed since you last saw it at ${hhmm(read.at)}: ${factLabel(k)} ${VERB[f.kind]}, ${byText(f, true)}.`);
     s.logNoted = { ...s.logNoted, [k]: f.t };
   }
   return lines;
@@ -465,7 +469,8 @@ export function refreshPlan(cmd, cwd, memDir, noteDir) {
 
 const FILE_READERS = new Set(["cat", "head", "tail", "less", "sed", "grep", "rg", "stat", "wc"]);
 const GIT_READS = new Set(["status", "log", "diff", "show", "rev-parse", "rev-list", "for-each-ref", "symbolic-ref", "branch", "merge-base", "describe", "ls-tree", "cat-file", "blame", "shortlog", "name-rev", "worktree"]);
-const TICKET = /\b[A-Z][A-Z0-9]+-[0-9]+\b/g;
+// Standard names (UTF-8, SHA-256) look like ticket keys.
+const TICKET = /\b(?!(?:UTF|ISO|SHA|MD|AES|RSA|RFC|CVE|TLS|SSL|HTTP)-)[A-Z][A-Z0-9]+-[0-9]+\b/g;
 const CLOUD_ID = /^(?:i|vol|sg|subnet|vpc|ami|snap|eni|rtb|igw|nat)-[0-9a-f]{8,}$|arn:aws[\w-]*:\S+/;
 
 const originUrl = (common) => /^\[remote "origin"\][^[]*?^\s*url\s*=\s*(.+)$/m.exec(text(join(common, "config")) ?? "")?.[1].trim();
@@ -550,9 +555,11 @@ function createKeys(d, cwd, branch) {
 
 // True when a curl command line sends data or uses a method other than GET or HEAD.
 export function curlWrites(words) {
+  // -G sends the data in the query string of a GET.
+  const get = words.some((w) => /^(--get$|-[sSkLfvigN]*G)/.test(w));
   for (let i = 0; i < words.length; i++) {
     const w = words[i];
-    if (/^(-[dFT]|--(data|form|upload-file|json))/.test(w)) return true;
+    if (/^(-[FT]|--(form|upload-file))/.test(w) || (!get && /^(-d|--(data|json))/.test(w))) return true;
     const m = w === "-X" || w === "--request" ? words[i + 1] : /^-X(.+)$/.exec(w)?.[1] ?? /^--request=(.+)$/.exec(w)?.[1];
     if (m && !/^(GET|HEAD)$/i.test(m)) return true;
   }
@@ -574,7 +581,7 @@ function note(s, key, now, v) {
   delete s.logNoted?.[key];
 }
 
-function recordBash(s, cmd, cwd, memDir, noteDir, now, branch) {
+function recordBash(s, cmd, cwd, memDir, noteDir, now, branch, running) {
   const { gitParse, home } = deps;
   for (const { t, cwd: cur, lost } of segments(cmd, cwd)) {
     const a = t.slice(1), words = a.filter((w) => !w.startsWith("-"));
@@ -600,13 +607,13 @@ function recordBash(s, cmd, cwd, memDir, noteDir, now, branch) {
       try { process.kill(+w, 0); note(s, `pid:${w}`, now, "alive"); } catch { /* gone or not ours */ }
     }
     if (["gh", "aws", "curl"].includes(t[0])) note(s, `tool:${t[0]}`, now);
-    if (t[0] === "gh" && ((t[1] === "pr" && ["view", "checks", "diff", "status"].includes(t[2])) || (t[1] === "run" && t[2] === "view"))) {
+    if (!running && t[0] === "gh" && ((t[1] === "pr" && ["view", "checks", "diff", "status"].includes(t[2])) || (t[1] === "run" && t[2] === "view"))) {
       const key = ghKey(t, cur, branchIn(cur, cwd, branch, lost));
       if (key) note(s, key, now);
     }
     const readish = t[0] === "curl" ? !curlWrites(a) : a.some((w) => ["get", "view", "show"].includes(w));
-    if (readish) for (const w of t) for (const k of w.match(TICKET) ?? []) note(s, `ticket:${k}`, now);
-    if (t[0] === "aws" && a.some((w) => /^(describe|get|list)-/.test(w))) for (const w of a) { const m = CLOUD_ID.exec(w); if (m) note(s, `cloud:${m[0]}`, now); }
+    if (!running && readish) for (const w of t) for (const k of w.match(TICKET) ?? []) note(s, `ticket:${k}`, now);
+    if (!running && t[0] === "aws" && a.some((w) => /^(describe|get|list)-/.test(w))) for (const w of a) { const m = CLOUD_ID.exec(w); if (m) note(s, `cloud:${m[0]}`, now); }
     if (t[0] === "git") {
       const { dir, sub, a: ga } = gitParse(t, cur), repo = repoOf(dir);
       if (!repo) continue;
@@ -664,7 +671,14 @@ const ctxOf = (d) => ({ cfgDir: deps.CONFIG_DIR, memDir: memoryDir(d.transcript_
 
 const GIT_STATE = new Set(["commit", "push", "merge", "rebase", "reset", "switch", "checkout", "branch", "tag", "worktree", "cherry-pick", "revert", "am", "pull"]);
 const BRANCH_FLAG = /^-[dDmM]$|^--(delete|move)$/;
-const CLOUD_READ = /^(describe|get|list|show|head)-/;
+// aws operations that change nothing.
+const CLOUD_READ = /^((describe|get|list|show|head|filter|batch-get)-|(wait|tail|query|scan)$|assume-role)/;
+// aws global flags that take the next word, so that word is not read as the service or operation.
+const AWS_VALUE = /^--(region|profile|output|endpoint-url|query|color|ca-bundle|cli-read-timeout|cli-connect-timeout|cli-binary-format|cli-error-format)$/;
+
+// A word that is a URL: with a scheme, a host and path, or a variable base.
+const URL_WORD = /^(--url=)?([a-z][\w+.-]*:\/\/|\$[^/\s]*\/|([\w-]+\.)+[a-z]{2,}(:\d+)?\/|localhost\b)/i;
+const idsIn = (words) => words.flatMap((w) => { const m = CLOUD_ID.exec(w); return [...(w.match(TICKET) ?? []).map((k) => `ticket:${k}`), ...(m ? [`cloud:${m[0]}`] : [])]; });
 
 function gitEntry(t, cur) {
   const { dir, sub, a } = deps.gitParse(t, cur), repo = repoOf(dir);
@@ -692,15 +706,19 @@ export function stateChanges(tool, input, cwd, memDir, branch) {
   for (const { t, cwd: cur, lost } of segments(cmd, cwd)) {
     if (t[0] === "git") { const e = gitEntry(t, cur); if (e) out.push(e); }
     if (memDir) for (const file of memWrites(memDir, cur, t)) out.push({ kind: "memory", file });
-    const a = t.slice(1), words = a.filter((w) => !w.startsWith("-")), ids = [];
+    const a = t.slice(1);
+    const op = a.filter((w, i) => !w.startsWith("-") && !AWS_VALUE.test(a[i - 1]))[1];
     // Auto-merge only sets a flag: the pull request stays open.
     const sub = t[2] === "merge" && a.some((w) => /^--(disable-)?auto$/.test(w)) ? "edit" : t[2];
     const logKind = t[0] !== "gh" ? null : t[1] === "pr" && ["merge", "edit", "close"].includes(t[2]) ? `pr-${sub}` : t[1] === "run" && ["rerun", "cancel"].includes(t[2]) ? "run-edit" : null;
     if (logKind) {
       out.push({ kind: "gh", fact: ghKey(t, cur, branchIn(cur, cwd, branch, lost)), logKind });
-    } else if ((t[0] === "aws" && words[1] && !CLOUD_READ.test(words[1])) || (t[0] === "curl" && curlWrites(a))) {
-      for (const w of t) { for (const k of w.match(TICKET) ?? []) ids.push(`ticket:${k}`); const m = CLOUD_ID.exec(w); if (m) ids.push(`cloud:${m[0]}`); }
-      out.push({ kind: t[0] === "aws" ? "cloud" : "ticket", facts: ids.length ? ids : [`tool:${t[0]}`] });
+    } else if ((t[0] === "aws" && op && !CLOUD_READ.test(op)) || (t[0] === "curl" && curlWrites(a))) {
+      // A ticket in a curl URL is the one written; others in the command are only mentioned.
+      const urls = t[0] === "curl" ? idsIn(t.filter((w) => URL_WORD.test(w))) : [];
+      const ids = urls.some((k) => k.startsWith("ticket:")) ? urls : idsIn(t);
+      // run-instances only references the ids in it.
+      out.push({ kind: t[0] === "aws" ? "cloud" : "ticket", facts: ids.length ? ids : [`tool:${t[0]}`], ...(op === "run-instances" && { quiet: true }) });
     }
   }
   return out;
@@ -727,6 +745,12 @@ function blockOf(e, s, fp, d, who) {
     const [, kind, repo, , n] = parts;
     const other = /^[^/]+\/[^/]+$/.test(repo) && repo !== repoKeyOf([], d.cwd ?? process.cwd()).repo ? ` -R ${repo}` : "";
     return `Blocked: ${prLabel(e.fact)} ${VERB[f.kind]} ${byText(f, true)}, after you last read it at ${hhmm(read.at)}. Run gh ${kind} view ${n}${other}, then retry.`;
+  }
+  if (e.kind === "ticket" || e.kind === "cloud") {
+    const k = realFacts(e.facts).find((x) => s.foreign?.[x] && s.reads?.some((r) => r.key === x));
+    if (!k) return null;
+    const f = s.foreign[k], label = factLabel(k);
+    return `Blocked: ${label} ${VERB[f.kind]} ${byText(f, true)}, after you last read it at ${hhmm(s.reads.find((r) => r.key === k).at)}. Run a read of ${label}, then retry.`;
   }
   if (e.kind !== "git") return null;
   const top = e.repo.top, folder = basename(top), head = `head:${top}`;
@@ -804,18 +828,24 @@ export function vigilPreTool(d, dir) {
 // failed: a PostToolUseFailure event; it refreshes what the command touched but records no reads.
 export function vigilPostTool(d, dir, failed = false) {
   const ctx = ctxOf(d), now = Date.now();
+  // A background call has not finished, so it has read and written nothing yet.
+  const running = String(d.tool_input?.run_in_background) === "true" || !!d.tool_response?.backgroundTaskId;
   update(dir, d.session_id, (s) => {
     // The command resolves from where it started: cwd here can be where its own cd left it.
     const id = d.tool_use_id ?? "", { before, branch, cwd = d.cwd ?? process.cwd() } = s.calls?.[id] ?? {};
     delete s.calls?.[id];
-    if (!failed && d.tool_name === "Bash") recordBash(s, String(d.tool_input?.command ?? ""), cwd, ctx.memDir, ctx.noteDir, now, branch);
+    if (!failed && d.tool_name === "Bash") recordBash(s, String(d.tool_input?.command ?? ""), cwd, ctx.memDir, ctx.noteDir, now, branch, running);
     else if (!failed && d.tool_name === "ListAgents") recordPeers(s, d.tool_response, d.session_id, now);
     if (d.tool_name === "SendMessage") writeLog(d, dir, "message", [], `SendMessage ${d.tool_input?.to}`);
     const entries = stateChanges(d.tool_name, d.tool_input, cwd, ctx.memDir, branch);
     const memKeys = entries.filter((e) => e.kind === "memory").map((e) => `memory:${e.file}`);
     if (memKeys.length) writeLog(d, dir, "memory", [...new Set(memKeys)], d.tool_input?.command);
-    if (!failed) {
-      for (const e of entries) if (e.kind === "gh" && e.fact) writeLog(d, dir, e.logKind, [e.fact], d.tool_input?.command);
+    if (!failed && !running) {
+      for (const e of entries) {
+        if (e.kind === "gh" && e.fact) writeLog(d, dir, e.logKind, [e.fact], d.tool_input?.command);
+        const ids = (e.kind === "ticket" || e.kind === "cloud") && !e.quiet ? realFacts(e.facts) : [];
+        if (ids.length) writeLog(d, dir, e.kind, ids, d.tool_input?.command);
+      }
       const made = createKeys(d, cwd, branch);
       if (made) writeLog(d, dir, "pr-create", made, d.tool_input?.command);
     }
