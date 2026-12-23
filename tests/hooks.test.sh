@@ -97,6 +97,14 @@ check "prompt: review feedback -> receiving-code-review" has "$out" "receiving-c
 new_session; out=$(hook UserPromptSubmit prompt="/superpowers:verification-before-completion the build is broken")
 check_eq "prompt: typed skill recorded" '"superpowers:verification-before-completion"' "$(state '.skills[0]')"
 check "prompt: typed skill skips triggers" [ -z "$out" ]
+new_session; out=$(hook UserPromptSubmit prompt="/home/me/shot.png login is broken")
+check "prompt: leading file path still triggers" has "$out" "systematic-debugging"
+check_eq "prompt: leading file path is no skill" '[]' "$(state .skills)"
+new_session; out=$(hook UserPromptSubmit prompt="/apps/web:deploy the login is broken")
+check_eq "prompt: typed nested skill recorded" '["apps/web:deploy"]' "$(state .skills)"
+check "prompt: typed nested skill skips triggers" [ -z "$out" ]
+new_session; hook UserPromptSubmit prompt="/pr" >/dev/null
+check_eq "prompt: bare typed skill recorded" '["pr"]' "$(state .skills)"
 for p in $'<task-notification>\n<status>failed</status> build broken' \
   $'Another Claude session sent a message:\n<cross-session-message from="x">login is broken</cross-session-message>' \
   $'<cross-session-message from="x" from-name="peer">\nlogin is broken</cross-session-message>' \

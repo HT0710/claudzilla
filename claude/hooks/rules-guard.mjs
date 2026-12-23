@@ -700,7 +700,8 @@ function onPrompt(d) {
   // The session-start rule alone gave 0 notes in 29 sessions; this line at reply time gave 6/6 in a replay.
   if (!machine && isOn("stylus"))
     lines.push("Stylus: this reply leaves a waiting ask, a pick, a caveat or a measurement the user must not miss → write or update the task's note in the notes folder the index names (Write tool) before the final reply. Task done → offer deleting its note as the Next line; move it to .trash/ only on the user's yes.");
-  const typed = p.match(/^\/([\w:-]+)/);
+  // A file path is no command, but a nested skill, `/apps/web:deploy`, is.
+  const typed = p.match(/^\/([^\s\/]+|[^\s:]+:[A-Za-z][\w:-]*)(?:\s|$)/);
   if (typed) s.skills.push(typed[1]);
   else if (!MACHINE_PROMPT.test(p)) {
     const bare = triggerText(p);
