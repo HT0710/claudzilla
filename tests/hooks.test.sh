@@ -3064,4 +3064,6 @@ check_eq "background: an unfinished call writes no line" "" "$(own)"
 check_eq "background: and records no read" 0 "$(vs "(x.reads||[]).filter(r=>/^(pr|ticket|cloud):/.test(r.key)).length")"
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json" "$STATE"/actions-*
 
+check "vigil.md: start text did not grow" [ "$(wc -c < "$REPO/claude/experimental/vigil.md")" -le 1121 ]
+
 summary hooks
