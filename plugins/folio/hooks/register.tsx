@@ -543,12 +543,25 @@ const KEPT_SESSIONS = 50
 type KeptRow = { id: string; heading?: string; requestId?: string; body?: number; to?: number; room?: number }
 type Kept = { key: string; value: { rows: Record<string, KeptRow[]>; folded: string[] } }
 let kept: Promise<Kept | undefined> | undefined
-function keptState($: EngineInterface): Promise<Kept | undefined> {
+// The session a resume is leaving, until a draw or press sees the new id: it lands up to 2.4 s after session.end (2.1.346).
+let leaving: string | undefined
+let setRowsAside = () => {}
+async function landed($: EngineInterface) {
+  if (leaving === undefined) return
+  const id = await $.session.id().catch(() => leaving)
+  if (leaving === undefined || id === leaving) return
+  leaving = undefined
+  setRowsAside()
+}
+async function keptState($: EngineInterface): Promise<Kept | undefined> {
+  await landed($)
   return kept ??= $.session.id().then(async id => {
     const key = `sections:${id}`
-    const value = ((await $.store.get(key)) ?? { rows: {}, folded: [] }) as Kept['value']
-    for (const row of value.folded) folded.add(row)
-    return { key, value }
+    const saved = (await $.store.get(key)) as Kept['value'] | undefined
+    // A /branch keeps its chat on screen under a new id with nothing saved, so its folds stay.
+    if (saved) folded.clear()
+    for (const row of saved?.folded ?? []) folded.add(row)
+    return { key, value: saved ?? { rows: {}, folded: [] } }
   }).catch(() => undefined)
 }
 // Saves the folds, and a reply's placed rows when given.
@@ -1098,7 +1111,9 @@ function foldHead(ui: Elements, o: { id: string; heading: string; isFolded: bool
   )
 }
 
-function pressFold($: EngineInterface, id: string) {
+async function pressFold($: EngineInterface, id: string) {
+  // Loaded first: right after a resume the folds in memory can be another session's.
+  await keptState($)
   if (!folded.delete(id)) folded.add(id)
   void keep($)
   // Direct, not noteSections: its dedup would drop a second fold of the same row.
@@ -1144,11 +1159,17 @@ async function drawText(
   source: string,
   opts: {
     first: boolean; indent: number; own: boolean; refs?: RefResolver; reach?: boolean; lit?: boolean; into: ScreenLine[]; body?: { from: number; to: number }
-    afterLine?: boolean; afterPrompt?: boolean; after?: Part
+    afterLine?: boolean; afterPrompt?: boolean; after?: Part; folds?: { key: string; cut: SectionCut }
   },
   next: ((e: any) => Promise<RenderElement>) & { signal: AbortSignal },
 ): Promise<RenderElement> {
   const parts = split(source, e.surface === 'terminal')
+  const original = parts.length
+  // A heading's number is its place in the cut; a count that differs (a `## a | b` line under a table) draws no folds.
+  const headAt = parts.flatMap((p, i) => ('head' in p ? [i] : []))
+  const fold = headAt.length === opts.folds?.cut.sections.length ? opts.folds : undefined
+  // The end lines can share a part with the last section: folded, they draw again after it, under new indexes.
+  if (fold?.cut.end && folded.has(`${fold.key}-s${headAt.length}`)) parts.push(...split(fold.cut.end, e.surface === 'terminal'))
   const rules = parts.filter(p => 'rule' in p).length
   const codes = parts.filter(p => 'code' in p).length
   const tables = parts.filter(p => 'table' in p).length
@@ -1162,7 +1183,7 @@ async function drawText(
   const answered = (text: string | undefined) => !!text && !!opts.refs && findRefs(text).some(r => opts.refs!(r))
   const refText = shown.some((t, i) => 'text' in parts[i]! && answered(t))
   const looks = !!opts.reach && shown.some(t => !!t && t.split(/\n[ \t]*\n/).some(b => lookBlock(b, e.viewport?.columns ?? 80)))
-  if (!opts.own && !rules && !codes && !tables && !lists && !heads && !found.some(f => f?.size) && !refText && !(opts.reach && shown.some(t => !!t && webIn(t, e.viewport?.columns ?? 80))) && !looks) {
+  if (!opts.own && !fold && !rules && !codes && !tables && !lists && !heads && !found.some(f => f?.size) && !refText && !(opts.reach && shown.some(t => !!t && webIn(t, e.viewport?.columns ?? 80))) && !looks) {
     note(e.requestId, 'plain', { split: false, reason: 'no frame lines' })
     const whole = await cited(source)
     return next(whole === e.props.text ? e : { ...e, props: { ...e.props, text: whole } })
@@ -1413,7 +1434,21 @@ async function drawText(
   const groupLine = (tldr = false) => <Box marginTop={1} marginBottom={tldr ? 1 : 0}>{headLine(elements, indent, 'promptBorder')}</Box>
   // A line drawn before a part stands in for the 2 blank rows of a `##` heading or a label line.
   const lined = (k: number) => lineAt(parts, k, !!opts.afterLine)
+  let skip = false
   for (const [i, p] of parts.entries()) {
+    if (fold && 'head' in p) {
+      // Hooks beneath (panel's in-view tracking) still see the heading.
+      await next({ ...e, props: { ...e.props, text: shown[i]!, isFirstOfReply: isFirst } })
+      const n = headAt.indexOf(i)
+      const id = `${fold.key}-s${n + 1}`
+      skip = folded.has(id)
+      const hidden = foldCount(bodyOf(fold.cut.sections[n]!.text), '', l => wrap(headingText(l), Math.max(columns - 2, 4)).length)
+      const top = i > 0 && p.text.startsWith('## ') && !lined(i - 1) ? 2 : 1
+      rows.push(foldHead(elements, { id, heading: p.text, isFolded: skip, hidden, cols: columns - 1, top, onPress: () => void pressFold($, id) }))
+      isFirst = false
+      continue
+    }
+    if (skip && i < original) continue
     // The part after a heading takes its line in its own blank row; a table keeps that row, so the line sits above it.
     const under = i > 0 && 'head' in parts[i - 1]! && drawsLine(p)
     if (under) rows.push(headLine(elements, indent))
@@ -1963,7 +1998,7 @@ export const register: Register = on => {
     // A /clear or resume goes on under a new session id, which needs its own cols file.
     wroteColumns = ''
     transcriptPath = ''
-    for (const rows of [queued, delivered, unsure, rescans, hooking, refOrder, replyText, ended, ownRows, rowHeights, drawnAt, sectionRows, placeable, folded]) rows.clear()
+    for (const rows of [queued, delivered, unsure, rescans, hooking, refOrder, replyText, ended, ownRows, rowHeights, drawnAt]) rows.clear()
     card = undefined
     running = false
     idle = undefined
@@ -1981,9 +2016,10 @@ export const register: Register = on => {
     current = undefined
     // A resume can keep the chat on screen with its row ids: those rows redraw only after the next prompt's card, so
     // placed again they would take its join. The rows of another chat place themselves as they draw.
-    kept = undefined
+    setRowsAside()
+    leaving = e.sessionId
     if (e.reason !== 'resume') {
-      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, continued, foldedTurns, turnOfRow, turnRows, turnCard, cardScreen, closed, followUps, waits, inView, hiddenOf, lastOf, sectionIds, drawn]) rows.clear()
+      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, continued, foldedTurns, turnOfRow, turnRows, turnCard, cardScreen, closed, followUps, waits, inView, hiddenOf, lastOf, sectionIds, aside, folded, drawn]) rows.clear()
       redrawAll = () => {}
       corners.clear()
       section = { open: false, n: 0 }
@@ -2076,6 +2112,15 @@ export const register: Register = on => {
   type SectionRow = { id: string; heading?: string; body?: number; to?: number; room?: number; requestId?: string; text: string; held?: string; after?: string }
   type Sections = { rows: SectionRow[]; failed: boolean; last?: Promise<void>; preamble: string; cut?: SectionCut; blocked: boolean; room: number; split: boolean }
   const sectionRows = new Map<string, Sections>()
+  // Section rows from before a resume: a /branch leaves them on screen, a /resume to another chat drops them.
+  const aside = new Map<string, Sections>()
+  setRowsAside = () => {
+    if (aside.size > 500) aside.clear()
+    for (const [key, s] of sectionRows) aside.set(key, s)
+    sectionRows.clear()
+    placeable.clear()
+    kept = undefined
+  }
   // Reply keys in first-draw order: a ref reaches back only to replies drawn before its own.
   const refOrder = new Set<string>()
   // A reply key to the resolver of its Stop wait: set once the turn ended, so its last table may split.
@@ -3807,6 +3852,14 @@ export const register: Register = on => {
       const { Box, Text, Button } = elements
       const id = String(e.props.id)
       const key = rowKey(id)
+      await landed($)
+      // A row that draws proves its reply's rows still stand.
+      const was = sectionRows.has(key) ? undefined : aside.get(key)
+      if (was) {
+        sectionRows.set(key, was)
+        placeable.set(key, true)
+        $.ui.invalidate('ui.render')
+      }
       const s = sectionRows.get(key)
       // A saved row on screen with no record here stood through a /reload-plugins: take its reply's rows back, with no
       // new placement. After `--resume` none stands, so the reply draws whole.
@@ -3873,7 +3926,7 @@ export const register: Register = on => {
         const full = sec === undefined ? row.text : [sec, planned().find(r => sectionIdOf(r.id) === id && r.after)?.after].filter(Boolean).join('\n')
         const hidden = foldCount(bodyOf(full), sec === undefined ? row.held : undefined, l => wrap(headingText(l), Math.max((e.viewport?.columns ?? 80) - 2, 4)).length)
         const top = row.heading!.startsWith('## ') && !afterLine && (at > 0 || !!s.preamble) ? 2 : 1
-        return foldHead(elements, { id, heading: row.heading!, isFolded, hidden, cols, top, onPress: () => pressFold($, id) })
+        return foldHead(elements, { id, heading: row.heading!, isFolded, hidden, cols, top, onPress: () => void pressFold($, id) })
       })() : undefined
       // An open section's body takes the heading's line in its own blank row, as in the live draw; a rule or `---` opener gets none.
       const first = body.split('\n', 1)[0]!
@@ -3985,9 +4038,11 @@ export const register: Register = on => {
       const n = known - top
       if (n >= 1) {
         const { Box, Text } = $.ui.resolve(e)
+        // A new key per fold state repaints the rail: the engine copies an unchanged cell with the arrow that sat over it.
+        const folds = [...folded].filter(id => rowKey(id) === e.requestId.slice(0, ID_PREFIX)).join()
         hooked = (
           <Box flexDirection="column">
-            <Box flexDirection="column" width={1} height={n} marginTop={top} marginBottom={-(top + n)}>{Array.from({ length: n }, () => <Text color="promptBorder">│</Text>)}</Box>
+            <Box key={`rail:${folds}`} flexDirection="column" width={1} height={n} marginTop={top} marginBottom={-(top + n)}>{Array.from({ length: n }, () => <Text color="promptBorder">│</Text>)}</Box>
             {hooked}
           </Box>
         )
@@ -4273,8 +4328,9 @@ export const register: Register = on => {
     blocks.set(e.requestId, e.props.text)
     const live = e.surface === 'terminal' && !!e.viewport?.isFullscreen
     // Saved rows come back only once one of them draws: until then the reply draws whole, as placing it again would
-    // double the rows still on screen after a reload.
-    if (live && !placeable.has(key) && !sectionRows.has(key) && (await keptState($))?.value.rows[key]?.length && !sectionRows.has(key)) placeable.set(key, false)
+    // double the rows still on screen after a reload or a /branch.
+    await landed($)
+    if (live && !placeable.has(key) && !sectionRows.has(key) && ((await keptState($))?.value.rows[key]?.length || aside.has(key)) && !sectionRows.has(key)) placeable.set(key, false)
     // Past the store read: Stop resumes only after this run, so it sees the `s.last` set below.
     const hash = drawnHash(String(e.props.text ?? '').trim())
     if (drawn.size > 500) drawn.clear()
@@ -4290,10 +4346,11 @@ export const register: Register = on => {
     }
     const cut = live && placeable.get(key) ? cutSections(e.props.text) : undefined
     const draw = async (source: string, after?: Part) => {
+      const folds = live && !expanded ? cutSections(source) : undefined
       const into: ScreenLine[] = []
       // A slash command's prompt gets no card, so no time row takes a blank row above the reply.
       const afterPrompt = [...promptReply].some(([p, r]) => r === e.requestId && !/^\/[\w:-]+(\s|$)/.test(prompts.get(p) ?? ''))
-      const drawn = await drawText($, e, source, { first: !!e.props.isFirstOfReply, indent: e.props.isFirstOfReply ? 2 : 0, own: false, refs: refsFor(key), reach: live && !expanded, into, afterPrompt, after }, next)
+      const drawn = await drawText($, e, source, { first: !!e.props.isFirstOfReply, indent: e.props.isFirstOfReply ? 2 : 0, own: false, refs: refsFor(key), reach: live && !expanded, into, afterPrompt, after, folds: folds && { key, cut: folds } }, next)
       if (!next.signal.aborted) setLines(e.requestId, into)
       // The outer hook's blank line under a break row is inside `onScreen.of`.
       const under = card && cardSlice(cardIo($, e), e, drawn, e.requestId, source, breaks.has(rowBefore.get(e.requestId) ?? '') ? 1 : 0, next.signal.aborted)

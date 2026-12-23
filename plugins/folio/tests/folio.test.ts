@@ -8431,22 +8431,88 @@ test('a reply placed in this process draws its full text after a resume', async 
   expect(placed).toHaveLength(before)
 })
 
-test("after a resume a section row brings its reply's rows back from the store", async ($, on) => {
-  on('session.end', () => ({ sessionId: 's1' }))
-  on('session.id', () => ({ value: 's1' }))
-  mock.store(on)
+// A session under an id the test moves, as the engine does a beat after session.end.
+const sxSessions = (on: any) => {
+  const at = { id: 's1', store: new Map<string, any>() }
+  on('session.end', () => ({ sessionId: at.id }))
+  on('session.id', () => ({ value: at.id }))
+  on('store.get', (_: any, e: any) => ({ value: structuredClone(at.store.get(e.key)) }))
+  on('store.set', (_: any, e: any) => { at.store.set(e.key, structuredClone(e.value)); return { value: undefined } })
+  return at
+}
+const sxLeave = ($: any, at: { id: string }) => $.session.end({ reason: 'resume', sessionId: at.id } as any)
+
+test('a /branch keeps the section rows on screen and their folds', async ($, on) => {
+  const at = sxSessions(on)
   await sxSetup($, on)
-  await sxReply($, 'a', 'lead\n\n## A\n\nbody\n\n## B\n\nmore\n\n## C\n\nmore\n\n## D\n\nmore')
+  const text = `lead\n\n${sxSplit}`
+  await sxReply($, 'a', text)
   await sxSettle()
-  const s2 = `${sxId('a')}-s2`
-  // Unmounted first: a mounted reply re-renders when the restored rows invalidate, and then fills their text before the first draw returns.
-  await sxMounted.get('a')?.unmount()
-  sxMounted.delete('a')
-  await $.session.end({ reason: 'resume' } as any)
-  expect(await sxDrawn(await sxRow($, s2))).toBe('')
-  await sxReply($, 'a', 'lead\n\n## A\n\nbody\n\n## B\n\nmore\n\n## C\n\nmore\n\n## D\n\nmore')
+  const [s1, s2] = [`${sxId('a')}-s1`, `${sxId('a')}-s2`]
+  await click(await sxRow($, s1), `sec:${s1}`)
   await sxSettle()
-  expect(await textOf(await sxRow($, s2), `sec:${s2}`)).toMatch(/^▾ B /)
+  await sxLeave($, at)
+  at.id = 's2'
+  expect(await sxDrawn(await sxRow($, s2))).toContain('body-b')
+  expect(await textOf(await sxRow($, s1), `sec:${s1}`)).toMatch(/^▸ A/)
+  expect(await sxShown(await sxReply($, 'a', text))).not.toContain('body-b')
+})
+
+test('an old reply drawn in the turn after a /branch places no rows again', async ($, on) => {
+  const at = sxSessions(on)
+  const placed = await sxSetup($, on)
+  const text = `lead\n\n${sxSplit}`
+  await sxReply($, 'a', text)
+  await sxSettle()
+  const before = [...placed]
+  await sxLeave($, at)
+  at.id = 's2'
+  for await (const _ of $.turn.step({ turnId: 't2', index: 0, model: 'm', messageCount: 1 } as any));
+  await sxReply($, 'a', text)
+  await sxSettle()
+  expect(placed).toEqual(before)
+  expect(await sxDrawn(await sxRow($, `${sxId('a')}-s2`))).toContain('body-b')
+  expect(await sxShown(await sxReply($, 'a', text))).not.toContain('body-b')
+})
+
+test('rows drawn before a resume lands do not stand in the new session', async ($, on) => {
+  const at = sxSessions(on)
+  await sxSetup($, on)
+  const text = `lead\n\n${sxSplit}`
+  await sxReply($, 'a', text)
+  await sxSettle()
+  await sxLeave($, at)
+  await sxRow($, `${sxId('a')}-s2`)
+  await sxReply($, 'a', text)
+  // The new chat holds the same reply, as a branch does, and the engine dropped its rows.
+  at.id = 's2'
+  expect(await sxShown(await sxReply($, 'a', text))).toContain('body-b')
+})
+
+test('a redraw before a resume lands keeps each fold under its own session', async ($, on) => {
+  const at = sxSessions(on)
+  await sxSetup($, on, undefined, false)
+  await sxPress($, 'a', sxSplit, sxHead('a', 1))
+  await sxLeave($, at)
+  await sxReply($, 'a', sxSplit)
+  at.id = 's2'
+  await sxPress($, 'b', sxSplit, sxHead('b', 1))
+  expect(at.store.get('sections:s2').folded).toContain(`${sxId('b')}-s1`)
+  expect(at.store.get('sections:s1').folded).toEqual([`${sxId('a')}-s1`])
+  await sxLeave($, at)
+  await sxReply($, 'b', sxSplit)
+  at.id = 's1'
+  expect(await textOf(await sxReply($, 'a', sxSplit), sxHead('a', 1))).toMatch(/^▸ A/)
+})
+
+test('a press on a folded heading opens it when nothing redrew since a resume', async ($, on) => {
+  const at = sxSessions(on)
+  await sxSetup($, on, undefined, false)
+  const ui = await sxPress($, 'a', sxSplit, sxHead('a', 1))
+  await sxLeave($, at)
+  await click(ui, sxHead('a', 1))
+  await sxSettle()
+  expect(await textOf(await sxReply($, 'a', sxSplit), sxHead('a', 1))).toMatch(/^▾ A/)
 })
 
 test('a clear drops section rows', async ($, on) => {
@@ -8456,7 +8522,8 @@ test('a clear drops section rows', async ($, on) => {
   await sxSettle()
   await $.session.end({ reason: 'clear' } as any)
   expect(await sxDrawn(await sxRow($, `${sxId('a')}-s2`))).toBe('')
-  expect(await sxShown(await sxReply($, 'a', 'lead\n\n## A\n\nbody\n\n## B\n\nmore\n\n## C\n\nmore\n\n## D\n\nmore'))).toContain('## B')
+  const ui = await sxReply($, 'a', 'lead\n\n## A\n\nbody\n\n## B\n\nmore\n\n## C\n\nmore\n\n## D\n\nmore')
+  expect(await textOf(ui, sxHead('a', 2))).toMatch(/^▾ B/)
 })
 
 test('a fold stays with its own session across a resume', async ($, on) => {
@@ -8470,12 +8537,14 @@ test('a fold stays with its own session across a resume', async ($, on) => {
   await sxReply($, 'a', sxSplit)
   await sxSettle()
   await click(await sxRow($, f1), `sec:${f1}`)
+  await sxSettle()
   current = 's2'
   await $.session.end({ reason: 'resume' } as any)
   for await (const _ of $.turn.step({ turnId: 't2', index: 0, model: 'm', messageCount: 1 } as any));
   await sxReply($, 'b', sxSplit)
   await sxSettle()
   await click(await sxRow($, f2), `sec:${f2}`)
+  await sxSettle()
   // Goes to session `sid`, where reply `tag` draws its rows back from the store.
   const back = async (sid: string, tag: string, id: string) => {
     current = sid
@@ -8487,6 +8556,7 @@ test('a fold stays with its own session across a resume', async ($, on) => {
   }
   expect(await textOf(await back('s1', 'a', f1), `sec:${f1}`)).toMatch(/^▸ A/)
   await click(await sxRow($, f1), `sec:${f1}`)
+  await sxSettle()
   await back('s2', 'b', f2)
   expect(await textOf(await back('s1', 'a', f1), `sec:${f1}`)).toMatch(/^▾ A/)
 })
@@ -8499,7 +8569,7 @@ test('after a reload a placed reply takes its section rows back once one draws, 
   on('session.id', () => ({ value: 's1' }))
   mock.store(on)
   const placed = await sxSetup($, on)
-  const text = '## A\n\na\n\n## B\n\nbody-b\n\n## C\n\nc'
+  const text = '## A\n\na\n\n## B\n\nbody-b\n\n## C\n\nbody-c'
   await sxReply($, 'q', text)
   await sxSettle()
   const s1 = `${sxId('q')}-s1`
@@ -8507,8 +8577,10 @@ test('after a reload a placed reply takes its section rows back once one draws, 
   await click(await sxRow($, s2), `sec:${s2}`)
   await sxSettle()
   await sxReload($)
-  // No placed row has drawn yet to prove the saved rows still stand.
-  expect(await sxShown(await sxReply($, 'q', text))).toContain('body-b')
+  // No placed row has drawn yet to prove the saved rows still stand, so the reply draws whole, with its fold.
+  const whole = await sxShown(await sxReply($, 'q', text))
+  expect(whole).toContain('body-c')
+  expect(whole).not.toContain('body-b')
   await sxRow($, s1)
   await sxSettle()
   expect(await sxShown(await sxReply($, 'q', text))).not.toContain('body-b')
@@ -8533,17 +8605,28 @@ test('after a reload a ref links to a placed table again', async ($, on) => {
   await sxSettle()
   await refReply($, 'u', text)
   await sxSettle()
-  expect(await refHrefs(await refReply($, 'w', '## see Fix 2'))).toHaveLength(1)
+  const w = await refReply($, 'w', 'see Fix 2')
+  await w.press({ key: (await refKeys(w))[0].props.key })
+  await sxSettle()
+  await w.redraw()
+  expect((await w.findAll({ type: 'Button' })).some((b: any) => String(b.props.key).startsWith('jump:'))).toBe(true)
 })
 
 // Session s1's store with reply `tag` saved as placed, as the place loop leaves it.
-const sxSaved = (on: any, tag: string) => {
+const sxSaved = (on: any, tag: string, folded: string[] = []) => {
   const rows = [{ id: `${sxId(tag)}-s1`, heading: '## A', requestId: 'row-1' }, { id: `${sxId(tag)}-s2`, heading: '## B', requestId: 'row-2' }]
-  const store = new Map<string, any>([['sections:s1', { rows: { [sxId(tag)]: rows }, folded: [] }]])
+  const store = new Map<string, any>([['sections:s1', { rows: { [sxId(tag)]: rows }, folded }]])
   on('store.get', (_: any, e: any) => ({ value: store.get(e.key) }))
   on('store.set', (_: any, e: any) => { store.set(e.key, e.value); return { value: undefined } })
   on('store.keys', () => ({ value: [...store.keys()] }))
   on('store.delete', (_: any, e: any) => { store.delete(e.key); return { value: undefined } })
+}
+const sxHead = (tag: string, n: number) => `sec:${sxId(tag)}-s${n}`
+// Reads after a press remount the reply. `folded` holds the fold, so the remount shows it.
+const sxPress = async ($: any, tag: string, text: string, id: string) => {
+  await click(await sxReply($, tag, text), id)
+  await sxSettle()
+  return sxReply($, tag, text)
 }
 const sxSplit = '## A\n\nbody-a\n\n## B\n\nbody-b'
 // What a session start reads, with no config files; sxSetup answers process.run.
@@ -8560,7 +8643,10 @@ test('after a restart a saved reply draws whole', async ($, on) => {
   sxSaved(on, 'R')
   const placed = await sxSetup($, on, undefined, false)
   await $.session.start(start)
-  expect(await sxShown(await sxReply($, 'R', sxSplit))).toContain('body-b')
+  const ui = await sxReply($, 'R', sxSplit)
+  expect(await textOf(ui, sxHead('R', 1))).toMatch(/^▾ A/)
+  expect(await sxShown(ui)).toContain('body-b')
+  expect((await sxShown(ui)).split('body-a')).toHaveLength(2)
   await sxSettle()
   expect(placed).toEqual([])
 })
@@ -8578,9 +8664,179 @@ test('after /resume a saved reply of the resumed session draws whole', async ($,
   on('session.end', () => ({ sessionId: 's1' }))
   on('session.id', () => ({ value: 's1' }))
   sxSaved(on, 'R')
-  await sxSetup($, on, undefined, false)
+  const placed = await sxSetup($, on, undefined, false)
   await $.session.end({ reason: 'resume' } as any)
-  expect(await sxShown(await sxReply($, 'R', sxSplit))).toContain('body-b')
+  const ui = await sxReply($, 'R', sxSplit)
+  expect(await textOf(ui, sxHead('R', 1))).toMatch(/^▾ A/)
+  expect(await sxShown(ui)).toContain('body-b')
+  expect((await sxShown(ui)).split('body-a')).toHaveLength(2)
+  await sxSettle()
+  expect(placed).toEqual([])
+})
+
+test('a press folds one whole-reply section, and a second press opens it', async ($, on) => {
+  await sxSetup($, on, undefined, false)
+  const text = '## A\n\nbody-a\n\n## B\n\nbody-b\n\n## C\n\nbody-c'
+  let ui = await sxPress($, 'H', text, sxHead('H', 2))
+  expect(await textOf(ui, sxHead('H', 2))).toMatch(/^▸ B/)
+  expect(await sxShown(ui)).not.toContain('body-b')
+  expect(await sxShown(ui)).toContain('body-c')
+  ui = await sxPress($, 'H', text, sxHead('H', 2))
+  expect(await sxShown(ui)).toContain('body-b')
+})
+
+test('a fold saved before a resume draws folded', async ($, on) => {
+  on('session.id', () => ({ value: 's1' }))
+  sxSaved(on, 'R', [`${sxId('R')}-s2`])
+  await sxSetup($, on, undefined, false)
+  const ui = await sxReply($, 'R', sxSplit)
+  expect(await textOf(ui, sxHead('R', 2))).toMatch(/^▸ B/)
+  expect(await sxShown(ui)).not.toContain('body-b')
+})
+
+test('keeps the end lines when every section is folded', async ($, on) => {
+  await sxSetup($, on, undefined, false)
+  const text = 'lead\n\n## A\n\nbody-a\n\n## B\n\nbody-b\nNothing pending.\n\n**Next:** go'
+  await sxPress($, 'N', text, sxHead('N', 1))
+  const ui = await sxPress($, 'N', text, sxHead('N', 2))
+  expect(await sxShown(ui)).toContain('lead')
+  expect(await sxShown(ui)).toContain('Nothing pending.')
+  expect(await sxShown(ui)).toContain('go')
+  expect(await sxShown(ui)).not.toContain('body-b')
+})
+
+test('a reply with only ### headings keeps its buttons when all are folded', async ($, on) => {
+  await sxSetup($, on, undefined, false)
+  const text = '### A\n\nbody-a\n\n### B\n\nbody-b'
+  await sxPress($, 'T', text, sxHead('T', 1))
+  const ui = await sxPress($, 'T', text, sxHead('T', 2))
+  expect(await textOf(ui, sxHead('T', 1))).toMatch(/^▸ A/)
+  expect(await textOf(ui, sxHead('T', 2))).toMatch(/^▸ B/)
+})
+
+test('a folded heading with no body shows no count and still presses', async ($, on) => {
+  await sxSetup($, on, undefined, false)
+  const text = '## A\n\n## B\n\nbody-b'
+  let ui = await sxPress($, 'Z', text, sxHead('Z', 1))
+  expect(await textOf(ui, sxHead('Z', 1))).toMatch(/^▸ A\s*$/)
+  ui = await sxPress($, 'Z', text, sxHead('Z', 1))
+  expect(await textOf(ui, sxHead('Z', 1))).toMatch(/^▾ A\s*$/)
+})
+
+test('a ## line inside a code fence is not a heading', async ($, on) => {
+  await sxSetup($, on, undefined, false)
+  const ui = await sxReply($, 'F', '## A\n\nbody-a\n\n```text\n## not-a-heading\n```\n\n## B\n\nbody-b')
+  expect(await ui.find({ key: sxHead('F', 2) })).toBeTruthy()
+  expect(await ui.find({ key: sxHead('F', 3) })).toBeFalsy()
+})
+
+test('a ## a | b line under a table draws no folds (guard)', async ($, on) => {
+  await sxSetup($, on, undefined, false)
+  const ui = await sxReply($, 'G', '## T\n\n| x | y |\n|---|---|\n| 1 | 2 |\n## a | b\n\nbody-b')
+  expect(await ui.find({ key: sxHead('G', 1) })).toBeFalsy()
+  expect(await sxShown(ui)).toContain('body-b')
+})
+
+test('a heading longer than the row wraps inside it', async ($, on) => {
+  await sxSetup($, on, undefined, false)
+  const title = 'Long heading '.repeat(8).trim()
+  const ui = await sxPress($, 'W', `## ${title}\n\nbody-a\n\n## B\n\nbody-b`, sxHead('W', 1))
+  const lines = (await textOf(ui, sxHead('W', 1))).split('\n')
+  expect(lines[0]!.startsWith('▸ ')).toBe(true)
+  expect(lines.length).toBeGreaterThan(1)
+  expect(lines.every(l => l.length <= 83)).toBe(true)
+})
+
+test('the code block under a folded section keeps its Run state', async ($, on) => {
+  on('clock.now', () => ({ value: 0 }))
+  await sxSetup($, on, undefined, false)
+  const text = '## A\n\nbody-a\n\n## B\n\n```bash\necho hi\n```'
+  const run = `run:${sxId('I')}:3`
+  const ui = await sxReply($, 'I', text)
+  await click(ui, run)
+  await sxSettle()
+  const after = await sxPress($, 'I', text, sxHead('I', 1))
+  expect((await after.find({ key: run }))?.text).toBe('▶ Run? click again')
+})
+
+test('off the fullscreen layout the reply draws as today (guard)', async ($, on) => {
+  await sxSetup($, on, undefined, false)
+  const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: sxId('O'),
+    props: { text: sxSplit, isFirstOfReply: true }, viewport: { columns: 84, rows: 20, isFullscreen: false } })
+  expect(await sxShown(ui)).toContain('body-b')
+  expect(await ui.find({ key: sxHead('O', 2) })).toBeFalsy()
+})
+
+test('a heading part still reaches the hooks beneath folio (guard)', async ($, on) => {
+  const seen: string[] = []
+  on('ui.render', { component: 'AssistantMessage' }, (_$, e) => {
+    seen.push(e.props.text)
+    return { type: 'Text' as const, children: [e.props.text] }
+  })
+  await sxSetup($, on, undefined, false)
+  await sxReply($, 'M', '## A\n\nbody-a')
+  expect(seen.some(t => t.startsWith('## A'))).toBe(true)
+})
+
+test('the ctrl+o view draws no fold headings (guard)', async ($, on) => {
+  await sxSetup($, on, undefined, false)
+  on('ui.render', { component: 'TurnDuration' }, () => ({ type: 'Text' as const, children: ['turn'] }))
+  await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'TurnDuration', requestId: 'turn-o1',
+    props: { word: 'Cooked', durationMs: 1000, isExpanded: true }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+  const ui = await sxReply($, 'O', '## A\n\nbody-a\n\n## B\n\nbody-b')
+  expect(await ui.find({ key: sxHead('O', 1) })).toBeFalsy()
+  expect(await sxShown(ui)).toContain('body-b')
+})
+
+test("a run's output stays under its block after the section above folds", async ($, on) => {
+  let now = 0
+  on('clock.now', () => ({ value: now }))
+  await sxSetup($, on, undefined, false)
+  const ran = shell(on)
+  const ui = await sxReply($, 'I', '## A\n\nbody-a\n\n## B\n\n```bash\ngit pull\n```')
+  await ui.press({ key: `run:${sxId('I')}:3` })
+  // A second press in the same 300 ms counts as a double-click and is ignored.
+  now = 300
+  await ui.press({ key: `run:${sxId('I')}:3` })
+  await sxSettle()
+  await ui.redraw()
+  await click(ui, sxHead('I', 1))
+  await sxSettle()
+  await ui.redraw()
+  expect(ran).toHaveLength(1)
+  expect(await rows(ui, /^(main|abc fix)$/)).toEqual(['main', 'abc fix'])
+})
+
+test('folding a whole-reply section closes the peek card open on its ref', async ($, on) => {
+  await sxSetup($, on, undefined, false)
+  await refReply($, 'u', `## Fixes\n\n${refTable(['1', '2'])}`)
+  const ui = await refReply($, 'p', '## Notes\n\nsee earlier Fix 2\n\n## Rest\n\nrest')
+  await sxSettle()
+  await ui.press({ key: (await refKeys(ui))[0].props.key })
+  await sxSettle()
+  await ui.redraw()
+  expect((await cardLines(ui)).flat().length).toBeGreaterThan(0)
+  await click(ui, sxHead('p', 1))
+  await sxSettle()
+  await ui.redraw()
+  expect((await cardLines(ui)).flat()).toEqual([])
+})
+
+// The engine copies an unchanged rail cell from the frame before, with the arrow that sat over it.
+test('a fold press gives the reply a new rail', async ($, on) => {
+  await sxSetup($, on, undefined, false)
+  const railKey = async () => {
+    await sxMounted.get('L')?.unmount()
+    const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: sxId('L'),
+      props: { text: sxSplit, isFirstOfReply: true, onScreen: { from: 0, to: 9, of: 10 } }, viewport: { columns: 84, rows: 20, isFullscreen: true } })
+    sxMounted.set('L', ui)
+    return (await ui.findAll({ type: 'Box' })).find((b: any) => String(b.props.key).startsWith('rail:'))?.props.key
+  }
+  const open = await railKey()
+  expect(open).toBeDefined()
+  await click(sxMounted.get('L'), sxHead('L', 1))
+  await sxSettle()
+  expect(await railKey()).not.toBe(open)
 })
 
 test('a session start keeps saved sections for its own and the newest 50 other sessions only', async ($, on) => {
