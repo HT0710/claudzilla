@@ -2677,4 +2677,17 @@ vkrun "env /usr/bin/git switch -qc own"
 check_eq "wrapper: own env /usr/bin/git switch, then git merge is allowed" 0 "$(blocked "$(vkb "git merge --ff-only origin/main")")"
 check_eq "full path: echo /usr/bin/git merge is not a git call" 0 "$(blocked "$(vkb "echo /usr/bin/git merge x")")"
 
+# --- vigil: log keys ---
+printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+vlk() { node --input-type=module -e 'import * as v from "'"$VIG"'"; const [m, k, d] = process.argv.slice(1); process.stdout.write(String(m === "log" ? v.logKeyOf(k, v.repoOf(d)) : m))' "$@"; }
+VR=$(repo); VW="$REPOS/wtl-$$"; vgit "$VR" worktree add -q -b wt1 "$VW"
+C=$(cd "$VR/.git" && pwd -P)
+check_eq "logkey: branch ref uses the common dir" "ref:$C:main" "$(vlk log "ref:$VR:main" "$VR")"
+check_eq "logkey: a worktree's branch ref equals the clone's" "ref:$C:main" "$(vlk log "ref:$VW:main" "$VW")"
+check_eq "logkey: remote ref keeps a slashed branch" "remote:$C:origin/feat/x" "$(vlk log "remote:$VW:origin/feat/x" "$VW")"
+check_eq "logkey: worktree list uses the common dir" "worktrees:$C" "$(vlk log "worktrees:$VW" "$VW")"
+check_eq "logkey: a HEAD key is unchanged" "head:$VW" "$(vlk log "head:$VW" "$VW")"
+check "logkey: HEAD keys stay per worktree" [ "$(vlk log "head:$VR" "$VR")" != "$(vlk log "head:$VW" "$VW")" ]
+check_eq "logkey: a link key has no log form" null "$(vlk log "link:x" "$VR")"
+
 summary hooks
