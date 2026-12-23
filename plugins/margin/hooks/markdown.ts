@@ -7,10 +7,12 @@ import { markerOf } from './lists'
 
 const graphemes = new Intl.Segmenter()
 const WIDE_CELL = /\p{Emoji_Presentation}|[\u1100-\u115F\u2329\u232A\u2E80-\uA4CF\uA960-\uA97C\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE4F\uFE50-\uFE6B\uFF00-\uFF60\uFFE0-\uFFE6\u{16FE0}-\u{18CFF}\u{1AFF0}-\u{1B2FF}\u{1F000}-\u{1FAFF}\u{20000}-\u{3FFFF}\uFE0F]/u
+const ZERO_CELL = /[\p{Mn}\p{Me}\p{Cf}]/gu
 export const widthOf = (text: string) => {
   if (!/[^\x20-\x7e]/.test(text)) return text.length
   let n = 0
-  for (const { segment } of graphemes.segment(text)) n += WIDE_CELL.test(segment) ? 2 : 1
+  for (const { segment } of graphemes.segment(text))
+    n += WIDE_CELL.test(segment) ? 2 : Math.max(1, [...segment.replace(ZERO_CELL, '')].length)
   return n
 }
 

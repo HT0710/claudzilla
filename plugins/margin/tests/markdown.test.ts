@@ -795,3 +795,22 @@ test('a glued ref with CJK characters sizes its minimum column width by terminal
   expect(rows.some(r => r.includes(glued))).toBe(true)
   expect(new Set(rows.map(r => widthOf(r))).size).toBe(1)
 })
+
+test('multi-cell graphemes like ｶﾞ, กำ and का size and wrap by non-zero-width code points', () => {
+  expect([widthOf('ｶﾞ'), widthOf('กำ'), widthOf('का'), widthOf('e\u0301'), widthOf('\u200B'), widthOf('𝐀'), widthOf('👩‍💻')]).toEqual([2, 2, 2, 1, 1, 1, 2])
+  const md = '| script | sample | cells |\n|---|---|---:|\n| halfwidth | ｶﾞﾊﾟ | 4 |\n| thai | กำ | 2 |\n| devanagari | का | 2 |\n| latin | e\u0301 | 1 |'
+  expect(texts(md, 80)).toEqual([
+    'script     │ sample  cells',
+    '───────────┼──────────────',
+    'halfwidth  │ ｶﾞﾊﾟ        4',
+    'thai       │ กำ          2',
+    'devanagari │ का          2',
+    'latin      │ e\u0301           1',
+  ])
+  expect(texts(`| a | b |\n|---|---|\n| x | ${'ｶﾞ'.repeat(16)} |`, 21)).toEqual([
+    'a │ b' + ' '.repeat(16),
+    '──┼' + '─'.repeat(18),
+    `x │ ${'ｶﾞ'.repeat(8)} `,
+    `  │ ${'ｶﾞ'.repeat(8)} `,
+  ])
+})
