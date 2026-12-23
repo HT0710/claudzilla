@@ -10456,14 +10456,32 @@ test('a card in a reply whose id is longer than its key reaches the section rows
 })
 
 test('a card never covers column 0', async ($, on) => {
-  const c = await cardReply($, on, `## Notes\n\nsee earlier Fix 2\n\n## Rest\n\n${cardTall}`, sxId('U'), 40)
+  const c = await cardReply($, on, `## Notes\n\nearlier Fix 2\n\n## Rest\n\n${cardTall}`, sxId('U'), 40)
   await c.press(c.rows[1])
   const margins = (await Promise.all(c.rows.map(cardMargins))).filter(Boolean)
   expect(margins.length).toBeGreaterThan(0)
   for (const m of margins) {
     expect(m!.left).toBe(4)
-    expect(m!.width).toBeLessThanOrEqual(34)
+    expect(m!.left + m!.width).toBeLessThanOrEqual(38)
   }
+})
+
+const cardLefts = async (c: any) => (await Promise.all(c.rows.map(cardMargins))).filter(Boolean) as { left: number; width: number }[]
+test('a card is centred on its ref, the same in every slice', async ($, on) => {
+  const c = await cardReply($, on, `## Notes\n\n${'x'.repeat(39)} earlier Fix 2\n\nafter\n\n## Rest\n\n${cardTall}`)
+  await c.press(c.rows[1])
+  const slices = await cardLefts(c)
+  expect(slices.length).toBeGreaterThan(1)
+  // The ref `▾ Fix 2` starts after a 2-cell indent, 39 letters and ` earlier `.
+  for (const m of slices) expect(Math.abs(m.left + m.width / 2 - (2 + 39 + 9 + 3.5))).toBeLessThanOrEqual(1)
+})
+
+test('a card for a ref at the right edge stays inside the chat', async ($, on) => {
+  const c = await cardReply($, on, `## Notes\n\n${'x'.repeat(61)} earlier Fix 2\n\n## Rest\n\n${cardTall}`)
+  await c.press(c.rows[1])
+  const slices = await cardLefts(c)
+  expect(slices.length).toBeGreaterThan(0)
+  for (const m of slices) expect(m.left + m.width).toBe(82)
 })
 
 test('a second press on the ref and the card\'s ✕ both close it', async ($, on) => {

@@ -448,8 +448,8 @@ export function runText(lang: string, body: string): string | undefined {
 
 // Copy buttons pressed in the last 2 s: key to the press that set it, so an older press's timer leaves a newer one lit.
 const copied = new Map<string, number>()
-// The open peek card. `key`: the ref Button's key; `row`: the chat row holding it; `reply`: that row's reply key; `line`: the ref's line at a width; `seen`: the rows with a card line on screen.
-type OpenCard = { key: string; row: string; reply: string; hit: RefFound; line?: { columns: number; n: number }; seen: Set<string> }
+// The open peek card. `key`: the ref Button's key; `row`: the chat row holding it; `reply`: that row's reply key; `line`: the ref's line and middle column at a width; `seen`: the rows with a card line on screen.
+type OpenCard = { key: string; row: string; reply: string; hit: RefFound; line?: { columns: number; n: number; mid: number }; seen: Set<string> }
 let card: OpenCard | undefined
 // Reply to the requestId of its own row, which a section row cannot derive.
 const ownRows = new Map<string, string>()
@@ -2274,8 +2274,8 @@ export const register: Register = on => {
     const own = rowHeights.get(size)?.n
     if (row === c.row) {
       const line = settle(at, own)?.line
-      if (line !== undefined && (c.line?.columns !== columns || c.line.n !== line)) {
-        c.line = { columns, n: line }
+      if (line !== undefined && (c.line?.columns !== columns || c.line.n !== line || c.line.mid !== at.mid)) {
+        c.line = { columns, n: line, mid: at.mid! }
         changed = true
       }
     }
@@ -2293,10 +2293,12 @@ export const register: Register = on => {
     if (!slice) return undefined
     const { Box, Text } = io.el
     const full = own! + grow
+    // Centred on the ref, clear of the rail and the chat's right edge.
+    const left = Math.max(4, Math.min(c.line!.mid - Math.floor(content.width / 2), columns - 2 - content.width))
     return [
       ...Array.from({ length: grow }, () => <Text> </Text>),
       // The three vertical parts add up to 0, so a wrong height can only misplace a slice, never change the row's own.
-      <Box flexDirection="column" hover={{ scope: cardScope(c) }} width={content.width} marginLeft={4} marginTop={slice.top - full} marginBottom={full - slice.top - slice.count}>
+      <Box flexDirection="column" hover={{ scope: cardScope(c) }} width={content.width} marginLeft={left} marginTop={slice.top - full} marginBottom={full - slice.top - slice.count}>
         {cardLines(io, c, content).slice(slice.from, slice.from + slice.count)}
       </Box>,
     ]
