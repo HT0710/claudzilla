@@ -3,6 +3,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rea
 import { createHash } from "node:crypto";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { realOf } from "./notes.mjs";
+import * as actions from "./actions.mjs";
 
 const HOUR_MS = 3600000;
 export const AGE_LIMIT_MS = HOUR_MS;
@@ -274,6 +275,7 @@ export function vigilPrompt(d, { reply, machine, dir }) {
     }
     return s.snap.engine?.v === ABSENT ? { ...s, snap: { ...s.snap, engine: { v: engine, seen: now } } } : s;
   });
+  if (!snap) actions.prune(dir, now);
   // Esc skips the Stop hook, so the last reply's time counts too.
   const { stopMs } = read(dir, d.session_id), replyMs = Date.parse(reply?.timestamp);
   const last = Math.max(stopMs || 0, replyMs || 0), gap = Date.now() - last;
