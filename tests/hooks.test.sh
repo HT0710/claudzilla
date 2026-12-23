@@ -1289,6 +1289,13 @@ for c in 'echo `git push`' 'x="$(git push)"' 'if git push; then echo ok; fi' '{ 
   'timeout 60 git push' 'env A=1 git push' 'nohup git push' 'command git push' 'time git push' 'sudo git push' 'xargs git push' 'exec git push'; do
   check "hidden: $c denied" denied "$(sh_ "$c")"
 done
+for c in '/usr/bin/git push' 'sudo /usr/bin/git push' '/usr/bin/env git push' '/bin/bash -c "git push"' 'A=1 /opt/homebrew/bin/git push' 'env SHELL=/bin/bash git push' '/usr/bin/time git push'; do
+  check "full path: $c denied" denied "$(sh_ "$c")"
+done
+check "full path: gh pr create gated" denied "$(sh_ '/usr/bin/gh pr create -t x')"
+check "full path: commit on main denied" denied "$(sh_ 'git switch main && /usr/bin/git commit -m "fix: x"')"
+check "full path: echo of one is silent" silent sh_ 'echo /usr/bin/git push'
+check "full path: a test folder named git is no git call" silent sh_ 'timeout 60 pytest tests/git push'
 check "hidden: single-quoted backticks inert" silent sh_ "git commit -m 'fix: use \`git push\` later'"
 check "hidden: single-quoted \$() inert" silent sh_ "echo 'run \$(git push)'"
 check "hidden: quoted heredoc body inert" silent sh_ $'git commit -F - <<\'EOF\'\nfix: x\n\nrun $(git push) later\nEOF'
