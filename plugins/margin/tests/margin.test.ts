@@ -5181,6 +5181,16 @@ test('the rule asks for the report in the user\'s language', async ($, on) => {
   expect(rule).toContain('language the user writes in')
 })
 
+test("TAKE's reason says why, not steps", async ($, on) => {
+  const { rule } = await registered($, on)
+  for (const kept of ['how sure you are and what that rests on,', '"sure, will read the rule, then edit it" (steps)', 'the take rule is not opened yet', 'sure, you approved it and it is one file', 'names the input that is missing', 'what makes you that sure or unsure', 'Never what you will do: that is steps.']) expect(rule).toContain(kept)
+})
+
+test('the intent description fits the 4096 characters Claude gets', async ($, on) => {
+  const { rule } = await registered($, on)
+  expect(rule!.length).toBeLessThanOrEqual(4096)
+})
+
 test('with a report, a topics read shows on the TOPIC header and the footer keeps the step count', async ($, on) => {
   let answer: (value: unknown) => void = () => undefined
   const { ui, clock } = await overviewPane($, on, n => (n === 1 ? { isAnswered: true, text: TOPICS, usage: {} } : n === 2 ? new Promise(resolve => (answer = resolve)) : new Promise(() => undefined)))
