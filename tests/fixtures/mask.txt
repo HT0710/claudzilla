@@ -10,3 +10,36 @@ QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZnaGlqa2xtbm9wcXJzdA==
 @HOME@/proj/x
 @HOME@/a/very/long/directory/name/that/would/trip/the/base64/pattern/file.txt
 plain text, nothing to hide
+curl -u me:hunter2pw https://x.io
+curl -sSu "me:hunter2 pw" https://x.io
+curl -X POST https://x.io --user='me:hunter2pw' -d a=b
+bash -c "curl -u \"me:hunter2pw\" https://x.io"
+curl -ume:hunter2pw https://x.io | curl -u "$U":'hunter2pw' https://y.io
+git clone https://me:hunter2pw@x.io/r.git
+redis-cli -u redis://:hunter2@pw@x.io:6379/0
+curl -H 'Authorization: Basic hunter2pw==' https://x.io
+{"authorization": "Basic hunter2pw=="}
+curl -H "X-Api-Key: hunter2pw" https://x.io
+{"x-api-key":"hunter2pw","n":1}
+aws secretsmanager put-secret-value --secret-id a --secret-string hunter2pw
+aws secretsmanager put-secret-value --secret-string "{\"user\":\"me\",\"password\":\"hunter2 pw\"}" --region eu
+aws secretsmanager create-secret --secret-string='{"password": "hunter2 pw"}' --name a
+PGPASSWORD=hunter2pw psql -h x.io
+export PGPASSWORD="hunter2 pw" && psql
+{"command":"PGPASSWORD=hunter2pw","tool":"Bash"}
+same: docker run -u 1000:1000 img && git push -u origin a:b && sudo -u root id
+same: curl --user-agent a:b http://localhost:3000/@vite/client -o out.txt
+same: {"url":"http://localhost:3000","mail":"a@x.io"}
+same: Basic authentication needs a header
+same: mysql --secret-stringy PGPASSWORD X-Api-Key
+curl https://x.io/v1 -u sk_test_hunter2: -d amount=1
+curl -H "Authorization: Basic $(echo -n 'me:hunter2' | base64)" https://x.io
+curl -u "me:pa\"hunter2" https://x.io && curl -u 'me:it'\''hunter2' https://x.io
+PGPASSWORD=$'hunter2 x' psql; PGPASSWORD=ab\ hunter2 psql; PGPASSWORD='&hunter2' psql
+curl -u a:hunter2 https://x.io --next -u b:hunter2 https://y.io
+aws x --secret-string "$(jq -n --arg p "hunter2" '{password:$p}')"
+git clone https://me@corp.com:hunter2@x.io/r.git
+{"command":"curl https://x.io -u me:hunter2","exit":0,"tool":"Bash"}
+{"command":"bash -c \"PGPASSWORD=hunter2\"","exit":0,"tool":"Bash"}
+same: grep -rn 'PGPASSWORD=' src/ && make && echo 'done'
+same: echo "PGPASSWORD=" >> .env; make; echo "done"

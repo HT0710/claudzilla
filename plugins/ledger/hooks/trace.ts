@@ -23,10 +23,22 @@ const SECRETS = [
   /Bearer\s+[A-Za-z0-9._~+/-]+=*/g, /eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,
   /[A-Fa-f0-9]{48,}/g, /[A-Za-z0-9+/]{48,}={0,2}/g,
 ]
+// One shell word: quoted, bare and escaped pieces in a row. A quote before END closes an outer string, so the word stops there.
+const END = String.raw`[\s,;)}\]|&<>]`
+const PIECE = String.raw`(?:"(?!${END}|$)[^"\\]*(?:\\[\s\S][^"\\]*){0,9999}"|\\"(?!${END}|$)[^"\\]*\\"|'(?!${END}|$)[^']*'|(?:[^\s"'\\]+|\\[\s\S]){1,9999})`
+const WORD = String.raw`(?:\[masked\]|${PIECE}(?:(?!${END})${PIECE}){0,9999}|"[^"\s]*"|'[^'\s]*'|["'][^\s"']+)`
+// Passwords typed in a command: group 1 stays, the value goes.
+const TYPED = [
+  new RegExp(/((?:\bcurl\b|\s--next\b)[\s\S]{0,2000}?\s(?:-[A-Za-z0-9]{0,20}u(?:\s|\\\n){0,20}|--user(?:\s|=|\\\n){1,20}))(?=\[masked\]|[^\s:]*:|\\?"[^"\n]*:|\\?'[^'\n]*:)/.source + WORD, 'g'),
+  /(:\/\/[^\s:\/"']*:)[^\s\/"']+(?=@)/g,
+  /(Authorization[\\"']*\s*[:=][\\"'\s]*Basic\s+)(?:[A-Za-z0-9+\/_=-]+|\$\([^)]*\)|`[^`]*`)/gi,
+  new RegExp(/(X-Api-Key[\\"']*\s*[:=]\s*|--secret-string(?:\s|=|\\\n){1,20}|PGPASSWORD=)/.source + WORD, 'gi'),
+]
 
 // Home first: a long home path would otherwise trip the base64 pattern.
 export function mask(s: string, home = ''): string {
   let r = home ? s.split(home).join('~') : s
+  for (const re of TYPED) r = r.replace(re, '$1[masked]')
   for (const re of SECRETS) r = r.replace(re, '[masked]')
   return r
 }
