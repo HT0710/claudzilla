@@ -37,7 +37,7 @@ Experiments are off by default unless the row says otherwise. Switch one with `/
 | Chancery (`chancery`) | On by default from v1.11. Claude designs features with the `blueprint` skill instead of `superpowers:brainstorming`. Its summons entry is below. |
 | Steward (`steward`) | On by default. Picks, per task, whether Claude hands work to a subagent, and at which model and effort, for the best work per token spent. A steward manages the budget and assigns the work. |
 | Stylus (`stylus`) | Off by default. Claude keeps short-term notes for the current task in `.claude/notes/`, and an index of them loads at session start and after a compact. A stylus wrote in wax with its point and wiped it with its flat end. |
-| Vigil (`vigil`) | Off by default. Claude is warned when a git, memory or session fact it relied on may have changed, and a git write or memory write is held when the change is proven. A vigil is a night watch over what others might alter. |
+| Vigil (`vigil`) | Off by default. Claude is warned when a git, memory, pull request, ticket or session fact it relied on may have changed. It names the session that changed it when it can tell. A git, memory, pull request, ticket or cloud write is held when the change is proven. A vigil is a night watch over what others might alter. |
 
 ## Summons (skills)
 
