@@ -71,17 +71,28 @@ check "content: bursar.md has the near limit clause" grep -q 'near limit: contin
 check "content: reviewNudge not documented under rules" bash -c "! grep -q '^| \`reviewNudge\`' '$REPO/CONFIGURATION.md'"
 check "content: README documents every parse_args flag" bash -c "for f in \$(sed -n '/^parse_args/,/^}/p' '$REPO/install.sh' | grep -oE -e '--[a-z]+' | sort -u); do grep -q -e \"\\\`\$f\" '$REPO/README.md' || { echo missing \$f; exit 1; }; done"
 check "content: no omc" bash -c "! grep -rqi omc '$REPO/claude' '$REPO/settings.base.json' '$REPO/README.md' '$REPO/CONFIGURATION.md'"
+tour_texts() {
+  local skill=$REPO/claude/skills/claudzilla-tour/SKILL.md line
+  [ "$(grep -c '^\*\*Next:\*\* ' "$skill")" -eq 6 ] || return 1
+  while IFS= read -r line; do
+    grep -qF -- "$line" "$REPO/plugins/ballot/tests/ballot.test.ts" || { echo "not in the ballot test: $line"; return 1; }
+  done < <(grep '^\*\*Next:\*\* ' "$skill")
+  for line in "## Work, 1 of 6: a task from start to end" "## Work, 2 of 6: you stay in control" "## Work, 3 of 6: git and the guard" "## Screen, 4 of 6: what you see" "## Screen, 5 of 6: the margin's tabs" "## Use, 6 of 6: find your way later"; do
+    grep -qF -- "$line" "$skill" || { echo "missing: $line"; return 1; }
+  done
+}
+check "content: tour skill has six Next lines and its stop headings" tour_texts
 
 # --- parts ---
 check "parts: every base key/hook/plugin claimed exactly once" node "$REPO/tests/parts-check.mjs" "$REPO"
-check_eq "parts: links == old LINKS set" "CLAUDE.md RTK.md agents/atlas.md agents/taster.md hooks/actions.mjs hooks/agent-name.mjs hooks/claudzilla-update.sh hooks/cost-trace.mjs hooks/delegate-nudge.mjs hooks/doctor.mjs hooks/experimental.mjs hooks/notes.mjs hooks/rules-guard.mjs hooks/trace.mjs hooks/trace.pl hooks/vigil.mjs hud rules skills/blueprint skills/claudzilla-compact skills/claudzilla-doctor skills/claudzilla-report skills/pr skills/rule-review themes/claudzilla.json" "$(node -p 'Object.values(require(process.argv[1])).flatMap(p=>p.links||[]).sort().join(" ")' "$REPO/parts.json")"
+check_eq "parts: links == old LINKS set" "CLAUDE.md RTK.md agents/atlas.md agents/taster.md hooks/actions.mjs hooks/agent-name.mjs hooks/claudzilla-update.sh hooks/cost-trace.mjs hooks/delegate-nudge.mjs hooks/doctor.mjs hooks/experimental.mjs hooks/notes.mjs hooks/rules-guard.mjs hooks/trace.mjs hooks/trace.pl hooks/vigil.mjs hud rules skills/blueprint skills/claudzilla-compact skills/claudzilla-doctor skills/claudzilla-report skills/claudzilla-tour skills/pr skills/rule-review themes/claudzilla.json" "$(node -p 'Object.values(require(process.argv[1])).flatMap(p=>p.links||[]).sort().join(" ")' "$REPO/parts.json")"
 H=$(new_home); run_install "$H"; cp -a "$H/.claude" "$H/before"; run_install "$H"
 check "existing: re-run byte-identical" diff -r --exclude=.claudzilla-backup "$H/before" "$H/.claude"
 
 # --- fresh machine ---
 H=$(new_home); run_install "$H"; rc=$?
 check "fresh: exit 0" [ "$rc" -eq 0 ]
-for f in CLAUDE.md RTK.md rules themes/claudzilla.json hud agents/atlas.md agents/taster.md hooks/claudzilla-update.sh hooks/cost-trace.mjs hooks/rules-guard.mjs hooks/experimental.mjs hooks/delegate-nudge.mjs hooks/agent-name.mjs hooks/trace.mjs hooks/trace.pl hooks/vigil.mjs skills/pr skills/blueprint skills/rule-review skills/claudzilla-report skills/claudzilla-compact skills/claudzilla-doctor hooks/doctor.mjs; do
+for f in CLAUDE.md RTK.md rules themes/claudzilla.json hud agents/atlas.md agents/taster.md hooks/claudzilla-update.sh hooks/cost-trace.mjs hooks/rules-guard.mjs hooks/experimental.mjs hooks/delegate-nudge.mjs hooks/agent-name.mjs hooks/trace.mjs hooks/trace.pl hooks/vigil.mjs skills/pr skills/blueprint skills/rule-review skills/claudzilla-report skills/claudzilla-compact skills/claudzilla-doctor skills/claudzilla-tour hooks/doctor.mjs; do
   check "fresh: $f linked" [ "$(readlink "$H/.claude/$f")" = "$REPO/claude/$f" ]
 done
 H2=$(new_home); mkdir -p "$H2/.claude/skills/mine"; echo x > "$H2/.claude/skills/mine/SKILL.md"; run_install "$H2"

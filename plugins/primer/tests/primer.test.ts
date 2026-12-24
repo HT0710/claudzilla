@@ -80,7 +80,7 @@ const wheel = ($: Parameters<TestBody>[0], by: number, pointer?: { column: numbe
 test('registers /claudzilla with the doctor hint', async ($, on) => {
   const seen = host(on)
   await $.session.start(start)
-  expect(seen.registered).toContainEqual(expect.objectContaining({ name: 'claudzilla', argumentHint: '[topic | report [what happened] | compact | doctor [fix] | handoff [ask] | experimental [id on|off] | cost [session-id | all [--since d] [--until d] [--project p]]]' }))
+  expect(seen.registered).toContainEqual(expect.objectContaining({ name: 'claudzilla', argumentHint: '[topic | tour | report [what happened] | compact | doctor [fix] | handoff [ask] | experimental [id on|off] | cost [session-id | all [--since d] [--until d] [--project p]]]' }))
 })
 
 test('bare /claudzilla toggles the guide; a topic opens it either way', async ($, on) => {
@@ -415,6 +415,68 @@ test('/claudzilla compact hands off to the skill after the hook returns, and ope
   expect(timers.map(([ms]) => ms)).toEqual([500])
   expect(handoff).toEqual([])
   expect(seen.opened).toHaveLength(0)
+})
+
+test('/claudzilla tour hands off to claudzilla-tour, and opens no pane', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  const handoff: unknown[] = []
+  const seen = host(on)
+  on('command.run', (_, e: any) => { handoff.push(e); return { value: {} } as any })
+  await $.session.start(start)
+  await run($, 'tour')
+  expect(handoff).toEqual([])
+  await clock.advance(500)
+  expect(handoff).toEqual([expect.objectContaining({ command: 'claudzilla-tour', args: '' })])
+  expect(seen.opened).toHaveLength(0)
+})
+
+test('/claudzilla TOUR with spaces starts the tour', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  const handoff: unknown[] = []
+  host(on)
+  on('command.run', (_, e: any) => { handoff.push(e); return { value: {} } as any })
+  await $.session.start(start)
+  await run($, '  TOUR ')
+  expect(handoff).toEqual([])
+  await clock.advance(500)
+  expect(handoff).toEqual([expect.objectContaining({ command: 'claudzilla-tour', args: '' })])
+})
+
+test('/claudzilla tour something is a topic lookup', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  const handoff: unknown[] = []
+  const seen = host(on)
+  on('command.run', (_, e: any) => { handoff.push(e); return { value: {} } as any })
+  await $.session.start(start)
+  await run($, 'tour something')
+  await clock.advance(500)
+  expect(handoff).toEqual([])
+  expect(seen.opened).toHaveLength(1)
+  const ui = await $.ui.mount({ plugin: 'primer', surface: 'terminal', component: 'Pane', props: props(), requestId: 'primer' })
+  expect(await ui.find({ type: 'Text', text: 'No topic "tour something". Pick one from the list.' })).toBeDefined()
+})
+
+test('/claudzilla-guide tour is a topic lookup', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  const handoff: unknown[] = []
+  host(on)
+  on('command.run', (_, e: any) => { handoff.push(e); return { value: {} } as any })
+  await $.session.start(start)
+  await $.command.run({ command: 'claudzilla-guide', args: 'tour', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } })
+  await clock.advance(500)
+  expect(handoff).toEqual([])
+})
+
+test('a tour hand-off the engine rejects puts /claudzilla-tour in the box', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  const filled: string[] = []
+  host(on)
+  on('command.run', () => { throw new Error('turn running') })
+  on('prompt.fill', (_, e: any) => { filled.push(e.text); return { isFilled: true } as any })
+  await $.session.start(start)
+  await run($, 'tour')
+  await clock.advance(500)
+  expect(filled).toEqual(['/claudzilla-tour'])
 })
 
 test('a second handoff while one is waiting schedules nothing', async ($, on) => {
