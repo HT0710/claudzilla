@@ -103,8 +103,13 @@ export type ReadText = (path: string, offset: number, length: number) => Promise
 // `owner`: per prompt or attachment uuid, the prompt id prefix whose card the rows chained from it draw under.
 // `answers`: per turn line id prefix, the text of the turn's last reply block; `turnOf` maps that block's id prefix back to the turn.
 // `lastText` and `lastTextRow`: the newest reply block read.
-export type Scan = { answers: Map<string, string>; turnOf: Map<string, string>; lastText: string; lastTextRow: string; offset: number; times: Map<string, number>; rows: Map<string, string[]>; calls: Map<string, string[]>; drawn: Map<string, string[]>; callOf: Map<string, string>; results: Set<string>; owner: Map<string, string>; stops: Map<string, string[]>; stopChain: { last: string; texts: string[]; hidden?: boolean }; last: string; run: Promise<unknown>; skipping: boolean }
-export const newScan = (): Scan => ({ answers: new Map(), turnOf: new Map(), lastText: '', lastTextRow: '', offset: 0, times: new Map(), rows: new Map(), calls: new Map(), drawn: new Map(), callOf: new Map(), results: new Set(), owner: new Map(), stops: new Map(), stopChain: { last: '', texts: [] }, last: '', run: Promise.resolve(), skipping: false })
+// `lineOf`: per row id prefix or tool call id, the turn line of its finished turn; `cardOf`: per turn line, the id prefix of the turn's prompt.
+// `followUps`: turn lines of turns a finish note started; `waited`: lines that waited on agents and joined the follow-up turn. `turn`: the turn still being read.
+export type Scan = { lineOf: Map<string, string>; cardOf: Map<string, string>; followUps: Set<string>; waited: Set<string>; turn: Turn; answers: Map<string, string>; turnOf: Map<string, string>; lastText: string; lastTextRow: string; offset: number; times: Map<string, number>; rows: Map<string, string[]>; calls: Map<string, string[]>; drawn: Map<string, string[]>; callOf: Map<string, string>; results: Set<string>; owner: Map<string, string>; stops: Map<string, string[]>; stopChain: { last: string; texts: string[]; hidden?: boolean }; last: string; run: Promise<unknown>; skipping: boolean }
+// `ids`: each row's uuid to the number of keys the turn had by then.
+type Turn = { ids: Map<string, number>; keys: string[]; card?: string; replied?: boolean; follows?: boolean; noted?: boolean; above?: { line: string; keys: string[]; card?: string; waits: boolean } }
+const newTurn = (above?: Turn['above']): Turn => ({ ids: new Map(), keys: [], above })
+export const newScan = (): Scan => ({ lineOf: new Map(), cardOf: new Map(), followUps: new Set(), waited: new Set(), turn: newTurn(), answers: new Map(), turnOf: new Map(), lastText: '', lastTextRow: '', offset: 0, times: new Map(), rows: new Map(), calls: new Map(), drawn: new Map(), callOf: new Map(), results: new Set(), owner: new Map(), stops: new Map(), stopChain: { last: '', texts: [] }, last: '', run: Promise.resolve(), skipping: false })
 
 // Attachment types the engine's renderer draws as one `⎿` row; any other type renders null (Claude Code 2.1.335).
 // `already_read_file`, a mention of a file read before, draws as `⎿ Read <file>` (2.1.351).
@@ -139,6 +144,70 @@ const add = (map: Map<string, string[]>, key: string, text: string) => map.set(k
 
 const bytes = (s: string) => new TextEncoder().encode(s).length
 
+// Files a transcript row under its turn's closing line, by the same rules as rows that draw live.
+const fileLine = (scan: Scan, line: string) => {
+  if (!line.includes('"parentUuid":') || line.includes('"isSidechain":true')) return
+  const turn = scan.turn
+  if (line.includes('"type":"tool_result"') || !/"type":"(?:user|assistant|queued_command)"|"subtype":"turn_duration"/.test(line)) {
+    for (const m of line.matchAll(/"uuid":"([^"]+)"/g)) turn.ids.set(m[1]!, turn.keys.length)
+    return
+  }
+  let row: any
+  try { row = JSON.parse(line) } catch { return }
+  if (typeof row.uuid !== 'string') return
+  const key = row.uuid.slice(0, ID_PREFIX)
+  if (row.subtype === 'turn_duration') {
+    for (const k of turn.keys) scan.lineOf.set(k, row.uuid)
+    if (turn.card) scan.cardOf.set(row.uuid, turn.card)
+    if (turn.follows) scan.followUps.add(row.uuid)
+    scan.turn = newTurn({ line: row.uuid, keys: turn.keys, card: turn.card, waits: row.pendingBackgroundAgentCount > 0 })
+    return
+  }
+  const queued = row.attachment?.type === 'queued_command' ? row.attachment : undefined
+  const isPrompt = row.type === 'user' && !row.isMeta
+  const cutTo = (n: number) => {
+    turn.keys.length = Math.min(turn.keys.length, n)
+    if (!turn.card || turn.keys.includes(turn.card)) return
+    turn.card = undefined
+    turn.replied = false
+  }
+  // A prompt replaces every row written after its parent, by a rewind; a slash command's hidden row comes first.
+  if (isPrompt || line.includes('"content":"<local-command-caveat>')) cutTo(turn.ids.get(row.parentUuid) ?? 0)
+  turn.ids.set(row.uuid, turn.keys.length)
+  if (!queued && !isPrompt && row.type !== 'assistant') return
+  const content = row.message?.content
+  const blocks: any[] = Array.isArray(content) ? content : []
+  const kind = (queued ?? row).origin?.kind
+  if (isPrompt && kind === 'task-notification' && !turn.keys.length && turn.above) {
+    turn.above.keys.push(key)
+    scan.lineOf.set(key, turn.above.line)
+    turn.noted = true
+    return
+  }
+  const text = blocks.length ? String(blocks.find(b => b?.type === 'text')?.text ?? '') : String(content ?? '')
+  const isAsk = (queued ? queued.commandMode === 'prompt' : isPrompt) && (!kind || kind === 'human')
+    && !row.isCompactSummary && !/^\[Request interrupted|<command-name>|<local-command|^<bash-/.test(text)
+  if (turn.noted && !isAsk) {
+    const above = turn.above!
+    if (above.waits) {
+      turn.keys = [...above.keys, above.line.slice(0, ID_PREFIX)]
+      turn.card = above.card
+      scan.cardOf.delete(above.line)
+      scan.followUps.delete(above.line)
+      scan.waited.add(above.line)
+    }
+    turn.follows = !turn.card
+    turn.replied = true
+  }
+  turn.noted = false
+  if (row.type === 'assistant') turn.replied = true
+  // A prompt cancelled before any reply is part of no turn.
+  if (isAsk && isPrompt && turn.card && !turn.replied) cutTo(0)
+  if (isAsk) turn.card ??= key
+  turn.keys.push(key, ...blocks.filter(b => b?.type === 'tool_use' && typeof b.id === 'string').map(b => b.id))
+  turn.ids.set(row.uuid, turn.keys.length)
+}
+
 // Reads at least once, so a known prompt still collects attachment rows written after it.
 const scanMore = async (read: ReadText, path: string, scan: Scan, found: () => boolean, chunk: number) => {
   for (let first = true; first || !found(); first = false) {
@@ -161,6 +230,7 @@ const scanMore = async (read: ReadText, path: string, scan: Scan, found: () => b
     lines.pop()
     for (const line of lines) {
       scan.offset += bytes(line) + 1
+      fileLine(scan, line)
       const kind = ATTACHMENT.exec(line)?.[1]
       // An attachment whose kind the regex missed is found by its row type.
       if (kind ? kind !== 'queued_command' : line.includes('"type":"attachment"') && !line.includes('"queued_command"')) {

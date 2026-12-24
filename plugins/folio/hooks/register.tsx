@@ -2034,7 +2034,7 @@ export const register: Register = on => {
     setRowsAside()
     leaving = e.sessionId
     if (e.reason !== 'resume') {
-      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, continued, foldedTurns, foldedOnce, turnOfRow, turnRows, turnCard, cardScreen, closed, followUps, waits, inView, hiddenOf, lastOf, sectionIds, aside, folded, drawn]) rows.clear()
+      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, continued, foldedTurns, foldedOnce, unfiled, turnOfRow, turnRows, turnCard, cardScreen, closed, followUps, waits, inView, hiddenOf, lastOf, sectionIds, aside, folded, drawn]) rows.clear()
       redrawAll = () => {}
       corners.clear()
       section = { open: false, n: 0 }
@@ -2503,6 +2503,54 @@ export const register: Register = on => {
     pending = undefined
     noteSince = false
     p?.run()
+  }
+  // Drawn rows not yet found in a finished turn of the transcript, with their keys there.
+  const unfiled = new Map<string, { keys: string[]; isAsk: boolean }>()
+  const endedAt = (line: string) => scans.get(transcriptPath)?.times.get(line.slice(0, ID_PREFIX)) ?? Infinity
+  // The line of a turn that ended before a resume or a reload: its rows draw in any order, so the transcript says whose they are.
+  const oldLine = (keys: string[]) => {
+    const lineOf = scans.get(transcriptPath)?.lineOf
+    const line = keys.map(k => lineOf?.get(k)).find(Boolean)
+    return line && endedAt(line) < since ? line : undefined
+  }
+  const fileRow = (id: string, line: string, isAsk: boolean) => {
+    const scan = scans.get(transcriptPath)!
+    const prefix = id.slice(0, ID_PREFIX)
+    const drop = (rows?: string[]) => { const i = rows?.indexOf(id) ?? -1; if (i >= 0) rows!.splice(i, 1) }
+    drop(open?.rows)
+    if (open?.card === id) {
+      open.card = open.rows.find(row => unfiled.get(row)?.isAsk)
+      open.rows = open.rows.filter(row => row !== open!.card)
+    }
+    if (open && !open.live && !open.card && !open.rows.length) open = undefined
+    drop(turnRows.get(turnOfRow.get(id) ?? ''))
+    if (isAsk) for (const [l, card] of turnCard) if (card === id) turnCard.delete(l)
+    if (scan.waited.has(id)) {
+      waits.add(id)
+      turnRows.delete(id)
+    }
+    if (!turnRows.has(line)) turnRows.set(line, [])
+    if (scan.followUps.has(line)) followUps.add(line); else followUps.delete(line)
+    if (isAsk && scan.cardOf.get(line) === prefix) {
+      turnCard.set(line, id)
+      for (const k of [id, prefix]) turnOfRow.delete(k)
+    } else {
+      turnRows.get(line)!.push(id)
+      for (const k of [id, prefix]) turnOfRow.set(k, line)
+    }
+  }
+  const fileRows = (redraw: () => void) => {
+    const lineOf = scans.get(transcriptPath)?.lineOf
+    let isMoved = false
+    for (const [id, { keys, isAsk }] of [...unfiled]) {
+      const line = oldLine(keys)
+      if (line) fileRow(id, line, isAsk)
+      if (line || keys.some(k => lineOf?.has(k))) unfiled.delete(id)
+      isMoved ||= !!line
+    }
+    // A finish row lands under the newest line, not the one scrolled into view last.
+    if (afterClose && endedAt(afterClose) < since) for (const line of closed) if (endedAt(line) < since && endedAt(line) > endedAt(afterClose)) afterClose = line
+    if (isMoved) redraw()
   }
   // Turns folded once, by hand or by age: one opened again stays open.
   const foldedOnce = new Set<string>()
@@ -3233,12 +3281,24 @@ export const register: Register = on => {
     }
     placed.add(e.requestId)
     const kind = e.component === 'UserMessage' && !isCommand(e) ? e.props.origin?.kind : undefined
-    if (pending && (noteSince && kind !== 'task-notification' || kind === 'composer' && (open?.card || open?.rows.length))) {
+    const isAsk = kind === 'composer'
+    const keys = [e.requestId.slice(0, ID_PREFIX), e.requestId, ...(e.component === 'ToolGroup' ? e.props.calls.map((c: ToolGroupCall) => c.tool_use_id ?? '') : [])]
+    // A turn that ended since can still draw old rows for the first time, but a finish row right under its line joins it live.
+    const ended = keys.map(k => scans.get(transcriptPath)?.lineOf.get(k)).find(Boolean)
+    const isLate = !!ended && closed.has(ended) && turnRows.has(ended) && (kind !== 'task-notification' || !!open || ended !== afterClose)
+    const home = !isTurnMessage(e) ? undefined : isLate ? ended : oldLine(keys)
+    const isLoose = !isTurnMessage(e) && endedAt(e.requestId) < since
+    if (!home && !isLoose && pending && (noteSince && kind !== 'task-notification' || kind === 'composer' && (open?.card || open?.rows.length))) {
       const afterNote = noteSince
       closePending()
       lateTail = afterNote
     }
-    if (!open && afterClose && kind === 'task-notification') {
+    if (home) {
+      fileRow(e.requestId, home, isAsk)
+      redraw()
+    } else if (isLoose) {
+      // An old command row belongs to no turn.
+    } else if (!open && afterClose && kind === 'task-notification') {
       const rows = turnRows.get(afterClose)
       if (rows && !rows.length) redraw()
       rows?.push(e.requestId)
@@ -3258,9 +3318,10 @@ export const register: Register = on => {
       if (running) open.live = true
       if (waited) { turnRows.delete(waited); turnCard.delete(waited) }
       lateTail = false
-      if (kind === 'composer' && !open.card) open.card = e.requestId
+      if (isAsk && !open.card) open.card = e.requestId
       else if (isTurnMessage(e)) open.rows.push(e.requestId)
     }
+    if (!home && isTurnMessage(e)) unfiled.set(e.requestId, { keys, isAsk })
     const turn = takeTurn(isNotice(e), after)
     if (turn && e.component === 'UserMessage' && e.props.origin?.kind === 'composer') promptTurn = [e.requestId, turn]
     if (e.component === 'AssistantMessage') {
@@ -3757,6 +3818,15 @@ export const register: Register = on => {
       newLine = id
       closePending()
       const run = () => {
+        const redraw = () => $.ui.invalidate('ui.render')
+        // Only a line that waited is itself a row of another turn.
+        unfiled.set(id, { keys: [id.slice(0, ID_PREFIX)], isAsk: false })
+        fileRows(redraw)
+        if (endedAt(id) < since) {
+          if (!waits.has(id) && !turnRows.has(id)) turnRows.set(id, [])
+          afterClose ??= id
+          return redraw()
+        }
         const turn = open
         open = undefined
         turnRows.set(id, turn?.rows ?? [])
@@ -3872,7 +3942,7 @@ export const register: Register = on => {
         const read: ReadText = (f, offset, length) => $.fs.read(f, { offset, length }) as Promise<string>
         // The engine writes the row about as the line first draws, so it reads again a few times.
         const look = (tries: number) => void sentAt(read, path, s, id).then(v => {
-          if (v !== undefined) { seeking.delete(id); $.ui.invalidate('ui.render') }
+          if (v !== undefined) { seeking.delete(id); fileRows(() => {}); $.ui.invalidate('ui.render') }
           else if (tries > 0) void $.clock.after(RESCAN_MS, () => look(tries - 1))
           else seeking.delete(id)
         }, () => seeking.delete(id))
