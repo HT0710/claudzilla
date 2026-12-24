@@ -61,6 +61,8 @@ Then wait for the go-ahead before editing. One go-ahead covers the agreed items 
 
 State only what you checked. Every claim about code, state, or a number carries the command, `file:line`, or measurement behind it — otherwise label it unverified. A citation you didn't open, a line you didn't re-read, and "presumably/should be/I believe" are assertions. Didn't run it → say so; a measured 6% beats a reasoned 50%. Name inputs read and inputs skipped.
 
+"None", "not there", "not deployed" → name where you looked, and check one more place first (other branches, the full list, live state).
+
 Someone doing it differently is not a reason to reopen a settled rule. Find out why first. Bring a valid reason to the user. With no valid reason, the rule stands and the other side adapts. Never offer the conflict as a tradeoff while the reason is unknown.
 
 A recommendation stays open until the user answers it. Silence, a new topic or a reply about something else is not a yes.
