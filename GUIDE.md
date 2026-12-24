@@ -444,7 +444,7 @@ The mouse wheel scrolls each list. The `⇕` rule between CHANGES and COMMITS se
 
 **Usage** shows where the context window and the money went. CONTEXT fills a grid of 100 squares by category, like `/context`, with a legend of tokens and percent; a narrow pane shows the legend without the grid. SPENT shows what the session, today, this week or this month cost at API list prices, split by cause: agents, chat, cache re-read and compaction. Hover the `for session ▾` chip and click a span in its menu. Under it, Breakdown splits the same dollars by model, agent, session or day; hover the `by model ▾` chip to pick, and scroll a long list with the wheel. The tab reads when it opens, after a span pick and after each main-chat reply while it shows. After the first read, each other span is read once in the background, so its first pick draws at once. A week or month read takes a while the first time, then reads a cache. Without `node` or the `hooks/cost-trace.mjs` file, SPENT says `Could not read the cost log.`
 
-**Notes** holds your own notes for a project, for things you want to keep beside the chat. Each note is the file `.claude/notes/<name>.md`, or `.txt`, in the main clone, so worktrees share them, and the first save adds `.claude/notes/` to `.git/info/exclude`, unless git already ignores or tracks that folder. Ask Claude to note something and it saves a note there too; it writes one only when you ask. When Claude Code starts, the tab opens on the card list; `/clear` and `/resume` keep your place. With no notes yet, the list shows an empty card with a `+ new` hint.
+**Notes** holds your own notes for a project, for things you want to keep beside the chat. Each note is the file `.claude/notes/<name>.md`, or `.txt`, in the main clone, so worktrees share them, and the first save adds `.claude/notes/` to `.git/info/exclude`, unless git already ignores or tracks that folder. Ask Claude to note something and it saves a note there too. It writes one unasked only while the Stylus experiment is on (`/claudzilla labs`). When Claude Code starts, the tab opens on the card list; `/clear` and `/resume` keep your place. With no notes yet, the list shows an empty card with a `+ new` hint.
 
 A note saves as you type, 1 second after you stop, and when you press Enter. Enter saves; ctrl+j or alt+enter types a new line. An open note shows as text that the wheel scrolls, a click on the text starts editing, and Enter saves and goes back to the text. A `.md` note draws as Markdown, where clicking a file link opens the file; a `.txt` note stays plain text. Click the note's name in the header to rename it and its file. `@ mention` puts the note's path in the prompt box, and the menu glyph holds Copy path, Copy absolute path, Open in editor, Show in folder and Delete. When another session changes or renames the open note, the tab follows it. When something deletes the open note, its text stays on screen, read-only, under a card that says so. A copy is in the trash, and `↺ restore` in the header puts the note back.
 
@@ -578,7 +578,7 @@ In this list, `env`, `permissions` and `model` go in `~/.claude/settings.overrid
 - **Recolour claudzilla:** put a `palette` key in `~/.claude/claudzilla.json`. Each colour is `#rrggbb`; any other value keeps its default. The status line changes at once, the plugins after `/reload-plugins` or in a new session. The margin names each ignored key in a toast.
 - **Try a new behaviour early:** turn on an experimental feature. See *Experimental features* (`/claudzilla labs`).
 - **Add your own instructions:** write them in `~/.claude/CLAUDE.local.md`. claudzilla's rules load it in every session on this machine.
-- **Change keys:** run `/keybindings` to open `~/.claude/keybindings.json`. To free **alt+i**, **alt+w**, **alt+o**, **alt+h**, **alt+e**, **alt+g**, **alt+u**, **alt+n**, **alt+m**, **alt+k**, **alt+q** or **alt+c**, set it to `null` in the `Chat` block. Changes apply without a restart.
+- **Change keys:** run `/keybindings` to open `~/.claude/keybindings.json`. To free **alt+i**, **alt+w**, **alt+o**, **alt+h**, **alt+e**, **alt+g**, **alt+u**, **alt+n**, **alt+m**, **alt+k**, **alt+s**, **alt+q** or **alt+c**, set it to `null` in the `Chat` block. Changes apply without a restart.
 
 #### Examples
 
@@ -704,6 +704,7 @@ claudzilla does some things without being asked. This list names each one, so no
 - **Settings reset on update:** each update runs the installer again, which puts claudzilla's values back in `~/.claude/settings.json`, such as the model or effort level that a `/model` or `/effort` pick saved. Put lasting choices in `~/.claude/settings.overrides.json`.
 - **Usage reads:** if you installed the margin, each main-chat reply that ends while its Usage tab shows runs `~/.claude/hooks/cost-trace.mjs usage` with `node`, and a span pick runs it too. Opening the tab runs it once for each span. It keeps what it parsed in `~/.claude/claudzilla-usage-cache2.json`, drops entries of files older than 31 days, and sends nothing anywhere.
 - **Local trace:** the guard and other claudzilla parts write what they did to `~/.claude/claudzilla-trace/` on your machine. Nothing is uploaded. To turn it off, put `{"rulesGuard":{"trace":false}}` in `~/.claude/claudzilla.json`. See *Report a problem* (`/claudzilla bugs`).
+- **Vigil's action log:** while the Vigil experiment is on, the guard logs Claude's writes, such as a git commit or a ticket edit, so a warning can name the session that made the change. It cuts each command to 200 characters, masks secrets, and keeps the log for 7 days in a private temporary folder. Nothing is uploaded.
 - **Messages between sessions:** if you installed the ledger plugin, a session about to edit a file that another session edited recently sends that session a message. An idle session wakes to read it, which starts one short turn there.
 - **Your email:** if you installed the status line, it shows the email of the account you are logged in with, masked to the first and last letter before `@` and the domain. Anyone who sees your screen sees that much.
 - **Agent teams:** claudzilla turns this experimental Claude Code feature off. It lets Claude start *teammates*: separate Claude sessions that work in parallel and message each other. A team uses far more tokens than one session, and while it is on, a subagent that Claude names can start as a teammate instead. To try it, put `{"env":{"CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS":"1"}}` in `~/.claude/settings.overrides.json`, then run `~/claudzilla/install.sh`. See Claude Code's [agent teams](https://code.claude.com/docs/en/agent-teams) page.
@@ -832,6 +833,7 @@ Type a word or command at the prompt and press **Enter**. Items marked "if insta
 | `/claudzilla experimental [<id> on\|off]` | open the Settings pane on the feature's row, or on the list without an id |
 | `/rule-review` | count how often each claudzilla rule slipped |
 | `/margin` | open or close the margin (if installed) |
+| `/margin-overview`, `-history`, `-explorer`, `-git`, `-usage`, `-notes`, `-memory` | margin: that tab |
 | `/folio-quote` | quote the selected chat text into the prompt (if installed) |
 | `/folio-copy` | copy the selected chat text without the rail or card borders (if installed) |
 | `/caveman` | turn caveman on (if installed) |
@@ -894,7 +896,17 @@ Headline features of recent versions. Restart Claude after an update to use them
 
 #### v1.13.0
 
+- **Fold a reply:** in the fullscreen terminal, press a reply's heading to fold that section, or press Fold on a turn's last line to fold the whole turn (`/claudzilla replies`).
+- **Older turns fold by themselves:** when a turn ends, turns before the newest 2 fold once they are off screen. A folded turn keeps your prompt and its short answer, and a short turn stays open. Set the number with `folio.foldAfterTurns`; `0` turns it off (`/claudzilla replies`).
+- **Jump to a table row:** press a ref such as `Fix 2` or `1B` in a reply, and the chat scrolls to that row and lights it. A ref to an earlier reply's table opens the row in a card (`/claudzilla replies`).
+- **Quiet tool rows:** finished tool calls fold into one faint line, such as `◼ Used 5 tools`. Click it for the list. Set `folio.toolRows` to `detailed` to get the counts per kind back (`/claudzilla replies`).
+- **Replies stream in their finished layout:** lines and spacing show while Claude writes, so the reply no longer jumps when it ends (`/claudzilla replies`).
+- **Quote and copy:** select chat text, then press alt+q to quote it into your prompt or alt+c to copy it without the rail and card borders (`/claudzilla keys`).
+- **Notes:** a `.md` note draws as Markdown, and the red `trash` button lists deleted notes so you can read and restore them (`/claudzilla margin`).
+- **Merge hold:** the guard holds `gh pr merge` until every check on the pull request passed or was skipped (`/claudzilla guard`).
 - **Baton on by default:** when a long session passes the `compactNudge` threshold, Claude offers to continue the job in a fresh session after `/claudzilla handoff`, and ballot suggests the command. Run `/claudzilla experimental baton off` to go back (`/claudzilla labs`).
+- **Stylus:** a new experiment, off by default; run `/claudzilla experimental stylus on`. Claude keeps short-term notes for the current task, and later sessions in the project see them (`/claudzilla labs`).
+- **Vigil sees more:** with Vigil on, Claude is also warned about pull requests, tickets and cloud writes, and the warning names the session that made the change when it can tell (`/claudzilla labs`).
 - **First-session tour:** a one-time toast points at `/claudzilla tour`, which walks through claudzilla in six stops.
 
 #### v1.12.0
@@ -918,18 +930,6 @@ Headline features of recent versions. Restart Claude after an update to use them
 - **taster:** a lean haiku scout checks a change live in a terminal app, a Claude Code plugin or the status line, a web page or an HTTP API, and starts on about 11K tokens instead of 30K (`/claudzilla bestiary`).
 - **Theme renamed:** claudzilla's theme is now `custom:claudzilla`. If you set `custom:mine` in `settings.overrides.json`, change it to `custom:claudzilla`. A theme file you put in the old linked `themes` folder stays in the clone; move it to `~/.claude/themes`.
 - **Chancery on by default:** Claude designs features with the `blueprint` skill instead of `brainstorming`. It asks fewer questions, gives each pick a reason, and keeps each job's papers in one folder. Run `/claudzilla experimental chancery off` to go back (`/claudzilla labs`).
-
-#### v1.10.0
-
-- **Faster scrolling:** long chats scroll much more smoothly. folio remembers each reply's file links, so a reply row redraws in 0.16 ms instead of 22.9 ms. margin redraws in full once a scroll settles, instead of about 18 times per wheel burst, which cut its work in a test scroll from 20.2 s to 3.7 s.
-- **Edits open in Explorer:** click a file in an edit's row, and the margin's Explorer opens at the edit, instead of a diff box in the chat. Explorer also shows git's letters and each change inline (`/claudzilla margin`).
-- **Markdown in Explorer:** a `.md` file opens drawn as Markdown, and its tables draw as a grid when they fit. A switch shows the source (`/claudzilla margin`).
-- **Prompt cards:** each prompt you type shows as a card at the right edge, with its send time, so you find where each turn began (`/claudzilla replies`).
-- **Failed calls:** a failed tool call folds into the row of its run with `· 1 failed`, and its error shows in the open row cut to its reason, instead of the full red block. Off the fullscreen layout it draws one row with up to three lines of its error (`/claudzilla replies`).
-- **Waiting sessions:** herald toasts when another open session finishes its turn or waits on you, with its name and branch. Each kind of toast takes its own time, and `0` turns it off (`/claudzilla plugins`).
-- **API spend:** with an API key, the `5h` and `wk` meters give way to your spend this session, today and this month, with a 24-hour chart. On OpenRouter, today and month come from its bill (`/claudzilla hud`).
-- **Doctor:** `/claudzilla doctor` checks that every part runs your clone's version and prints the fix for each problem. `/claudzilla doctor fix` lets Claude apply the fixes once you say yes (`/claudzilla doctor`).
-- **Two new experiments, both off by default:** Chancery designs features with the `blueprint` skill and keeps each job's papers in one folder. Baton offers to continue a long job in a fresh session after `/claudzilla handoff` (`/claudzilla labs`).
 
 ## Worlds
 
@@ -996,7 +996,7 @@ Every part of claudzilla is a creature with a name. Most come from the print sho
   - **First seen:** v1.0, then called panel.
 - **primer:** the keeper of this guide, who lives in the Primer tab beside the margin. Call it with `/claudzilla [topic]`, and it opens one page at a time.
   - **Habit:** `/claudzilla` with no topic opens or closes its pane, and alt+i calls it too, unless you gave that key another job.
-  - **Habit:** it also runs `/claudzilla report`, `/claudzilla compact`, `/claudzilla handoff` and `/claudzilla cost`.
+  - **Habit:** it also runs `/claudzilla report`, `/claudzilla compact`, `/claudzilla handoff` and `/claudzilla cost`, and it leads newcomers round with `/claudzilla tour`.
   - **First seen:** v1.4, then called guide.
 
 #### Scouts (agents)
@@ -1028,7 +1028,8 @@ Every part of claudzilla is a creature with a name. Most come from the print sho
 - **stylus:** asleep by default. A scribe's pen with a point for writing and a flat end for wiping. Awake, Claude keeps short-term notes for the task in `.claude/notes/`, rewrites them as facts change and, when the task ends, wipes them into the trash.
   - **Taming:** `/claudzilla experimental stylus on` wakes it.
   - **First seen:** v1.13.
-- **vigil:** asleep by default. Awake, it keeps the night watch: it warns Claude when git state or a memory file changed since it last looked, and holds a git write or memory write until Claude checks again.
+- **vigil:** asleep by default. Awake, it keeps the night watch: it warns Claude when git state, a memory file, a pull request or a ticket may have changed since it last looked, and holds a git, memory, pull request, ticket or cloud write until Claude checks again.
+  - **Habit:** when it can tell which session made the change, it names it.
   - **Taming:** `/claudzilla experimental vigil on` wakes it.
   - **First seen:** v1.12.
 
@@ -1349,3 +1350,41 @@ Not every idea earned a perch. A paragraph meant to keep atlas working longer wa
 At dusk the ravens still come home to the rail. The beast forgets, as it always has. But now it knows where to look.
 
 Two rumours from the last chapter still ride ahead: a map for replies too long to hold in one look, and a voice that carries from one machine to another.
+
+#### v1.13, The Folded Map
+
+One rumour came true, though not in the shape anyone had drawn.
+
+The tamer had asked for a map, because some replies had grown longer than one look could hold. folio thought about it for a while. A map drawn beside a road is one more thing to read. So folio folded the road itself.
+
+Now every heading in a reply is a crease. Press it, and its section folds away until you press again. The last line of a turn folds the whole turn the same way.
+
+"Then I must fold every turn by hand," said the tamer, looking back over a long day.
+
+So folio learned to fold the old ones alone. When a turn ends, all but the newest two close, and the chat reads as a list of what you asked. A turn still on the screen stays open, even an old one. The tamer tried it live and said to keep the rule.
+
+The first folds hid too much. To find an old answer, the tamer had to open turns one by one. Now a folded turn keeps its short answer showing, and a turn of a few lines does not fold at all.
+
+A map needs its marks as well. When a reply says `Fix 2`, press it, and the chat travels to that row and lights it in sand.
+
+The noise along the road went next. Each finished tool call used to leave its own line. Now a whole run of them says only `◼ Used 5 tools`, and opens if you ask.
+
+Not every fold held. One idea dimmed the whole chat except the section in view. It was built and tested, and then the tamer used it for real and found it less good than hoped. It rests on its branch.
+
+Another was a line in the margin naming the goal behind each ask. In its last replay, only 1 goal in 5 clearly said more than the ask itself. The tamer let it go, and kept one small repair it had brought along.
+
+Meanwhile a new creature was found scratching in wax. stylus writes down what a task must not forget, and wipes it away when the task ends. Of 57 notes it left, a later session opened 29 again. It still sleeps by default, but its scratching is worth hearing.
+
+The ravens' perch changed too. The tamer had once turned Markdown away from Notes. Now a note that ends in `.md` is drawn in full dress, and a note thrown away by mistake can be picked out of the trash and put back.
+
+Then came the reckoning. Six readers went through 474 sessions to ask whether each wild one had earned its keep.
+
+baton had. Of 108 handoffs it offered, 103 were run, and it now wakes by default. vigil had not, or not yet. Of its 112 blocks, only 4 changed what Claude did next. It learned to stop fewer things and to name who moved them, and went back to sleep.
+
+The guard found a hole in its own gate. Three pull requests had been merged with a check cancelled, because the command that watches the checks called that a success. Now a merge waits until every check has passed or was skipped.
+
+Last, someone thought of the newcomers. A tamer's first day had always begun with a long guide and no hand to hold. Now `/claudzilla tour` walks them round in six stops.
+
+A folded map is a small thing to carry. Open it where you are, and leave the rest closed.
+
+One rumour still rides ahead: a voice that carries from one machine to another.
