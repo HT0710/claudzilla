@@ -134,7 +134,7 @@ The same three files hold four folio options, under their own key. `hideEditDiff
 {"folio": {"foldAfterTurns": 3}}
 ```
 
-`foldAfterTurns` (default `2`): folio folds a turn once this many newer turns end and the turn is off screen. `0` turns it off, and the Fold button still works. It is read when a session starts, so it takes effect in the next session. Anything but a whole number of 0 or more is ignored without a message.
+`foldAfterTurns` (default `2`): folio folds a turn of more than 12 rows of reply text once this many newer turns end and the turn is off screen. `0` turns it off, and the Fold button still works. It is read when a session starts, so it takes effect in the next session. Anything but a whole number of 0 or more is ignored without a message.
 
 ```json
 {"folio": {"hideLastAsk": true}}
