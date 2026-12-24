@@ -81,3 +81,10 @@ test('focusPathFor: exact path, else the first row under the prefix, else none',
 test('folio.toolRows is a choice under FOLIO', () => {
   expect(SMALL_TABLE.find(s => s.path === 'folio.toolRows')).toMatchObject({ section: 'FOLIO', kind: 'choice', choices: ['simple', 'detailed'], default: 'simple', applies: 'next session', machineOnly: false })
 })
+test('folio.foldAfterTurns is a number row under FOLIO, default 2', () => {
+  expect(SMALL_TABLE.find(s => s.path === 'folio.foldAfterTurns')).toMatchObject({ section: 'FOLIO', kind: 'number', range: { min: 0, max: 50, step: 1 }, default: 2, applies: 'next session', machineOnly: false })
+})
+test('valid: foldAfterTurns takes whole numbers of 0 or more', () => {
+  const row = SMALL_TABLE.find(s => s.path === 'folio.foldAfterTurns')!
+  expect([0, 3, 1.5, -1, '2'].map(v => valid(row, v))).toEqual([true, true, false, false, false])
+})
