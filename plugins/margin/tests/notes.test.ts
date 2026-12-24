@@ -650,48 +650,6 @@ test('poll: typing that starts during the poll read is kept', async ($, on) => {
   expect(notesOnly(writes)).toHaveLength(0)
 })
 
-test('deleted: the bar and [restore] appear once the file is gone', async ($, on) => {
-  const ui = await notesPane($, on)
-  disk.delete(NOTE)
-  await clock.advance(5000)
-  await until(async () => (await ui.find({ key: 'notes:bar' })) !== undefined, ui)
-  expect(textOf(await ui.find({ key: 'notes:bar' }))).toContain('Note file was deleted.')
-  expect(textOf(await ui.find({ key: 'notes:restore' }))).toContain('[restore]')
-})
-
-test('deleted: restore writes the last text back', async ($, on) => {
-  const toasts = toastsOf(on)
-  const writes: { path: string; text: string }[] = []
-  on('fs.write', ((_, e: any) => {
-    writes.push({ path: e.path, text: e.text })
-    disk.set(e.path, { text: e.text, mtimeMs: 2 })
-    return { value: { isSet: true, version: 1 } }
-  }) as any)
-  const ui = await notesPane($, on)
-  disk.delete(NOTE)
-  await clock.advance(5000)
-  await until(async () => (await ui.find({ key: 'notes:bar' })) !== undefined, ui)
-  await clock.advance(5000)
-  await ui.press({ key: 'notes:restore' })
-  await waitFor(() => notesOnly(writes).length === 1)
-  expect(notesOnly(writes)).toEqual([{ path: NOTE, text: 'one' }])
-  await until(async () => (await ui.find({ key: 'notes:bar' })) === undefined, ui)
-  expect(await ui.find({ key: 'notes:bar' })).toBeUndefined()
-  expect(toasts).toEqual([])
-})
-
-test('deleted: typing over it removes the bar at once', async ($, on) => {
-  recordWrites(on)
-  const ui = await notesPane($, on)
-  disk.delete(NOTE)
-  await clock.advance(5000)
-  await until(async () => (await ui.find({ key: 'notes:bar' })) !== undefined, ui)
-  await send(ui, 'fresh', 'change')
-  await ui.redraw()
-  expect(await ui.find({ key: 'notes:bar' })).toBeUndefined()
-  expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('Untitled')
-})
-
 test('save: a write that throws toasts, and the text stays unsaved', async ($, on) => {
   const toasts = toastsOf(on)
   on('fs.write', ((_, e: any) => (e.path.includes('/.claude/notes/') ? { deny: 'EIO' } : { value: undefined })) as any)
@@ -704,28 +662,185 @@ test('save: a write that throws toasts, and the text stays unsaved', async ($, o
   expect(disk.get(NOTE)!.text).toBe('one')
 })
 
-test('deleted: typing after a deleted note starts a draft saved as Untitled.md', async ($, on) => {
-  const writes = recordWrites(on)
-  const ui = await notesPane($, on)
-  disk.delete(NOTE)
-  await clock.advance(5000)
-  await until(async () => (await ui.find({ key: 'notes:bar' })) !== undefined, ui)
-  await send(ui, 'fresh', 'submit')
-  await waitFor(() => notesOnly(writes).length === 1)
-  expect(notesOnly(writes)[0]).toEqual({ path: '/repo/.claude/notes/Untitled.md', text: 'fresh' })
-})
-
 const gone = async (ui: Awaited<ReturnType<typeof notesPane>>) => {
   disk.delete(NOTE)
   await clock.advance(5000)
   await until(async () => (await ui.find({ key: 'notes:bar' })) !== undefined, ui)
 }
 
+const TRASH_LINE = 'You can still find it in the trash.'
+const barOf = async (ui: Ui) => textOf(await ui.find({ key: 'notes:bar' }))
+// Moves the open note into the trash as another session does.
+const trashElsewhere = () => {
+  disk.set(TRASHED, disk.get(NOTE)!)
+  disk.delete(NOTE)
+  tree.set('/repo/.claude/notes', [])
+  tree.set(TRASH, [{ name: TRASHED.slice(TRASH.length + 1), kind: 'file' } as never])
+}
+
+test('deleted: the text stays, read-only, under a card that says so', async ($, on) => {
+  recordWrites(on)
+  const ui = await notesPane($, on, 'one', { ...props, isFocused: true })
+  await gone(ui)
+  expect(await barOf(ui)).toContain('This note was deleted')
+  expect(await barOf(ui)).toContain(TRASH_LINE)
+  expect(await rowOf(ui)).toBe('one')
+  await editField(ui)
+  expect(await fieldKey(ui)).toBeUndefined()
+  expect(textOf(await ui.find({ key: 'notes:restore' }))).toBe('↺ restore')
+  for (const key of ['notes:mention', 'notes:menu', 'notes:menu-card', 'notes:title']) expect(await ui.find({ key })).toBeUndefined()
+})
+
+test('deleted: a plain delete leaves one copy in the trash at once, and restore takes it out again', async ($, on) => {
+  const toasts = toastsOf(on)
+  const { removes } = recordFs(on)
+  const writes = recordWrites(on)
+  const ui = await notesPane($, on, 'one', props, '/repo', { now: NOW })
+  await gone(ui)
+  const copy = `${TRASH}/20261213-231505 20261212-140455.txt`
+  expect(notesOnly(writes)).toEqual([{ path: copy, text: 'one' }])
+  await ui.press({ key: 'notes:restore' })
+  await until(async () => (await ui.find({ key: 'notes:bar' })) === undefined, ui)
+  expect(notesOnly(writes).slice(1)).toEqual([{ path: NOTE, text: 'one' }])
+  expect(removes.map(r => r.path)).toEqual([copy])
+  expect(toasts).toEqual([])
+})
+
+test('deleted: a note moved to the trash elsewhere gets no second copy, and restore takes that copy out', async ($, on) => {
+  const { removes } = recordFs(on)
+  const writes = recordWrites(on)
+  const ui = await notesPane($, on, 'one', props, '/repo', { now: NOW })
+  trashElsewhere()
+  await clock.advance(5000)
+  await until(async () => (await ui.find({ key: 'notes:bar' })) !== undefined, ui)
+  expect(await barOf(ui)).toContain(TRASH_LINE)
+  await ui.press({ key: 'notes:restore' })
+  await until(async () => (await ui.find({ key: 'notes:bar' })) === undefined, ui)
+  expect(notesOnly(writes)).toEqual([{ path: NOTE, text: 'one' }])
+  expect(removes.map(r => r.path)).toEqual([TRASHED])
+})
+
+test('deleted: back from a note trashed elsewhere writes nothing', async ($, on) => {
+  const writes = recordWrites(on)
+  const ui = await notesPane($, on, 'one', props, '/repo', { now: NOW })
+  trashElsewhere()
+  await clock.advance(5000)
+  await until(async () => (await ui.find({ key: 'notes:bar' })) !== undefined, ui)
+  await toCards(ui)
+  expect(await ui.find({ key: 'notes:empty' })).toBeDefined()
+  expect(notesOnly(writes)).toEqual([])
+})
+
+test('deleted: unsaved typing stays on screen and goes into the trash copy', async ($, on) => {
+  const writes = recordWrites(on)
+  const ui = await notesPane($, on, 'one', props, '/repo', { now: NOW })
+  await editField(ui)
+  await send(ui, 'one more', 'change')
+  trashElsewhere()
+  await clock.advance(1000)
+  await until(async () => (await ui.find({ key: 'notes:bar' })) !== undefined, ui)
+  expect(await rowOf(ui)).toBe('one more')
+  expect(notesOnly(writes).map(w => w.text)).toEqual(['one more'])
+})
+
+test('deleted: an empty note has no trash line', async ($, on) => {
+  const ui = await notesPane($, on, '')
+  await gone(ui)
+  expect(await barOf(ui)).toContain('This note was deleted')
+  expect(await barOf(ui)).not.toContain('trash')
+})
+
+test('deleted: the note coming back takes the card away', async ($, on) => {
+  const toasts = toastsOf(on)
+  recordWrites(on)
+  const ui = await notesPane($, on)
+  await gone(ui)
+  disk.set(NOTE, { text: 'back', mtimeMs: 3 })
+  await clock.advance(5000)
+  await until(async () => (await ui.find({ key: 'notes:bar' })) === undefined, ui)
+  expect(await rowOf(ui)).toBe('back')
+  expect(toasts).toEqual([])
+})
+
+test('deleted: the card shows, read-only, while the trash copy is still being written', async ($, on) => {
+  let release: (() => void) | undefined
+  on('fs.write', ((_: any, e: any) => (e.path.includes('/.trash/') ? new Promise(done => (release = () => done({ value: { isSet: true, version: 1 } }))) : { value: undefined })) as any)
+  const ui = await notesPane($, on)
+  disk.delete(NOTE)
+  const tick = clock.advance(5000)
+  await waitFor(() => release !== undefined)
+  // The press lands on the view drawn before the delete was noticed.
+  await editField(ui)
+  expect(await fieldKey(ui)).toBeUndefined()
+  expect(await barOf(ui)).toContain('This note was deleted')
+  expect(await barOf(ui)).not.toContain('trash')
+  release!()
+  await tick
+  await until(async () => (await barOf(ui)).includes(TRASH_LINE), ui)
+  expect(await barOf(ui)).toContain(TRASH_LINE)
+})
+
+test('deleted: text no trash copy holds stays on screen when the file comes back', async ($, on) => {
+  on('fs.write', (() => ({ deny: 'EIO' })) as any)
+  const ui = await notesPane($, on)
+  await editField(ui)
+  await send(ui, 'one unsaved', 'change')
+  disk.delete(NOTE)
+  await clock.advance(1000)
+  await until(async () => (await ui.find({ key: 'notes:bar' })) !== undefined, ui)
+  disk.set(NOTE, { text: 'one', mtimeMs: 3 })
+  await clock.advance(5000)
+  await ui.redraw()
+  expect(await rowOf(ui)).toBe('one unsaved')
+  expect(await ui.find({ key: 'notes:bar' })).toBeDefined()
+})
+
+test('deleted: restore shows the note before its trash copy is gone', async ($, on) => {
+  recordWrites(on)
+  on('fs.remove', (() => new Promise(() => {})) as any)
+  const ui = await notesPane($, on)
+  await gone(ui)
+  await ui.press({ key: 'notes:restore' })
+  await until(async () => (await ui.find({ key: 'notes:bar' })) === undefined, ui)
+  expect(await ui.find({ key: 'notes:bar' })).toBeUndefined()
+})
+
+test('deleted: confirming a delete of a note already gone goes to the cards, with no toast', async ($, on) => {
+  const toasts = toastsOf(on)
+  recordWrites(on)
+  const ui = await notesPane($, on)
+  await openDelete(ui)
+  await gone(ui)
+  await ui.press({ key: 'm:notes:delete' })
+  await until(async () => (await ui.find({ key: 'notes:empty' })) !== undefined, ui)
+  expect(await ui.find({ key: 'notes:empty' })).toBeDefined()
+  expect(toasts).toEqual([])
+})
+
+test('deleted: the card wraps in a narrow pane and is one line in a short one', async ($, on) => {
+  recordWrites(on)
+  const wide = { ...props, bodyColumns: 65 + RAIL_COLUMNS }
+  const ui = await notesPane($, on, lines(40), wide)
+  await gone(ui)
+  const textRows = async () => (await ui.find({ key: 'notes:text-rows' }))!.props.height
+  const tall = await textRows()
+  expect(await barOf(ui)).toContain(`${TRASH_LINE} ↺ restore puts it back.`)
+  await ui.redraw({ ...wide, bodyColumns: 44 + RAIL_COLUMNS })
+  // Two rows now, so no space joins them.
+  expect(await barOf(ui)).toContain(`${TRASH_LINE}↺ restore puts it back.`)
+  expect(await textRows()).toBe(tall - 1)
+  await ui.redraw({ ...wide, scroll: { ...wide.scroll, bodyRows: 9 } })
+  expect((await ui.find({ key: 'notes:bar' }))!.props.borderStyle).toBeUndefined()
+  expect(await barOf(ui)).toBe(`This note was deleted. ${TRASH_LINE}`)
+  expect(await textRows()).toBe(3)
+})
+
 test('deleted: a write that throws toasts and keeps the bar', async ($, on) => {
   const toasts = toastsOf(on)
   on('fs.write', (() => ({ deny: 'EIO' })) as any)
   const ui = await notesPane($, on)
   await gone(ui)
+  expect(await barOf(ui)).not.toContain('trash')
   await ui.press({ key: 'notes:restore' })
   await waitFor(() => toasts.length > 0)
   expect(toasts).toEqual(['Could not restore the note.'])
@@ -744,28 +859,6 @@ test('deleted: restore finds the file back, reloads it and toasts', async ($, on
   expect(toasts).toEqual([CHANGED])
   await until(async () => (await ui.find({ key: 'notes:bar' })) === undefined, ui)
   expect(disk.get(NOTE)!.text).toBe('other')
-})
-
-test('deleted: typing while restore writes keeps the typed text', async ($, on) => {
-  const writes: { path: string; text: string }[] = []
-  const release: Array<() => void> = []
-  on('fs.write', ((_, e: any) => {
-    writes.push({ path: e.path, text: e.text })
-    disk.set(e.path, { text: e.text, mtimeMs: 2 })
-    const answer = { value: { isSet: true, version: 1 } }
-    return writes.length === 1 ? new Promise(done => release.push(() => done(answer))) : answer
-  }) as any)
-  const ui = await notesPane($, on)
-  await gone(ui)
-  await ui.press({ key: 'notes:restore' })
-  await waitFor(() => release.length > 0)
-  await send(ui, 'typed', 'submit')
-  release.splice(0).forEach(r => r())
-  await waitFor(() => writes.length >= 2)
-  await new Promise(done => setTimeout(done, 50))
-  await ui.redraw()
-  expect(writes[writes.length - 1].text).toBe('typed')
-  expect(await rowOf(ui)).toBe(' typed')
 })
 
 const mention = async (ui: Ui) => ui.press({ key: 'notes:mention' })
@@ -2239,26 +2332,6 @@ test('a reload with the ring on another button keeps the field narrow, and Down 
   expect(await wideOf(ui)).toBe(W60)
   await moveRing($, 'notes:step-up')
   expect(landed.at(-1)).toBe(await fieldKey(ui))
-})
-
-test('a note deleted while the ring is on the menu: Down still reaches the field', async ($, on) => {
-  const landed = ringMoves(on)
-  const ui = await notesPane($, on, 'one', { ...props, isFocused: true })
-  await moveRing($, 'notes:menu')
-  disk.delete(NOTE)
-  await clock.advance(5000)
-  await until(async () => (await ui.find({ key: 'notes:restore' })) !== undefined, ui)
-  await moveRing($, 'notes:step-up')
-  expect(landed.at(-1)).toBe(await fieldKey(ui))
-})
-
-test('a deleted note lets Down reach [restore]', async ($, on) => {
-  const ui = await notesPane($, on, 'one', { ...props, isFocused: true })
-  disk.delete(NOTE)
-  await clock.advance(5000)
-  await until(async () => (await ui.find({ key: 'notes:restore' })) !== undefined, ui)
-  expect(await ui.find({ key: 'notes:step-up' })).toBeDefined()
-  expect(await ui.find({ key: 'notes:step-down' })).toBeUndefined()
 })
 
 test('a short note is blank-filled to the edge and the bottom, so a click anywhere opens the field', async ($, on) => {

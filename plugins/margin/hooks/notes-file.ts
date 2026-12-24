@@ -171,8 +171,9 @@ export async function trashNote($: EngineInterface, root: string, path: string, 
   return 'moved'
 }
 
-export async function trashText($: EngineInterface, root: string, file: string, text: string, ms: number): Promise<boolean> {
-  return (await saveNote($, await trashPath($, root, file, ms), text, 0)) !== 'miss'
+export async function trashText($: EngineInterface, root: string, file: string, text: string, ms: number): Promise<string | undefined> {
+  const path = await trashPath($, root, file, ms)
+  return (await saveNote($, path, text, 0)) === 'miss' ? undefined : path
 }
 
 export async function sweepTrash($: EngineInterface, root: string, ms: number): Promise<void> {

@@ -49,8 +49,11 @@ type State = {
   remount: number
   gen: number
   excluded: boolean
+  // The open note's file is gone: its text stays, read-only.
   deleted: boolean
-  lost: string
+  // The deleted note's copy in the trash.
+  kept?: string
+  keeping?: Promise<boolean>
   trace: string[]
   saving?: boolean
   running?: Promise<void>
@@ -59,22 +62,13 @@ type State = {
   loading?: Promise<void>
 }
 
-const fresh = (): State => ({ view: 'cards', trash: false, menuPinned: false, nameN: 0, search: '', searchN: 0, searching: false, sortBy: 'time', sortDesc: true, top: 0, taking: false, text: '', editing: false, focusSeen: false, off: false, textTop: 0, remount: 0, gen: 0, excluded: false, deleted: false, lost: '', trace: [] })
+const fresh = (): State => ({ view: 'cards', trash: false, menuPinned: false, nameN: 0, search: '', searchN: 0, searching: false, sortBy: 'time', sortDesc: true, top: 0, taking: false, text: '', editing: false, focusSeen: false, off: false, textTop: 0, remount: 0, gen: 0, excluded: false, deleted: false, trace: [] })
 // Module state outlives a mount; tests reset it through resetNotes.
 let state = fresh()
 
 export function resetNotes(): void {
   state = fresh()
   resetFallback()
-}
-
-// Typing over a deleted note drops its path, so the next save creates a new one.
-function startOver(st: State): boolean {
-  if (!st.deleted) return false
-  st.deleted = false
-  st.path = undefined
-  st.stamp = undefined
-  return true
 }
 
 // ctrl+c clears the engine's field in one event; a deliberate edit never drops 2 or more characters at once to empty.
@@ -96,7 +90,6 @@ function typeIn($: EngineInterface, v: string, from: number): void {
   // shortcut: keys typed in the few ms before a new field mounts (after Enter, reload, delete or restore) are dropped; upgrade if the engine keeps a field's text.
   if (from !== st.remount) return
   if (wasCleared(st, v)) return putBack($, st)
-  if (startOver(st)) $.ui.invalidate('ui.render')
   if (noteRing(`notes:field:${from}`)) void redrawPane($)
   st.text = v
   st.typed = v
@@ -113,7 +106,6 @@ async function submit($: EngineInterface, v: string, from: number): Promise<void
   const st = state
   if (from !== st.remount) return
   if (wasCleared(st, v)) return putBack($, st)
-  startOver(st)
   st.text = v
   if (v !== '') (st.editing = false, st.focusSeen = false)
   st.remount++
@@ -122,7 +114,7 @@ async function submit($: EngineInterface, v: string, from: number): Promise<void
 }
 
 async function save($: EngineInterface, st: State, typed?: string): Promise<void> {
-  if (typed !== undefined) (startOver(st), st.text = typed, st.typed = typed)
+  if (typed !== undefined) (st.text = typed, st.typed = typed)
   if (st.typed === undefined) return
   if (st.saving) return void (st.again = true, await st.running)
   st.saving = true
@@ -212,32 +204,43 @@ async function followRename($: EngineInterface, path: string): Promise<boolean> 
 async function markDeleted($: EngineInterface): Promise<void> {
   const st = state
   if (st.deleted) return
-  st.lost = st.text
-  st.text = ''
-  st.editing = true
-  st.focusSeen = false
-  st.typed = undefined
-  st.stamp = undefined
-  st.deleted = true
+  Object.assign(st, { deleted: true, kept: undefined, editing: false, focusSeen: false, typed: undefined, stamp: undefined, naming: undefined, menuPinned: false })
   st.remount++
   $.ui.invalidate('ui.render')
+  await keepInTrash($, st)
+  $.ui.invalidate('ui.render')
+}
+
+// Finds the deleted note's copy in the trash, or saves one, so the card can point there whoever deleted the note. False when there is text and no copy.
+// shortcut: a copy the trash renamed (` 2`, or a name cut at 255 bytes) is not found, so a second one is saved; upgrade if such pairs show up.
+function keepInTrash($: EngineInterface, st: State): Promise<boolean> {
+  return (st.keeping ??= (async () => {
+    if (st.kept || st.text.trim() === '') return
+    const { text } = st
+    const file = fileOf(st)
+    const root = (st.root ??= await noteRoot($))
+    const copy = (await listNotes($, root, [], TRASH_DIR)).find(r => r.text === text && fileOf(r).replace(STAMP, '') === file)
+    st.kept = copy?.path ?? (await trashText($, root, file, text, await $.clock.now()))
+  })()
+    .catch(() => undefined)
+    .then(() => {
+      st.keeping = undefined
+      return !!st.kept || st.text.trim() === ''
+    }))
 }
 
 export async function restoreNote($: EngineInterface): Promise<void> {
   const st = state
   if (!st.path || !st.deleted) return
-  const done = await saveNote($, st.path, st.lost, 0).catch(() => undefined)
+  await st.keeping
+  const done = await saveNote($, st.path, st.text, 0).catch(() => undefined)
   if (!st.deleted) return
   if (!done) return $.ui.toast('Could not restore the note.')
   if (done === 'miss') return await reloadFromDisk($, true)
-  st.text = st.lost
-  st.editing = false
-  st.focusSeen = false
-  st.stamp = done.stamp
-  st.deleted = false
-  st.typed = undefined
-  st.remount++
+  const { kept } = st
+  Object.assign(st, { stamp: done.stamp, saved: st.text, deleted: false })
   $.ui.invalidate('ui.render')
+  if (kept) await $.fs.remove(kept).catch(() => undefined)
 }
 
 export async function beforeEdit($: EngineInterface, call: { tool: string } & Record<string, unknown>): Promise<void> {
@@ -256,13 +259,12 @@ async function settleNote($: EngineInterface, st: State): Promise<boolean> {
     if (gone === 'removed') Object.assign(st, { path: undefined, text: '', stamp: undefined })
   }
   st.root ??= await noteRoot($)
-  if (st.path && st.deleted && st.lost.trim() !== '') {
-    const kept = await trashText($, st.root, fileOf(st), st.lost, await $.clock.now()).catch(() => false)
-    if (!kept) {
+  if (st.deleted) {
+    if (!(await keepInTrash($, st))) {
       $.ui.toast('Could not save the note.')
       return false
     }
-    Object.assign(st, { path: undefined, text: '', stamp: undefined, lost: '', deleted: false })
+    Object.assign(st, { path: undefined, text: '', stamp: undefined, deleted: false })
   }
   return true
 }
@@ -302,6 +304,8 @@ async function openAsked($: EngineInterface, path: string): Promise<boolean> {
   const st = state
   // A rename still running sets the path when it ends, which would point this note's text at the renamed file.
   if (st.renaming || (st.view === 'note' && st.path === path && !st.deleted)) return true
+  // Settling a deleted note takes it off the screen, so only for a note that can open.
+  if (st.deleted && !(await readNote($, path))) return false
   let read: Awaited<ReturnType<typeof readNote>>
   // Again while keys arrive during the awaits.
   do {
@@ -384,6 +388,10 @@ export async function deleteNow($: EngineInterface, ctx: TabCtx): Promise<void> 
   const mount = st.remount
   const before = st.stamp
   if (open) await saveNow($)
+  if (open && st.deleted) {
+    await cancelDelete(ctx)
+    return await goCards($)
+  }
   // A save that reloaded or lost the note moved the stamp to what is on disk, not to what the user confirmed.
   const changed = open && st.remount !== mount
   const last = open && !changed && st.stamp !== before && st.stamp ? st.stamp : c.last
@@ -417,11 +425,13 @@ export async function notesTick($: EngineInterface, shown = true): Promise<strin
     st.cards = await listNotes($, st.root, st.cards, folderOf(st))
     await redrawPane($)
   }
-  if (st.view === 'note' && !st.trash && st.path && !st.deleted && !st.saving && !st.renaming) {
+  if (st.view === 'note' && !st.trash && st.path && !st.saving && !st.renaming) {
     const now = await statNote($, st.path)
     const was = st.stamp
     const same = was && now && was.mtimeMs === now.mtimeMs && was.size === now.size
-    if (!same && st.typed === undefined) await reloadFromDisk($, false)
+    // A deleted note's text with no copy in the trash is only on this screen.
+    const ready = !st.deleted || (now && (await keepInTrash($, st)))
+    if (!same && st.typed === undefined && ready) await reloadFromDisk($, false)
   }
   return st.trace.splice(0)
 }
@@ -539,6 +549,10 @@ const fileOf = (st: { path?: string }): string => st.path?.slice(st.path.lastInd
 // undefined keeps the card list's own first line.
 const mdPreview = (c: { path: string; text: string }): string | undefined => (c.path.endsWith('.md') ? c.text.split('\n').find(l => l.trim())?.replace(/^#{1,6}\s+/, '') : undefined)
 const nameOf = (st: State): string => (st.path ? noteBase(fileOf(st)).replace(st.trash ? STAMP : /$^/, '') : 'Untitled')
+
+const GONE = 'This note was deleted'
+const IN_TRASH = 'You can still find it in the trash.'
+const PUTS_BACK = '↺ restore puts it back.'
 
 const DELETE_BODY = 'It moves to .claude/notes/.trash and is removed after 30 days.'
 // Content cells of the delete card: the body breaks after `.trash` into two even rows.
@@ -726,8 +740,16 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const name = nameOf(st)
   const nameKey = `notes:name:${st.nameN}`
   const live = !!st.path
+  const readOnly = st.trash || st.deleted
+  const said = st.kept ? [IN_TRASH, PUTS_BACK] : [PUTS_BACK]
+  const oneLine = cellsOf(said.join(' ')) <= W - 2
+  const card = st.deleted ? { title: wrapLines(GONE, W - 2), lines: oneLine ? [said.join(' ')] : said.flatMap(l => wrapLines(l, W - 2)) } : undefined
+  const cardRows = card ? card.title.length + card.lines.length + 2 : 0
+  // The card never takes more rows than it leaves the text; a shorter pane says it in one line.
+  const flat = !!card && rows - 4 - cardRows < cardRows
+  const above = flat ? 1 : cardRows
   // One text row always stays, so there is a row to click.
-  const room = Math.max(1, rows - 4 - (st.deleted ? 1 : 0))
+  const room = Math.max(1, rows - 4 - above)
   // A draft has no path yet, and saves as `.md`.
   const md = !st.path?.endsWith('.txt')
   if (st.laid?.text !== st.text || st.laid.width !== W || st.laid.md !== md) st.laid = { text: st.text, width: W, md, rows: md ? mdRows(st.text, W - 1, TABLE_FIT, cellsOf, cellsOf) : wrapCells(st.text, W - 1) }
@@ -869,7 +891,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
     <Box flexDirection="column" height={rows} flexShrink={0}>
       <Box height={1} flexShrink={0}>
         <Box width={W} justifyContent="center">
-          {st.trash ? (
+          {readOnly ? (
             <Text bold color={HUD.label}>{title}</Text>
           ) : st.naming === undefined ? (
             <Button
@@ -898,9 +920,9 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
             <Text color="claude">{` ${backGlyph} `}</Text>
           </Button>
         </Box>
-        {st.trash ? (
+        {readOnly ? (
           <Box position="absolute" top={0} right={0}>
-            <Button plain key="notes:untrash" onPress={() => void (st.path && restoreTrashed($, st.path))}>
+            <Button plain key={st.trash ? 'notes:untrash' : 'notes:restore'} onPress={() => void (st.trash ? st.path && restoreTrashed($, st.path) : restoreNote($))}>
               <Text color={HUD.action}>↺ restore</Text>
             </Button>
           </Box>
@@ -924,15 +946,27 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
         )}
       </Box>
       {rule}
+      {card &&
+        (flat ? (
+          <Box key="notes:bar" height={1} flexShrink={0} paddingLeft={PAD}>
+            <Text wrap="truncate-end">
+              <Text bold color={HUD.label}>{`${GONE}.`}</Text>
+              {st.kept ? <Text color={HUD.faint}>{` ${IN_TRASH}`}</Text> : null}
+            </Text>
+          </Box>
+        ) : (
+          <Box key="notes:bar" width={W} flexShrink={0} flexDirection="column" alignItems="center" borderStyle="round" borderColor="promptBorder">
+            {[...card.title.map((l, i) => <Text key={`t${i}`} bold color={HUD.label}>{l}</Text>), ...card.lines.map((l, i) => <Text key={`l${i}`} color={HUD.faint}>{l}</Text>)]}
+          </Box>
+        ))}
       {st.editing ? (
         // Without a width the field wraps at the pane's, which ignores the side padding, and a long line then blanks the rows below it.
         // With the ring it also keeps HINT cells free on every row, so it is drawn that much wider and clipped.
         <Box key="notes:edit" width={W} overflow="hidden">
           <Box key="notes:edit-wide" width={ctx.props.isFocused && !st.off ? W - 1 + HINT : W} flexShrink={0}>
             {stand('up')}
-            <Input key={key} value={seedOf(key, st.text)} placeholder={ctx.props.isFocused ? undefined : PLACEHOLDER} submitLabel="" autoFocus onInput={v => typeIn($, v, mount)} onSubmit={v => void submit($, v, mount)} rows={Math.max(2, rows - 2 - (st.deleted ? 1 : 0))} />
-            {/* A deleted note leaves Down its way to [restore]. */}
-            {!st.deleted && stand('down')}
+            <Input key={key} value={seedOf(key, st.text)} placeholder={ctx.props.isFocused ? undefined : PLACEHOLDER} submitLabel="" autoFocus onInput={v => typeIn($, v, mount)} onSubmit={v => void submit($, v, mount)} rows={Math.max(2, rows - 2)} />
+            {stand('down')}
           </Box>
         </Box>
       ) : (
@@ -945,7 +979,8 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
               key="notes:text"
               label={bare ? 'edit note' : undefined}
               onPress={async () => {
-                if (st.trash) return
+                // The live state: a press can land on a view drawn before the delete was noticed.
+                if (st.trash || st.deleted) return
                 st.editing = true
                 st.off = false
                 st.focusSeen = false
@@ -975,24 +1010,16 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
           below > 0 ? cue(ctx.el, W, 'notes:down', '↓', below, () => setTop(top + Math.max(1, room))) : blank('notes:down'),
         ]
       )}
-      {st.deleted && (
-        <Box key="notes:bar">
-          <Text color={HUD.dirty}>Note file was deleted. </Text>
-          <Button plain key="notes:restore" onPress={() => void restoreNote($)}>
-            <Text color={HUD.action}>[restore]</Text>
-          </Button>
-        </Box>
-      )}
-      {!st.trash && menu}
+      {!readOnly && menu}
       {sheet?.box}
     </Box>
   )
   return {
     body,
-    zones: sheet ? [sheet.zone] : open || st.editing ? [] : [{ tab: 'Notes', kind: 'list', from: 3, to: 3 + room, offset: ctx.props.scroll.offset, wheel: by => setTop(st.textTop + by) }],
+    zones: sheet ? [sheet.zone] : open || st.editing ? [] : [{ tab: 'Notes', kind: 'list', from: 3 + above, to: 3 + above + room, offset: ctx.props.scroll.offset, wheel: by => setTop(st.textTop + by) }],
     ...fade,
     trace: { tab: 'Notes' },
     rules: [1, ...(!short && st.menuPinned ? [MENU_ROWS + 2] : [])],
-    tees: short || st.menuPinned || st.trash ? [] : [{ row: MENU_ROWS + 2, scope: 'notes:menu' }],
+    tees: short || st.menuPinned || readOnly ? [] : [{ row: MENU_ROWS + 2, scope: 'notes:menu' }],
   }
 }

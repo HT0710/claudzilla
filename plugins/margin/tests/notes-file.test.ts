@@ -439,10 +439,10 @@ test('trashNote: a missing file gives miss', async () => {
 test('trashText: writes the text create-only under a free trash name', async () => {
   const disk: Disk = new Map([[tp('20261213-231500 plan.txt'), { text: 'old', mtimeMs: 1 }]])
   const $ = engine({ disk, list: [file('20261213-231500 plan.txt', 1)] })
-  expect(await trashText($, '/repo', 'plan.txt', 'new', NOW)).toBe(true)
+  expect(await trashText($, '/repo', 'plan.txt', 'new', NOW)).toBe(tp('20261213-231500 plan 2.txt'))
   expect(disk.get(tp('20261213-231500 plan 2.txt'))?.text).toBe('new')
   expect(disk.get(tp('20261213-231500 plan.txt'))?.text).toBe('old')
-  expect(await trashText(engine({ disk: new Map(), list: [], write: 'refused' }), '/repo', 'plan.txt', 'x', NOW)).toBe(false)
+  expect(await trashText(engine({ disk: new Map(), list: [], write: 'refused' }), '/repo', 'plan.txt', 'x', NOW)).toBeUndefined()
 })
 
 test('sweepTrash: removes files more than 30 days old, keeps newer ones and ones with no time', async () => {
