@@ -17,7 +17,7 @@ Each plugin installs as its own part, except `primer`, which always installs. Pi
 | `herald` | Toasts claudzilla update progress, usage limits passing 50, 75 and 90%, when to compact, and when another open session finishes or waits on you. Names each session after its first task. |
 | `ledger` | Pauses Claude's first edit of a file that another live session edited in the last 30 minutes, and tells that session. |
 | `margin` | Shows a side pane with what Claude plans and does, this chat's prompts, a file view, git, your notes, Claude's memory of the project, and where the context and money went. |
-| `primer` | Serves the guide in [GUIDE.md](GUIDE.md) one section at a time with `/claudzilla [topic]`, plus `/claudzilla report`, `/claudzilla compact`, `/claudzilla handoff` and `/claudzilla cost`. |
+| `primer` | Serves the guide in [GUIDE.md](GUIDE.md) one section at a time with `/claudzilla [topic]`, plus `/claudzilla report`, `/claudzilla compact`, `/claudzilla handoff`, `/claudzilla cost` and `/claudzilla tour`. |
 
 ## Scouts (agents)
 

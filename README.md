@@ -84,11 +84,14 @@ Answer first, evidence cited, one fix proposed, nothing edited until you say go,
 
   *Real speed. Press 1: the option's id and text go into the prompt box; Enter sends it. Needs the `ballot` part.*
 
-- **Dividers and file links:** lines frame the TL;DR, `Next:` and each `---`, fitted to the chat width. A file path in a reply is a link: click it to see those lines in the margin. Each code block sits in a card with a Copy button. Two clicks on Run run a shell block, and its output streams into the card. A `diff` block shows as Before and After cards with the changed words shaded, and a table draws with a bold header and faint lines. An Edit or Write draws one row with its line counts in place of its diff, and a run of edits folds into one row; click it for the edited files, and click a file to open it in the margin's Explorer at the edit ([details](plugins/folio/README.md)).
+- **Dividers and file links:** lines mark the TL;DR and `Next:`, fitted to the chat width, and two blank rows mark a change of group. A file path in a reply is a link: click it to see those lines in the margin. Each code block sits in a card with a Copy button. Two clicks on Run run a shell block, and its output streams into the card. A `diff` block shows as Before and After cards with the changed words shaded, and a table draws with a bold header and faint lines. Finished tool calls fold into one summary line with their line counts, such as `◼ Used 5 tools  +12 −3`; click it for the list, and click a file to open it in the margin's Explorer at the edit ([details](plugins/folio/README.md)).
 
   <img src=".github/assets/filelink.gif" alt="Clicking auth/token.js:3 in a reply opens the margin's Explorer tab with line 3 lit" width="720">
 
   *Real speed. Click `auth/token.js:3`: the Explorer tab shows the file with line 3 lit. Needs the fullscreen layout and the `folio` and `margin` parts. Your terminal's own link click, such as ctrl+click, opens the file; Claude Code does not.*
+
+- **Folds and jumps:** press a reply's heading to fold it, or Fold on a turn's last line to fold the whole turn. Older turns fold by themselves. Press a ref such as `Fix 2` to jump to its table row.
+- **Quote and copy:** select chat text and press alt+q to quote it into the prompt, or alt+c to copy it without the rail and card borders. Both bullets need the fullscreen layout and the `folio` part.
 
 ### Code that stays small
 - **Lazy by default:** the smallest change that fully works ([ponytail](https://github.com/DietrichGebert/ponytail)).
@@ -102,7 +105,7 @@ Answer first, evidence cited, one fix proposed, nothing edited until you say go,
 - **Fewer tokens:** short-form voice ([caveman](https://github.com/JuliusBrussee/caveman)), and every Bash call is filtered through [`rtk`](https://github.com/rtk-ai/rtk).
 
 ### Git that can't bite
-- **Guard hook:** asks before a force-push or a command that discards work, listing what it would lose; blocks commits on `main`.
+- **Guard hook:** asks before a force-push or a command that discards work, listing what it would lose; blocks commits on `main`; holds `gh pr merge` until every check passed or was skipped.
 
   <img src=".github/assets/guard.png" alt="Asked to commit straight to master, Claude reports the guard hook blocked it and names the opt-in setting" width="720">
 
