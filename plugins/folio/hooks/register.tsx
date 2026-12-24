@@ -169,12 +169,10 @@ function diffText(output: any) {
     : (output.structuredPatch as Hunk[]).flatMap(h => [`@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@`, ...h.lines]))
 }
 
-// Cells a string takes in a Code element, per grapheme: a tab, and a wide East Asian or emoji one, take two.
+// Cells a string takes in a Code element: as widthOf, but a tab and any U+2600 to U+27BF symbol take two.
 // Plugins get no Bun.stringWidth, which the engine measures with; a glyph missed here can hide a Run card's tail.
-const graphemes = new Intl.Segmenter()
-const cells = (text: string) =>
-  [...graphemes.segment(text)].reduce((sum, { segment }) =>
-    sum + (segment === '\t' || /\p{Emoji_Presentation}|[\u1100-\u115F\u2329\u232A\u2600-\u27BF\u2B50\u2B55\u2E80-\uA4CF\uA960-\uA97C\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE4F\uFE50-\uFE6B\uFF00-\uFF60\uFFE0-\uFFE6\u{16FE0}-\u{18CFF}\u{1AFF0}-\u{1B2FF}\u{1F000}-\u{1FAFF}\u{20000}-\u{3FFFF}]/u.test(segment) ? 2 : 1), 0)
+// A lone VS16 takes one, because rowEnds measures one code point at a time.
+const cells = (text: string) => (text === '\uFE0F' ? 1 : widthOf(text.replace(/[\t\u2600-\u27BF]/g, '\u2B50')))
 
 // A path cut in the middle to fit `max`: the first folder, then as many last segments as fit. The file name goes last.
 // A path with `.` and `..` folded, joined under `base` unless absolute.

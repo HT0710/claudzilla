@@ -1,12 +1,12 @@
+import { widthOf as cells } from './markdown'
+
 const graphemes = new Intl.Segmenter()
 const pieces = (text: string) => [...graphemes.segment(text)].map(s => s.segment)
 
 // eslint-disable-next-line no-control-regex
 const CONTROLS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g
 
-export const cells = (text: string) =>
-  pieces(text).reduce((sum, g) =>
-    sum + (/\p{Emoji_Presentation}|[ᄀ-ᅟ⺀-꓏가-힣豈-﫿＀-｠￠-￦\u{1F000}-\u{1FAFF}\u{20000}-\u{3FFFF}\uFE0F]/u.test(g) ? 2 : 1), 0)
+export { cells }
 
 // The prompt as typed: paste tag lines are the engine's, not the user's, and so is the line break before a closing one.
 export const unpaste = (text: string) =>
