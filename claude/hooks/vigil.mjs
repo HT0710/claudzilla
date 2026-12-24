@@ -678,6 +678,23 @@ function acceptPending(s, fp, now) {
   }
 }
 
+// Worktrees of one repo share its refs and worktree list, so our own write in one counts in all of them.
+// A ref another actor moved before our call (`before`) stays foreign; a fetch has no before, since it re-reads every remote ref.
+function inWorktrees(s, keys, repo, fp, before) {
+  const common = realOf(repo.common), known = Object.keys({ ...s.snap, ...fp }), out = [...keys];
+  for (const top of Object.keys(fp).filter((k) => k.startsWith("head:")).map((k) => k.slice(5))) {
+    const r = top === repo.top ? null : repoOf(top);
+    if (!r || realOf(r.common) !== common) continue;
+    for (const kind of ["ref", "remote", "worktrees"]) {
+      const own = `${kind}:${repo.top}`, there = `${kind}:${top}`;
+      const pats = keys.filter((k) => k === own || k.startsWith(`${own}:`)).map((k) => there + k.slice(own.length));
+      out.push(...known.filter((k) => pats.some((p) => matches(k, p))
+        && (!before || (s.snap[k]?.v ?? ABSENT) === (before[k] ?? before[own + k.slice(there.length)] ?? ABSENT))));
+    }
+  }
+  return out;
+}
+
 // A link's value holds its repo's HEAD, so our own HEAD-moving git command there moves every link into that repo.
 const linksInto = (fp, r) => Object.keys(fp).filter((k) => k.startsWith("link:") && repoOf(fp[k].slice(0, fp[k].indexOf("|")))?.top === r.top);
 
@@ -723,7 +740,7 @@ function settleBackground(s, fp, d, dir, now, logged = []) {
         const key = logKeyOf(k, repo);
         recs ??= actions.findLines(dir, b.since, now);
         if (!movedBy(repo, k, b.logs[k], subs) || (key && namedBy(recs, d.session_id, [key], b.since))) continue;
-        own.push(k, ...(k === `head:${repo.top}` ? linksInto(fp, repo) : []));
+        own.push(...inWorktrees(s, [k], repo, fp, b.before),...(k === `head:${repo.top}` ? linksInto(fp, repo) : []));
         if (write && key && !claimed.has(key)) logKeys.add(key);
       }
     }
@@ -763,7 +780,9 @@ function gitEntry(t, cur) {
   const written = [now, ...names.slice(1).flatMap((x) => x.replace(/^\+/, "").split(":"))].filter(Boolean);
   const remote = sub === "push" || sub === "pull" ? [...written.map((b) => `remote:${top}:*/${b}`), ...named] : ["merge", "rebase", "reset"].includes(sub) ? named : [];
   const origin = ["merge", "rebase", "pull", "cherry-pick", "reset"].includes(sub) ? a.some((w) => /(^|[^\w])origin\//.test(w)) : sub === "push";
-  return { kind: "git", repo, sub, branches: branches.filter(Boolean), remoteKeys: remote, origin };
+  // Another worktree can't affect a commit or push here, only worktree commands and branch deletes.
+  const trees = sub === "worktree" || /^(-[dD]|--delete)$/.test(flag ?? "");
+  return { kind: "git", repo, sub, trees, branches: branches.filter(Boolean), remoteKeys: remote, origin };
 }
 
 // One entry per state-changing segment of the call, else [].
@@ -823,7 +842,7 @@ function blockOf(e, s, fp, d, who) {
   if (e.kind !== "git") return null;
   const top = e.repo.top, folder = basename(top), head = `head:${top}`;
   if (!snap[head]) return null;
-  const keys = [head, `worktrees:${top}`, ...e.branches.map((b) => `ref:${top}:${b}`), ...e.remoteKeys.flatMap((k) => (k.includes("*") ? [...new Set([...Object.keys(fp), ...Object.keys(snap)])].filter((x) => { const [a, b] = k.split("*"); return x.startsWith(a) && x.endsWith(b); }) : [k]))];
+  const keys = [head, ...(e.trees ? [`worktrees:${top}`] : []), ...e.branches.map((b) => `ref:${top}:${b}`), ...e.remoteKeys.flatMap((k) => (k.includes("*") ? [...new Set([...Object.keys(fp), ...Object.keys(snap)])].filter((x) => { const [a, b] = k.split("*"); return x.startsWith(a) && x.endsWith(b); }) : [k]))];
   const k = keys.find((x) => (snap[x] ? differs(x) : cur(x) !== ABSENT));
   if (!k) return null;
   const read = repoOf(d.cwd ?? process.cwd())?.top === top ? "" : ` -C ${top}`;
@@ -835,7 +854,7 @@ function blockOf(e, s, fp, d, who) {
     return tail({ fact: `the branch in ${folder}`, why }, "branch --show-current");
   }
   const name = k.split(":").slice(2).join(":");
-  if (k.startsWith("worktrees:")) return tail({ fact: `the worktree list of ${folder}`, why: "a worktree was added or removed" }, "status");
+  if (k.startsWith("worktrees:")) return tail({ fact: `the worktree list of ${folder}`, why: "a worktree was added or removed" }, "worktree list");
   return tail({ fact: `${k.startsWith("ref:") ? "branch" : "remote ref"} ${name} in ${folder}`, why: "it moved" }, "status");
 }
 
@@ -940,7 +959,7 @@ export function vigilPostTool(d, dir, failed = false) {
       if (moving.length) s.bg = { ...s.bg, [id]: { at: now, since: now, cmd: actions.summaryOf(d.tool_input?.command), plan: moving, before, logs } };
     }
     const links = plan.flatMap((e) => (e.repo && e.keys.includes(`head:${e.repo.top}`) ? linksInto(fp, e.repo) : []));
-    refresh(s, fp, [...plan.flatMap((e) => e.keys).filter(keep).map((k) => k.replace(/^\?/, "")), ...links], now);
+    refresh(s, fp, [...plan.flatMap((e) => (e.write || e.sub === "fetch" ? inWorktrees(s, e.keys, e.repo, fp, e.write ? before ?? {} : null) : e.keys)).filter(keep).map((k) => k.replace(/^\?/, "")), ...links], now);
     acceptPending(s, fp, now);
     if (logKeys.size) writeLog(d, dir, "git", [...logKeys], d.tool_input?.command);
     return s;
