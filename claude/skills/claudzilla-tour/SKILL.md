@@ -37,7 +37,7 @@ Claude proposes one fix, then waits for your `go`. A small edit you spell out ha
 
 A reply gives the answer first, a `file:line` or command for every claim, and one Next step.
 
-**Next:** say "next" to see stop 2. You can ask a question first.
+**Next:** say "next" when you're ready, or ask me anything about this stop.
 ```
 
 Stop 2:
@@ -53,7 +53,7 @@ In Manual mode, the default here, Claude asks before it edits a file or runs a c
 
 Rewind cannot undo shell commands such as `rm` or `mv`, so git stays your safety net. If Claude Code offers to make auto mode your default, decline to keep these questions.
 
-**Next:** say "next" to see stop 3. You can ask a question first.
+**Next:** say "next" when you're ready, or ask me anything about this stop.
 ```
 
 Stop 3:
@@ -69,7 +69,7 @@ The guard checks each git command and each "done". A "done" with no check after 
 
 The guard is a guardrail, not security.
 
-**Next:** say "next" to see stop 4. You can ask a question first.
+**Next:** say "next" when you're ready, or ask me anything about this stop.
 ```
 
 Stop 4:
@@ -97,7 +97,7 @@ Stop 4:
 - **`/margin`** opens or closes the margin.
 - More on each part: `/claudzilla hud`, `/claudzilla margin`, `/claudzilla ballot`, `/claudzilla plugins`.
 
-**Next:** say "next" to see stop 5. You can ask a question first.
+**Next:** say "next" when you're ready, or ask me anything about this stop.
 ````
 
 Stop 5:
@@ -117,7 +117,7 @@ Each key opens its tab. The same key again closes the margin.
 
 On macOS, alt is the Option key. More: `/claudzilla margin`.
 
-**Next:** say "next" to see stop 6. You can ask a question first.
+**Next:** say "next" when you're ready, or ask me anything about this stop.
 ```
 
 Stop 6:
@@ -132,7 +132,7 @@ Stop 6:
 - `/claudzilla stuck` fixes common problems, such as boxes instead of symbols.
 - `/claudzilla doctor` checks the install, such as a plugin still running an old version.
 
-**Next:** say "next" to finish. You can ask a question first.
+**Next:** say "next" when you're ready, or ask me anything about this stop.
 ```
 
 Close:
