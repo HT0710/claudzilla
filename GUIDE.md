@@ -675,6 +675,7 @@ Press a key at the prompt. Items marked "if installed" work only with that part.
 | → or Tab | put the dim suggestion in the prompt |
 | alt+i | open or close this guide |
 | alt+w | open this guide on *Worlds* |
+| alt+s | open or close the settings pane (if installed) |
 | alt+o | margin: Overview tab (if installed) |
 | alt+h | margin: History tab |
 | alt+e | margin: Explorer tab |
