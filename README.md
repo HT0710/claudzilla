@@ -187,6 +187,7 @@ Worlds: `/claudzilla-worlds` or alt+w, the guide's story part.
 | `/claudzilla report [what happened]` | drafts a problem report from the local trace (nothing uploaded); files an issue only on your yes |
 | `/claudzilla doctor [fix]` | checks every part runs the clone's version; `fix` has Claude apply the fixes on your yes |
 | `/claudzilla compact` | drafts a `/compact` line into the prompt box |
+| `/claudzilla tour` | walks a new user through claudzilla in six stops |
 | `/claudzilla-worlds` | opens the guide on *Worlds* |
 | `/margin` | side panel: Claude's plan and steps, this chat's prompts, files, git, usage, your notes and Claude's memory |
 | `/rule-review` | how often each rule slipped; weekly summary at startup; on your yes, shares the counts (no text) as a claudzilla issue |
