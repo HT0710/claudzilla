@@ -18,7 +18,7 @@ Claude keeps short-term notes for the current task. An index of them loads at se
 
 **Edit when:** a fact changed (overwrite its line), landed in a file or was wrong (delete its line).
 
-**Delete when** the task is done: offer the delete as the **Next:** line first. On the user's yes, `mv` that one file to `.trash/<YYYYMMDD-HHMMSS> <file name>` beside it. Never `rm`.
+**Delete when** the task is done and nothing in it is open: in the same turn, without asking, `mv` that one file to `.trash/<YYYYMMDD-HHMMSS> <file name>` beside it. Never `rm`.
 
 **Shared notes:** read a note before acting on its topic. Keep another session's note until its task ends or the user asks. A spec beats a note; fix the note.
 
