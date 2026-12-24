@@ -2767,6 +2767,70 @@ for i in $(seq 1 22); do vkid PreToolUse "c$i" "git commit -qm x"; done
 check_eq "only the newest 20 call entries are kept" "$(seq -f 'c%g' 3 22 | paste -sd, -)" "$(vkcalls)"
 vkmk; new_session; vkp >/dev/null; vgit "$VK" switch -qc away; vkid PreToolUse d1 "git commit -qm no"
 check_eq "a denied call keeps no entry" "" "$(vkcalls)"
+# a background call returns before git moves anything, so its change lands after PostToolUse
+vkbg() { vkid PreToolUse "$1" "$2"; (cd "$VK" && hook PostToolUse tool_name=Bash "tool_use_id=$1" "tool_input.command=$2" tool_input.run_in_background=true "transcript_path=$VKT" >/dev/null); }
+vkstop() { (cd "$VK" && hook Stop last_assistant_message=hi "transcript_path=$VKT" >/dev/null); }
+vkdone() { vkp "<task-notification>
+<task-id>x</task-id>
+<tool-use-id>$1</tool-use-id>" >/dev/null; }
+vkahead() { vgit "$VKX" commit -q --allow-empty -m remote; vgit "$VKX" push -q origin main; }
+BGP="git pull -q --ff-only origin main"
+vkmk; vkahead; new_session; vkp >/dev/null; B=$SID; new_session; vkp >/dev/null
+vkbg bg1 "$BGP"; git -C "$VK" pull -q --ff-only origin main
+check_eq "background pull: its own session gets no warning" 0 "$(vkp | grep -c 'new commits')"
+check_eq "background pull: nor a block" 0 "$(blocked "$(vkb "git commit -qm x")")"
+check_eq "background pull: one line in the log" 1 "$(own | wc -l | tr -d ' ')"
+check "background pull: with the branch key" has "$(own)" "ref:$(cd "$VK/.git" && pwd -P):main"
+A=$SID; SID=$B; check "background pull: another session's warning names it" has "$(vkp)" "main has new commits, by session $A"; SID=$A
+vkdone bg1; vgit "$VK" commit -q --allow-empty -m foreign
+check "background pull: once finished, a later foreign commit warns" has "$(vkp)" "main has new commits"
+vkmk; vkahead; new_session; vkp >/dev/null; vkbg bg2 "$BGP"; git -C "$VK" pull -q --ff-only origin main; vkstop
+check_eq "background pull: the end of the turn logs it" 1 "$(own | wc -l | tr -d ' ')"
+vkmk; vkahead; new_session; vkp >/dev/null; vkbg bg3 "$BGP"; git -C "$VK" pull -q --ff-only origin main; vkdone bg3
+check_eq "background pull: its finish notice logs it" 1 "$(own | wc -l | tr -d ' ')"
+vkmk; new_session; vkp >/dev/null; A=$SID; vkbg bg4 "$BGP"
+new_session; vkp >/dev/null; vkrun "git commit -q --allow-empty -m theirs"; B=$SID; SID=$A
+check "background pull: a commit another session logged still warns" has "$(vkp)" "main has new commits, by session $B"
+check_eq "background pull: and is not claimed" 0 "$(own | wc -l | tr -d ' ')"
+vkmk; new_session; vkp >/dev/null; vkbg bg6 "$BGP"; vgit "$VK" commit -q --allow-empty -m foreign
+node -e 'const fs=require("fs"),f=process.argv[1],s=JSON.parse(fs.readFileSync(f));s.bg.bg6.at-=11*60e3;fs.writeFileSync(f,JSON.stringify(s))' "$STATE/vigil-$SID.json"
+check "background pull: after 10 min with no finish notice, a commit warns" has "$(vkp)" "main has new commits"
+vkmk; vkahead; new_session; vkp >/dev/null; vkbg bg5 "git fetch -q origin"; git -C "$VK" fetch -q origin
+check_eq "background fetch: no block on the ref it moved" 0 "$(blocked "$(vkb "git push -q origin main")")"
+check_eq "background fetch: no line, as in the foreground" 0 "$(own | wc -l | tr -d ' ')"
+# another session logs its commit only once its call ends, so the log alone cannot tell whose move it is
+vkmk; new_session; vkp >/dev/null; vkbg bg7 "$BGP"; vgit "$VK" commit -q --allow-empty -m unlogged
+check_eq "background pull: a commit nobody logged yet still blocks" 1 "$(blocked "$(vkb "git commit -qm x")")"
+check_eq "background pull: and gets no line" 0 "$(own | wc -l | tr -d ' ')"
+BGR="git pull -q --rebase origin main"
+vkmk; vkahead; new_session; vkp >/dev/null; vkbg bg8 "$BGR"; vkrun "git commit -q --allow-empty -m mine"
+check_eq "background pull: an own commit meanwhile gets one line" 1 "$(own | wc -l | tr -d ' ')"
+vgit "$VK" pull -q --rebase origin main
+check_eq "background pull: landing after an own commit does not block" 0 "$(blocked "$(vkb "git commit -qm x")")"
+check_eq "background pull: and gets its own line" 2 "$(own | wc -l | tr -d ' ')"
+vkmk; vkahead; new_session; vkp >/dev/null; A=$SID; vkbg bg9 "$BGR"
+new_session; vkp >/dev/null; vkrun "git commit -q --allow-empty -m theirs"; SID=$A; vkp >/dev/null
+vgit "$VK" pull -q --rebase origin main
+check_eq "background pull: landing after another session's commit does not block" 0 "$(blocked "$(vkb "git commit -qm x")")"
+check_eq "background pull: and is logged" 1 "$(own | wc -l | tr -d ' ')"
+vkmk; vkahead; new_session; vkp >/dev/null; vkbg bg10 "$BGP"; vkbg bg11 "$BGP"; git -C "$VK" pull -q --ff-only origin main; vkp >/dev/null
+check_eq "two background pulls: one move, one line" 1 "$(own | wc -l | tr -d ' ')"
+vkmk; new_session; vkp >/dev/null; vkbg bg12 "git switch -qc side"; git -C "$VK" switch -qc side
+check_eq "background switch: no block on its new branch" 0 "$(blocked "$(vkb "git commit -qm x")")"
+check_eq "background switch: one line" 1 "$(own | wc -l | tr -d ' ')"
+vkmk; C=$VK; WA=$REPOS/wa.$RANDOM; WB=$REPOS/wb.$RANDOM; git -C "$C" worktree add -q -b fa "$WA"; git -C "$C" worktree add -q -b fb "$WB"
+vgit "$WA" commit -q --allow-empty -m a; vgit "$WB" commit -q --allow-empty -m b
+new_session; A=$SID; VK=$WA; vkp >/dev/null; vkbg bg13 "git push -q origin fa"
+new_session; B=$SID; VK=$WB; vkp >/dev/null; vkbg bg14 "git push -q origin fb"
+git -C "$WA" push -q origin fa; git -C "$WB" push -q origin fb
+SID=$A; VK=$WA; vkp >/dev/null
+check "background push: logs its own branch" has "$(own)" ":origin/fa"
+check_eq "background push: not another worktree's" 0 "$(own | grep -c ':origin/fb')"
+SID=$B; VK=$WB
+check_eq "background push: the other worktree's session is not blocked" 0 "$(blocked "$(vkb "git push -q origin fb")")"
+check "background push: and logs its own" has "$(own)" ":origin/fb"
+SID=$A; VK=$WA; vkbg bg15 "$BGP"; git -C "$C" worktree remove --force "$WA"; VK=$C; vkp >/dev/null
+check_eq "background pull: a removed worktree gets no line" 0 "$(own | grep -c "head:$WA")"
 hook PostToolUse tool_name=SendMessage tool_input.to=peer >/dev/null
 check "SendMessage writes a message line with no keys" has "$(own)" '"kind":"message","keys":[]'
 vkmk; new_session; vkp >/dev/null; vkrun "git commit -q --allow-empty -m $(printf 'ab12%.0s' {1..12})"

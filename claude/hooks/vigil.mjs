@@ -305,7 +305,16 @@ export function changes(s, fp, now, room = NOTE_CAP, who = () => null, extra = [
 }
 
 export function vigilPrompt(d, { reply, machine, dir }) {
-  if (machine) return [];
+  if (machine) {
+    // The finish notice of a background call: its last changes count, later ones are not its own.
+    const id = /<tool-use-id>([^<]+)/.exec(d.prompt)?.[1];
+    if (read(dir, d.session_id).bg?.[id]) update(dir, d.session_id, (s) => {
+      settleBackground(s, fingerprints(reposOf(d, s), ctxOf(d)), d, dir, Date.now());
+      delete s.bg[id];
+      return s;
+    });
+    return [];
+  }
   const now = Date.now(), cfgDir = deps.CONFIG_DIR, transcript = d.transcript_path, snap = read(dir, d.session_id).snap;
   // A first prompt can precede the transcript's versioned rows: engine's first sight is no change.
   const engine = snap && snap.engine?.v === ABSENT && transcript ? engineOf(transcript) : ABSENT;
@@ -374,6 +383,7 @@ function noteChanges(d, dir, room, recs) {
     if (!ctx.noteDir) for (const m of [s.snap, s.noted ?? {}]) for (const k of Object.keys(m)) if (k.startsWith("note:")) delete m[k];
     acceptPending(s, fp, now);
     fillNewRepos(s, fp, now);
+    settleBackground(s, fp, d, dir, now);
     readLog(s, dir, d.session_id, now);
     const r = changes(s, fp, now, room, namer(d, recs, fp, s.snap, repos, ctx), logNotes(s));
     notes = r.notes;
@@ -461,7 +471,8 @@ export function refreshPlan(cmd, cwd, memDir, noteDir) {
     if (noteDir) plan.push({ repo: null, keys: [".md", ".txt"].flatMap((ext) => wordFiles(noteDir, ext, cur, t)).map((f) => `note:${basename(f)}`) });
     if (t[0] === "git") {
       const { dir, sub, a } = gitParse(t, cur), repo = repoOf(dir);
-      if (repo) plan.push({ repo, keys: gitKeys(repo, sub, a), ...(gitEntry(t, cur) && { write: true }) });
+      const entry = gitEntry(t, cur);
+      if (repo) plan.push({ repo, sub, keys: gitKeys(repo, sub, a), ...(entry && { write: true, remoteKeys: entry.remoteKeys }) });
     } else if (/(^|\/)install\.sh$/.test(SHELLS.has(t[0]) ? t[1] ?? "" : t[0])) plan.push({ repo: null, keys: ["link:*", "config:*"] });
   }
   return plan;
@@ -646,7 +657,7 @@ export function fetchAgeMs(repo) {
   return t.length ? Date.now() - Math.max(...t) : null;
 }
 
-const matches = (k, pat) => (pat.endsWith("*") ? k.startsWith(pat.slice(0, -1)) : k === pat);
+const matches = (k, pat) => { const i = pat.lastIndexOf("*"); return i < 0 ? k === pat : k.startsWith(pat.slice(0, i)) && k.endsWith(pat.slice(i + 1)); };
 
 // A missing current key counts as absent.
 function refresh(s, fp, pats, now) {
@@ -664,6 +675,63 @@ function acceptPending(s, fp, now) {
     if ((fp[k] ?? ABSENT) === (s.snap[k]?.v ?? (k.startsWith("note:") ? ABSENT : undefined))) continue;
     refresh(s, fp, [k], now);
     delete s.pending[p];
+  }
+}
+
+// A link's value holds its repo's HEAD, so our own HEAD-moving git command there moves every link into that repo.
+const linksInto = (fp, r) => Object.keys(fp).filter((k) => k.startsWith("link:") && repoOf(fp[k].slice(0, fp[k].indexOf("|")))?.top === r.top);
+
+// shortcut: a call with no finish notice, such as a subagent's, stops counting after 10 min; raise it if slower pulls show up.
+const BG_MS = 10 * 60 * 1000;
+const reflogOf = (r, k) => {
+  const [kind] = k.split(":"), name = k.slice(kind.length + r.top.length + 2);
+  if (kind === "head") return join(r.gitdir, "logs", "HEAD");
+  return kind === "ref" || kind === "remote" ? join(r.common, "logs", "refs", kind === "ref" ? "heads" : "remotes", name) : null;
+};
+const reflogSize = (r, k) => { try { return statSync(reflogOf(r, k)).size; } catch { return undefined; } };
+
+// How a reflog line names the subcommands whose own name it does not start with.
+const REFLOG_VERB = { switch: "checkout|branch", checkout: "checkout|branch", worktree: "branch", push: "update by push" };
+
+// True when only these subcommands moved the ref since its reflog had `from` bytes. The action log can't tell: a session logs a move only once its call ends.
+// shortcut: another session running the same subcommand looks like our own; compare commit ids if that shows up.
+function movedBy(r, k, from, subs) {
+  const file = reflogOf(r, k);
+  if (!file) return true;
+  let log; try { log = readFileSync(file); } catch { return k.startsWith("remote:") || (k.startsWith("ref:") && subs.includes("branch")); }
+  const rows = (b) => b.toString("utf8").split("\n").map((l) => /^(\S+) (\S+) [^\t]*\t(.*)$/.exec(l)).filter((m) => m && (m[1] !== m[2] || m[3].startsWith("checkout")));
+  const added = from === undefined ? [] : rows(log.subarray(from)), moves = added.length ? added : rows(log).slice(-1);
+  const verb = new RegExp(`^(${subs.map((x) => REFLOG_VERB[x] ?? x).join("|")})\\b`, "i");
+  return moves.length > 0 && moves.every((m) => verb.test(m[3]));
+}
+
+// A background git call moves refs after its PostToolUse, so each later hook logs and accepts what it moved since.
+// logged: log keys the current call already writes a line for.
+function settleBackground(s, fp, d, dir, now, logged = []) {
+  const claimed = new Set(logged);
+  for (const [id, b] of Object.entries(s.bg ?? {})) {
+    if (now - b.at > BG_MS) { delete s.bg[id]; continue; }
+    const own = [], moved = [], logKeys = new Set();
+    let recs;
+    for (const { repo, keys, write } of b.plan) {
+      // A removed repo is another actor's work: no git call in it can do that.
+      if ((fp[`head:${repo.top}`] ?? ABSENT) === ABSENT) continue;
+      const subs = b.plan.filter((e) => e.repo.top === repo.top).map((e) => e.sub);
+      for (const k of Object.keys({ ...b.before, ...fp })) {
+        if (!keys.some((p) => matches(k, p)) || (fp[k] ?? ABSENT) === (b.before[k] ?? ABSENT)) continue;
+        moved.push([repo, k]);
+        const key = logKeyOf(k, repo);
+        recs ??= actions.findLines(dir, b.since, now);
+        if (!movedBy(repo, k, b.logs[k], subs) || (key && namedBy(recs, d.session_id, [key], b.since))) continue;
+        own.push(k, ...(k === `head:${repo.top}` ? linksInto(fp, repo) : []));
+        if (write && key && !claimed.has(key)) logKeys.add(key);
+      }
+    }
+    for (const [repo, k] of moved) { b.before[k] = fp[k] ?? ABSENT; b.logs[k] = reflogSize(repo, k); }
+    b.since = now;
+    refresh(s, fp, own, now);
+    for (const k of logKeys) claimed.add(k);
+    if (logKeys.size) writeLog(d, dir, "git", [...logKeys], b.cmd);
   }
 }
 
@@ -863,9 +931,15 @@ export function vigilPostTool(d, dir, failed = false) {
     }
     logKeys.delete(null);
     fillNewRepos(s, fp, now);
-    // A link's value holds its repo's HEAD, so our own HEAD-moving git command there moves every link into that repo.
-    const intoRepo = (r) => Object.keys(fp).filter((k) => k.startsWith("link:") && repoOf(fp[k].slice(0, fp[k].indexOf("|")))?.top === r.top);
-    const links = plan.flatMap((e) => (e.repo && e.keys.includes(`head:${e.repo.top}`) ? intoRepo(e.repo) : []));
+    settleBackground(s, fp, d, dir, now, logKeys);
+    if (running) {
+      // Worktrees share remote refs, so a push counts only the ones it writes.
+      const moving = plan.filter((e) => e.write || e.sub === "fetch").map((e) => ({ ...e, keys: e.sub === "push" ? e.remoteKeys : e.keys.filter(keep).map((k) => k.replace(/^\?/, "")) }));
+      const before = {}, logs = {};
+      for (const { repo, keys } of moving) for (const k of Object.keys(fp)) if (keys.some((p) => matches(k, p))) { before[k] = fp[k]; logs[k] = reflogSize(repo, k); }
+      if (moving.length) s.bg = { ...s.bg, [id]: { at: now, since: now, cmd: actions.summaryOf(d.tool_input?.command), plan: moving, before, logs } };
+    }
+    const links = plan.flatMap((e) => (e.repo && e.keys.includes(`head:${e.repo.top}`) ? linksInto(fp, e.repo) : []));
     refresh(s, fp, [...plan.flatMap((e) => e.keys).filter(keep).map((k) => k.replace(/^\?/, "")), ...links], now);
     acceptPending(s, fp, now);
     if (logKeys.size) writeLog(d, dir, "git", [...logKeys], d.tool_input?.command);
@@ -880,6 +954,7 @@ export function vigilStop(d, dir) {
     if (!s.snap) return s;
     const fp = fingerprints(reposOf(d, s), ctxOf(d));
     acceptPending(s, fp, now);
+    settleBackground(s, fp, d, dir, now);
     // Changes made since the last tool call stay unaccepted.
     for (const [k, v] of Object.entries(fp)) if (s.snap[k]?.v === v) s.snap[k].seen = now;
     delete s.pending;
