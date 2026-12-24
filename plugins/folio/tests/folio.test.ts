@@ -11435,7 +11435,8 @@ const tfOn = (on: any) => { engineTurn(on); return tfClock = mock.clock(on, { no
 // The close and the turn line's arming wait on the clock: fire them, then let the redraw land.
 const tfSettle = async () => { await tfClock?.advance(0); await sxSettle() }
 const tfReply = (on: any, tag: string) => transcript(on, `/t/${tag}.jsonl`, [
-  { type: 'assistant', uuid: 'r1', message: { content: [{ type: 'text', text: `reply ${tag}` }] } },
+  { type: 'user', uuid: `req_${tag}card`, origin: { kind: 'human' }, message: { content: 'ask' } },
+  { type: 'assistant', uuid: `req_${tag}reply`, message: { content: [{ type: 'text', text: `reply ${tag}` }] } },
   { type: 'system', subtype: 'turn_duration', uuid: `turn-${tag}`, timestamp: '1970-01-01T00:00:00.000Z', durationMs: 3000 },
 ])
 const tfWrapper = async (ui: any, key: string) =>
@@ -12580,3 +12581,158 @@ for (const bad of [-1, 1.5, '1']) {
     expect((await afSet($, on, 4, { [AF_USER]: { foldAfterTurns: 1 }, [AF_SHARED]: { foldAfterTurns: 3 }, [AF_LOCAL]: { foldAfterTurns: bad } })).open).toEqual([false, true, true, true])
   })
 }
+
+// Turns that ended before this session, as the transcript holds them; `w` in `waits` ends waiting on an agent.
+const rsLog = (on: any, tags: string[], waits: string[] = [], live: string[] = []) => transcript(on, '/t/af.jsonl', [...tags.flatMap((t, i) => {
+  const at = new Date(i - 10).toISOString()
+  const follows = waits.includes(tags[tags.indexOf(t) - 1] ?? '')
+  return [
+    { type: 'user', uuid: `req_${t}card`, timestamp: at, origin: { kind: follows ? 'task-notification' : 'human' }, message: { content: 'ask' } },
+    { type: 'assistant', uuid: `req_${t}reply`, timestamp: at, message: { content: [{ type: 'text', text: 'body' }] } },
+    { type: 'system', subtype: 'turn_duration', uuid: `turn-${t}`, timestamp: at, durationMs: 3000, ...(waits.includes(t) && { pendingBackgroundAgentCount: 1 }) },
+  ]
+}), ...live.map((t, i) => ({ type: 'system', subtype: 'turn_duration', uuid: `turn-${t}`, timestamp: new Date(Date.UTC(2099, 0, 1, 0, i)).toISOString(), durationMs: 3000 }))])
+// Drawn from the bottom up, as when the user scrolls up after a resume.
+const rsTurn = async ($: any, tag: string) => {
+  const line = await afLine($, tag)
+  const body = await tfReplyRow($, `req_${tag}reply`, 'body')
+  const card = await tfCard($, `req_${tag}card`)
+  await tfSettle()
+  await line.redraw()
+  return { line, body, card }
+}
+const rsShown = (...uis: any[]) => Promise.all(uis.map(tfShown))
+
+test('after a resume, a turn drawn bottom up folds its own rows', async ($, on) => {
+  afEngine(on)
+  rsLog(on, ['ra1', 'ra2'])
+  const two = await rsTurn($, 'ra2')
+  const one = await rsTurn($, 'ra1')
+  await two.line.redraw()
+  expect([await tfFolds(one.line), await tfFolds(two.line)]).toEqual([true, true])
+  await tfPress(one.line, 'turn-ra1', one.card, one.body, two.card, two.body)
+  expect(await rsShown(one.card, one.body, two.card, two.body)).toEqual([true, false, true, true])
+})
+
+test('old rows scrolled into view while a turn runs stay out of it', async ($, on) => {
+  afEngine(on)
+  rsLog(on, ['rb1', 'rb2'])
+  const step = mainSteps($, on)
+  await rsTurn($, 'rb2')
+  await $.prompt.submit({ text: 'ask' } as any)
+  const card = await tfCard($, 'req_rb9card')
+  await step()
+  const one = await rsTurn($, 'rb1')
+  const body = await tfReplyRow($, 'req_rb9reply', 'live')
+  const line = await afLine($, 'rb9')
+  await tfPress(line, 'turn-rb9', card, body, one.card, one.body)
+  expect(await rsShown(card, body, one.card, one.body)).toEqual([true, false, true, true])
+})
+
+test('an old turn line that draws while a turn runs leaves its rows alone', async ($, on) => {
+  afEngine(on)
+  rsLog(on, ['rc1', 'rc2'])
+  const step = mainSteps($, on)
+  await rsTurn($, 'rc2')
+  await $.prompt.submit({ text: 'ask' } as any)
+  await tfCard($, 'req_rc9card')
+  await step()
+  const early = await tfReplyRow($, 'req_rc9early', 'live')
+  const old = await afLine($, 'rc1')
+  const line = await afLine($, 'rc9')
+  expect([await tfFolds(old), await tfFolds(line)]).toEqual([false, true])
+  await tfPress(line, 'turn-rc9', early)
+  expect(await tfBlank(early)).toBe(true)
+})
+
+test('after a resume, a finish note under the newest turn joins it, not an older turn drawn since', async ($, on) => {
+  afEngine(on)
+  rsLog(on, ['rd1', 'rd2'])
+  const two = await rsTurn($, 'rd2')
+  const one = await rsTurn($, 'rd1')
+  const note = await tfNote($, 'req_rdnote')
+  await tfSettle()
+  await two.line.redraw()
+  await tfPress(one.line, 'turn-rd1', note)
+  expect(await tfShown(note)).toBe(true)
+  await tfPress(two.line, 'turn-rd2', note)
+  expect(await tfBlank(note)).toBe(true)
+})
+
+test('after a resume, a turn that waited on an agent folds as one with its follow-up', async ($, on) => {
+  afEngine(on)
+  rsLog(on, ['re1', 're2'], ['re1'])
+  const line = await afLine($, 're2')
+  const body = await tfReplyRow($, 'req_re2reply', 'done')
+  const note = await tfNote($, 'req_re2card')
+  const waiting = await afLine($, 're1')
+  const first = await tfReplyRow($, 'req_re1reply', 'started')
+  const card = await tfCard($, 'req_re1card')
+  await tfSettle()
+  await line.redraw()
+  await waiting.redraw()
+  expect([await tfFolds(line), await tfFolds(waiting)]).toEqual([true, false])
+  await tfPress(line, 'turn-re2', body, note, waiting, first, card)
+  expect(await rsShown(line, body, note, waiting, first, card)).toEqual([true, false, false, false, false, true])
+})
+
+test('after a resume, a finish note starts a follow-up turn, also when the newest line drew before its rows', async ($, on) => {
+  afEngine(on)
+  let isRead = () => {}
+  const read = new Promise<void>(done => { isRead = done })
+  rsLog((name: string, f: any) => on(name, name === 'fs.read' ? async (_: any, e: any) => { await read; return f(_, e) } : f), ['rg1'], [], ['rg2'])
+  const step = mainSteps($, on)
+  await afLine($, 'rg1')
+  await tfReplyRow($, 'req_rg1reply', 'body')
+  await tfCard($, 'req_rg1card')
+  isRead()
+  await tfSettle()
+  await tfNote($, 'req_rgnote')
+  await tfSettle()
+  await step()
+  const body = await tfReplyRow($, 'req_rg2reply', 'after')
+  const line = await afLine($, 'rg2')
+  expect(await tfFolds(line)).toBe(true)
+  await tfPress(line, 'turn-rg2', body)
+  expect(await tfBlank(body)).toBe(true)
+})
+
+test("rows of a turn that closed after a reload, drawn while a later turn runs, stay out of that turn", async ($, on) => {
+  afEngine(on)
+  const at = '2099-01-01T00:00:00.000Z'
+  transcript(on, '/t/af.jsonl', [
+    { type: 'user', uuid: 'req_rh1card', timestamp: at, origin: { kind: 'human' }, message: { content: 'ask' } },
+    { type: 'assistant', uuid: 'req_rh1first', timestamp: at, message: { content: [{ type: 'text', text: 'body' }] } },
+    { type: 'assistant', uuid: 'req_rh1reply', timestamp: at, message: { content: [{ type: 'text', text: 'body' }] } },
+    { type: 'system', subtype: 'turn_duration', uuid: 'turn-rh1', timestamp: at, durationMs: 3000 },
+  ])
+  const step = mainSteps($, on)
+  await step()
+  await tfReplyRow($, 'req_rh1reply', 'body')
+  await afLine($, 'rh1')
+  await $.prompt.submit({ text: 'ask' } as any)
+  const card = await tfCard($, 'req_rh2card')
+  await step()
+  const old = await tfReplyRow($, 'req_rh1first', 'body')
+  const body = await tfReplyRow($, 'req_rh2reply', 'live')
+  const line = await afLine($, 'rh2')
+  await tfPress(line, 'turn-rh2', card, old, body)
+  expect(await rsShown(card, old, body)).toEqual([true, true, false])
+})
+
+test('an old command row scrolled into view opens no turn', async ($, on) => {
+  afEngine(on)
+  const at = '1970-01-01T00:00:00.000Z'
+  transcript(on, '/t/af.jsonl', [
+    { type: 'user', uuid: 'req_ricmd', timestamp: at, message: { content: '<command-name>/model</command-name>' } },
+    { type: 'user', uuid: 'req_ri1card', timestamp: at, origin: { kind: 'human' }, message: { content: 'ask' } },
+    { type: 'assistant', uuid: 'req_ri1reply', timestamp: at, message: { content: [{ type: 'text', text: 'body' }] } },
+    { type: 'system', subtype: 'turn_duration', uuid: 'turn-ri1', timestamp: at, durationMs: 3000 },
+  ])
+  const one = await rsTurn($, 'ri1')
+  await tfMount($, 'UserMessage', 'req_ricmd', { text: '/model' })
+  const note = await tfNote($, 'req_rinote')
+  await tfSettle()
+  await tfPress(one.line, 'turn-ri1', note)
+  expect(await tfBlank(note)).toBe(true)
+})

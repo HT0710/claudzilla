@@ -348,3 +348,82 @@ test('no scroll when the closing line is off screen', () => {
 test('an undrawn card counts as above the window', () => {
   expect(foldNeedsScroll(undefined, { first: 0 })).toBe(true)
 })
+
+// A transcript's rows, each chained to the one before unless it names a parent.
+const log = (...rows: Record<string, unknown>[]) => {
+  let last: unknown = null
+  return rows.map(r => {
+    const row = { parentUuid: last, timestamp: '2026-11-24T10:00:00Z', ...r }
+    last = row.uuid
+    return JSON.stringify(row)
+  }).join('\n') + '\n'
+}
+const ask = (uuid: string, extra: object = {}) => ({ type: 'user', uuid, origin: { kind: 'human' }, message: { content: 'ask' }, ...extra })
+const told = (uuid: string) => ask(uuid, { origin: { kind: 'task-notification' } })
+const says = (uuid: string, ...calls: string[]) => ({ type: 'assistant', uuid, message: { content: [{ type: 'text', text: 'hi' }, ...calls.map(id => ({ type: 'tool_use', id, name: 'Bash' }))] } })
+const ends = (uuid: string, agents = 0) => ({ type: 'system', subtype: 'turn_duration', uuid, ...(agents && { pendingBackgroundAgentCount: agents }) })
+const turnsIn = async (f: string, chunk?: number) => {
+  const scan = newScan()
+  await sentAt(fake(() => f), 'p', scan, 'none', chunk)
+  return { lineOf: Object.fromEntries(scan.lineOf), cardOf: Object.fromEntries(scan.cardOf), followUps: [...scan.followUps], waited: [...scan.waited] }
+}
+
+test('the scan files each row and call under its own turn line, with the first prompt as the card', async () => {
+  const f = log(ask('p1'), says('r1', 'c1'), ask('p1b'), ends('t1'), ask('p2'), says('r2'), ends('t2'), ask('p3'), says('r3'))
+  const want = { lineOf: { p1: 't1', r1: 't1', c1: 't1', p1b: 't1', p2: 't2', r2: 't2' }, cardOf: { t1: 'p1', t2: 'p2' }, followUps: [], waited: [] }
+  expect(await turnsIn(f)).toEqual(want)
+  expect(await turnsIn(f, 200)).toEqual(want)
+})
+
+test('a prompt that replaced another by a rewind takes none of its rows', async () => {
+  const f = log(ask('p1'), ends('t1'), ask('gone'), says('goneR'), ask('p2', { parentUuid: 't1' }), says('r2'), ends('t2'))
+  expect(await turnsIn(f)).toMatchObject({ lineOf: { p1: 't1', p2: 't2', r2: 't2' }, cardOf: { t1: 'p1', t2: 'p2' } })
+  expect((await turnsIn(f)).lineOf.goneR).toBeUndefined()
+})
+
+test('a finish note right under a turn line joins that turn, and the reply after it is a follow-up', async () => {
+  const f = log(ask('p1'), says('r1'), ends('t1'), told('n1'), told('n2'), says('r2'), ends('t2'), told('n3'), ask('p3'), says('r3'), ends('t3'))
+  expect(await turnsIn(f)).toEqual({
+    lineOf: { p1: 't1', r1: 't1', n1: 't1', n2: 't1', r2: 't2', n3: 't2', p3: 't3', r3: 't3' }, cardOf: { t1: 'p1', t3: 'p3' }, followUps: ['t2'], waited: [],
+  })
+})
+
+test('a turn line that waits on agents hands its rows, its card and itself to the follow-up turn', async () => {
+  const f = log(ask('p1'), says('r1'), ends('w1', 2), told('n1'), says('r2'), ends('w2', 1), told('n2'), says('r3'), ends('t1'))
+  expect(await turnsIn(f)).toEqual({
+    lineOf: { p1: 't1', r1: 't1', w1: 't1', n1: 't1', r2: 't1', w2: 't1', n2: 't1', r3: 't1' }, cardOf: { t1: 'p1' }, followUps: [], waited: ['w1', 'w2'],
+  })
+})
+
+test('a command, an interrupt and a queued finish note are no card, a queued prompt is', async () => {
+  const queued = (uuid: string, commandMode: string) => ({ type: 'attachment', uuid, attachment: { type: 'queued_command', commandMode, prompt: 'x' } })
+  const f = log(
+    ask('c1', { message: { content: '<command-name>/x</command-name>' } }), ask('i1', { message: { content: [{ type: 'text', text: '[Request interrupted by user]' }] } }),
+    says('r1'), queued('q1', 'task-notification'), queued('q2', 'prompt'), ends('t1'))
+  expect(await turnsIn(f)).toMatchObject({ lineOf: { r1: 't1', q1: 't1', q2: 't1' }, cardOf: { t1: 'q2' } })
+})
+
+test('a retyped prompt replaces one that chains from the same row above it', async () => {
+  const hook = { type: 'attachment', uuid: 'h1', attachment: { type: 'hook_success' } }
+  const f = log(hook, ask('gone'), says('goneR'), ask('p1', { parentUuid: 'h1' }), says('r1'), ask('mid'), says('midR'), ask('mid2', { parentUuid: 'r1' }), ends('t1'))
+  const { lineOf, cardOf } = await turnsIn(f)
+  expect({ lineOf, cardOf }).toEqual({ lineOf: { p1: 't1', r1: 't1', mid2: 't1' }, cardOf: { t1: 'p1' } })
+})
+
+test('a prompt cancelled before any reply is no part of the turn sent after it', async () => {
+  const stop = ask('i1', { message: { content: [{ type: 'text', text: '[Request interrupted by user]' }] } })
+  expect(await turnsIn(log(ask('gone'), stop, ask('p1'), says('r1'), ends('t1')))).toMatchObject({ lineOf: { p1: 't1', r1: 't1' }, cardOf: { t1: 'p1' } })
+  expect((await turnsIn(log(ask('gone'), stop, ask('p1'), says('r1'), ends('t1')))).lineOf.gone).toBeUndefined()
+})
+
+test('a `!` command before a prompt is no card', async () => {
+  const bash = [ask('b1', { origin: undefined, message: { content: '<bash-input>ls</bash-input>' } }), ask('b2', { origin: undefined, message: { content: '<bash-stdout>a</bash-stdout>' } })]
+  expect((await turnsIn(log(...bash, ask('p1'), says('r1'), ends('t1')))).cardOf).toEqual({ t1: 'p1' })
+})
+
+test('a slash command typed after a rewind replaces the prompt above it too', async () => {
+  const caveat = ask('v1', { parentUuid: 't0', isMeta: true, origin: undefined, message: { content: '<local-command-caveat>x' } })
+  const f = log(ask('p0'), ends('t0'), ask('gone'), says('goneR'), caveat, ask('c1', { origin: undefined, message: { content: '<command-name>/x</command-name>' } }), ask('p1'), says('r1'), ends('t1'))
+  expect((await turnsIn(f)).cardOf).toEqual({ t0: 'p0', t1: 'p1' })
+  expect((await turnsIn(f)).lineOf.gone).toBeUndefined()
+})
