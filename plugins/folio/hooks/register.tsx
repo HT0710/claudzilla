@@ -325,20 +325,22 @@ export async function pressRef($: EngineInterface, hit: RefHit, view: RefView): 
 
 type ToolRows = 'simple' | 'detailed'
 
-// folio.hideEditDiff, folio.hideLastAsk and folio.toolRows; same files in the same order as loadConfig in claude/hooks/rules-guard.mjs.
-async function readFolioConfig($: EngineInterface, cwd: string): Promise<{ hide: boolean; hideAsk: boolean; toolRows: ToolRows; top: string }> {
+// folio.hideEditDiff, folio.hideLastAsk, folio.toolRows and folio.foldAfterTurns; same files in the same order as loadConfig in claude/hooks/rules-guard.mjs.
+async function readFolioConfig($: EngineInterface, cwd: string): Promise<{ hide: boolean; hideAsk: boolean; toolRows: ToolRows; foldAfterTurns: number; top: string }> {
   const dir = (await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)) || `${(await $.env.get('HOME').catch(() => undefined)) ?? ''}/.claude`
   const top = await $.process.run(['git', '-C', cwd, 'rev-parse', '--show-toplevel']).then(r => (r.exitCode === 0 ? r.stdout.trim() : ''), () => '')
   let hide = true
   let hideAsk = false
   let toolRows: ToolRows = 'simple'
+  let foldAfterTurns = 2
   for (const f of [`${dir}/claudzilla.json`, ...(top ? [`${top}/.claude/claudzilla.json`, `${top}/.claude/claudzilla.local.json`] : [])]) {
     const folio = await $.fs.read(f).then(text => JSON.parse(text)?.folio).catch(() => undefined)
     if (typeof folio?.hideEditDiff === 'boolean') hide = folio.hideEditDiff
     if (typeof folio?.hideLastAsk === 'boolean') hideAsk = folio.hideLastAsk
     if (folio?.toolRows === 'simple' || folio?.toolRows === 'detailed') toolRows = folio.toolRows
+    if (Number.isInteger(folio?.foldAfterTurns) && folio.foldAfterTurns >= 0) foldAfterTurns = folio.foldAfterTurns
   }
-  return { hide, hideAsk, toolRows, top }
+  return { hide, hideAsk, toolRows, foldAfterTurns, top }
 }
 
 type Part = { text: string; head?: true; label?: 'tldr' | 'next' } | { rule: string } | { code: { lang: string; body: string } } | { table: string } | { list: string; tight?: true }
@@ -1796,6 +1798,7 @@ export const register: Register = on => {
     const moved = hideEditDiff !== read.hide || toolRows !== read.toolRows
     hideEditDiff = read.hide
     toolRows = read.toolRows
+    foldAfterTurns = read.foldAfterTurns
     if (moved) $.ui.invalidate('ui.render')
     root = read.top || e.cwd
     linksOf.clear()

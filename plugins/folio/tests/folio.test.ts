@@ -12543,3 +12543,40 @@ test('auto-fold: a turn keeps its row count when over 500 rows draw before it fo
   expect(await afOpen(one)).toEqual([false])
   expect(await tfTexts(one.line)).toContain('4')
 })
+
+// Runs turns s1 to s<n> with these settings files, and says which stay open after the last one ends.
+const afSet = async ($: any, on: any, n: number, files: Record<string, object>) => {
+  afEngine(on)
+  const tags = Array.from({ length: n }, (_, i) => `s${i + 1}`)
+  const log = chained(tags.map((t, i) => ({ type: 'system', subtype: 'turn_duration', uuid: `turn-${t}`, timestamp: new Date(Date.UTC(2099, 0, 1, 0, i)).toISOString(), durationMs: 3000 }))).map(r => JSON.stringify(r)).join('\n') + '\n'
+  const all: Record<string, string> = { '/t/af.jsonl': log, ...Object.fromEntries(Object.entries(files).map(([f, folio]) => [f, JSON.stringify({ folio })])) }
+  on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
+  on('session.info', () => ({ value: { transcriptPath: '/t/af.jsonl' } }))
+  on('env.get', (_: unknown, e: any) => ({ value: e.name === 'CLAUDE_CONFIG_DIR' ? '/cfg' : undefined }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '/repo\n', stderr: '' } }))
+  on('fs.read', (_: unknown, e: any) => (all[e.path] ? { value: all[e.path]!.slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? 1e9)) } : { deny: 'ENOENT' }))
+  await $.session.start(start)
+  const turns = []
+  for (const t of tags) turns.push(await afTurn($, t, t === tags.at(-1) ? AF_ON : null))
+  await afEnd($)
+  return { turns, open: await afOpen(...turns) }
+}
+const AF_USER = '/cfg/claudzilla.json', AF_SHARED = '/repo/.claude/claudzilla.json', AF_LOCAL = '/repo/.claude/claudzilla.local.json'
+
+test('foldAfterTurns 1 keeps only the newest turn open', async ($, on) => {
+  expect((await afSet($, on, 3, { [AF_USER]: { foldAfterTurns: 1 } })).open).toEqual([false, false, true])
+})
+test('foldAfterTurns 3 keeps three turns open', async ($, on) => {
+  expect((await afSet($, on, 4, { [AF_USER]: { foldAfterTurns: 3 } })).open).toEqual([false, true, true, true])
+})
+test('foldAfterTurns 0 folds nothing, and the Fold button still works', async ($, on) => {
+  const { turns, open } = await afSet($, on, 3, { [AF_USER]: { foldAfterTurns: 0 } })
+  expect(open).toEqual([true, true, true])
+  await tfPress(turns[0]!.line, 'turn-s1')
+  expect(await afOpen(turns[0]!)).toEqual([false])
+})
+for (const bad of [-1, 1.5, '1']) {
+  test(`foldAfterTurns ${JSON.stringify(bad)} is ignored, and the last valid file stands`, async ($, on) => {
+    expect((await afSet($, on, 4, { [AF_USER]: { foldAfterTurns: 1 }, [AF_SHARED]: { foldAfterTurns: 3 }, [AF_LOCAL]: { foldAfterTurns: bad } })).open).toEqual([false, true, true, true])
+  })
+}
