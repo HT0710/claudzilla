@@ -198,7 +198,7 @@ check_eq "baton: off, no Run in text" 0 "$(grep -cF '**Run in:**' <<<"$out")"
 check "baton: off, Compact lists handoff" has "$out" '- `/claudzilla handoff`: the same work continues and the next step needs only the last few turns'
 printf '{"experimental":{"baton":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 out=$(cn "$TX")
-check "baton: Run in fresh form" has "$out" '**Run in:** fresh session after /claudzilla handoff, context ~160k → ~40k; loses:'
+check "baton: Run in fresh form" has "$out" '**Run in:** fresh session after /claudzilla handoff, context ~160k → ~55k; loses:'
 check "baton: Run in this-session form" has "$out" '**Run in:** this session, because '
 check_eq "baton: no row label" 0 "$(grep -cF 'same job, fresh session' <<<"$out")"
 check "baton: Run in after a blank line" has "$out" 'after a blank line'
@@ -243,7 +243,7 @@ check "baton: marker, step before run on the Next line" silent cn "$TX"
 check "baton: marker ignores a handoff span with no ask" has "$(cn "$TX")" '**Compact — optional:**'
 : > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"done\\n**Next:** say \"go\" and I'"'"'ll fix 1A; or run `/claudzilla handoff x`"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
 check "baton: marker ignores a handoff span after a say offer" has "$(cn "$TX")" '**Compact — optional:**'
-: > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"| fresh session | context ~160k → ~40k | x |"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
+: > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"| fresh session | context ~160k → ~55k | x |"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
 check "baton: marker, tradeoff cell only" silent cn "$TX"
 : > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{"new_string":"**Run in:** this session, because x"}}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
 check "baton: marker ignores a tool input holding a Run in line" has "$(cn "$TX")" '**Compact — optional:**'
@@ -255,10 +255,30 @@ rm -rf .claude
 : > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"Decision\\n\\n**Run in:** this session, because the screens are live."}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
 check "baton: this-session Run in, next reply silent" silent cn "$TX"
 check_eq "baton: Run in gap, no new offer" 0 "$(grep -cF '**Run in:** this session, because ' <<<"$(cn "$TX")")"
-: > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"Decision\\n\\n**Run in:** fresh session after /claudzilla handoff, context ~160k → ~40k; loses: the chat."}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
+: > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"Decision\\n\\n**Run in:** fresh session after /claudzilla handoff, context ~160k → ~55k; loses: the chat."}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
 check "baton: fresh Run in, next reply silent" silent cn "$TX"
 : > "$TX"; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"done\\n> **Run in:** this session, because it is live."}],"usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":160000}}}\n' >> "$TX"; usage "$TX" 10000 170000
 check "baton: quoted Run in is no offer" has "$(cn "$TX")" '**Compact — optional:**'
+# a turn a background agent starts gets the text too, once per session
+note() { hook UserPromptSubmit 'prompt=<task-notification>done</task-notification>' "transcript_path=$TX"; }
+stop() { hook Stop last_assistant_message=hi "transcript_path=$TX" > /dev/null; }
+: > "$TX"; usage "$TX" 10000 40000; cn "$TX" > /dev/null; usage "$TX" 60000 100000
+check "baton: mid-turn notification silent" not has "$(note)" '**Run in:**'
+stop; check "baton: a turn started by a notification gets the text" has "$(note)" '**Run in:** fresh session'
+stop; check "baton: the next notification turn does not repeat it" not has "$(note)" '**Run in:**'
+: > "$TX"; usage "$TX" 60000 100000; cn "$TX" > /dev/null; stop
+check "baton: a typed prompt had the text, notification turn silent" not has "$(note)" '**Run in:**'
+: > "$TX"; usage "$TX" 10000 40000; stop; note > /dev/null; stop; usage "$TX" 60000 100000
+check "baton: context fell under the level, the next pass sends it again" has "$(note)" '**Run in:** fresh session'
+: > "$TX"; usage "$TX" 60000 100000; cn "$TX" > /dev/null; stop
+printf '%s\n' '{"type":"system","subtype":"compact_boundary"}' >> "$TX"; hook UserPromptSubmit prompt=q "transcript_path=$TX" > /dev/null; stop; usage "$TX" 60000 100000
+check "baton: a compact alone sends it again on the next pass" has "$(note)" '**Run in:** fresh session'
+check "baton: no price rule with Bursar off" not has "$(cn "$TX")" 'Agreed: about'
+printf '{"experimental":{"baton":true,"bursar":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+check "baton: the ask carries the agreed price" has "$(cn "$TX")" 'the ask ends with the agreed amount, such as Agreed: about $7.'
+printf '{"experimental":{"baton":false}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+new_session; hook UserPromptSubmit prompt=q "transcript_path=$TX" > /dev/null; stop
+check "baton: off, notification turn silent" silent note
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
 # --- PostToolUse ---

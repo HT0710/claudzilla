@@ -569,12 +569,12 @@ function estimateWarning(d, s) {
 
 // Baton offers count only in the reply's own text blocks, not in a tool input that quotes them.
 function batonMarked(l) {
-  if (!l.includes("/claudzilla handoff") && !l.includes("→ ~40k") && !l.includes("**Run in:**")) return false;
+  if (!l.includes("/claudzilla handoff") && !/→ ~\d+k/.test(l) && !l.includes("**Run in:**")) return false;
   let row;
   try { row = JSON.parse(l); } catch { return false; }
   const blocks = Array.isArray(row.message?.content) ? row.message.content : [];
   return blocks.some((b) => b?.type === "text" && typeof b.text === "string"
-    && (/(^|\n)\*\*Next:\*\*(?![^`\n]*\bsay\b)[^\n]*`\/claudzilla handoff [^`\s]/.test(b.text) || /(^|\n)\*\*Run in:\*\*/.test(b.text) || /context ~\d+k → ~40k/.test(b.text)));
+    && (/(^|\n)\*\*Next:\*\*(?![^`\n]*\bsay\b)[^\n]*`\/claudzilla handoff [^`\s]/.test(b.text) || /(^|\n)\*\*Run in:\*\*/.test(b.text) || /context ~\d+k → ~\d+k/.test(b.text)));
 }
 
 // True when the last reply carried a Compact line. The current prompt may already be written, so prompts before any reply are skipped.
@@ -608,10 +608,11 @@ function compactMsg(tokens, t, path, baton, notes) {
   const basis = notes ? "a plan, a ledger, commits or a short-term note" : "a plan, a ledger or commits";
   const noteText = notes ? " When the next step needs facts only this chat holds and they fit a short-term note, write them to the task's note in this reply, before the Run in line or the handoff Next, then use the fresh form; its `loses:` part names only what the note does not hold. When they are too long for a note, put them in the job's spec or ledger if it has one, name that file in the note, and use the fresh form." : "";
   const stay = notes ? "an uncommitted diff, a live screen or facts that fit no file" : "an uncommitted diff, a long draft, many findings or an earlier decision word for word";
+  const price = isOn("bursar") ? " When that job passes the ask level, the reply shows its price and the ask ends with the agreed amount, such as Agreed: about $7." : "";
   const batonText = baton ? `
-Baton: in a Decision about the next multi-step job, say where to run the pick on its own line under the Recommend's Why and Gives up bullets, after a blank line, in one of two forms: \`**Run in:** fresh session after /claudzilla handoff, context ${k} → ~40k; loses: <what the fresh session will not have>.\` or \`**Run in:** this session, because <reason>.\` Its reason names what the next step needs from this chat, never why the pick is the better option. The work options get no handoff row, and no option combines a work choice with a fresh session. In a session that started from a handoff note, the \`loses:\` part also says the note was built from an earlier note. Use the fresh form when ${basis} hold what the next step needs, or when the facts only this chat holds, such as picks, rulings or a few review findings, fit in the handoff ask.${noteText} Otherwise use the this-session form, such as when the next step needs ${stay}.
+Baton: in a Decision about the next multi-step job, say where to run the pick on its own line under the Recommend's Why and Gives up bullets, after a blank line, in one of two forms: \`**Run in:** fresh session after /claudzilla handoff, context ${k} → ~55k; loses: <what the fresh session will not have>.\` or \`**Run in:** this session, because <reason>.\` Its reason names what the next step needs from this chat, never why the pick is the better option. The work options get no handoff row, and no option combines a work choice with a fresh session. In a session that started from a handoff note, the \`loses:\` part also says the note was built from an earlier note. Use the fresh form when ${basis} hold what the next step needs, or when the facts only this chat holds, such as picks, rulings or a few review findings, fit in the handoff ask.${noteText} Otherwise use the this-session form, such as when the next step needs ${stay}.
 With no Decision in the reply, a finished step with a clear next step resting on ${basis} gets the handoff Next instead. An uncommitted diff, a memory file or a draft only in this chat is no basis for it.
-A reply with the fresh form ends with the handoff Next, never a say offer, as the inline case does. The handoff Next is **Next:** run \`/claudzilla handoff <ask>\` in one code span, with nothing between **Next:** and run: the handoff happens now, and any wait (CI, the user's word) goes inside the ask. The ask is at most 500 characters, opens with a one-line order, has no backticks, and holds only facts written nowhere else; never branch, HEAD, worktree, paths, or the reply's own text. Its ask orders the recommended option. When the user picks another work option, the next reply gives the handoff Next with an ask that orders that option, if the Run in line named a fresh session. When the user answers a this-session line with a fresh session, the next reply gives the handoff Next too. Such a reply answers a pick and is no new offer.
+A reply with the fresh form ends with the handoff Next, never a say offer, as the inline case does. The handoff Next is **Next:** run \`/claudzilla handoff <ask>\` in one code span, with nothing between **Next:** and run: the handoff happens now, and any wait (CI, the user's word) goes inside the ask. The ask is at most 500 characters, opens with a one-line order, has no backticks, and holds only facts written nowhere else; never branch, HEAD, worktree, paths, or the reply's own text. Its ask orders the recommended option.${price} When the user picks another work option, the next reply gives the handoff Next with an ask that orders that option, if the Run in line named a fresh session. When the user answers a this-session line with a fresh session, the next reply gives the handoff Next too. Such a reply answers a pick and is no new offer.
 Give either the Baton offer (a Run in line, or the inline handoff Next) or the Compact line, never both, and never on the reply right after a Baton offer or a Compact line. A handoff comes only as the handoff Next, never as the Compact line's command.` : "";
   // With Baton on, the Compact line drops handoff: a bare handoff would start the fresh session with no ask.
   const handoff = baton ? "" : `
@@ -660,13 +661,18 @@ function onPrompt(d) {
   const s = machine && !prev.ended ? { ...prev, flags: [] }
     : carry ? { ...fresh(), reportFrom: prev.reportFrom, turn: prev.turn, levels: prev.levels, prevLast: prev.prevLast, nearWarned: prev.nearWarned, marks: prev.marks }
     : { ...fresh(), nearWarned: prev.nearWarned, marks: prev.marks };
+  // Agents can carry a session past the level with no typed prompt, so the first turn they start gets the Baton text.
+  const late = machine && prev.ended && isOn("baton");
   const { cfg, warnings } = loadConfig(d.cwd ?? process.cwd());
   const lines = warnings.map((w) => `claudzilla config: ${w}`);
   if (prev.flags.length) lines.push(`Previous reply broke: ${prev.flags.join("; ")}. Apply from this reply on.`);
-  const tail = machine ? [] : tailLines(d.transcript_path), reply = lastReply(tail);
+  const tail = machine && !late ? [] : tailLines(d.transcript_path), reply = lastReply(tail);
   const ctx = reply?.message ? promptTokens(reply.message.usage) : 0;
-  const compact = !machine && compactMsg(ctx, cfg.compactNudge, d.transcript_path, isOn("baton"), isOn("stylus"));
+  // Under the level again, such as after a compact, the next pass sends it anew.
+  const sent = !!prev.batonSent && reply !== "compact" && !(ctx && ctx < cfg.compactNudge);
+  const compact = (!machine || (late && !sent)) && compactMsg(ctx, cfg.compactNudge, d.transcript_path, isOn("baton"), isOn("stylus"));
   if (compact) lines.push(compact);
+  s.batonSent = !!compact || sent;
   if (vig) lines.push(...vig.vigilPrompt(d, { reply, machine, dir: stateDir() }).map((l) => `vigil: ${l}`));
   if (!machine && isOn("bursar")) {
     const acct = sessionAcct(d.session_id);
