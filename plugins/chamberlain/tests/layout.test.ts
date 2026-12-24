@@ -59,9 +59,9 @@ test('every value span sits between the value column and column 62', () => {
 })
 test('a row shrinks its choice gaps to 2 before it shows only the current value', () => {
   const at = (w: number) => rowLayout(row('rulesGuard.rules.forcePush'), st('remind'), w, COL).text
-  expect(at(54)).toContain('ask     deny     remind     off')
-  expect(at(44)).toContain('ask   deny   remind   off')
-  expect(at(42)).toContain('ask  deny  remind  off')
+  expect(at(55)).toContain('ask     deny     remind     off')
+  expect(at(45)).toContain('ask   deny   remind   off')
+  expect(at(43)).toContain('ask  deny  remind  off')
   expect(at(36)).toContain('remind')
   expect(at(36)).not.toContain('deny')
 })
@@ -231,15 +231,15 @@ test('a 43-column pane shows every choice, sliding left of the value column when
   expect(rowLayout(row('herald.names'), st('task'), width, SCOL).text).toBe(`  names${' '.repeat(13)}task  nickname  off`)
 })
 test('the value column sits 2 cells past the longest name, or past an experiment row\'s stage word', () => {
-  expect(valueColOf(rows)).toBe(17)
+  expect(valueColOf(rows)).toBe(18)
   expect(valueColOf(staged)).toBe(21)
 })
 test('a pane under 47 columns hides the stage words, so every choice row lines up at the names-only column', () => {
   const col = (pane: number) => valueColOf(staged, block(pane).width)
   expect(col(47)).toBe(21)
-  expect(col(45)).toBe(17)
+  expect(col(45)).toBe(18)
   const { width } = block(45)
-  expect(rowLayout(row('hud.layout'), st('full'), width, col(45)).text).toBe('  layout         full   compact   minimal')
+  expect(rowLayout(row('hud.layout'), st('full'), width, col(45)).text).toBe('  layout          full  compact  minimal')
   expect(rowLayout(srow('baton'), st(true), width, col(45)).text).not.toContain('trial')
 })
 test('a row that misses the value column keeps 2-cell gaps and slides left only as far as it must', () => {
