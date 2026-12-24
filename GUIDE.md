@@ -630,7 +630,7 @@ An experimental feature is new behaviour that may change or be removed. Most are
 - **Chancery** (`chancery`): on by default from v1.11; run `/claudzilla experimental chancery off` to turn it off. Claude designs features with the `blueprint` skill instead of `brainstorming`, and keeps each job's spec and plan in one folder under `docs/chancery/`.
   - **Guard:** the guard blocks Claude's call to whichever skill is off: `blueprint` while Chancery is off, `superpowers:brainstorming` while it is on. This starts at the next tool call, while the rule text applies from the next session.
 - **Baton** (`baton`): on by default from v1.13; run `/claudzilla experimental baton off` to turn it off. With Stylus on, Claude can save facts that only the chat holds to a short-term note first, so a fresh session loses less.
-  - **Offer:** once context passes the `compactNudge` threshold, Claude can offer to continue the same job in a fresh session after `/claudzilla handoff`.
+  - **Offer:** once context passes the `compactNudge` threshold, Claude can offer to continue the same job in a fresh session after `/claudzilla handoff`. A turn that a finished background agent starts can bring the offer too.
   - **Suggestion:** if you installed the ballot plugin, it puts that command in your empty prompt box as a dim suggestion. Tab takes it, Enter sends it.
 - **Bursar** (`bursar`): off by default; run `/claudzilla experimental bursar on` to turn it on. Claude estimates what a job will cost before it starts, gives a one-line notice for a costly job, such as `*bursar: ≈$3 (≈10% of 5h, ≈1% of week), ~12 min.*`, and asks with a Decision for a very costly one.
   - **Usage line:** each prompt you type gets the `Usage:` line, so Claude knows how much of your limits is left.
