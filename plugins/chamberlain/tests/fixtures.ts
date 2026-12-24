@@ -162,6 +162,19 @@ export const DESCRIBE: Omit<Row, 'section'>[] = [
   "machineOnly": false
  },
  {
+  "path": "rulesGuard.rules.mergeChecks",
+  "kind": "choice",
+  "choices": [
+   "deny",
+   "remind",
+   "off"
+  ],
+  "default": "deny",
+  "description": "gh pr merge is held unless every check on the PR passed or was skipped, so a cancelled or pending check does not pass as green.",
+  "applies": "now",
+  "machineOnly": false
+ },
+ {
   "path": "rulesGuard.rules.debugTrigger",
   "kind": "choice",
   "choices": [

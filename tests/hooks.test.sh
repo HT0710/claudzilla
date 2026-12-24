@@ -10,6 +10,9 @@ export TMPDIR="$TMP" SID= CLAUDE_CONFIG_DIR="$TMP/cfg"
 unset COLUMNS   # width tests set it per call
 mkdir -p "$CLAUDE_CONFIG_DIR"
 . "$REPO/tests/lib.sh"
+# A stand-in for gh, so no test reaches GitHub: prints $GH_CHECKS and logs its arguments.
+mkdir "$TMP/ghbin"; printf '#!/bin/sh\necho "$*" >> "%s"\nprintf "%%s" "$GH_CHECKS"\nexit "${GH_RC:-0}"\n' "$TMP/gh.log" > "$TMP/ghbin/gh"; chmod +x "$TMP/ghbin/gh"
+export PATH="$TMP/ghbin:$PATH" GH_CHECKS='[{"name":"ci","bucket":"pass"}]'
 n=0
 RG="$REPO/claude/hooks/rules-guard.mjs"
 STATE="$TMP/claudzilla-rules-$(id -u)"
@@ -1563,6 +1566,50 @@ git branch -D -q release/1.9 release/1.10
 check "release sync: no release branch, no reminder" silent sh_ 'gh pr merge 5 --rebase'
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
+# --- mergeChecks: a PR merge waits until every check passed or was skipped ---
+W=$(repo); cd "$W"; new_session; hook UserPromptSubmit prompt=merge >/dev/null
+ghc() { GH_CHECKS=$1 sh_ "${2:-gh pr merge 5 --rebase}"; }
+ck() { printf '[{"name":"linux","bucket":"pass"},{"name":"macos","bucket":"%s"}]' "$1"; }
+check "merge checks: pass and skipping are quiet" silent ghc "$(ck skipping)"
+for b in cancel fail pending; do
+  out=$(ghc "$(ck $b)"); check "merge checks: $b is denied" denied "$out"
+  check "merge checks: $b names the check" has "$out" "macos ($b)"
+done
+check "merge checks: a green check is not named" lacks "$out" "linux ("
+check "merge checks: --auto may wait on a pending check" silent ghc "$(ck pending)" 'gh pr merge 5 --auto'
+check "merge checks: --auto is denied on a cancelled one" denied "$(ghc "$(ck cancel)" 'gh pr merge 5 --auto')"
+check "merge checks: --disable-auto merges nothing" silent ghc "$(ck fail)" 'gh pr merge 5 --disable-auto'
+check "merge checks: watching in the same line is still denied" denied "$(ghc "$(ck pending)" 'gh pr checks 5 --watch && gh pr merge 5')"
+check "merge checks: other gh pr commands are quiet" silent ghc "$(ck fail)" 'gh pr view 5'
+: > "$TMP/gh.log"; ghc "$(ck pass)" 'gh pr merge -t "a b" --match-head-commit abc 5 --repo o/r -sd' >/dev/null
+check_eq "merge checks: asks about that PR in that repo" 'pr checks 5 --repo o/r --json name,bucket' "$(cat "$TMP/gh.log")"
+: > "$TMP/gh.log"; ghc "$(ck pass)" 'gh pr merge --squash' >/dev/null
+check_eq "merge checks: no number asks about this branch" 'pr checks --json name,bucket' "$(cat "$TMP/gh.log")"
+out=$(GH_RC=1 ghc ''); check "merge checks: no answer reminds, not denies" reminded "$out"
+check "merge checks: a red answer with a failing exit code is denied" denied "$(GH_RC=1 ghc "$(ck fail)")"
+# All green here: the hold is about which PR or commit those checks belong to.
+mcfg '{"rulesGuard":{"rules":{"pushVerify":"off"}}}'
+for c in 'gh pr merge 5 -sdR o/r' 'GH_REPO=o/r gh pr merge 5' 'export GH_HOST=h; gh pr merge 5' 'echo 5 | xargs gh pr merge' \
+  'gh pr merge $PR' 'gh pr merge $(cat n)' 'gh pr merge 5 -R $R' 'git push && gh pr merge 5' 'git switch x && gh pr merge -s' 'gh pr checkout 7 && gh pr merge -s'; do
+  out=$(ghc "$(ck pass)" "$c"); check "merge checks: unclear target is denied: $c" denied "$out"
+  check "merge checks: asks for the plain command: $c" has "$out" "as its own command"
+done
+for c in 'git switch x && gh pr merge 5' 'git fetch && gh pr merge 5 --match-head-commit $(git rev-parse x)' 'gh pr merge 5 && git push' 'ls | xargs echo; gh pr merge 5'; do
+  check "merge checks: clear target is quiet: $c" silent ghc "$(ck pass)" "$c"
+done
+mcfg '{"rulesGuard":{"rules":{"mergeChecks":"remind"}}}'
+out=$(ghc "$(ck fail)"); check "merge checks: remind level reminds" reminded "$out"
+check "merge checks: remind level does not say held" lacks "$out" "held"
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
+check "merge checks: an empty list reminds" reminded "$(ghc '[]')"
+check "merge checks: gh that cannot start reminds" reminded "$(ghc "$(ck pass)" 'cd nope && gh pr merge 5')"
+check "merge checks: --help is quiet" silent ghc "$(ck fail)" 'gh pr merge --help'
+check "merge checks: --auto=true counts as --auto" silent ghc "$(ck pending)" 'gh pr merge 5 --auto=true'
+mcfg '{"rulesGuard":{"rules":{"mergeChecks":"off","pushVerify":"off"}}}'
+: > "$TMP/gh.log"; check "merge checks: off is quiet" silent ghc "$(ck fail)"
+check_eq "merge checks: off asks GitHub nothing" '' "$(cat "$TMP/gh.log")"
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
+
 # --- quoteGlob: zsh stops on an unquoted glob in a grep flag ---
 W=$(repo); cd "$W"; new_session; hook UserPromptSubmit prompt=grep >/dev/null
 zs() { SHELL=/bin/zsh CLAUDE_CODE_SHELL= sh_ "$1"; }
@@ -1724,7 +1771,7 @@ rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json" "$ELOG" "$CLAUDE_CONFIG_DIR/claudzill
 
 D=$(node "$RG" --describe </dev/null)
 q() { node -e 'const a=JSON.parse(process.argv[1]).find(r=>r.path===process.argv[2]);process.stdout.write(String(a?.[process.argv[3]]))' "$D" "$1" "$2"; }
-check "describe: 37 rows" eq "$(node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).length))' "$D")" 37
+check "describe: 38 rows" eq "$(node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).length))' "$D")" 38
 check_eq "describe: nearLimit choices" 'ask,continue' "$(q rulesGuard.rules.nearLimit choices)"
 check "describe: discard default" eq "$(q rulesGuard.rules.discard default)" ask
 check "describe: autoUpdate machine only" eq "$(q rulesGuard.autoUpdate machineOnly)" true

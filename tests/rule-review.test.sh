@@ -16,6 +16,8 @@ check_eq "firedRules: deny reason" '["pushVerify"]' "$(js 'm.firedRules("PreTool
 check_eq "firedRules: joined reasons" '["pushVerify","prSkill"]' "$(js 'm.firedRules(m.WHY.pushVerify + " " + m.WHY.prSkill)')"
 check_eq "firedRules: subject reason" '["commitSubject"]' "$(js 'm.firedRules("Commit subject is 52 chars; max 50 (git.md:19).")')"
 check_eq "firedRules: body reason" '["commitBody"]' "$(js 'm.firedRules("Reminder: Commit body: 1 body line over 72 columns (git.md).")')"
+check_eq "firedRules: merge with no check list" '["mergeChecks"]' "$(js 'm.firedRules("Reminder: No check results came back for this PR: it has none.")')"
+check_eq "firedRules: unclear merge target" '["mergeChecks"]' "$(js 'm.firedRules("The hook can" + String.fromCharCode(39) + "t tell which PR or commit this merges. Run it alone.")')"
 check_eq "firedRules: prompt trigger" '["debugTrigger"]' "$(js 'm.firedRules(m.MSG.debugTrigger)')"
 check_eq "firedRules: conditional nudge" '["doneClaim"]' "$(js 'm.firedRules(m.nudge("doneClaim"))')"
 check_eq "firedRules: previous-reply flags" '["tldr","boxAlign"]' "$(js 'm.firedRules("Previous reply broke: missing TL;DR; diagram box edge misaligned at line 3. Apply from this reply on.")')"

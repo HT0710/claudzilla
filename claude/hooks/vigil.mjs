@@ -491,23 +491,9 @@ function ownerRepoOf(url) {
   return parts.length > 1 ? parts.slice(-2).join("/").toLowerCase() : null;
 }
 
-// Matched as "<sub> <word>": the gh pr and run flags that take the next word; -c and -m only do for one sub each.
-const GH_VALUE = /^(close -c|edit -m|\S+ (-[cdmrsvw]*[RqtbFieaAjB]|--(repo|jq|template|json|body|body-file|interval|exclude|color|author-email|subject|match-head-commit|(add|remove)-(assignee|label|project|reviewer)|attach|base|milestone|title|attempt|job|comment)))$/;
-
-// The first word after <sub> that is no flag, flag value or redirect.
-function ghWord(words) {
-  for (let i = 3; i < words.length; i++) {
-    const w = words[i];
-    if (/^\d*[<>]/.test(w)) { if (/[<>]&?$/.test(w)) i++; }
-    else if (!w.startsWith("-")) return w;
-    else if (GH_VALUE.test(`${words[2]} ${w}`)) i++;
-  }
-  return null;
-}
-
 // The repo, number or branch a `gh pr|run <sub>` command names.
 function repoKeyOf(words, cwd) {
-  const word = ghWord(words);
+  const word = deps.ghWord(words);
   const i = words.findIndex((w) => /^(-R|--repo(=|$))/.test(w));
   const flag = i < 0 ? undefined : /^(-R|--repo)$/.test(words[i]) ? words[i + 1] ?? "" : words[i].replace(/^(-R=?|--repo=)/, "");
   if (hidden(word) || hidden(flag)) return { repo: null };

@@ -66,7 +66,7 @@ An example; some values are not the defaults. Defaults: `subjectMax` 50, `commit
 | rules | values |
 |---|---|
 | holds: `forcePush` `discard` `hookBypass` | `ask` `deny` `remind` `off` |
-| gates: `pushVerify` `prSkill` `mainCommit` `commitSubject` `sessionLink` `envStaged` `worktreePath` `quoteGlob` | `deny` `remind` `off` |
+| gates: `pushVerify` `prSkill` `mainCommit` `commitSubject` `sessionLink` `envStaged` `worktreePath` `quoteGlob` `mergeChecks` | `deny` `remind` `off` |
 | `writing` | `deny` `remind` `off` |
 | triggers: `debugTrigger` `reviewTrigger` `debugGate` | `remind` `off` |
 | `commitBody` | `remind` `off` |
@@ -93,6 +93,8 @@ Files in `/tmp` and `.superpowers/sdd/`, and any turn that runs `caveman-compres
 `nearLimit` (ask by default, needs Bursar): what Claude does with a job that will not fit in what is left of a usage window. `ask` stops for your Decision. `continue` gives a one-line notice and goes on, and Claude wraps up near the limit. A job over Bursar's ask level still stops for your Decision.
 
 With either value, Claude gets one warning per window and reset once about $2 or 1% is left. When Bursar has no dollar figure for the window, the warning comes at 95% used.
+
+`mergeChecks` (deny by default): `gh pr merge` is refused unless every check on the pull request passed or was skipped. The message names each check that is not green, such as `macos (cancel)`. With `--auto`, a pending check is fine. A merge whose pull request or commit the hook cannot tell, such as `gh pr merge $PR` or a push earlier in the same command, is refused too, and Claude runs it again as its own command. When GitHub returns no checks, Claude gets a reminder and the merge runs.
 
 `releaseSync` (off by default): for a release-branch flow, where features collect on `release/X.Y` before `main`. Set to `remind`, every `gh pr merge` in a repo with a `release/*` branch reminds Claude that a merge into `main` means rebasing the newest release branch onto it and pushing with `--force-with-lease`, after your ok.
 
