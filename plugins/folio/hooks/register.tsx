@@ -2567,6 +2567,12 @@ export const register: Register = on => {
     return !waited.has(id) && (turn.above?.line !== id || !!(turn.card || turn.replied))
   }
   const foldable = (id: string) => !waits.has(id) && (turnCard.has(id) || followUps.has(id)) && !!turnRows.get(id)?.length
+  // The transcript knows a turn from before a resume or a reload that has not drawn since.
+  const isOldTurn = (id: string) => {
+    const scan = scans.get(transcriptPath)
+    return endedAt(id) < since && !waits.has(id) && !!(scan?.cardOf.has(id) || scan?.followUps.has(id))
+  }
+  const hasCard = (id: string) => turnCard.has(id) || !!scans.get(transcriptPath)?.cardOf.has(id)
   const foldTurn = (id: string, shut: () => void) => {
     foldedTurns.add(id)
     foldedOnce.add(id)
@@ -2584,12 +2590,12 @@ export const register: Register = on => {
       if (counted !== shown) return
       counted = undefined
       if (!shown.has(line)) return
-      // The transcript can name a turn whose line has not drawn yet.
-      const turns = [...turnRows.keys()].filter(id => closed.has(id) && endedAt(id) < Infinity && !waits.has(id)).sort((a, b) => endedAt(a) - endedAt(b))
-      const edge = turns.filter(id => turnCard.has(id) && foldable(id)).at(-foldAfterTurns)
+      // The transcript can name a turn of this session whose line has not drawn yet.
+      const turns = [...new Set([...turnRows.keys(), ...scans.get(transcriptPath)?.lineOf.values() ?? []])].filter(id => isOldTurn(id) || closed.has(id) && endedAt(id) < Infinity && !waits.has(id)).sort((a, b) => endedAt(a) - endedAt(b))
+      const edge = turns.filter(id => hasCard(id) && (foldable(id) || isOldTurn(id))).at(-foldAfterTurns)
       if (!edge || turns.at(-1) !== line) return
-      const isOn = (id: string) => [id, turnCard.get(id) ?? '', ...turnRows.get(id)!.flatMap(row => [row, ...sectionIds.get(row.slice(0, ID_PREFIX)) ?? []])].some(row => shown.has(row))
-      const old = turns.slice(0, turns.indexOf(edge)).filter(id => foldable(id) && !foldedOnce.has(id) && !isOn(id))
+      const isOn = (id: string) => [id, turnCard.get(id) ?? '', ...(turnRows.get(id) ?? []).flatMap(row => [row, ...sectionIds.get(row.slice(0, ID_PREFIX)) ?? []])].some(row => shown.has(row))
+      const old = turns.slice(0, turns.indexOf(edge)).filter(id => (foldable(id) || isOldTurn(id)) && !foldedOnce.has(id) && !isOn(id))
       for (const id of old) foldTurn(id, shut)
       if (old.length) redraw()
     })
@@ -3873,7 +3879,7 @@ export const register: Register = on => {
     const copyKey = `copy:turn:${e.requestId}`
     const isCopied = copied.has(copyKey)
     // Shown while Copied too, so Copy's │ never dangles.
-    const foldBox = !foldable(e.requestId) ? null : (
+    const foldBox = !isFolded && !foldable(e.requestId) ? null : (
       <Box flexShrink={0} {...(isFolded || isCopied ? {} : { display: 'none', hover: { display: 'flex', scope: group } })}>
         <Text>{' '}</Text>
         <Button key={foldKey} plain onPress={() => {

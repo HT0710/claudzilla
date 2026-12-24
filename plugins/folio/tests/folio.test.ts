@@ -12770,7 +12770,7 @@ test('after a resume, a turn that waited on an agent folds as one with its follo
   expect(await rsShown(line, body, note, waiting, first, card)).toEqual([true, false, false, false, false, true])
 })
 
-test('auto-fold: turns from before a resume fold and count, once their line has drawn', async ($, on) => {
+test('auto-fold: turns from before a resume fold and count, drawn or not', async ($, on) => {
   afEngine(on)
   rsLog(on, ['rf0', 'rf1', 'rf2', 'rf3'], [], ['rf4'])
   const three = await rsTurn($, 'rf3')
@@ -12783,7 +12783,56 @@ test('auto-fold: turns from before a resume fold and count, once their line has 
   const four = await afTurn($, 'rf4', AF_ON)
   await afEnd($)
   expect(await afOpen(one, two, three, four)).toEqual([false, false, true, true])
-  expect(await afOpen({ line: await afLine($, 'rf0') })).toEqual([true])
+  expect(await afOpen({ line: await afLine($, 'rf0') })).toEqual([false])
+})
+
+test('auto-fold: a turn from before a resume that never drew is folded when it does', async ($, on) => {
+  afEngine(on)
+  rsLog(on, ['rg1', 'rg2', 'rg3'], [], ['rg4'])
+  await rsTurn($, 'rg3')
+  await $.prompt.submit({ text: 'ask' } as any)
+  await afTurn($, 'rg4', AF_ON)
+  await afEnd($)
+  const { line, body, card } = await rsTurn($, 'rg2')
+  expect(await afOpen({ line })).toEqual([false])
+  await body.redraw()
+  expect(await rsShown(body, card)).toEqual([false, true])
+  await tfPress(line, 'turn-rg2', body)
+  await tfSettle()
+  expect([await tfFolds(line), await tfShown(body)]).toEqual([true, true])
+})
+
+test('auto-fold: a folded turn whose line draws first can be opened before its rows draw', async ($, on) => {
+  afEngine(on)
+  rsLog(on, ['rh1', 'rh2'], [], ['rh3'])
+  await rsTurn($, 'rh2')
+  await $.prompt.submit({ text: 'ask' } as any)
+  await afTurn($, 'rh3', AF_ON)
+  await afEnd($)
+  const line = await afLine($, 'rh1')
+  expect(await afOpen({ line })).toEqual([false])
+  await tfPress(line, 'turn-rh1')
+  const body = await tfReplyRow($, 'req_rh1reply', 'body')
+  await tfSettle()
+  await body.redraw()
+  expect(await tfShown(body)).toBe(true)
+})
+
+test('auto-fold: a turn whose line turns out to wait on an agent stays folded, with Unfold', async ($, on) => {
+  afEngine(on)
+  rsLog(on, ['ri1', 'ri2'], [], ['ri3'])
+  await rsTurn($, 'ri2')
+  await $.prompt.submit({ text: 'ask' } as any)
+  await afTurn($, 'ri3', AF_ON)
+  await afEnd($)
+  const line = await afLine($, 'ri1', { waitingFor: { agents: [{ id: 'a1' }], workflows: 0 } })
+  const body = await tfReplyRow($, 'req_ri1reply', 'body')
+  await tfSettle()
+  await body.redraw()
+  expect([await afOpen({ line }), await tfShown(body)]).toEqual([[false], false])
+  await tfPress(line, 'turn-ri1', body)
+  await tfSettle()
+  expect(await tfShown(body)).toBe(true)
 })
 
 test('after a resume, a finish note starts a follow-up turn, also when the newest line drew before its rows', async ($, on) => {
