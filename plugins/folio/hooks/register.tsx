@@ -1055,6 +1055,12 @@ function hasUnlinked(text: string): boolean {
 // Whether the part after a heading takes the heading's line: not a rule, not another heading, not a label line, not nothing.
 const drawsLine = (next?: Part) => !!next && !('rule' in next) && !('head' in next) && !('label' in next) && !('text' in next && next.text.startsWith('---'))
 
+// The paragraph a reply's TL;DR label opens, from the text before its first heading.
+const tldrOf = (text: string): string | undefined => {
+  const part = split(cutSections(text)?.preamble ?? text).find(p => 'label' in p && p.label === 'tldr')
+  return part && 'text' in part && part.text.trim() ? part.text : undefined
+}
+
 // Whether a rule part draws: the heavy line before a TL;DR gives way to its label line, and the
 // separator before Next to the Next label line. A separator that ends the text, with no `after` part from the
 // row below, sits before an end line in another row.
@@ -1881,8 +1887,37 @@ export const register: Register = on => {
       }
       return out
     }
-    const { Box } = $.ui.resolve(e)
-    return <Box />
+    // A folded turn keeps its last reply's TL;DR.
+    const ui = $.ui.resolve(e)
+    const { Box, Text } = ui
+    const line = e.component === 'AssistantMessage' ? turnOfRow.get(e.requestId) : undefined
+    const key = e.requestId.slice(0, ID_PREFIX)
+    // A waiting turn's reply has its own entry but belongs to the follow-up's line.
+    const isLast = !!line && scans.get(transcriptPath)?.turnOf.get(key) === line.slice(0, ID_PREFIX)
+    const kept = isLast ? tldrOf(String((e.props as any).text ?? '')) : undefined
+    if (!line || !kept) return <Box />
+    const covered = promptHeight(turnCard.get(line) ?? '', e.viewport?.columns ?? 80)
+    // `own` and `into` keep this draw out of what the open reply recorded.
+    const drawn = await drawText($, e as any, kept, { first: false, indent: 2, own: true, refs: refsFor(key), reach: true, into: [], afterLine: true }, next as any)
+    const frame = (under?: RenderElement[]) => (
+      <Box flexDirection="column" overflow="hidden" hover={{ scope: `turn:${line.slice(0, ID_PREFIX)}` }}>
+        <Box position="absolute" top={0} bottom={0} width={1} overflow="hidden"><Text color="promptBorder">{Array(200).fill('│').join('\n')}</Text></Box>
+        {labelLine(ui as any, 'TL;DR', '━', covered ? 0 : 1, 2, false)}
+        <Box marginTop={-1}>{drawn}</Box>
+        <Box paddingLeft={2} height={1}><Box width={1} flexGrow={1} height={1} overflow="hidden"><Text color="promptBorder">{'━'.repeat(400)}</Text></Box></Box>
+        {under}
+      </Box>
+    )
+    const bare = frame()
+    const under = card && cardSlice(cardIo($, e), e, bare, e.requestId, kept, 0, next.signal.aborted)
+    const own = under ? frame(under) : bare
+    if (!covered) return own
+    return (
+      <Box flexDirection="column" marginTop={-covered}>
+        {Array.from({ length: covered }, () => <Text color="promptBorder">│</Text>)}
+        {own}
+      </Box>
+    )
   })
   on('ui.render', { component: 'Welcome' }, async ($, e) => {
     const id = await $.session.id()
@@ -2211,6 +2246,7 @@ export const register: Register = on => {
   }
   // The chat rows the open card may cover, in order.
   const cardRows = (c: OpenCard) => {
+    if (foldedTurns.has(turnOfRow.get(c.row) ?? '')) return [c.row]
     const s = sectionRows.get(c.reply)
     const own = isBare(c.reply) ? undefined : ownRows.get(c.reply)
     const list = s && !s.failed && s.rows.length ? [...(own ? [own] : []), ...s.rows.map(r => r.id)] : []
@@ -3913,10 +3949,13 @@ export const register: Register = on => {
         <Text color="promptBorder">{foldBox ? ' │' : ' ─'}</Text>
       </Box>
     )
-    const hidden = isFolded ? hiddenRows(e.requestId, e.viewport.columns) : undefined
-    // The fold hides the row that reached up over the engine's rows under the prompt, so the line reaches up instead.
-    const foldCard = isFolded ? turnCard.get(e.requestId) : undefined
-    const covered = foldCard ? promptHeight(foldCard, e.viewport.columns) : 0
+    const kept = isFolded && answer ? tldrOf(answer) : undefined
+    const all = isFolded ? hiddenRows(e.requestId, e.viewport.columns) : undefined
+    const promptRows = isFolded ? promptHeight(turnCard.get(e.requestId) ?? '', e.viewport.columns) : 0
+    // The label, the line under the text and, with no engine rows under the prompt, the row above the label.
+    const hidden = all && kept ? Math.max(0, all - (promptRows ? 2 : 3) - mdRows(kept, e.viewport.columns - 2, {}, undefined, textCells).length) : all
+    // The fold hides the row that reached up over the engine's rows under the prompt, so the line reaches up instead, unless the kept TL;DR does.
+    const covered = kept ? 0 : promptRows
     const rail = Array.from({ length: covered + 1 }, () => <Text color="promptBorder">│</Text>)
     const count = hidden ? (
       <Box flexShrink={0}>
@@ -4173,7 +4212,7 @@ export const register: Register = on => {
     // The rail needs the reply's own row count for this width: onScreen is null while it is off screen.
     const isReply = e.component === 'AssistantMessage' && e.surface === 'terminal' && !!e.viewport?.isFullscreen && !!e.props.isFirstOfReply
     const prompt = e.component === 'AssistantMessage' && e.surface === 'terminal' && e.viewport?.isFullscreen ? [...promptReply].find(([, r]) => r === e.requestId)?.[0] : undefined
-    if (isReply && e.props.onScreen && typeof e.props.onScreen === 'object') {
+    if (isReply && !hideNow(e) && e.props.onScreen && typeof e.props.onScreen === 'object') {
       if (replyOf.size > 500) replyOf.clear()
       replyOf.set(`${e.requestId}:${e.viewport?.columns}`, e.props.onScreen.of)
     }
@@ -4516,7 +4555,7 @@ export const register: Register = on => {
       const drawn = await drawText($, e, source, { first: !!e.props.isFirstOfReply, indent: e.props.isFirstOfReply ? 2 : 0, own: false, refs: refsFor(key), reach: live && !expanded, into, afterPrompt, after, folds: folds && { key, cut: folds } }, next)
       if (!next.signal.aborted) setLines(e.requestId, into)
       // The outer hook's blank line under a break row is inside `onScreen.of`.
-      const under = card && cardSlice(cardIo($, e), e, drawn, e.requestId, source, breaks.has(rowBefore.get(e.requestId) ?? '') ? 1 : 0, next.signal.aborted)
+      const under = card && !hideNow(e) && cardSlice(cardIo($, e), e, drawn, e.requestId, source, breaks.has(rowBefore.get(e.requestId) ?? '') ? 1 : 0, next.signal.aborted)
       if (!under) return drawn
       const { Box } = $.ui.resolve(e)
       return <Box flexDirection="column">{drawn}{under}</Box>

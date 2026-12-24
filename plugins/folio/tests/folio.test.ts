@@ -12902,6 +12902,161 @@ test('auto-fold: a turn whose line turns out to wait on an agent stays folded, w
   expect(await tfShown(body)).toBe(true)
 })
 
+// One turn whose replies each hold a TL;DR, as the transcript and the chat have them.
+const SM = `Lead line.\n\n**TL;DR:** ${'word '.repeat(30).trim()}\n\nline 5\n\n## Part\n\nmore`
+const SM_LONG = `${SM}\n${afText(13)}`
+const smRows = (tag: string, replies: Record<string, string>) => [
+  ...Object.entries(replies).map(([uuid, text]) => ({ type: 'assistant', uuid, message: { content: [{ type: 'text', text }] } })),
+  { type: 'system', subtype: 'turn_duration', uuid: `turn-${tag}`, timestamp: afLive(0), durationMs: 3000 },
+]
+const smFold = async ($: any, on: any, ...texts: string[]) => {
+  afEngine(on)
+  const replies = Object.fromEntries(texts.map((t, i) => [`req_smreply${i}`, t]))
+  transcript(on, '/t/af.jsonl', [{ type: 'user', uuid: 'req_smcard', origin: { kind: 'human' }, message: { content: 'ask' } }, ...smRows('sm', replies)])
+  await tfCard($, 'req_smcard')
+  const rows: any[] = []
+  for (const [id, text] of Object.entries(replies)) rows.push(await tfSized($, id, 14, text))
+  const line = await afLine($, 'sm')
+  await line.redraw()
+  await tfPress(line, 'turn-sm', ...rows)
+  expect(await afOpen({ line })).toEqual([false])
+  return { rows, line }
+}
+const smText = async (ui: any) => [...(await ui.findAll({ type: 'Markdown' })).map((m: any) => m.props.text), ...await tfTexts(ui)].join('|')
+const smKept = async (ui: any) => (await tfTexts(ui)).includes('TL;DR ') && /word word/.test(await smText(ui)) && !/Lead|line 5|more/.test(await smText(ui))
+const smHeavy = async (ui: any) => (await tfTexts(ui)).filter(t => t === '━'.repeat(400)).length
+
+test('fold: keeps the TL;DR of the last reply only', async ($, on) => {
+  const { rows } = await smFold($, on, SM, SM.replace('line 5', 'line 5\n\n**TL;DR:** second'))
+  expect([await tfShown(rows[0]), await smKept(rows[1])]).toEqual([false, true])
+  expect(await smText(rows[1])).not.toContain('second')
+})
+
+test('fold: the kept TL;DR is tight', async ($, on) => {
+  const { rows } = await smFold($, on, SM, SM)
+  const tops = (await rows[1].findAll({ type: 'Box' })).map((b: any) => b.props.marginTop).filter((m: any) => m !== undefined)
+  expect([tops, await smHeavy(rows[1])]).toEqual([[1, -1, 1], 2])
+})
+
+// 28 rows, less the one above the label, the label, 2 of text and the line.
+test('fold: the count leaves out the TL;DR', async ($, on) => {
+  const { line } = await smFold($, on, SM, SM)
+  expect(await tfTexts(line)).toContain('23')
+})
+
+for (const [name, text] of [['no TL;DR', 'Lead\n\n**Next:** run it'], ['a TL;DR only after a heading', 'Lead\n\n## Part\n\n**TL;DR:** late']] as const) {
+  test(`fold: ${name} folds whole`, async ($, on) => {
+    const { rows } = await smFold($, on, text)
+    expect(await tfShown(rows[0])).toBe(false)
+  })
+}
+
+test('fold: unfold drops the kept TL;DR', async ($, on) => {
+  const { rows, line } = await smFold($, on, SM)
+  await tfPress(line, 'turn-sm', ...rows)
+  expect([await tfFolds(line), await smHeavy(rows[0]), (await smText(rows[0])).includes('more')]).toEqual([true, 1, true])
+})
+
+test('auto-fold: a long turn keeps its TL;DR', async ($, on) => {
+  afEngine(on)
+  afLog(on, ['a1', 'a2', 'a3'], [], { a1: SM_LONG })
+  const one = await afTurn($, 'a1', null, null, SM_LONG)
+  await afTurn($, 'a2')
+  await afTurn($, 'a3', AF_ON)
+  await afEnd($)
+  await one.body.redraw()
+  expect([await afOpen(one), await smKept(one.body)]).toEqual([[false], true])
+})
+
+test('auto-fold: a resumed turn keeps its TL;DR, drawn or not', async ($, on) => {
+  afEngine(on)
+  rsLog(on, ['h1', 'h2', 'h3'], [], ['h4'], { h1: SM_LONG, h2: SM_LONG })
+  await rsTurn($, 'h3')
+  const two = await rsTurn($, 'h2', SM_LONG)
+  await $.prompt.submit({ text: 'ask' } as any)
+  await afTurn($, 'h4', AF_ON)
+  await afEnd($)
+  const one = await rsTurn($, 'h1', SM_LONG)
+  await one.body.redraw()
+  await two.body.redraw()
+  expect([await afOpen(one, two), await smKept(one.body), await smKept(two.body)]).toEqual([[false, false], true, true])
+})
+
+test('fold: a sectioned live reply keeps its TL;DR and hides its sections', async ($, on) => {
+  tfEngine(on, false)
+  on('clock.every', () => ({ value: undefined }))
+  const text = `**TL;DR:** word word\n\n## A\n\nbody\n\n## B\n\nmore`
+  transcript(on, '/t/af.jsonl', smRows('T', { [sxId('A')]: text }))
+  await sxSetup($, on, undefined, true, 0, () => ({ value: undefined }))
+  await tfCard($, 'req_t1card')
+  const reply = await sxReply($, 'A', text)
+  await tfSettle()
+  const section = await sxRow($, `${sxId('A').slice(0, 24)}-s1`)
+  const line = await mountTurn($, 'turn-T', {}, TF_VIEW)
+  await tfSettle()
+  await section.redraw()
+  expect(await sxDrawn(section)).not.toBe('')
+  await tfPress(line, 'turn-T', reply, section)
+  expect([await smKept(reply), await sxDrawn(section)]).toEqual([true, ''])
+})
+
+test('fold: the kept TL;DR covers the engine rows under its prompt', async ($, on) => {
+  tfEngine(on)
+  transcript(on, '/t/s.jsonl', [sentRow, att('file'), ...smRows('at1', { req_g1reply: SM })])
+  const card = await prompt($, '@a.md look', TF_VIEW.columns)
+  await card.find({ type: 'Text', text: stamp(0) })
+  const row = await tfSized($, 'req_g1reply', 14, SM)
+  const line = await mountTurn($, 'turn-at1', {}, TF_VIEW)
+  await tfSettle()
+  await tfPress(line, 'turn-at1', row, card)
+  expect([await gaps(row), await gaps(line)]).toEqual([{ marginTop: -1, gaps: 1 }, { marginTop: undefined, gaps: 1 }])
+  // The covered rows hold the sent time, so the label needs no row of its own above it.
+  expect((await row.findAll({ type: 'Box' })).map((b: any) => b.props.marginTop).filter((m: any) => m !== undefined)).toEqual([-1, 0, -1, 1])
+  // 14 rows, less the label, 2 of text and the line.
+  expect(await tfTexts(line)).toContain('10')
+})
+
+test('fold: a peek ref in the kept TL;DR opens its card', async ($, on) => {
+  afRefs(on)
+  const text = '**TL;DR:** see earlier Fix 2'
+  transcript(on, '/t/af.jsonl', [...smRows('a', { [sxId('a')]: refFixes }), ...smRows('b', { [sxId('b')]: text })])
+  await afRefTurn($, 'a', refFixes, null)
+  const two = await afRefTurn($, 'b', text, null)
+  await tfPress(two.line, 'turn-b', two.body)
+  await refGo(two.body)
+  await two.body.redraw()
+  expect((await cardLines(two.body)).length).toBeGreaterThan(0)
+  expect(await afOpen(two)).toEqual([false])
+})
+
+test('fold: a short turn folds by hand', async ($, on) => {
+  const { rows } = await smFold($, on, afText(3))
+  expect(await tfShown(rows[0])).toBe(false)
+})
+
+test('auto-fold: a long follow-up keeps its TL;DR', async ($, on) => {
+  afEngine(on)
+  afLog(on, ['k2', 'k3', 'k4', 'k5'], [], { k2: 2, k3: SM_LONG })
+  const two = await afTurn($, 'k2')
+  await tfNote($, 'nk')
+  const body = await tfSized($, 'req_k3reply', null, SM_LONG)
+  const three = { line: await afLine($, 'k3') }
+  await afTurn($, 'k4')
+  await afTurn($, 'k5', AF_ON)
+  await afEnd($)
+  await body.redraw()
+  expect([await afOpen(two, three), await smKept(body)]).toEqual([[true, false], true])
+})
+
+test('fold: the ctrl+o view draws a folded turn whole', async ($, on) => {
+  const { rows, line } = await smFold($, on, SM, SM)
+  await line.unmount()
+  await mountTurn($, 'turn-sm', { isExpanded: true }, TF_VIEW)
+  await tfSettle()
+  await rows[0].redraw()
+  expect(await tfShown(rows[0])).toBe(true)
+})
+
 test('after a resume, a finish note starts a follow-up turn, also when the newest line drew before its rows', async ($, on) => {
   afEngine(on)
   let isRead = () => {}
