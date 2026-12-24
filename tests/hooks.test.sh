@@ -1594,6 +1594,30 @@ new_session; rep "{$R}" > "$BT"; bturn < <(big 1); bturn < <(big 6)
 check "bursar: no tool after report, no ask flag" lacks "$(state .flags)" "without asking"
 new_session; rep "{$R}" > "$BT"; bturn < <(big 5); bturn < <(big 6; tool)
 check "bursar: covered by earlier estimate, no ask flag" lacks "$(state .flags)" "without asking"
+# bprice <prompt> <reply>: one $6 turn with a tool call after its report
+bprice() { new_session; rep "{$R}" > "$BT"; hook UserPromptSubmit "prompt=$1" "transcript_path=$BT" > /dev/null; { big 6; tool; } >> "$BT"; hook Stop "last_assistant_message=$2" "transcript_path=$BT" > /dev/null; }
+bprice q $'## Decision — go on\n\nThe build costs about $6.'
+check "bursar: turn that ended in a priced Decision, no ask flag" lacks "$(state .flags)" "without asking"
+bprice q $'## Decision — go on\n\n```sh\n# build it\nmake\n```\n\nThe build costs about $6.'
+check "bursar: a code example in the priced Decision, no ask flag" lacks "$(state .flags)" "without asking"
+bprice q 'Done, it cost $6.'
+check "bursar: a price with no Decision is still flagged" has "$(state .flags)" "without asking"
+bprice q $'Done, it cost $6.\n\n### Decision — file name\n\nPick a name.\n\n*bursar: $6 spent.*'
+check "bursar: a price outside the Decision is still flagged" has "$(state .flags)" "without asking"
+bprice q $'## Decision — go on\n\nThe build costs about $6.'
+hook UserPromptSubmit 'prompt=<task-notification>done</task-notification>' "transcript_path=$BT" > /dev/null
+hook Stop last_assistant_message=noted "transcript_path=$BT" > /dev/null
+check "bursar: a priced Decision still counts after an agent-started reply" lacks "$(state .flags)" "without asking"
+bprice 'fix the $2 coupon bug' hi
+check "bursar: an estimate past twice the price in the prompt is flagged" has "$(state .flags)" "without asking"
+bprice 'run the 32 runs (≈$19, ~25 min)' hi
+check "bursar: price in the prompt, no ask flag" lacks "$(state .flags)" "without asking"
+bprice 'fix `echo $1`' hi
+check "bursar: a shell variable in the prompt is no price" has "$(state .flags)" "without asking"
+bprice $'# Handoff from x\n\nThe review cost $19.\n\n## User\'s ask\n\nBuild it.' hi
+check "bursar: a price in a handoff note outside the ask is no go-ahead" has "$(state .flags)" "without asking"
+bprice $'# Handoff from x\n\n## User\'s ask\n\nBuild it. Agreed: about $6.' hi
+check "bursar: a price in a handoff ask, no ask flag" lacks "$(state .flags)" "without asking"
 printf '{"experimental":{"bursar":false}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 new_session; T="$TMP/bo.jsonl"; rep "{$R}" > "$T"
 hook UserPromptSubmit prompt=q "transcript_path=$T" > /dev/null
@@ -2300,7 +2324,7 @@ rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 # --- bursar warn: warning line on watched PreToolUse calls ---
 printf '{"experimental":{"bursar":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 WARN_T="$TMP/warn.jsonl"
-WARN_LINE='bursar: Over estimate: spent $1.70, 7 min of ~$0.80, 3 min. Send a full side-panel report with a new estimate for the whole turn. If that estimate passes the notice or ask level, give the `*bursar: …*` notice or the Decision before the next step.'
+WARN_LINE='bursar: Over estimate: spent $1.70, 7 min of ~$0.80, 3 min. Send a full side-panel report with a new estimate for the whole turn. If that estimate passes the notice or ask level, give the `*bursar: …*` notice, or the Decision when no priced go-ahead covers it, before the next step.'
 # warn_rep <est usd> <est min>: a full report with a fresh tool_use id, left in WARN_ID
 warn_rep() { WARN_ID="t$RANDOM$RANDOM"; printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"%s","name":"mcp__margin__intent","input":{%s,"estimate":{"usd":%s,"min":%s}}}]}}\n' "$WARN_ID" "$R" "$1" "$2" >> "$WARN_T"; }
 # warn_spent <input tokens> [model]: one finished main-chat request, a minute ago
@@ -2363,7 +2387,19 @@ check "bursar warn: spend under, time over still fires" has "$out" 'Over estimat
 
 warn_turn 0.8 3 100000 3.2
 out=$(hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T")
-check "bursar warn: minutes print with one decimal, floor elapsed" has "$out" '3.2 min of ~$0.80, 3 min.'
+check "bursar warn: under 1.5x the estimate, no line" lacks "$out" "Over estimate:"
+
+warn_turn 1.6 8 425000 7
+out=$(hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T")
+check "bursar warn: spend over by less than half, no line" lacks "$out" "Over estimate:"
+
+warn_turn 0.2 1 100000 3
+out=$(hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T")
+check "bursar warn: past 1.5x but under both notice levels, no line" lacks "$out" "Over estimate:"
+
+warn_turn 0.8 3 100000 4.6
+out=$(hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T")
+check "bursar warn: minutes print with one decimal, floor elapsed" has "$out" '4.6 min of ~$0.80, 3 min.'
 
 warn_turn 0.8 3 100000 2
 out=$(hook PreToolUse tool_name=Bash "tool_input.command=ls" "transcript_path=$WARN_T")
@@ -2555,6 +2591,24 @@ hook UserPromptSubmit prompt=q2 "transcript_path=$WARN_T" > /dev/null
 warn_rep 1 12; warn_rep 6 12; tool >> "$WARN_T"
 hook Stop last_assistant_message=hi "transcript_path=$WARN_T" > /dev/null
 check "bursar end: previous last estimate covers the new ask check" lacks "$(state .flags)" "went on with"
+
+# a priced go-ahead covers a total up to twice its price
+new_session; rep "{$R}" > "$WARN_T"; hook UserPromptSubmit prompt=q "transcript_path=$WARN_T" > /dev/null
+warn_rep 6 12; hook Stop last_assistant_message=hi "transcript_path=$WARN_T" > /dev/null
+hook UserPromptSubmit prompt=go "transcript_path=$WARN_T" > /dev/null
+warn_rep 6 12; warn_rep 11 12; tool >> "$WARN_T"
+hook Stop last_assistant_message=hi "transcript_path=$WARN_T" > /dev/null
+check "bursar end: under twice the approved price, no ask flag" lacks "$(state .flags)" "went on with"
+hook UserPromptSubmit prompt=go "transcript_path=$WARN_T" > /dev/null
+warn_rep 11 12; warn_rep 23 12; tool >> "$WARN_T"
+hook Stop last_assistant_message=hi "transcript_path=$WARN_T" > /dev/null
+check "bursar end: past twice the approved price, ask flag" has "$(state .flags)" "went on with"
+new_session; rep "{$R}" > "$WARN_T"; hook UserPromptSubmit prompt=q "transcript_path=$WARN_T" > /dev/null
+warn_rep 4 12; hook Stop last_assistant_message=hi "transcript_path=$WARN_T" > /dev/null
+hook UserPromptSubmit prompt=q2 "transcript_path=$WARN_T" > /dev/null
+warn_rep 1 12; warn_rep 7 12; tool >> "$WARN_T"
+hook Stop last_assistant_message=hi "transcript_path=$WARN_T" > /dev/null
+check "bursar end: an estimate nobody had to approve does not double" has "$(state .flags)" "went on with"
 
 # the previous turn's last estimate beyond the head window still covers
 new_session; rep "{$R}" > "$WARN_T"; hook UserPromptSubmit prompt=q "transcript_path=$WARN_T" > /dev/null

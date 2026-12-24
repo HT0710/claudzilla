@@ -508,6 +508,10 @@ function nearLimitWarning(d, warned) {
   return { line: `bursar: Near limit: ${near.map(text).join("; ")}. Finish the current step, leave the work resumable (edits saved, what is left stated in the reply), then end the turn.`, near: near.map(({ w, reset }) => ({ w, reset: reset ?? null })), sent: false };
 }
 
+// The largest $ amount outside code, so a shell `$1` in a code span is none; 0 without one.
+const priceIn = (text) => Math.max(0, ...[...proseOf(text).matchAll(/\$\s?(\d[\d,]*(?:\.\d+)?)/g)].map((m) => Number(m[1].replace(/,/g, ""))));
+// A reply that asks with a price: the amount sits in the Decision's own part, not in a cost report or a `*bursar: …*` line.
+const asksPrice = (msg) => msg.replace(/```[\s\S]*?```/g, "").split(/^(?=#+ |---\s*$)/m).some((part) => /^#+ *Decision\b/.test(part) && priceIn(part.replace(/^\*\w+: .*$/gm, "")) > 0);
 // Same rule as margin's readEstimate: usd and min finite and above 0.
 function validEstimate(raw) {
   const ok = (n) => typeof n === "number" && Number.isFinite(n) && n > 0;
@@ -542,6 +546,8 @@ function turnTail(d, s) {
 
 const delivered = (text) => text.split("\n").some((l) => l.includes('"hook_additional_context"') && l.includes("Over estimate: spent"));
 
+// The time notice level of the Bursar rule text.
+const NOTICE_MIN = 3.5;
 function estimateWarning(d, s) {
   if (!s.turn || s.reportFrom < 0) return null;
   const text = turnTail(d, s);
@@ -552,9 +558,11 @@ function estimateWarning(d, s) {
   const mins = (Date.now() - s.turn.ms) / 60000;
   let usd = null;
   try { usd = turnUsd(d.transcript_path, s.turn.ms, Date.now(), s.turn.bytes); } catch { /* spend unknown */ }
-  const over = (usd !== null && usd > newest.est.usd) || mins > newest.est.min;
+  // A small overrun can't change the plan, and under both notice levels nothing is at stake.
+  const noticed = (usd ?? 0) >= (s.levels?.notice ?? 1.65) || mins >= NOTICE_MIN;
+  const over = noticed && ((usd !== null && usd > 1.5 * newest.est.usd) || mins > 1.5 * newest.est.min);
   const line = over
-    ? `bursar: Over estimate: spent ${usd === null ? "cost —" : `$${usd.toFixed(2)}`}, ${Math.floor(mins * 10) / 10} min of ~$${newest.est.usd.toFixed(2)}, ${Math.round(newest.est.min * 10) / 10} min. Send a full side-panel report with a new estimate for the whole turn. If that estimate passes the notice or ask level, give the \`*bursar: …*\` notice or the Decision before the next step.`
+    ? `bursar: Over estimate: spent ${usd === null ? "cost —" : `$${usd.toFixed(2)}`}, ${Math.floor(mins * 10) / 10} min of ~$${newest.est.usd.toFixed(2)}, ${Math.round(newest.est.min * 10) / 10} min. Send a full side-panel report with a new estimate for the whole turn. If that estimate passes the notice or ask level, give the \`*bursar: …*\` notice, or the Decision when no priced go-ahead covers it, before the next step.`
     : null;
   return { newest, line, sent: false };
 }
@@ -672,7 +680,7 @@ function onPrompt(d) {
     let bytes = 0;
     try { bytes = statSync(d.transcript_path).size; } catch { /* not written yet */ }
     const acct = sessionAcct(d.session_id);
-    s.turn = { ms: Date.now(), bytes, stopMs: null, first: null, last: null, toolAfter: false };
+    s.turn = { ms: Date.now(), bytes, stopMs: null, first: null, last: null, toolAfter: false, price: priceIn(p.split(/^## User's ask$/m).pop()) };
     // An offset per 5+ minutes lets othersPerMin find where the transcript stood at a sample's time.
     const marks = Array.isArray(s.marks) ? s.marks : [];
     if (!marks.length || Date.now() - marks[marks.length - 1].ms >= 300000) s.marks = [...marks, { ms: Date.now(), bytes }].slice(-10);
@@ -1552,9 +1560,15 @@ function onStop(d) {
     if (t.reports > 0 && !t.first) flags.push("side panel report without an estimate");
     if (s.turn.warnedId !== undefined && newest?.id === s.turn.warnedId && delivered(tailText)) flags.push("passed the estimate and sent no new one");
     // shortcut: readFrom reads at most 1 MiB from the turn start, so a very long turn can lose its first report or toolAfter; the last-estimate checks read the tail, and prevLast comes from seen when set, else from the head; switch to a tail read when the log shows missed turns.
-    const askFirst = t.first && t.first.usd > s.levels.ask && t.toolAfter && !(s.prevLast && s.prevLast.usd >= (2 / 3) * t.first.usd);
+    // Kept on the turn: an agent's result can start one more reply while the Decision waits.
+    s.turn.asked ||= asksPrice(msg);
+    // An approved price holds up to twice its amount; an earlier estimate under the ask level was never approved.
+    const before = s.prevLast?.usd ?? 0;
+    const covered = (usd) => s.turn.asked || usd <= Math.max(2 * (s.turn.price ?? 0), (before > s.levels.ask ? 2 : 1.5) * before);
+    const askFirst = t.first && t.first.usd > s.levels.ask && t.toolAfter && !covered(t.first.usd);
     if (askFirst) flags.push(`started a ~$${t.first.usd.toFixed(2)} job above the ask level without asking`);
-    if (!askFirst && tail.last && tail.last.usd > s.levels.ask && tail.toolAfterLast && !(s.prevLast && s.prevLast.usd >= (2 / 3) * tail.last.usd))
+    // shortcut: the rule also asks when the work left passes the ask level, which this can't see; add it when unasked overruns show up in the log.
+    if (!askFirst && tail.last && tail.last.usd > s.levels.ask && tail.toolAfterLast && !covered(tail.last.usd))
       flags.push(`went on with a new ~$${tail.last.usd.toFixed(2)} estimate above the ask level without asking`);
   }
   if (isOn("bursar") && s.turn) {

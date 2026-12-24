@@ -8,3 +8,4 @@ Estimates a job's cost before it starts, and asks first when the job is costly.
 - A `bursar: Over estimate:` line means a full side-panel report with a new estimate for the whole turn. Work that grows mid-turn does too: a failing test loop, more files, an agent's result.
   - Send the report even when the reading and steps stay the same.
   - The new estimate gets a notice or a Decision at the start levels, before the next step. The levels judge the whole turn, not what is left of it.
+  - After a go-ahead that showed a price, ask again only when the work left is itself above the ask level, the total passes twice the approved price, or the job no longer fits the limits above. Otherwise give the notice and go on.
