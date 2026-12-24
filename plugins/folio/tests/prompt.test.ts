@@ -1,8 +1,12 @@
 import { expect, test } from 'claude-code/testing'
-import { callsSeen, cells, doneAt, foldNeedsScroll, newScan, rowLines, sentAt, stamp, stopsSeen, tidy, widest, wrap } from '../hooks/prompt'
+import { callsSeen, cells, doneAt, foldNeedsScroll, newScan, rowLines, sentAt, stamp, stopsSeen, textRows, tidy, widest, wrap } from '../hooks/prompt'
 
 test('cells counts CJK and emoji as 2', () => {
   expect(cells('界a')).toBe(3)
+})
+
+test('textRows wraps each line, and a blank one takes a row', () => {
+  expect(textRows([0, 82, 83], 82)).toBe(4)
 })
 
 test('wrap counts every cell of a multi-cell narrow grapheme', () => {

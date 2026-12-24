@@ -17,6 +17,9 @@ export const tidy = (text: string) =>
   unpaste(text).replace(/\t/g, ' ').replace(CONTROLS, '')
     .replace(/^(?:[ \t]*\n)+/, '').replace(/(?:\n[ \t]*)+$/, '').replace(/\n(?:[ \t]*\n){2,}/g, '\n\n')
 
+// Rows that lines of these cell widths take at `room` cells; a blank line takes one.
+export const textRows = (widths: number[], room: number) => widths.reduce((sum, w) => sum + Math.max(1, Math.ceil(w / room)), 0)
+
 // Word wrap to `room` cells, keeping indentation and space runs; a word longer than room is cut by grapheme, taking at least one per line.
 export const wrap = (text: string, room: number) => text.split('\n').flatMap(para => {
   const out: string[] = []
@@ -105,11 +108,12 @@ export type ReadText = (path: string, offset: number, length: number) => Promise
 // `lastText` and `lastTextRow`: the newest reply block read.
 // `lineOf`: per row id prefix or tool call id, the turn line of its finished turn; `cardOf`: per turn line, the id prefix of the turn's prompt.
 // `followUps`: turn lines of turns a finish note started; `waited`: lines that waited on agents and joined the follow-up turn. `turn`: the turn still being read.
-export type Scan = { lineOf: Map<string, string>; cardOf: Map<string, string>; followUps: Set<string>; waited: Set<string>; turn: Turn; answers: Map<string, string>; turnOf: Map<string, string>; lastText: string; lastTextRow: string; offset: number; times: Map<string, number>; rows: Map<string, string[]>; calls: Map<string, string[]>; drawn: Map<string, string[]>; callOf: Map<string, string>; results: Set<string>; owner: Map<string, string>; stops: Map<string, string[]>; stopChain: { last: string; texts: string[]; hidden?: boolean }; last: string; run: Promise<unknown>; skipping: boolean }
+// `widths`: per reply row, the cells of each text line; `textWidths`: the same per turn line, for all its replies.
+export type Scan = { lineOf: Map<string, string>; widths: Map<string, number[]>; textWidths: Map<string, number[]>; cardOf: Map<string, string>; followUps: Set<string>; waited: Set<string>; turn: Turn; answers: Map<string, string>; turnOf: Map<string, string>; lastText: string; lastTextRow: string; offset: number; times: Map<string, number>; rows: Map<string, string[]>; calls: Map<string, string[]>; drawn: Map<string, string[]>; callOf: Map<string, string>; results: Set<string>; owner: Map<string, string>; stops: Map<string, string[]>; stopChain: { last: string; texts: string[]; hidden?: boolean }; last: string; run: Promise<unknown>; skipping: boolean }
 // `ids`: each row's uuid to the number of keys the turn had by then.
 type Turn = { ids: Map<string, number>; keys: string[]; card?: string; replied?: boolean; follows?: boolean; noted?: boolean; above?: { line: string; keys: string[]; card?: string; waits: boolean } }
 const newTurn = (above?: Turn['above']): Turn => ({ ids: new Map(), keys: [], above })
-export const newScan = (): Scan => ({ lineOf: new Map(), cardOf: new Map(), followUps: new Set(), waited: new Set(), turn: newTurn(), answers: new Map(), turnOf: new Map(), lastText: '', lastTextRow: '', offset: 0, times: new Map(), rows: new Map(), calls: new Map(), drawn: new Map(), callOf: new Map(), results: new Set(), owner: new Map(), stops: new Map(), stopChain: { last: '', texts: [] }, last: '', run: Promise.resolve(), skipping: false })
+export const newScan = (): Scan => ({ lineOf: new Map(), widths: new Map(), textWidths: new Map(), cardOf: new Map(), followUps: new Set(), waited: new Set(), turn: newTurn(), answers: new Map(), turnOf: new Map(), lastText: '', lastTextRow: '', offset: 0, times: new Map(), rows: new Map(), calls: new Map(), drawn: new Map(), callOf: new Map(), results: new Set(), owner: new Map(), stops: new Map(), stopChain: { last: '', texts: [] }, last: '', run: Promise.resolve(), skipping: false })
 
 // Attachment types the engine's renderer draws as one `⎿` row; any other type renders null (Claude Code 2.1.335).
 // `already_read_file`, a mention of a file read before, draws as `⎿ Read <file>` (2.1.351).
@@ -158,6 +162,7 @@ const fileLine = (scan: Scan, line: string) => {
   const key = row.uuid.slice(0, ID_PREFIX)
   if (row.subtype === 'turn_duration') {
     for (const k of turn.keys) scan.lineOf.set(k, row.uuid)
+    scan.textWidths.set(row.uuid, turn.keys.flatMap(k => scan.widths.get(k) ?? []))
     if (turn.card) scan.cardOf.set(row.uuid, turn.card)
     if (turn.follows) scan.followUps.add(row.uuid)
     scan.turn = newTurn({ line: row.uuid, keys: turn.keys, card: turn.card, waits: row.pendingBackgroundAgentCount > 0 })
@@ -200,7 +205,10 @@ const fileLine = (scan: Scan, line: string) => {
     turn.replied = true
   }
   turn.noted = false
-  if (row.type === 'assistant') turn.replied = true
+  if (row.type === 'assistant') {
+    turn.replied = true
+    scan.widths.set(key, blocks.filter(b => b?.type === 'text' && b.text?.trim()).flatMap(b => String(b.text).split('\n').map(cells)))
+  }
   // A prompt cancelled before any reply is part of no turn.
   if (isAsk && isPrompt && turn.card && !turn.replied) cutTo(0)
   if (isAsk) turn.card ??= key

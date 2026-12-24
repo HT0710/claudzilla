@@ -12473,6 +12473,61 @@ test('auto-fold: a follow-up with no card does not count, and folds with the car
   expect(await afOpen(one, two, three)).toEqual([false, false, false])
 })
 
+for (const [name, texts, open] of [
+  ['a turn with 12 rows of reply text stays open', { a1: 12 }, [true, true, true]],
+  ['a turn with 13 rows of reply text folds', { a1: 13 }, [false, true, true]],
+  ['the rows of two replies add up', { a1: [7, 6] }, [false, true, true]],
+  ['a turn with no reply text stays open', { a1: [] }, [true, true, true]],
+  ['a short turn counts toward the newest 2', { a2: 2 }, [false, true, true]],
+] as [string, AfTexts, boolean[]][]) {
+  test(`auto-fold: ${name}`, async ($, on) => {
+    afEngine(on)
+    afLog(on, ['a1', 'a2', 'a3'], [], texts)
+    const turns = [await afTurn($, 'a1'), await afTurn($, 'a2'), await afTurn($, 'a3', AF_ON)]
+    await afEnd($)
+    expect(await afOpen(...turns)).toEqual(open)
+  })
+}
+
+test('auto-fold: a narrower window makes a turn long', async ($, on) => {
+  afEngine(on)
+  afLog(on, ['a1', 'a2', 'a3', 'a4'], [], { a1: Array(7).fill('x'.repeat(80)).join('\n') })
+  const one = await afTurn($, 'a1')
+  await afTurn($, 'a2')
+  const three = await afTurn($, 'a3', AF_ON)
+  await afEnd($)
+  expect(await afOpen(one)).toEqual([true])
+  await three.line.unmount()
+  await tfCard($, 'req_a4card')
+  await tfSized($, 'req_a4reply', null)
+  await afLine($, 'a4', { onScreen: AF_ON }, { ...TF_VIEW, columns: 50 })
+  await afEnd($)
+  expect(await afOpen(one)).toEqual([false])
+})
+
+test('auto-fold: a follow-up is judged with the waiting turn it takes over', async ($, on) => {
+  afEngine(on)
+  rsLog(on, ['f1', 'f2', 'f3', 'f4'], ['f1'], ['f5'], { f1: 13, f2: 1 })
+  await rsTurn($, 'f4')
+  await $.prompt.submit({ text: 'ask' } as any)
+  await afTurn($, 'f5', AF_ON)
+  await afEnd($)
+  expect(await afOpen({ line: await afLine($, 'f2') })).toEqual([false])
+})
+
+test('auto-fold: a short turn stays open while its long follow-up folds', async ($, on) => {
+  afEngine(on)
+  afLog(on, ['k1', 'k2', 'k3', 'k4', 'k5'], [], { k2: 2 })
+  const [one, two] = [await afTurn($, 'k1'), await afTurn($, 'k2')]
+  await tfNote($, 'nk')
+  await tfSized($, 'req_k3reply', null)
+  const three = { line: await afLine($, 'k3') }
+  await afTurn($, 'k4')
+  await afTurn($, 'k5', AF_ON)
+  await afEnd($)
+  expect(await afOpen(one, two, three)).toEqual([false, true, false])
+})
+
 test('auto-fold: the end of a turn with no card runs the rule', async ($, on) => {
   afEngine(on)
   afLog(on, ['q1', 'q2', 'q3', 'q4'])

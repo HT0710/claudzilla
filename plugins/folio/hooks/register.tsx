@@ -8,7 +8,7 @@ import { layoutOf, pairWidths, parseDiff, type Hunk as DiffHunk } from './diff'
 import { DEFAULTS, readPalette } from './palette'
 import { drawnHash } from './drawn-hash.mjs'
 import { frame, restore } from './stream-format.mjs'
-import { callsSeen, cells as textCells, doneAt, foldLines, foldNeedsScroll, framePieces, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, newScan, opensInView, rowLines, sentAt, shouldScroll, splitAsk, stamp, stopsSeen, tidy, unpaste, widest, wrap } from './prompt'
+import { callsSeen, cells as textCells, doneAt, foldLines, foldNeedsScroll, framePieces, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, newScan, opensInView, rowLines, sentAt, shouldScroll, splitAsk, stamp, stopsSeen, textRows, tidy, unpaste, widest, wrap } from './prompt'
 import type { ReadText, Scan } from './prompt'
 import { listEnd, listLine, parseList } from './lists'
 import { cardText, engineLines, layCard, locate, settle, sliceShows, spanCells, type CardSpans } from './peekcard'
@@ -908,6 +908,8 @@ let hideEditDiff = true
 let toolRows: ToolRows = 'simple'
 // The session's folio.foldAfterTurns; read at session.start.
 let foldAfterTurns = 2
+// Auto-fold leaves a turn with this many rows of reply text, or fewer, open.
+const SHORT_TURN_ROWS = 12
 // Tools whose rows fold into a run; any mcp__ tool too.
 const FOLDED = new Set(['Read', 'Grep', 'Glob', 'Bash', 'Edit', 'Write', 'WebFetch', 'WebSearch', 'TaskStop', 'SendMessage'])
 const isFolded = (tool: string) => FOLDED.has(tool) || (tool.startsWith('mcp__') && !HIDDEN_TOOLS.has(tool))
@@ -2573,6 +2575,9 @@ export const register: Register = on => {
     return endedAt(id) < since && !waits.has(id) && !!(scan?.cardOf.has(id) || scan?.followUps.has(id))
   }
   const hasCard = (id: string) => turnCard.has(id) || !!scans.get(transcriptPath)?.cardOf.has(id)
+  // The width the newest closing line drew at.
+  let chatColumns = 80
+  const isShort = (id: string) => textRows(scans.get(transcriptPath)?.textWidths.get(id) ?? [], Math.max(chatColumns - 2, 1)) <= SHORT_TURN_ROWS
   const foldTurn = (id: string, shut: () => void) => {
     foldedTurns.add(id)
     foldedOnce.add(id)
@@ -2595,7 +2600,7 @@ export const register: Register = on => {
       const edge = turns.filter(id => hasCard(id) && (foldable(id) || isOldTurn(id))).at(-foldAfterTurns)
       if (!edge || turns.at(-1) !== line) return
       const isOn = (id: string) => [id, turnCard.get(id) ?? '', ...(turnRows.get(id) ?? []).flatMap(row => [row, ...sectionIds.get(row.slice(0, ID_PREFIX)) ?? []])].some(row => shown.has(row))
-      const old = turns.slice(0, turns.indexOf(edge)).filter(id => (foldable(id) || isOldTurn(id)) && !foldedOnce.has(id) && !isOn(id))
+      const old = turns.slice(0, turns.indexOf(edge)).filter(id => (foldable(id) || isOldTurn(id)) && !foldedOnce.has(id) && !isShort(id) && !isOn(id))
       for (const id of old) foldTurn(id, shut)
       if (old.length) redraw()
     })
@@ -3859,6 +3864,7 @@ export const register: Register = on => {
     }
     const line = await next(e)
     if (e.surface !== 'terminal' || !e.viewport?.isFullscreen || e.props.isExpanded) return line
+    chatColumns = e.viewport.columns
     const wait = e.props.waitingFor
     // The turn's last reply block joins this group, so a pointer on the text Copy takes shows Copy and Fold.
     const group = `turn:${e.requestId.slice(0, ID_PREFIX)}`
