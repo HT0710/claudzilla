@@ -34,7 +34,7 @@ const props = (bodyColumns = 100, placement: 'dock' | 'inline' = 'dock', bodyRow
 
 // Stands for the clone lookup and GUIDE.md; drives /claudzilla the way a session does.
 function host(on: Parameters<TestBody>[1], { stdout = '/repo\nv1.4.0\n', exitCode = 0, guide = MD as string | null, proc = undefined as ((c: string) => ReturnType<typeof ran>) | undefined, files = undefined as ((p: string) => string | undefined) | undefined } = {}) {
-  const seen = { registered: [] as unknown[], opened: [] as any[], closed: [] as any[], read: [] as string[], toasts: [] as string[] }
+  const seen = { registered: [] as unknown[], opened: [] as any[], closed: [] as any[], read: [] as string[], toasts: [] as string[], toastMs: [] as number[] }
   on('process.run', (_, e: any) => proc?.(e.argv.join(' ')) ?? ran(exitCode, stdout))
   on('fs.read', (_, e: any) => {
     if (e.path.endsWith('/.off')) throw new Error('ENOENT')
@@ -62,7 +62,7 @@ function host(on: Parameters<TestBody>[1], { stdout = '/repo\nv1.4.0\n', exitCod
     seen.closed.push(e)
     return { value: undefined } as any
   })
-  on('ui.toast', (_, e) => { seen.toasts.push(e.text); return { value: undefined } })
+  on('ui.toast', (_, e: any) => { seen.toasts.push(e.text); seen.toastMs.push(e.timeoutMs); return { value: undefined } })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   return seen
 }
@@ -477,6 +477,59 @@ test('a tour hand-off the engine rejects puts /claudzilla-tour in the box', asyn
   await run($, 'tour')
   await clock.advance(500)
   expect(filled).toEqual(['/claudzilla-tour'])
+})
+
+const TOUR_TOAST = 'Take the claudzilla tour: type /claudzilla tour and Claude walks you through it. Full guide: alt+i.'
+
+test('the tour toast shows once: the first interactive start toasts and stores the flag', async ($, on) => {
+  const store = new Map<string, unknown>()
+  on('store.get', (_, e: any) => ({ value: store.get(e.key) }) as any)
+  on('store.set', (_, e: any) => (store.set(e.key, e.value), { value: undefined }) as any)
+  const seen = host(on)
+  await $.session.start(start)
+  expect(seen.toasts).toEqual([TOUR_TOAST])
+  expect(seen.toastMs).toEqual([20000])
+  expect(store.get('tourToast')).toBe(true)
+  await $.session.start(start)
+  expect(seen.toasts).toHaveLength(1)
+})
+
+test('a probe session shows no tour toast and stores nothing', async ($, on) => {
+  const store = new Map<string, unknown>()
+  on('store.get', (_, e: any) => ({ value: store.get(e.key) }) as any)
+  on('store.set', (_, e: any) => (store.set(e.key, e.value), { value: undefined }) as any)
+  on('env.get', (_, e: any) => ({ value: e.name === 'CLAUDZILLA_PROBE' ? '1' : undefined }) as any)
+  const seen = host(on)
+  await $.session.start(start)
+  expect(seen.toasts).toEqual([])
+  expect(store.size).toBe(0)
+})
+
+test('a non-interactive start shows no tour toast and stores nothing', async ($, on) => {
+  const store = new Map<string, unknown>()
+  on('store.get', (_, e: any) => ({ value: store.get(e.key) }) as any)
+  on('store.set', (_, e: any) => (store.set(e.key, e.value), { value: undefined }) as any)
+  const seen = host(on)
+  await $.session.start({ ...start, isInteractive: false })
+  expect(seen.toasts).toEqual([])
+  expect(store.size).toBe(0)
+})
+
+test('a store read that throws shows no toast and still registers the commands', async ($, on) => {
+  on('store.get', () => { throw new Error('EIO') })
+  on('store.set', () => ({ value: undefined }) as any)
+  const seen = host(on)
+  await $.session.start(start)
+  expect(seen.toasts).toEqual([])
+  expect(seen.registered).toContainEqual(expect.objectContaining({ name: 'claudzilla' }))
+})
+
+test('a store write that throws shows no toast', async ($, on) => {
+  on('store.get', () => ({ value: undefined }) as any)
+  on('store.set', () => { throw new Error('EACCES') })
+  const seen = host(on)
+  await $.session.start(start)
+  expect(seen.toasts).toEqual([])
 })
 
 test('a second handoff while one is waiting schedules nothing', async ($, on) => {
