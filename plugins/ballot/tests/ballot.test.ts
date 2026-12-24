@@ -116,6 +116,17 @@ test('parse: a leading condition before the word to say still asks', () => {
   expect(parse('**Next:** when `fix/intent-reminder` is merged, say "apply branch-name rule".')?.go).toBe('apply branch-name rule')
 })
 
+test('the six tour Next lines suggest next', () => {
+  for (const line of [
+    '**Next:** say "next" to see stop 2. You can ask a question first.',
+    '**Next:** say "next" to see stop 3. You can ask a question first.',
+    '**Next:** say "next" to see stop 4. You can ask a question first.',
+    '**Next:** say "next" to see stop 5. You can ask a question first.',
+    '**Next:** say "next" to see stop 6. You can ask a question first.',
+    '**Next:** say "next" to finish. You can ask a question first.',
+  ]) expect(parse(line)?.go).toBe('next')
+})
+
 test('parse: other offers in a Next line give the act, or the word to say', () => {
   const go = (next: string) => parse(`**Next:** ${next}`)?.go
   expect(go('want me to tell `claudzilla-28` to rebase onto `main`?')).toBe('tell claudzilla-28 to rebase onto main')
