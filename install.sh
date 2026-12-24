@@ -727,6 +727,7 @@ main() {
   [ -d "$BACKUP" ] && echo "replaced files backed up -> $BACKUP" && moved_warn
   [ "$OFFLINE" = 1 ] || case ":$ORIG_PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "note: add ~/.local/bin to PATH (node/rtk live there)" ;; esac
   echo "claudzilla installed -> $DEST (from $REPO)"
+  echo "New here? Start claude and type /claudzilla tour"
 }
 
 main "$@"

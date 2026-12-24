@@ -59,7 +59,7 @@ curl -fsSL https://raw.githubusercontent.com/HT0710/claudzilla/main/install.sh |
 
 Safe to re-run. Anything replaced is backed up to `~/.claude/.claudzilla-backup/`.
 
-New here? Read [GUIDE.md](GUIDE.md), or type `/claudzilla` in Claude.
+New here? Type `/claudzilla tour` in Claude for a short walk through, or read [GUIDE.md](GUIDE.md).
 
 ## What you get
 
