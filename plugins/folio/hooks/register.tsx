@@ -854,6 +854,10 @@ const MISS_MS = 5_000
 const RESCAN_MS = 100
 // The engine keeps a moved line's hover lit for a few frames after a Fold press.
 const QUIET_MS = 300
+// A turn's closing line has drawn and been placed by then (live probe, 2026-12-24).
+const AUTO_FOLD_MS = 300
+// Every row on screen has redrawn by then (live probe, 2026-12-24).
+const COUNT_MS = 100
 const RESCANS = 20
 // A switch of transcript reaches the band 3 to 5 ms after the new view's first rows are placed (live probe, 2026-12-14).
 const SWITCH_MS = 50
@@ -900,6 +904,8 @@ let wroteColumns = ''
 let hideEditDiff = true
 // The session's folio.toolRows; read at session.start.
 let toolRows: ToolRows = 'simple'
+// The session's folio.foldAfterTurns; read at session.start.
+let foldAfterTurns = 2
 // Tools whose rows fold into a run; any mcp__ tool too.
 const FOLDED = new Set(['Read', 'Grep', 'Glob', 'Bash', 'Edit', 'Write', 'WebFetch', 'WebSearch', 'TaskStop', 'SendMessage'])
 const isFolded = (tool: string) => FOLDED.has(tool) || (tool.startsWith('mcp__') && !HIDDEN_TOOLS.has(tool))
@@ -1937,7 +1943,11 @@ export const register: Register = on => {
       queued.set(e.text, steps)
       // Rows drawn just before their submit landed are previews too: the last row goes back past them.
       while (lastRow && waiting(lastRow)) lastRow = displaced.get(lastRow)
-    } else idle = e.text
+    } else {
+      idle = e.text
+      // Rows of old turns, drawn after a resume with no closing line yet, must not join this prompt's turn.
+      if (!open?.live) open = undefined
+    }
     t.turn()
     void t.flush(traceIo($))
     if (!e.turnId) return next(e)
@@ -1988,6 +1998,7 @@ export const register: Register = on => {
       delivered.clear()
       running = false
       if (current) $.ui.invalidate('ui.render')
+      void $.clock.after(AUTO_FOLD_MS, () => autoFold(() => $.ui.invalidate('ui.render'), (ms, f) => void $.clock.after(ms, f), () => void closeCard($)))
     }
     return next(e)
   })
@@ -2006,6 +2017,9 @@ export const register: Register = on => {
     // A line still waiting for its close would never close again on a resume, which keeps `closed`.
     closePending()
     open = undefined
+    since = Date.now()
+    newLine = undefined
+    counted = undefined
     pending = undefined
     noteSince = false
     afterClose = undefined
@@ -2017,7 +2031,7 @@ export const register: Register = on => {
     setRowsAside()
     leaving = e.sessionId
     if (e.reason !== 'resume') {
-      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, continued, foldedTurns, turnOfRow, turnRows, turnCard, cardScreen, closed, followUps, waits, inView, hiddenOf, lastOf, sectionIds, aside, folded, drawn]) rows.clear()
+      for (const rows of [runs, done, placed, seen, agents, skills, spawned, bashEdits, scripts, lostWrites, openGroups, members, editOf, frames, tails, forked, late, prompts, promptBefore, framedAfter, promptImages, joinRow, promptReply, scans, queuedRows, displaced, rowBefore, callIds, seeking, replies, replyOf, breaks, turnLines, turnForks, continued, foldedTurns, foldedOnce, turnOfRow, turnRows, turnCard, cardScreen, closed, followUps, waits, inView, hiddenOf, lastOf, sectionIds, aside, folded, drawn]) rows.clear()
       redrawAll = () => {}
       corners.clear()
       section = { open: false, n: 0 }
@@ -2445,6 +2459,7 @@ export const register: Register = on => {
   const sectionIds = new Map<string, Set<string>>()
   const measure = (e: any, id: string) => {
     const shown = e.props.onScreen
+    if (shown && typeof shown === 'object') counted?.add(id)
     // Whole rows only: a row cut at the window edge still needs the scroll.
     if (shown && typeof shown === 'object' && shown.first === 0 && shown.last === shown.of - 1) {
       if (inView.size > 500) inView.clear()
@@ -2453,12 +2468,7 @@ export const register: Register = on => {
     const n = shown === undefined ? 0 : shown && typeof shown === 'object' ? shown.of : undefined
     const at = `${id}:${e.viewport.columns}`
     if (n !== undefined && hiddenOf.get(at) !== n) {
-      // A folded turn's rows stay hidden and never record again, so their counts must survive the cap.
-      const kept = (row: string) => foldedTurns.has(turnOfRow.get(row) ?? turnOfRow.get(row.slice(0, ID_PREFIX)) ?? '')
-      if (hiddenOf.size > 500) {
-        for (const k of hiddenOf.keys()) if (!kept(k.slice(0, k.lastIndexOf(':')))) hiddenOf.delete(k)
-        for (const k of lastOf.keys()) if (!kept(k)) lastOf.delete(k)
-      }
+      // No cap: a row off screen never records again, and its turn's fold needs the count.
       hiddenOf.set(at, n)
       lastOf.set(id, n)
     }
@@ -2479,7 +2489,7 @@ export const register: Register = on => {
     return sum
   }
   // The turn taking rows now; after its line closes it, a finish row still joins it as a late row, until another row opens the next turn.
-  let open: { rows: string[]; card?: string; followUp: boolean } | undefined
+  let open: { rows: string[]; card?: string; followUp: boolean; live?: boolean } | undefined
   let afterClose: string | undefined
   let lateTail = false
   // The closing line drawn but not yet closed, and whether a finish row placed since: a burst of turns closes each at its own edge.
@@ -2490,6 +2500,43 @@ export const register: Register = on => {
     pending = undefined
     noteSince = false
     p?.run()
+  }
+  // Turns folded once, by hand or by age: one opened again stays open.
+  const foldedOnce = new Set<string>()
+  // A turn whose done time is older than this ended before a resume or a reload, and its rows may be another turn's.
+  let since = Date.now()
+  // The last closing line that drew for the first time, until a turn end takes it.
+  let newLine: string | undefined
+  // The rows on screen, while a turn end counts them.
+  let counted: Set<string> | undefined
+  const foldable = (id: string) => !waits.has(id) && (turnCard.has(id) || followUps.has(id)) && !!turnRows.get(id)?.length
+  const foldTurn = (id: string, shut: () => void) => {
+    foldedTurns.add(id)
+    foldedOnce.add(id)
+    // The fold hook still draws the rows under it, so the holder's ref never goes missing.
+    if (card && turnOfRow.get(rowKey(card.row)) === id) shut()
+  }
+  const autoFold = (redraw: () => void, after: (ms: number, f: () => void) => void, shut: () => void) => {
+    const line = newLine
+    newLine = undefined
+    if (!line || !foldAfterTurns || counted) return
+    // Counted from a fresh redraw: a row that leaves the screen in a jump never says so.
+    const shown = counted = new Set<string>()
+    redraw()
+    after(COUNT_MS, () => {
+      if (counted !== shown) return
+      counted = undefined
+      if (!shown.has(line)) return
+      const times = scans.get(transcriptPath)?.times
+      const at = (id: string) => times?.get(id.slice(0, ID_PREFIX)) ?? 0
+      const live = [...turnRows.keys()].filter(id => at(id) >= since && !waits.has(id)).sort((a, b) => at(a) - at(b))
+      const edge = live.filter(id => turnCard.has(id) && foldable(id)).at(-foldAfterTurns)
+      if (!edge || live.at(-1) !== line) return
+      const isOn = (id: string) => [id, turnCard.get(id) ?? '', ...turnRows.get(id)!.flatMap(row => [row, ...sectionIds.get(row.slice(0, ID_PREFIX)) ?? []])].some(row => shown.has(row))
+      const old = live.slice(0, live.indexOf(edge)).filter(id => foldable(id) && !foldedOnce.has(id) && !isOn(id))
+      for (const id of old) foldTurn(id, shut)
+      if (old.length) redraw()
+    })
   }
   // A prompt sent mid-turn and a finish row fold with their turn; a bash or plugin message stays.
   const isCommand = (e: any) => e.component === 'UserMessage' && /^\/[\w:-]+(\s|$)/.test(e.props.text ?? '')
@@ -2771,7 +2818,7 @@ export const register: Register = on => {
   })
 
   on('turn.step', async function* ($, e, next) {
-    if (e.agentId === undefined) { steps++; running = true; spoken = undefined }    const id = e.agentId && spawned.get(e.agentId)
+    if (e.agentId === undefined) { steps++; running = true; spoken = undefined; if (open) open.live = true }    const id = e.agentId && spawned.get(e.agentId)
     if (id && typeof e.effort === 'string') agents.set(id, { ...agents.get(id), effort: e.effort })
     if (e.agentId !== undefined) return yield* next(e)
     const stream = next(e)
@@ -3205,6 +3252,7 @@ export const register: Register = on => {
       }
       const waited = followUp && !open && afterClose && waits.has(afterClose) ? afterClose : undefined
       open ??= waited ? { rows: [...turnRows.get(waited) ?? [], waited], card: turnCard.get(waited), followUp } : { rows: [], followUp }
+      if (running) open.live = true
       if (waited) { turnRows.delete(waited); turnCard.delete(waited) }
       lateTail = false
       if (kind === 'composer' && !open.card) open.card = e.requestId
@@ -3703,6 +3751,7 @@ export const register: Register = on => {
       closed.add(id)
       const w = e.props.waitingFor
       if (w && (w.agents.length || w.workflows)) waits.add(id)
+      newLine = id
       closePending()
       const run = () => {
         const turn = open
@@ -3734,20 +3783,19 @@ export const register: Register = on => {
     }
     const foldKey = `turnfold:${e.requestId}`
     const lineScreen = e.props.onScreen && typeof e.props.onScreen === 'object' ? e.props.onScreen : null
+    if (lineScreen) counted?.add(e.requestId)
     const isFolded = foldedTurns.has(e.requestId)
     // Copy takes the turn's last reply as written, as /copy does; it shows while the pointer is on the line.
     const answer = wait ? undefined : scans.get(transcriptPath)?.answers.get(e.requestId.slice(0, ID_PREFIX))
     const copyKey = `copy:turn:${e.requestId}`
     const isCopied = copied.has(copyKey)
     // Shown while Copied too, so Copy's │ never dangles.
-    const foldBox = waits.has(e.requestId) || !(turnCard.has(e.requestId) || followUps.has(e.requestId)) || !turnRows.get(e.requestId)?.length ? null : (
+    const foldBox = !foldable(e.requestId) ? null : (
       <Box flexShrink={0} {...(isFolded || isCopied ? {} : { display: 'none', hover: { display: 'flex', scope: group } })}>
         <Text>{' '}</Text>
         <Button key={foldKey} plain onPress={() => {
           const folding = !foldedTurns.delete(e.requestId)
-          if (folding) foldedTurns.add(e.requestId)
-          // The fold hook still draws the rows under it, so the holder's ref never goes missing.
-          if (folding && card && turnOfRow.get(rowKey(card.row)) === e.requestId) closeCard($)
+          if (folding) foldTurn(e.requestId, () => void closeCard($))
           const press = e.requestId
           quietCopy.add(press)
           void $.clock.after(QUIET_MS, () => { quietCopy.delete(press); $.ui.invalidate('ui.render') })
