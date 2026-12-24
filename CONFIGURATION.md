@@ -5,6 +5,7 @@ Everything past the defaults. Back to the [README](README.md).
 - [How install works](#how-install-works)
 - [Machine-local files](#machine-local-files)
 - [Guard hook config](#guard-hook-config)
+- [Experimental features](#experimental-features)
 - [Keybindings](#keybindings)
 - [Notes](#notes)
 
@@ -15,7 +16,7 @@ Everything past the defaults. Back to the [README](README.md).
 settings.base.json     ──merge────▶  ~/.claude/settings.json  your own keys survive re-installs
 ```
 
-- **Linked:** instructions, rules, hooks (rules guard, trace, display filter, updater, subagent names, doctor), skills (`pr`, `blueprint`, `rule-review`, `claudzilla-report`, `claudzilla-compact`, `claudzilla-doctor`, `claudzilla-tour`; your own stay), the `atlas` and `taster` agents (your own agents stay), theme and statusline. The repo stays the source of truth.
+- **Linked:** instructions, rules, hooks (rules guard, trace, updater, subagent names, doctor, experimental features, Steward's search limit, cost trace, Vigil and its action log, notes), skills (`pr`, `blueprint`, `rule-review`, `claudzilla-report`, `claudzilla-compact`, `claudzilla-doctor`, `claudzilla-tour`; your own stay), the `atlas` and `taster` agents (your own agents stay), theme and statusline. The repo stays the source of truth.
 - **Merged:** `settings.json` (Claude Code rewrites it). Repo values win, and extras you add on a machine are kept.
 - **Plugins:** claudzilla's own (`margin`, `ballot`, `chamberlain`, `primer`, `herald`, `folio`, `byline`, `ledger`) install from this clone as a local marketplace; `primer` always installs, with the updater. Sessions run each plugin from a copy in Claude Code's plugin cache, made at install, so a `git pull` alone changes only the clone. Running `install.sh`, which the updater does, refreshes the cache. A session that is already open loads the new copy after a restart or `/reload-plugins`. `/claudzilla doctor` flags a stale cache and a session that started before the refresh. caveman and ponytail stay on the `ref` tag in `settings.base.json`; change the tag to upgrade.
 - **WSL:** adds `export COLORTERM=truecolor` to existing `~/.bashrc` / `~/.zshrc` that don't set COLORTERM, else the theme falls back to 256 colours.
@@ -35,7 +36,7 @@ settings.base.json     ──merge────▶  ~/.claude/settings.json  your
 | `~/.claude/CLAUDE.local.md` | instructions for this machine only |
 | `~/.claude/settings.overrides.json` | settings for this machine only, merged last (e.g. `{"permissions":{"defaultMode":"dontAsk"}}`) |
 | `.claude/claudzilla.local.json` | the project file the settings pane saves a shared value to; git-ignore it, the pane never writes a committed file |
-| `claudzilla.json` | turn guard checks on or off, see below; `{"hud":{"layout":"compact"}}` draws the status line in 3 rows on a wide terminal, `"minimal"` in 1 row (`~/.claude/claudzilla.json` only) |
+| `claudzilla.json` | turn guard checks on or off, see below; `{"hud":{"layout":"compact"}}` draws the status line in 3 rows on a wide terminal, `"minimal"` in 1 row (`~/.claude/claudzilla.json` only); `palette` recolours claudzilla, with its keys listed in `/claudzilla customize` (same file only) |
 
 ## Guard hook config
 
@@ -164,9 +165,11 @@ Each key but `names` is a toast kind, and its value is how many seconds the toas
 
 `names` picks how herald names a session after its first clear answer. `"task"`, the default, gives 2 to 4 words that say the first task, such as `claudzilla-debug-flaky-test`. When another session already has that title, herald asks once more, and a title that still clashes ends in `-2`, `-3` and so on. `"nickname"` gives a one-word nickname, such as `claudzilla-kickstand`. `"off"` turns naming off, so a session keeps the name Claude Code gives it. A bad value is ignored without a message.
 
+The margin's one option, `intent` (default on), lives in Claude Code's `/config`, not in these files. Claude reports how it reads each request for the Overview tab, at the cost of a short tool call per report. Off stops the reports and their reminders from the next session.
+
 ## Experimental features
 
-Experimental features are off until you turn them on, except Steward (agent routing), Chancery (designs with `blueprint`) and Baton (handoff offers), which are on by default. The key sits at the top level of `claudzilla.json`:
+Steward (agent routing, `steward`), Chancery (designs with `blueprint`, `chancery`) and Baton (handoff offers, `baton`) are on by default. Bursar (cost estimates, `bursar`), Vigil (stale fact warnings, `vigil`) and Stylus (short-term notes, `stylus`) are off until you turn them on. The key sits at the top level of `claudzilla.json`:
 
 ```json
 {"experimental": {"steward": false}}
@@ -180,7 +183,6 @@ Only an exact `true` turns a feature on, and only an exact `false` turns Steward
 
 ## Notes
 
-- The display hook changes the screen only, not the transcript; it shows `<br>` in tables as ` · `.
 - Only the default `~/.claude` config dir is supported. `CLAUDE.md` imports from `@~/.claude/...`.
 - `/rule-review` counts a rule only from when it reached your machine (`~/.claude/.claudzilla-rules.json`, written by the installer). The `writing` row is the exception: it counts the whole window, so a report from before `writing.md` arrived serves as its baseline. Compare against it only once a full window has passed since the rule arrived.
 - Tests run offline: `bash tests/install.test.sh` (the other suites are in `tests/`).
