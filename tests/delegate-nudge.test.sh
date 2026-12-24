@@ -28,6 +28,15 @@ check_eq "Bash grep in one file allowed" no "$(warm; denied "$(bash_ev "grep -n 
 # A variable set earlier in the command to one file is that known file; any other value stays a search.
 check "grep on a \$VAR set to one file allowed" eq "$(warm; denied "$(bash_ev "F=$H; grep -n x \"\$F\""; bash_ev "F=$H; grep -n x \$F"; bash_ev "F=$H; grep -n x \${F}")")" no
 check "grep in \$( ) on a \$VAR set to one file allowed" eq "$(warm; denied "$(bash_ev "T=$H; L=\$(grep -n x \$T | head -1)")")" no
+# A file the same command writes is a known file, though it does not exist yet; find -delete cleans up, it looks nothing up.
+check "find -delete never counts" eq "$(warm; denied "$(bash_ev "find \$T -name '*.test.ts*' ! -name a.test.ts -delete && npm test")")" no
+check "find without -delete denied" eq "$(warm; denied "$(bash_ev "find \$T -name '*.test.ts*' && npm test")")" yes
+check "grep on a file the command writes allowed" eq "$(warm; denied "$(bash_ev "npm test > \$T/out.txt 2>&1; grep -E C5 \$T/out.txt"; bash_ev "npm test &> \"\$T/out.txt\"; grep -E C5 \$T/out.txt | head"; bash_ev "npm test | tee /nope/out.txt; grep -E C5 /nope/out.txt")")" no
+check "grep on a file the command does not write denied" eq "$(warm; denied "$(bash_ev "npm test > \$T/out.txt; grep -E C5 \$T/other.txt")")" yes
+check "recursive grep into a file it then reads denied" eq "$(warm; denied "$(bash_ev "grep -rn x /etc > \$T/out.txt; grep y \$T/out.txt")")" yes
+check "a search for the word -delete denied" eq "$(warm; denied "$(bash_ev "grep -rn -- -delete /etc")")" yes
+check "a glob grep for the word tee denied" eq "$(warm; denied "$(bash_ev "grep -n tee /etc/*.conf")")" yes
+check "a glob grep ending in a written file denied" eq "$(warm; denied "$(bash_ev "npm test > \$T/o; grep -n x /etc/*.conf \$T/o")")" yes
 check_eq "grep after VAR= on one file allowed" no "$(warm; denied "$(bash_ev "LC_ALL=C grep -n x $H")")"
 check_eq "grep by full path on one file allowed" no "$(warm; denied "$(bash_ev "/usr/bin/grep -n x $H")")"
 check "grep on a \$VAR set to a folder denied" eq "$(warm; denied "$(bash_ev 'F=/etc; grep -n x "$F"')")" yes

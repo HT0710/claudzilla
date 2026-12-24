@@ -45,7 +45,8 @@ try {
     .replace(/(<<-?\s*(['"]?)(\w+)\2[^\n]*\n)([\s\S]*?\n[ \t]*\3[ \t]*(?=\n|$))/g, (_, head, _q, _w, body) => head + blankAll(body))
     .replace(/\\./g, blankAll)
     .replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, blank)
-    .replace(/\d*>&\d+|&>/g, blankAll);
+    .replace(/\d*>&\d+/g, blankAll)
+    .replace(/&>/g, " >");
   const segs = [];
   let at = 0, sep = "";
   for (const m of bare.matchAll(/&&|\|\||[;|&\n()`]/g)) { segs.push([at, m.index, sep]); at = m.index + m[0].length; sep = m[0]; }
@@ -57,13 +58,14 @@ try {
   const many = (a, b) => glob(a, b) || argsOf(a, b).filter(isPath).length >= 2;
   // Every search part is a non-recursive grep whose last word is one existing file: lookups in known files.
   let anySearch = false, prev = null;
-  const vars = new Map();
+  const vars = new Map(), written = new Set(), plain = (w) => w.replace(/["']/g, "");
   const knownFiles = segs.every(([a, b, before]) => {
     const s = bare.slice(a, b);
     const set = /^\s*(\w+)=(\S+)\s*$/.exec(cmd.slice(a, b));
     if (set && !/\$\(|`|[*?]/.test(set[2])) vars.set(set[1], set[2]);
     const cd = /^\s*cd\s+(\S+)\s*$/.exec(cmd.slice(a, b));
     if (cd) base = abs(cd[1]);
+    for (const m of s.matchAll(/(?:>>?|^\s*tee\s+(?:-a\s+)?)\s*(\S+)/g)) written.add(plain(cmd.slice(a + m.index + m[0].length - m[1].length, a + m.index + m[0].length)));
     const upstream = prev; prev = [a, b];
     const piped = before === "|";
     // Env words and a path prefix still run the command; xargs does not strip, it adds files.
@@ -87,14 +89,16 @@ try {
       if (glob(a, b)) { anySearch = true; return false; }
       return true;
     }
-    if (!SEARCH_START.test(s)) return true;
+    // find -delete is a clean-up, not a lookup.
+    if (!SEARCH_START.test(s) || /^find\s(.*\s)?-delete(\s|$)/.test(run)) return true;
     const plainGrep = /^grep\s/.test(run) && !RECURSIVE.test(s);
     // A grep fed by a pipe filters that output; it searches no files.
     if (plainGrep && piped) return true;
     anySearch = true;
     const words = cmd.slice(a, b).replace(/\s\d*>>?\s*\S+/g, "").trim().split(/\s+/);
     const last = words.pop(), ref = /^["']?\$\{?(\w+)\}?["']?$/.exec(last)?.[1];
-    return plainGrep && isFile(vars.get(ref) ?? last);
+    // A file this command writes may not exist yet, and its path may hold a variable.
+    return plainGrep && (written.has(plain(last)) && !glob(a, b) ||isFile(vars.get(ref) ?? last));
   });
   const search = (d.tool_name === "Grep" && !isFile(d.tool_input?.path ?? "")) || d.tool_name === "Glob" || (d.tool_name === "Bash" && anySearch && !knownFiles);
   if (d.hook_event_name === "UserPromptSubmit") writeFileSync(file, "");
