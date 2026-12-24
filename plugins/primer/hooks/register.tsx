@@ -711,6 +711,13 @@ export const register: Register = on => {
     await $.command.register({ name: 'claudzilla-worlds', description: 'Open the Worlds part of the guide', immediate: true })
     await $.command.register({ name: 'claudzilla-handoff', description: 'Start fresh with a note from this session', argumentHint: '[ask]', immediate: true })
     await $.tool.register(COMPACT_SPEC).catch(() => undefined)
+    try {
+      // A probe session must not use up the toast meant for the next real one.
+      if (e.isInteractive && !(await $.env.get('CLAUDZILLA_PROBE').catch(() => undefined)) && (await $.store.get('tourToast')) !== true) {
+        await $.store.set('tourToast', true)
+        $.ui.toast('Take the claudzilla tour: type /claudzilla tour and Claude walks you through it. Full guide: alt+i.', { timeoutMs: 20000 })
+      }
+    } catch {}
 
     return next(e)
   })
