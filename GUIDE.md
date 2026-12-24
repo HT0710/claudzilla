@@ -26,7 +26,7 @@ What changes compared with stock Claude Code:
 
 A Full install includes every part; a Custom install includes the parts you kept. Sections about an optional part say "if you installed" it.
 
-If you are new to terminals, Claude Code's [terminal guide](https://code.claude.com/docs/en/terminal-guide) shows how to open one and start Claude Code. Then follow *Run your first task* (`/claudzilla first`).
+If you are new to terminals, Claude Code's [terminal guide](https://code.claude.com/docs/en/terminal-guide) shows how to open one and start Claude Code. Then follow *Run your first task* (`/claudzilla first`). To learn the parts in six stops, type `/claudzilla tour`.
 
 If you already use Claude Code, skip *Talk to Claude* and read the rest of *Work with Claude* for the claudzilla changes, then start at *On your screen*.
 
@@ -245,6 +245,7 @@ claudzilla adds these skills of its own:
   - **Switch:** while Chancery is off, the guard stops Claude from calling `blueprint`. While it is on, the guard stops Claude from calling `superpowers:brainstorming`. Typing either skill yourself still runs it.
 - **`/rule-review`:** counts how often each claudzilla rule slipped, from your local transcripts. Only you run it; a weekly summary appears at startup. It shares the counts, never the text, as a GitHub issue only after you say yes.
 - **`claudzilla-report` and `claudzilla-compact`:** run by `/claudzilla report` and `/claudzilla compact`. See *Report a problem* and *Manage context*.
+- **`claudzilla-tour`:** run by `/claudzilla tour`. See *What claudzilla is*.
 
 If you installed caveman (terse replies), `/caveman` turns it on, `/caveman status` shows its mode, and `stop caveman` turns it off. If you installed ponytail (smallest change), `/ponytail lite`, `/ponytail full` or `/ponytail ultra` sets its level, and `stop ponytail` turns it off. `normal mode` turns both off. ponytail's band over the prompt box (cost, tokens, reuse per task) starts hidden: `/ponytail band on` shows it, and its board needs **Task board** (`ledger`) turned on in `/config`. claudzilla sets both the first time it installs or updates ponytail, then leaves them, so your choice stays through updates.
 
@@ -822,6 +823,7 @@ Type a word or command at the prompt and press **Enter**. Items marked "if insta
 | `/claudzilla-settings` | open or close the settings pane, if installed |
 | `/claudzilla report [what happened]` | draft a problem report from the local trace |
 | `/claudzilla compact` | draft a `/compact` line into the prompt box |
+| `/claudzilla tour` | walk through claudzilla in six stops, one per reply |
 | `/claudzilla handoff [ask]` or `/claudzilla-handoff [ask]` | start fresh with a note from this session; text after it is the new session's first ask |
 | `/claudzilla cost [session-id]` | show what this session or one session cost |
 | `/claudzilla doctor [fix]` | check that every part runs your clone's version; `fix` lets Claude apply the fixes once you say yes |
@@ -891,6 +893,7 @@ Headline features of recent versions. Restart Claude after an update to use them
 #### v1.13.0
 
 - **Baton on by default:** when a long session passes the `compactNudge` threshold, Claude offers to continue the job in a fresh session after `/claudzilla handoff`, and ballot suggests the command. Run `/claudzilla experimental baton off` to go back (`/claudzilla labs`).
+- **First-session tour:** a one-time toast points at `/claudzilla tour`, which walks through claudzilla in six stops.
 
 #### v1.12.0
 
