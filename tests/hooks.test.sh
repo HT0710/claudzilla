@@ -2237,7 +2237,32 @@ VW="$REPOS/vkw-$$"; vgit "$VK" worktree add -q -b wtb "$VW"
 check_eq "block: a worktree our own call reached does not block a clone commit" 0 "$(blocked "$(vkb "git commit -qm x")")"
 new_session; vkp >/dev/null
 vgit "$VK" worktree add -q -b wtc "$REPOS/vkw2-$$"
-check_eq "block: a worktree added by another session denies once" 1 "$(blocked "$(vkb "git commit -qm x")")"
+check_eq "block: a worktree added by another session does not block a commit" 0 "$(blocked "$(vkb "git commit -qm x")")"
+check_eq "block: a worktree added by another session blocks a branch delete" 1 "$(blocked "$(vkb "git branch -D wtb")")"
+out=$(vkb "git worktree remove ../x")
+check "block: a worktree added by another session blocks git worktree" denied "$out"
+check "block: the worktree block names the read that shows worktrees" has "$out" "Run git worktree list, then retry."
+# own writes in a linked worktree move refs the clone shares
+new_session; vkp >/dev/null
+OW="$REPOS/vkw3-$$"; vkrun "git worktree add -q -b own3 $OW"
+vkrun "git -C $OW -c user.name=t -c user.email=t@t commit -q --allow-empty -m own"
+check_eq "block: own commit in a worktree does not block the clone's branch delete" 0 "$(blocked "$(vkb "git branch -D own3")")"
+vkrun "git -C $OW push -q origin own3"
+check_eq "block: own push in a worktree does not block a push from the clone" 0 "$(blocked "$(vkb "git push origin own3")")"
+(cd "$OW" && hook PostToolUse tool_name=Bash "tool_input.command=git worktree add -q -b own4 $OW-b" "transcript_path=$VKT/t.jsonl" >/dev/null)
+vgit "$OW" commit -q --allow-empty -m foreign
+check "block: a foreign commit in that worktree still blocks the branch delete" denied "$(vkb "git branch -D own3")"
+new_session; vkp >/dev/null
+vgit "$OW" commit -q --allow-empty -m foreign2
+vkrun "git -C $OW -c user.name=t -c user.email=t@t commit -q --allow-empty -m own2"
+check "block: own commit on top of a foreign one does not hide it from the clone" denied "$(vkb "git branch -D own3")"
+new_session; vkp >/dev/null
+vgit "$VKX" switch -q main; vgit "$VKX" commit -q --allow-empty -m up3; vgit "$VKX" push -q origin main; git -C "$VK" fetch -q origin
+vkrun "git -C $OW push -q -f origin own3"
+check "block: own push in a worktree does not hide a foreign origin/main" denied "$(vkb "git merge origin/main")"
+SL="$REPOS/vksl-$$"; ln -s "$VK" "$SL"; new_session; vkp >/dev/null; vkrun "git -C $SL status"
+vkrun "git -C $OW -c user.name=t -c user.email=t@t commit -q --allow-empty -m own5"
+check_eq "block: own worktree commit counts in a clone reached by a symlink" 0 "$(blocked "$(vkb "git -C $SL branch -D own3")")"
 new_session; vkp >/dev/null
 vgit "$VK" switch -qc foreign2
 check_eq "block: git worktree list after a foreign switch is allowed" 0 "$(blocked "$(vkb "git worktree list")")"

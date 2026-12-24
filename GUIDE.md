@@ -647,8 +647,8 @@ An experimental feature is new behaviour that may change or be removed. Most are
   - **Gap:** a prompt typed 1 hour or more after Claude's last reply gets `vigil: Gap: Nh since your last reply.`
   - **Notes:** a prompt gets at most 5 vigil lines, the Gap and compact lines included, then `vigil: …and N more`. Every line starts with `vigil:`.
   - **In the reply:** after a block, or a vigil line Claude acted on, the reply closes with one italic `*vigil: …*` line, before any `Next:` line, that names the fact and what Claude did.
-  - **Blocks:** a git write, memory write, pull request merge or edit, ticket write or cloud write is denied when the state it relies on changed since Claude last saw it.
-  - **Clearing:** a read lifts the block: `git status` or `git branch --show-current` for git, `cat` for a memory file, `gh pr view` for a pull request. The deny text names the read to run.
+  - **Blocks:** a git write, memory write, pull request merge or edit, ticket write or cloud write is denied when the state it relies on changed since Claude last saw it. A worktree added or removed elsewhere blocks only `git worktree` commands and branch deletes.
+  - **Clearing:** a read lifts the block: `git status`, `git branch --show-current` or `git worktree list` for git, `cat` for a memory file, `gh pr view` for a pull request. The deny text names the read to run.
   - **Edit and Write:** these never block, because Claude Code already refuses an Edit to a file changed since its last Read.
   - **Names:** a note or block names the session that made the change when it can tell: `by <name> (<id>)`, or `by session <id>` with no name. Pull request, ticket and cloud lines also give the time of the change.
   - **Compact:** the first prompt after `/compact` says where HEAD was at Claude's last reply, and when the summary was written if known.
