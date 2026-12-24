@@ -662,6 +662,8 @@ An experimental feature is new behaviour that may change or be removed. Most are
   - **Cost:** it may start more subagents. A saving has not been measured yet.
   - **Proven when:** the cost per completed task drops while the pass rate stays the same, measured over real sessions.
 - **Stylus** (`stylus`): off by default; run `/claudzilla experimental stylus on`. Claude keeps short-term notes for the current task as `.md` files in `.claude/notes/`, and an index of them loads at session start and after a compact. The first time Claude writes, reads or uses a note in a session, it names the note in the reply as a link and says what it holds. Each typed prompt also gets a one-line reminder to write a note when the reply leaves something the user must not miss. When a task ends with nothing in its note still open, Claude moves the note to the Notes tab trash without asking and says so; you can restore it from there for 30 days. When Vigil is on, it adds a change line when a note changes outside the session. Note writes use Claude Code's own permission prompt, and its session-wide `.claude` option also opens the project's other `.claude/` files, such as settings and hooks, to edits for that session.
+  - **Layout:** a note holds the current state on about one screen, with a table for items that share the same fields and checkboxes for open steps.
+  - **Old notes:** when a note is too long or deeply nested, Claude copies it to the trash, where it stays for 30 days, then rewrites it short. In a note you wrote, Claude changes only what you ask.
 
 ### Shortcuts
 <!-- topic: keys -->
