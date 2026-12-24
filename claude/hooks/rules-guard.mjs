@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Enforces claudzilla rules (claude/rules/*.md) at the moment they apply.
 // Fails open: a guardrail, not security.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
@@ -45,7 +45,7 @@ const GATE = ["deny", "remind", "off"];
 const HOLD = ["ask", ...GATE];
 const LEVELS = {
   pushVerify: GATE, prSkill: GATE, forcePush: HOLD, discard: HOLD, hookBypass: HOLD, mainCommit: GATE,
-  commitSubject: GATE, writing: GATE, sessionLink: GATE, envStaged: GATE, worktreePath: GATE, quoteGlob: GATE,
+  commitSubject: GATE, writing: GATE, sessionLink: GATE, envStaged: GATE, worktreePath: GATE, quoteGlob: GATE, mergeChecks: GATE,
   debugTrigger: ["remind", "off"], reviewTrigger: ["remind", "off"], debugGate: ["remind", "off"], commitBody: ["remind", "off"], releaseSync: ["remind", "off"],
   specExclude: ["on", "off"], nearLimit: ["ask", "continue"],
   doneClaim: ["now", "flag", "off"], tldr: ["flag", "off"], nextLabel: ["flag", "off"], emoji: ["flag", "off"], brInTable: ["flag", "off"], boxAlign: ["flag", "off"], tableWidth: ["flag", "off"],
@@ -94,6 +94,7 @@ const DESCRIBE = {
   "rules.envStaged": "A commit with a .env file staged is held.",
   "rules.worktreePath": "git worktree add inside the repo is held; worktrees go at ../<repo>-<slug>.",
   "rules.quoteGlob": "In zsh, an unquoted * or ? in --include= and similar is refused, because zsh stops before grep runs.",
+  "rules.mergeChecks": "gh pr merge is held unless every check on the PR passed or was skipped, so a cancelled or pending check does not pass as green.",
   "rules.debugTrigger": "A prompt that reports a bug reminds Claude to start systematic debugging.",
   "rules.reviewTrigger": "A prompt that quotes review feedback reminds Claude to use receiving-code-review.",
   "rules.debugGate": "On a debug turn, Claude proposes the fix and waits for your go.",
@@ -757,6 +758,7 @@ const WHY = {
   envStaged: "`.env` staged; unstage it (git.md:22).",
   worktreePath: "Worktree goes at ../<repo>-<slug> (git.md:30).",
   quoteGlob: "zsh expands * before grep runs and stops with \"no matches found\". Escape it: --include=\\*.ts",
+  mergeChecks: "Not every check on this PR passed. Wait for or re-run each one in its own command, then merge. To merge anyway, the user runs `! gh pr merge`.",
   releaseSync: "If this merge lands on main, rebase the open release branch onto main and push it with --force-with-lease, after the user's ok.",
 };
 // The permission prompt's first line at level ask; what the command loses follows.
@@ -773,6 +775,7 @@ function firedRules(text) {
   for (const [id, t] of [...Object.entries({ ...WHY, ...MSG }), ...Object.entries(ASK)]) if (text.includes(head(t))) ids.add(id);
   if (/Commit subject (?:must be|is \d+ chars)/.test(text)) ids.add("commitSubject");
   if (text.includes("Commit body: ")) ids.add("commitBody");
+  if (text.includes(MERGE_UNCLEAR) || text.includes(MERGE_NO_LIST)) ids.add("mergeChecks");
   const prev = text.match(/Previous reply broke: (.*)\. Apply from this reply on\./);
   for (const f of prev ? prev[1].split("; ") : []) {
     const id = Object.keys(FLAG).find((k) => f.startsWith(FLAG[k]));
@@ -1134,6 +1137,19 @@ function ghWords(t) {
   }
   return a;
 }
+// Matched as "<sub> <word>": the gh pr and run flags that take the next word; -c and -m only do for one sub each.
+const GH_VALUE = /^(close -c|edit -m|\S+ (-[cdmrsvw]*[RqtbFieaAjB]|--(repo|jq|template|json|body|body-file|interval|exclude|color|author-email|subject|match-head-commit|(add|remove)-(assignee|label|project|reviewer)|attach|base|milestone|title|attempt|job|comment)))$/;
+
+// The first word after <sub> that is no flag, flag value or redirect.
+function ghWord(words) {
+  for (let i = 3; i < words.length; i++) {
+    const w = words[i];
+    if (/^\d*[<>]/.test(w)) { if (/[<>]&?$/.test(w)) i++; }
+    else if (!w.startsWith("-")) return w;
+    else if (GH_VALUE.test(`${words[2]} ${w}`)) i++;
+  }
+  return null;
+}
 function ghPr(t, cwd, text) {
   const a = ghWords(t);
   if (a[0] === "pr") return ["create", "edit"].includes(a[1]) && { op: a[1], describes: prDescribes(["gh", ...a]) };
@@ -1170,6 +1186,28 @@ function prGates({ op, describes }, cwd, text, s, hits) {
   hit("pushVerify", op === "create" && !verified(s) && WHY.pushVerify);
   // exact: a plugin's own `x:pr` skill is not ours
   hit("prSkill", describes && !s.skills.includes("pr") && WHY.prSkill);
+}
+
+const MERGE_UNCLEAR = "The hook can't tell which PR or commit this merges.";
+const MERGE_NO_LIST = "No check results came back for this PR";
+// Holds a merge while a check is not green; `gh pr checks --watch` exits 0 on a cancelled one.
+// moved: a push or branch switch earlier in the command, so today's checks may belong to another commit or PR.
+function mergeChecks(t, cwd, hits, cmd, moved) {
+  const { cfg } = loadConfig(cwd);
+  if (cfg.rules.mergeChecks === "off" || t.some((x) => ["--disable-auto", "--help", "-h"].includes(x))) return;
+  const pr = ghWord(["gh", ...ghWords(t)]), i = t.findIndex((x) => REPO_FLAG.test(x));
+  const repo = i < 0 ? [] : t.slice(i, i + (/^(?:-R|--repo)$/.test(t[i]) ? 2 : 1));
+  if (moved.push || (moved.branch && !pr) || /[$`]/.test([pr, ...repo].join(" ")) || t.some((x) => /^-[dmrs]+R/.test(x)) || /\bGH_(?:REPO|HOST)=|\bxargs\b[^;&|\n]*\bgh\b/.test(cmd))
+    return hitter(cfg, hits)("mergeChecks", `${MERGE_UNCLEAR} Run \`gh pr merge <number>\` as its own command, with the number and any -R <owner/repo> written out.`);
+  // A failing exit code can still carry the list.
+  const { stdout } = spawnSync("gh", ["pr", "checks", ...(pr ? [pr] : []), ...repo, "--json", "name,bucket"], { cwd, encoding: "utf8", timeout: 10000 });
+  let checks = [];
+  try { checks = JSON.parse(stdout) ?? []; } catch { /* no checks, or gh could not say */ }
+  if (!checks.length) return hits.push({ why: `${MERGE_NO_LIST}: it has none, or gh could not read them. If it should have CI, look with gh pr checks before merging.`, level: "remind" });
+  // --auto waits for a pending check by itself.
+  const ok = ["pass", "skipping", ...(t.some((x) => /^--auto(?:=true)?$/.test(x)) ? ["pending"] : [])];
+  const bad = checks.filter((c) => !ok.includes(c.bucket)).map((c) => `${c.name} (${c.bucket})`);
+  hitter(cfg, hits)("mergeChecks", bad.length && `${WHY.mergeChecks} Not green: ${bad.join(", ")}.`);
 }
 
 // The base isn't known before the merge, so the reminder is conditional; quiet in repos with no release/* branch.
@@ -1236,13 +1274,20 @@ function checkBash(cmd, cwd, s) {
   const globFlag = zshGlobFlag(cmd);
   if (globFlag) hitter(loadConfig(cwd).cfg, hits)("quoteGlob", WHY.quoteGlob.replace(/Escape it:.*/, `Escape it: ${globFlag.replace(/[*?]/g, "\\$&")}`));
   let stale = false, ghN = 0;
+  const moved = {};
   for (const t of expand(cmd)) {
     if (t[0] === "cd" && t[1]) { cwd = resolve(cwd, home(t[1])); continue; }
-    if (t[0] === "git") checkGit(t, cwd, cmd, s, hits, branches, stale);
+    if (t[0] === "git") {
+      checkGit(t, cwd, cmd, s, hits, branches, stale);
+      const { sub } = gitParse(t, cwd);
+      if (sub === "push") moved.push = true;
+      else if (sub === "switch" || sub === "checkout") moved.branch = true;
+    }
     else if (t[0] === "gh") {
       const pr = ghPr(t, cwd, cmd);
       if (pr) prGates(pr, cwd, cmd, s, hits);
-      else if (ghWords(t).slice(0, 2).join(" ") === "pr merge") releaseSync(cwd, hits);
+      else if (ghWords(t).slice(0, 2).join(" ") === "pr merge") { mergeChecks(t, cwd, hits, cmd, moved); releaseSync(cwd, hits); }
+      else if (ghWords(t).slice(0, 2).join(" ") === "pr checkout") moved.branch = true;
       writingHit(cwd, hits, ghBody(t, cmd, cwd, ghN), s);
       if (isGhWrite(t)) ghN++;
     }
@@ -1637,7 +1682,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     if (bad) throw bad;
     if (vigilOn && isOn("stylus")) try { notes = await import("./notes.mjs"); } catch { /* stylus stays off */ }
     if (vigilOn)
-      try { vig = await import("./vigil.mjs"); vig.init({ expand, gitParse, writes, home, MACHINE_PROMPT, CONFIG_DIR, noteDir: (d) => (notes ? notes.folderFor(d.transcript_path, d.cwd ?? process.cwd()) : "") }); } catch { vig = null; /* vigil stays off */ }
+      try { vig = await import("./vigil.mjs"); vig.init({ expand, ghWord, gitParse, writes, home, MACHINE_PROMPT, CONFIG_DIR, noteDir: (d) => (notes ? notes.folderFor(d.transcript_path, d.cwd ?? process.cwd()) : "") }); } catch { vig = null; /* vigil stays off */ }
     if (!d.agent_id && (d.hook_event_name === "UserPromptSubmit" || d.hook_event_name === "PreToolUse") && isOn("bursar"))
       try { ({ turnUsd, estimateLogPath, estimateMapPath, buildEstimateMap, priceOf } = await import("./cost-trace.mjs")); } catch { /* spend untracked */ }
     session = d.session_id;

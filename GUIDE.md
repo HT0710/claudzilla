@@ -332,6 +332,7 @@ By default, the guard blocks these and tells Claude what to do instead:
 | put a Claude session link in a commit or PR | removes the link |
 | commit a staged `.env` file | unstages it |
 | add a worktree inside the repository | puts it at `../<repo>-<slug>` |
+| merge a PR while a check is pending, failed or cancelled | waits for the check or re-runs it, then merges |
 | search with an unquoted glob in `--include=` or `--exclude=`, in zsh | escapes the glob, such as `--include=\*.ts` |
 
 The writing check reads commit messages and the bodies of `gh pr` and `gh issue` create, edit and comment. When one has a tell word, an arrow, a dash connector, nested parentheses or a paragraph over 60 words, the guard reminds Claude to rewrite it in plain full sentences. It skips code, quoted text, tables, blockquotes and HTML comments.
