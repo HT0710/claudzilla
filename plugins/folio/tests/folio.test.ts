@@ -11767,9 +11767,9 @@ test('a composer card after a waiting line opens a new turn', async ($, on) => {
 })
 
 // Turns that waited on an agent, each with your next prompt right below it.
-const wlLog = (on: any, tags: string[], at: (i: number) => number, more: object[] = []) => transcript(on, '/t/wl.jsonl', [...tags.flatMap((t, i) => [
+const wlLog = (on: any, tags: string[], at: (i: number) => number, more: object[] = [], rows = 1) => transcript(on, '/t/wl.jsonl', [...tags.flatMap((t, i) => [
   { type: 'user', uuid: `req_${t}card`, origin: { kind: 'human' }, message: { content: 'ask' } },
-  { type: 'assistant', uuid: `req_${t}reply`, message: { content: [{ type: 'text', text: `reply ${t}` }] } },
+  { type: 'assistant', uuid: `req_${t}reply`, message: { content: [{ type: 'text', text: [`reply ${t}`, ...Array(rows - 1).fill('word')].join('\n') }] } },
   { type: 'system', subtype: 'turn_duration', uuid: `turn-${t}`, timestamp: new Date(at(i)).toISOString(), durationMs: 3000, pendingBackgroundAgentCount: 1 },
 ]), ...more])
 const wlLive = (i: number) => Date.UTC(2099, 0, 1, 0, i)
@@ -11800,7 +11800,7 @@ test('a waiting line gets Copy and Fold once a prompt lands below it', async ($,
 
 test('auto-fold: a waiting line with a prompt below it counts as a turn and folds', async ($, on) => {
   afEngine(on)
-  wlLog(on, ['wb1', 'wb2', 'wb3'], wlLive)
+  wlLog(on, ['wb1', 'wb2', 'wb3'], wlLive, [], 13)
   const one = await wlTurn($, 'wb1', null)
   const two = await wlTurn($, 'wb2', null)
   await tfCard($, 'req_wb3card')
@@ -12268,19 +12268,31 @@ const afEngine = (on: any) => {
   on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
 }
 // Each closing line's done time: `old` turns ended before this session, `tags` in it, in that order.
-const afLog = (on: any, tags: string[], old: string[] = []) => transcript(on, '/t/af.jsonl', [
-  ...old.map(t => ({ type: 'system', subtype: 'turn_duration', uuid: `turn-${t}`, timestamp: '1970-01-01T00:00:00.000Z', durationMs: 3000 })),
-  ...tags.map((t, i) => ({ type: 'system', subtype: 'turn_duration', uuid: `turn-${t}`, timestamp: new Date(Date.UTC(2099, 0, 1, 0, i)).toISOString(), durationMs: 3000 })),
+const afLog = (on: any, tags: string[], old: string[] = [], texts: AfTexts = {}) => transcript(on, '/t/af.jsonl', [
+  ...old.flatMap(t => afRows(t, '1970-01-01T00:00:00.000Z', texts[t])),
+  ...tags.flatMap((t, i) => afRows(t, afLive(i), texts[t])),
 ])
+// A number is that many one-word lines.
+type AfText = number | string
+type AfTexts = Record<string, AfText | AfText[]>
+const afText = (t: AfText) => typeof t === 'string' ? t : Array(t).fill('word').join('\n')
+const afLive = (i: number) => new Date(Date.UTC(2099, 0, 1, 0, i)).toISOString()
+// A turn's replies as the transcript holds them; 13 rows, a long turn, unless told.
+const afReplies = (tag: string, texts: AfText | AfText[] = 13, at: string) => [texts].flat().map((t, i) => (
+  { type: 'assistant', uuid: `req_${tag}reply${i || ''}`, timestamp: at, message: { content: [{ type: 'text', text: afText(t) }] } }))
+const afRows = (tag: string, at: string, texts?: AfText | AfText[]) => [
+  ...afReplies(tag, texts, at),
+  { type: 'system', subtype: 'turn_duration', uuid: `turn-${tag}`, timestamp: at, durationMs: 3000 },
+]
 const afLine = async ($: any, tag: string, props: object = {}, viewport: object = TF_VIEW) => {
   const line = await mountTurn($, `turn-${tag}`, { onScreen: null, ...props }, viewport)
   await tfSettle()
   return line
 }
 // One turn, off screen unless told: its prompt card, a reply of `rows` rows on screen, and its closing line.
-const afTurn = async ($: any, tag: string, onScreen: object | null | undefined = null, rows: number | null = null) => {
+const afTurn = async ($: any, tag: string, onScreen: object | null | undefined = null, rows: number | null = null, text = 'body') => {
   await tfCard($, `req_${tag}card`)
-  const body = await tfSized($, `req_${tag}reply`, rows)
+  const body = await tfSized($, `req_${tag}reply`, rows, text)
   return { body, line: await afLine($, tag, { onScreen }) }
 }
 const afWait = async (...steps: number[]) => { for (const ms of steps) { await tfClock!.advance(ms); await sxSettle() } }
@@ -12508,14 +12520,14 @@ test('auto-fold: two prompts on one closing line count once', async ($, on) => {
 test('auto-fold: a turn left open at a resume folds after it', async ($, on) => {
   afEngine(on)
   on('session.end', () => ({ sessionId: 's1' }))
-  const row = (tag: string, at: number) => ({ type: 'system', subtype: 'turn_duration', uuid: `turn-${tag}`, timestamp: new Date(at).toISOString(), durationMs: 3000 })
+  const row = (tag: string, at: number) => afRows(tag, new Date(at).toISOString())
   let file = ''
   on('session.info', () => ({ value: { transcriptPath: '/t/af.jsonl' } }))
   on('fs.read', (_: any, e: any) => ({ value: file.slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? file.length)) }))
   // The first draw loads folio, so the done times below are later than its start.
   await tfCard($, 'req_n0card')
   const now = Date.now()
-  file = chained([row('n1', now), row('n2', now + 1), row('n3', now + 2), row('n4', now + 1e9), row('n5', now + 2e9)]).map(r => JSON.stringify(r)).join('\n') + '\n'
+  file = chained([row('n1', now), row('n2', now + 1), row('n3', now + 2), row('n4', now + 1e9), row('n5', now + 2e9)].flat()).map(r => JSON.stringify(r)).join('\n') + '\n'
   const [one, two] = [await afTurn($, 'n1'), await afTurn($, 'n2')]
   const three = await afTurn($, 'n3', AF_ON)
   await afEnd($)
@@ -12643,7 +12655,7 @@ test('auto-fold: a turn keeps its row count when over 500 rows draw before it fo
 const afSet = async ($: any, on: any, n: number, files: Record<string, object>) => {
   afEngine(on)
   const tags = Array.from({ length: n }, (_, i) => `s${i + 1}`)
-  const log = chained(tags.map((t, i) => ({ type: 'system', subtype: 'turn_duration', uuid: `turn-${t}`, timestamp: new Date(Date.UTC(2099, 0, 1, 0, i)).toISOString(), durationMs: 3000 }))).map(r => JSON.stringify(r)).join('\n') + '\n'
+  const log = chained(tags.flatMap((t, i) => afRows(t, afLive(i)))).map(r => JSON.stringify(r)).join('\n') + '\n'
   const all: Record<string, string> = { '/t/af.jsonl': log, ...Object.fromEntries(Object.entries(files).map(([f, folio]) => [f, JSON.stringify({ folio })])) }
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
   on('session.info', () => ({ value: { transcriptPath: '/t/af.jsonl' } }))
@@ -12677,19 +12689,19 @@ for (const bad of [-1, 1.5, '1']) {
 }
 
 // Turns that ended before this session, as the transcript holds them; `w` in `waits` ends waiting on an agent.
-const rsLog = (on: any, tags: string[], waits: string[] = [], live: string[] = []) => transcript(on, '/t/af.jsonl', [...tags.flatMap((t, i) => {
+const rsLog = (on: any, tags: string[], waits: string[] = [], live: string[] = [], texts: AfTexts = {}) => transcript(on, '/t/af.jsonl', [...tags.flatMap((t, i) => {
   const at = new Date(i - 10).toISOString()
   const follows = waits.includes(tags[tags.indexOf(t) - 1] ?? '')
   return [
     { type: 'user', uuid: `req_${t}card`, timestamp: at, origin: { kind: follows ? 'task-notification' : 'human' }, message: { content: 'ask' } },
-    { type: 'assistant', uuid: `req_${t}reply`, timestamp: at, message: { content: [{ type: 'text', text: 'body' }] } },
+    ...afReplies(t, texts[t], at),
     { type: 'system', subtype: 'turn_duration', uuid: `turn-${t}`, timestamp: at, durationMs: 3000, ...(waits.includes(t) && { pendingBackgroundAgentCount: 1 }) },
   ]
-}), ...live.map((t, i) => ({ type: 'system', subtype: 'turn_duration', uuid: `turn-${t}`, timestamp: new Date(Date.UTC(2099, 0, 1, 0, i)).toISOString(), durationMs: 3000 }))])
+}), ...live.flatMap((t, i) => afRows(t, afLive(i), texts[t]))])
 // Drawn from the bottom up, as when the user scrolls up after a resume.
-const rsTurn = async ($: any, tag: string) => {
+const rsTurn = async ($: any, tag: string, text = 'body') => {
   const line = await afLine($, tag)
-  const body = await tfReplyRow($, `req_${tag}reply`, 'body')
+  const body = await tfReplyRow($, `req_${tag}reply`, text)
   const card = await tfCard($, `req_${tag}card`)
   await tfSettle()
   await line.redraw()
