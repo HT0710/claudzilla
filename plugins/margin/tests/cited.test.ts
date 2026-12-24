@@ -194,3 +194,17 @@ test('ownTab: a .md file in the memory folder is still Memory', { plugins: [foli
   expect(await inExplorer(ui)).toBe(false)
   expect(textOf(await ui.find({ key: 'memory:title' })).trim()).toBe('A tip')
 })
+
+test('a pressed path to a missing note keeps the deleted note on screen in Notes', { plugins: [folio] }, async ($, on) => {
+  recordWrites(on)
+  const ui = await notesFiles($, on, notes)
+  disk.delete('/repo/.claude/notes/todo.txt')
+  await clock.advance(5000)
+  for (let i = 0; i < 40 && !(await ui.find({ key: 'notes:bar' })); i++) await ui.redraw()
+  await show($, ui, { path: '/repo/.claude/notes/gone.txt', line: 1 })
+  expect(await inExplorer(ui)).toBe(true)
+  await ui.press({ key: 'Notes' })
+  await settle(ui)
+  expect(textOf(await ui.drawn())).toContain('todo text')
+  expect(await ui.find({ key: 'notes:bar' })).toBeDefined()
+})
