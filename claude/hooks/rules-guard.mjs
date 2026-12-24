@@ -1399,12 +1399,13 @@ const termCols = (sid) => {
   return Number.isInteger(c) && c > 20 ? c : 0;
 };
 const TABLE_MARGIN = 4;
-// Display width per grapheme: CJK, kana and emoji take 2 cells; link URLs and *, _, **, `, ~~ markup don't render.
-const WIDE = /\p{Emoji_Presentation}|\uFE0F|\p{Ideographic}|\p{Script=Hiragana}|\p{Script=Katakana}|[\u3000-\u303F\uAC00-\uD7A3\uFF00-\uFF60]/u;
+// Display width per grapheme: CJK, kana and emoji take 2 cells, others 1 per character that is not zero-width; link URLs and *, _, **, `, ~~ markup don't render.
+const WIDE = /\p{Emoji_Presentation}|\uFE0F|\p{Ideographic}|\p{Script=Hiragana}|\p{Script=Katakana}|[\u1100-\u115F\u3000-\u303F\uAC00-\uD7A3\uFF00-\uFF60]/u;
+const ZERO_WIDTH = /[\p{Mn}\p{Me}\p{Cf}]/gu;
 const GRAPHEMES = new Intl.Segmenter();
 const cellWidth = (c) => [...GRAPHEMES.segment(c.trim().replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*|`|~~/g, "")
   .replace(/(^|[^\w*])([*_])(?=\S)(.+?)(?<=\S)\2(?![\w*])/g, "$1$3").replace(/\\\|/g, "|"))]
-  .reduce((a, { segment }) => a + (WIDE.test(segment) ? 2 : 1), 0);
+  .reduce((a, { segment }) => a + (WIDE.test(segment) ? 2 : Math.max(1, [...segment.replace(ZERO_WIDTH, "")].length)), 0);
 // Widest rendered table outside code fences: widest cell per header column (min 3) + 3 per column + 1.
 function tableWidth(msg) {
   let widest = 0, fence = "", rows = [];

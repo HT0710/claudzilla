@@ -1079,6 +1079,8 @@ new_session; hook UserPromptSubmit prompt=q >/dev/null; COLUMNS=28 stop $'| 一�
 check "stop: wide chars count 2 cols" has "$(state .flags)" "(30 > 24 cols)"
 new_session; hook UserPromptSubmit prompt=q >/dev/null; COLUMNS=28 stop $'| ひらがなひらがなひら | b |\n|---|---|' >/dev/null
 check "stop: kana count 2 cols" has "$(state .flags)" "(30 > 24 cols)"
+new_session; hook UserPromptSubmit prompt=q >/dev/null; COLUMNS=27 stop $'| काकाकाकाका\xe1\x84\x92\xe1\x85\xa1\xe1\x86\xab\xe1\x84\x92\xe1\x85\xa1\xe1\x86\xab | b |\n|---|---|' >/dev/null
+check "stop: multi-cell clusters and decomposed Hangul count 2 cols each" has "$(state .flags)" "table wider than the chat (24 > 23 cols)"
 new_session; hook UserPromptSubmit prompt=q >/dev/null; COLUMNS=24 stop $'| *unverified* | b |\n|---|---|' >/dev/null
 check_eq "stop: *italic* markers not counted" 0 "$(state .flags.length)"
 new_session; hook UserPromptSubmit prompt=q >/dev/null; COLUMNS=24 stop $'| 👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧 | b |\n|---|---|' >/dev/null
