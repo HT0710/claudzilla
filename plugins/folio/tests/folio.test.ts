@@ -12153,3 +12153,393 @@ test('a blocked split section counts the later sections joined to its last row',
   expect(head).toContain(' 8|')
   expect(await rtSeen(await sxRow($, `${s1}t1`))).not.toContain('alpha')
 })
+
+const AF_ON = { first: 0, last: 1, of: 2 }
+const afEngine = (on: any) => {
+  tfEngine(on)
+  on('turn.complete', () => ({ text: '' }))
+  on('prompt.submit', (_$: any, e: any) => ({ text: e.text }))
+}
+// Each closing line's done time: `old` turns ended before this session, `tags` in it, in that order.
+const afLog = (on: any, tags: string[], old: string[] = []) => transcript(on, '/t/af.jsonl', [
+  ...old.map(t => ({ type: 'system', subtype: 'turn_duration', uuid: `turn-${t}`, timestamp: '1970-01-01T00:00:00.000Z', durationMs: 3000 })),
+  ...tags.map((t, i) => ({ type: 'system', subtype: 'turn_duration', uuid: `turn-${t}`, timestamp: new Date(Date.UTC(2099, 0, 1, 0, i)).toISOString(), durationMs: 3000 })),
+])
+const afLine = async ($: any, tag: string, props: object = {}, viewport: object = TF_VIEW) => {
+  const line = await mountTurn($, `turn-${tag}`, { onScreen: null, ...props }, viewport)
+  await tfSettle()
+  return line
+}
+// One turn, off screen unless told: its prompt card, a reply of `rows` rows on screen, and its closing line.
+const afTurn = async ($: any, tag: string, onScreen: object | null | undefined = null, rows: number | null = null) => {
+  await tfCard($, `req_${tag}card`)
+  const body = await tfSized($, `req_${tag}reply`, rows)
+  return { body, line: await afLine($, tag, { onScreen }) }
+}
+const afWait = async (...steps: number[]) => { for (const ms of steps) { await tfClock!.advance(ms); await sxSettle() } }
+const afDone = ($: any, more: object = {}) => $.turn.complete({ answer: '', durationMs: 0, isAborted: false, turnId: 't', reason: 'answer', ...more } as any)
+const afEnd = async ($: any) => { await afDone($); await afWait(300, 100) }
+const afOpen = async (...turns: { line: any }[]) => Promise.all(turns.map(async t => !(await t.line.find({ type: 'Text', text: '▾ Unfold' }))))
+
+test('auto-fold: the first of three turns folds once the third ends', async ($, on) => {
+  afEngine(on)
+  afLog(on, ['a1', 'a2', 'a3'])
+  const turns = [await afTurn($, 'a1'), await afTurn($, 'a2'), await afTurn($, 'a3', AF_ON, 3)]
+  await afDone($)
+  await afWait(300, 99)
+  expect(await afOpen(...turns)).toEqual([true, true, true])
+  await afWait(1)
+  expect(await afOpen(...turns)).toEqual([false, true, true])
+  expect(await tfBlank(turns[0]!.body)).toBe(true)
+  expect(await tfShown(turns[1]!.body)).toBe(true)
+})
+
+test('auto-fold: a line that draws after turn.complete folds too', async ($, on) => {
+  afEngine(on)
+  afLog(on, ['b1', 'b2', 'b3'])
+  const one = await afTurn($, 'b1')
+  await afTurn($, 'b2')
+  await tfCard($, 'req_b3card')
+  await tfSized($, 'req_b3reply', 3)
+  await afDone($)
+  await afWait(50)
+  await afLine($, 'b3', { onScreen: AF_ON })
+  await afWait(250, 100)
+  expect(await afOpen(one)).toEqual([false])
+})
+
+test('auto-fold: turns from before this session stay open and do not count', async ($, on) => {
+  afEngine(on)
+  afLog(on, ['c3', 'c4', 'c5'], ['c1', 'c2'])
+  const turns = []
+  for (const t of ['c1', 'c2', 'c3', 'c4']) turns.push(await afTurn($, t))
+  await afEnd($)
+  expect(await afOpen(...turns)).toEqual([true, true, true, true])
+  turns.push(await afTurn($, 'c5', AF_ON))
+  await afEnd($)
+  expect(await afOpen(...turns)).toEqual([true, true, false, true, true])
+})
+
+test('auto-fold: an old line that draws first mid-turn is not the turn end', async ($, on) => {
+  afEngine(on)
+  afLog(on, ['d1', 'd2', 'd3', 'd4'], ['d0'])
+  const one = await afTurn($, 'd1')
+  await afTurn($, 'd2')
+  await afTurn($, 'd3')
+  const old = await afLine($, 'd0', { onScreen: AF_ON })
+  await afEnd($)
+  expect(await afOpen(one)).toEqual([true])
+  await old.unmount()
+  await afTurn($, 'd4', AF_ON)
+  await afEnd($)
+  expect(await afOpen(one)).toEqual([false])
+})
+
+test('auto-fold: a row on screen keeps its turn open, and a jump away with no null draw does not', async ($, on) => {
+  afEngine(on)
+  afLog(on, ['e1', 'e2', 'e3', 'e4'])
+  const one = await afTurn($, 'e1', null, 4)
+  await afTurn($, 'e2')
+  const three = await afTurn($, 'e3', AF_ON)
+  await afEnd($)
+  expect(await afOpen(one)).toEqual([true])
+  await one.body.unmount()
+  await three.line.unmount()
+  await afTurn($, 'e4', AF_ON)
+  await afEnd($)
+  expect(await afOpen(one)).toEqual([false])
+})
+
+for (const [name, props, viewport] of [
+  ['off screen', { onScreen: null }, TF_VIEW],
+  ['with no on-screen report', { onScreen: undefined }, TF_VIEW],
+  ['off fullscreen', { onScreen: AF_ON }, { ...TF_VIEW, isFullscreen: false }],
+  ['in the ctrl+o view', { onScreen: AF_ON, isExpanded: true }, TF_VIEW],
+] as const) {
+  test(`auto-fold: nothing folds with the newest line ${name}, and the next turn end catches up`, async ($, on) => {
+    afEngine(on)
+    afLog(on, ['f1', 'f2', 'f3', 'f4'])
+    const turns = [await afTurn($, 'f1'), await afTurn($, 'f2')]
+    await tfCard($, 'req_f3card')
+    await tfSized($, 'req_f3reply', null)
+    const three = await afLine($, 'f3', props, viewport)
+    await afEnd($)
+    await three.unmount()
+    expect(await afOpen(...turns)).toEqual([true, true])
+    turns.push({ body: undefined, line: await afLine($, 'f3') })
+    turns.push(await afTurn($, 'f4', AF_ON))
+    await afEnd($)
+    expect(await afOpen(...turns)).toEqual([false, false, true, true])
+  })
+}
+
+test('auto-fold: a prompt folds nothing, and one sent right after a turn end does not stop it', async ($, on) => {
+  afEngine(on)
+  afLog(on, ['g1', 'g2', 'g3'])
+  const one = await afTurn($, 'g1')
+  await afTurn($, 'g2')
+  await afTurn($, 'g3', AF_ON)
+  await $.prompt.submit({ text: 'ask' } as any)
+  await afWait(300, 100)
+  expect(await afOpen(one)).toEqual([true])
+  await afDone($)
+  await $.prompt.submit({ text: 'ask' } as any)
+  await tfCard($, 'req_g4card')
+  await afWait(300, 100)
+  expect(await afOpen(one)).toEqual([false])
+})
+
+test("auto-fold: a subagent's turn end folds nothing", async ($, on) => {
+  afEngine(on)
+  afLog(on, ['h1', 'h2', 'h3'])
+  const one = await afTurn($, 'h1')
+  await afTurn($, 'h2')
+  await afTurn($, 'h3', AF_ON)
+  await afDone($, { agentId: 'a1' })
+  await afWait(300, 100)
+  expect(await afOpen(one)).toEqual([true])
+  await afEnd($)
+  expect(await afOpen(one)).toEqual([false])
+})
+
+test('auto-fold: a turn opened again stays open, folded by age or by hand', async ($, on) => {
+  afEngine(on)
+  afLog(on, ['i1', 'i2', 'i3', 'i4', 'i5'])
+  const [one, two] = [await afTurn($, 'i1'), await afTurn($, 'i2')]
+  await tfPress(two.line, 'turn-i2')
+  await tfPress(two.line, 'turn-i2')
+  const three = await afTurn($, 'i3', AF_ON)
+  await afEnd($)
+  expect(await afOpen(one, two)).toEqual([false, true])
+  await tfPress(one.line, 'turn-i1')
+  await three.line.unmount()
+  const off = { line: await afLine($, 'i3') }
+  const four = await afTurn($, 'i4', AF_ON)
+  await afEnd($)
+  await four.line.unmount()
+  await afLine($, 'i4')
+  await afTurn($, 'i5', AF_ON)
+  await afEnd($)
+  expect(await afOpen(one, two, off)).toEqual([true, true, false])
+})
+
+test('auto-fold: a waiting line is no turn end, and its rows fold with the turn that takes them', async ($, on) => {
+  afEngine(on)
+  afLog(on, ['j0', 'j1', 'j2', 'j3', 'j4', 'j5', 'j6'])
+  const one = await afTurn($, 'j0')
+  await afTurn($, 'j1')
+  await afTurn($, 'j2')
+  await tfCard($, 'req_j3card')
+  const ask = await tfSized($, 'req_j3reply', null)
+  const wait = await afLine($, 'j3', { onScreen: AF_ON, waitingFor: { agents: [{}], workflows: 0 } })
+  await afEnd($)
+  expect(await afOpen(one)).toEqual([true])
+  await wait.unmount()
+  await tfNote($, 'nj')
+  await tfSized($, 'req_j4reply', null)
+  const four = { line: await afLine($, 'j4', { onScreen: AF_ON }) }
+  await afEnd($)
+  expect(await afOpen(one)).toEqual([false])
+  await four.line.unmount()
+  const off = { line: await afLine($, 'j4') }
+  await afTurn($, 'j5')
+  await afTurn($, 'j6', AF_ON)
+  await afEnd($)
+  expect(await afOpen(off)).toEqual([false])
+  expect(await tfBlank(ask)).toBe(true)
+})
+
+test('auto-fold: a follow-up with no card does not count, and folds with the card turn above it', async ($, on) => {
+  afEngine(on)
+  afLog(on, ['k1', 'k2', 'k3', 'k4', 'k5'])
+  const [one, two] = [await afTurn($, 'k1'), await afTurn($, 'k2')]
+  await tfNote($, 'nk')
+  await tfSized($, 'req_k3reply', null)
+  const shown = await afLine($, 'k3', { onScreen: AF_ON })
+  await afEnd($)
+  expect(await afOpen(one, two, { line: shown })).toEqual([true, true, true])
+  await shown.unmount()
+  const three = { line: await afLine($, 'k3') }
+  await afTurn($, 'k4')
+  await afTurn($, 'k5', AF_ON)
+  await afEnd($)
+  expect(await afOpen(one, two, three)).toEqual([false, false, false])
+})
+
+test('auto-fold: the end of a turn with no card runs the rule', async ($, on) => {
+  afEngine(on)
+  afLog(on, ['q1', 'q2', 'q3', 'q4'])
+  const one = await afTurn($, 'q1')
+  await afTurn($, 'q2')
+  await afTurn($, 'q3')
+  await tfNote($, 'nq')
+  await tfSized($, 'req_q4reply', null)
+  await afLine($, 'q4', { onScreen: AF_ON })
+  await afEnd($)
+  expect(await afOpen(one)).toEqual([false])
+})
+
+test('auto-fold: a turn with no Fold button does not count and stays open', async ($, on) => {
+  afEngine(on)
+  afLog(on, ['l1', 'l2', 'l3', 'l4'])
+  const one = await afTurn($, 'l1')
+  await tfMount($, 'UserMessage', 'req_l2card', { text: 'sent', origin: { kind: 'plugin', plugin: 'primer' } })
+  const body = await tfSized($, 'req_l2reply', null)
+  const two = await afLine($, 'l2')
+  expect(await tfFolds(two)).toBe(false)
+  const three = await afTurn($, 'l3')
+  await afTurn($, 'l4', AF_ON)
+  await afEnd($)
+  expect(await afOpen(one, { line: two }, three)).toEqual([false, true, true])
+  expect(await tfShown(body)).toBe(true)
+})
+
+test('auto-fold: two prompts on one closing line count once', async ($, on) => {
+  afEngine(on)
+  afLog(on, ['m1', 'm2', 'm3'])
+  const one = await afTurn($, 'm1')
+  await tfCard($, 'req_m0card', 'first')
+  await tfSized($, 'req_m0reply', null)
+  const two = await afTurn($, 'm2', AF_ON)
+  await afEnd($)
+  expect(await afOpen(one)).toEqual([true])
+  await two.line.unmount()
+  await afLine($, 'm2')
+  await afTurn($, 'm3', AF_ON)
+  await afEnd($)
+  expect(await afOpen(one)).toEqual([false])
+})
+
+test('auto-fold: a resume leaves the turns before it open', async ($, on) => {
+  afEngine(on)
+  on('session.end', () => ({ sessionId: 's1' }))
+  const row = (tag: string, at: number) => ({ type: 'system', subtype: 'turn_duration', uuid: `turn-${tag}`, timestamp: new Date(at).toISOString(), durationMs: 3000 })
+  let file = ''
+  on('session.info', () => ({ value: { transcriptPath: '/t/af.jsonl' } }))
+  on('fs.read', (_: any, e: any) => ({ value: file.slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? file.length)) }))
+  // The first draw loads folio, so the done times below are later than its start.
+  await tfCard($, 'req_n0card')
+  const now = Date.now()
+  file = chained([row('n1', now), row('n2', now + 1), row('n3', now + 2), row('n4', now + 1e9), row('n5', now + 2e9)]).map(r => JSON.stringify(r)).join('\n') + '\n'
+  const [one, two] = [await afTurn($, 'n1'), await afTurn($, 'n2')]
+  const three = await afTurn($, 'n3', AF_ON)
+  await afEnd($)
+  expect(await afOpen(one, two)).toEqual([false, true])
+  await three.line.unmount()
+  await $.session.end({ reason: 'resume' } as any)
+  await afWait(0)
+  await afLine($, 'n3')
+  await afTurn($, 'n4')
+  await afTurn($, 'n5', AF_ON)
+  await afEnd($)
+  expect(await afOpen(two)).toEqual([true])
+})
+
+const afRefs = (on: any) => {
+  afEngine(on)
+  on('ui.place', (_: any, e: any) => ({ value: { isPlaced: true, requestId: `row-${e.id}` } }))
+  on('session.messages', () => ({ value: [] }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+}
+// One turn whose reply holds a table or a ref to one.
+const afRefTurn = async ($: any, tag: string, text: string, onScreen: object | null) => {
+  await tfCard($, `req_${tag}card`)
+  const body = await refReply($, tag, text)
+  await sxSettle()
+  return { body, line: await afLine($, tag, { onScreen }) }
+}
+
+test('auto-fold: closes the peek card open in a turn it folds', async ($, on) => {
+  afRefs(on)
+  afLog(on, ['a', 'b', 'c', 'd'])
+  await afRefTurn($, 'a', refFixes, null)
+  const two = await afRefTurn($, 'b', 'see earlier Fix 2', null)
+  await refGo(two.body)
+  await two.body.redraw()
+  expect((await cardLines(two.body)).length).toBeGreaterThan(0)
+  await afTurn($, 'c')
+  await afTurn($, 'd', AF_ON)
+  await afEnd($)
+  expect(await afOpen(two)).toEqual([false])
+  await tfPress(two.line, 'turn-b', two.body)
+  expect(await tfShown(two.body)).toBe(true)
+  expect(await cardLines(two.body)).toEqual([])
+})
+
+test('auto-fold: a turn a ref press opened stays open', async ($, on) => {
+  afRefs(on)
+  afLog(on, ['a', 'b', 'c', 'd'])
+  const step = mainSteps($, on)
+  await step()
+  const one = await afRefTurn($, 'a', `## Notes\n\nx\n\n${refFixes}`, null)
+  await afTurn($, 'b')
+  const three = await afTurn($, 'c', AF_ON)
+  await afEnd($)
+  expect(await afOpen(one)).toEqual([false])
+  // A later block of the same reply, so the ref jumps; a ref in a later reply peeks.
+  const later = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'AssistantMessage', requestId: `${sxId('a')}-b2`, props: { text: 'see Fix 2', isFirstOfReply: false }, viewport: TF_VIEW })
+  await sxSettle()
+  await refGo(later)
+  expect(await afOpen(one)).toEqual([true])
+  await later.unmount()
+  await three.line.unmount()
+  await afLine($, 'c')
+  await afTurn($, 'd', AF_ON)
+  await afEnd($)
+  expect(await afOpen(one)).toEqual([true])
+})
+
+test("a prompt after a resume keeps an old turn's loose rows out of its turn", async ($, on) => {
+  afEngine(on)
+  await tfCard($, 'req_o0card', 'old ask')
+  const old = await tfReplyRow($, 'req_o0reply', 'old')
+  await $.prompt.submit({ text: 'ask' } as any)
+  const card = await tfCard($, 'req_o1card')
+  const body = await tfReplyRow($, 'req_o1reply', 'new')
+  const line = await afLine($, 'o1')
+  await tfPress(line, 'turn-o1', card, old, body)
+  expect(await tfBlank(body)).toBe(true)
+  expect(await tfShown(old)).toBe(true)
+  expect(await tfShown(card)).toBe(true)
+})
+
+test('a prompt keeps the rows of a live turn whose closing line has not drawn yet', async ($, on) => {
+  afEngine(on)
+  const step = mainSteps($, on)
+  await $.prompt.submit({ text: 'ask' } as any)
+  await tfCard($, 'req_p1card')
+  await step()
+  const body = await tfReplyRow($, 'req_p1reply', 'live')
+  await afDone($)
+  await $.prompt.submit({ text: 'next' } as any)
+  const line = await afLine($, 'p1')
+  expect(await tfFolds(line)).toBe(true)
+  await tfPress(line, 'turn-p1', body)
+  expect(await tfBlank(body)).toBe(true)
+})
+
+test('a prompt keeps the card of a live turn that drew no row yet', async ($, on) => {
+  afEngine(on)
+  const step = mainSteps($, on)
+  await $.prompt.submit({ text: 'ask' } as any)
+  await tfCard($, 'req_r1card')
+  await step()
+  await afDone($)
+  await $.prompt.submit({ text: 'next' } as any)
+  await tfReplyRow($, 'req_r1reply', 'live')
+  expect(await tfFolds(await afLine($, 'r1'))).toBe(true)
+})
+
+test('auto-fold: a turn keeps its row count when over 500 rows draw before it folds', async ($, on) => {
+  afEngine(on)
+  afLog(on, ['t1', 't2', 't3'])
+  const one = await afTurn($, 't1', null, 4)
+  await one.body.unmount()
+  await tfCard($, 'req_t2card')
+  for (let i = 0; i < 502; i++) await (await tfSized($, `req_t2z${i}`, 1)).unmount()
+  await afLine($, 't2')
+  await afTurn($, 't3', AF_ON)
+  await afEnd($)
+  expect(await afOpen(one)).toEqual([false])
+  expect(await tfTexts(one.line)).toContain('4')
+})
