@@ -12209,18 +12209,6 @@ test('auto-fold: a line that draws after turn.complete folds too', async ($, on)
   expect(await afOpen(one)).toEqual([false])
 })
 
-test('auto-fold: turns from before this session stay open and do not count', async ($, on) => {
-  afEngine(on)
-  afLog(on, ['c3', 'c4', 'c5'], ['c1', 'c2'])
-  const turns = []
-  for (const t of ['c1', 'c2', 'c3', 'c4']) turns.push(await afTurn($, t))
-  await afEnd($)
-  expect(await afOpen(...turns)).toEqual([true, true, true, true])
-  turns.push(await afTurn($, 'c5', AF_ON))
-  await afEnd($)
-  expect(await afOpen(...turns)).toEqual([true, true, false, true, true])
-})
-
 test('auto-fold: an old line that draws first mid-turn is not the turn end', async ($, on) => {
   afEngine(on)
   afLog(on, ['d1', 'd2', 'd3', 'd4'], ['d0'])
@@ -12411,7 +12399,7 @@ test('auto-fold: two prompts on one closing line count once', async ($, on) => {
   expect(await afOpen(one)).toEqual([false])
 })
 
-test('auto-fold: a resume leaves the turns before it open', async ($, on) => {
+test('auto-fold: a turn left open at a resume folds after it', async ($, on) => {
   afEngine(on)
   on('session.end', () => ({ sessionId: 's1' }))
   const row = (tag: string, at: number) => ({ type: 'system', subtype: 'turn_duration', uuid: `turn-${tag}`, timestamp: new Date(at).toISOString(), durationMs: 3000 })
@@ -12433,7 +12421,7 @@ test('auto-fold: a resume leaves the turns before it open', async ($, on) => {
   await afTurn($, 'n4')
   await afTurn($, 'n5', AF_ON)
   await afEnd($)
-  expect(await afOpen(two)).toEqual([true])
+  expect(await afOpen(two)).toEqual([false])
 })
 
 const afRefs = (on: any) => {
@@ -12674,6 +12662,22 @@ test('after a resume, a turn that waited on an agent folds as one with its follo
   expect([await tfFolds(line), await tfFolds(waiting)]).toEqual([true, false])
   await tfPress(line, 'turn-re2', body, note, waiting, first, card)
   expect(await rsShown(line, body, note, waiting, first, card)).toEqual([true, false, false, false, false, true])
+})
+
+test('auto-fold: turns from before a resume fold and count, once their line has drawn', async ($, on) => {
+  afEngine(on)
+  rsLog(on, ['rf0', 'rf1', 'rf2', 'rf3'], [], ['rf4'])
+  const three = await rsTurn($, 'rf3')
+  const two = await rsTurn($, 'rf2')
+  const one = await rsTurn($, 'rf1')
+  await tfReplyRow($, 'req_rf0reply', 'body')
+  await tfCard($, 'req_rf0card')
+  for (const t of [one, two, three]) await t.line.redraw()
+  await $.prompt.submit({ text: 'ask' } as any)
+  const four = await afTurn($, 'rf4', AF_ON)
+  await afEnd($)
+  expect(await afOpen(one, two, three, four)).toEqual([false, false, true, true])
+  expect(await afOpen({ line: await afLine($, 'rf0') })).toEqual([true])
 })
 
 test('after a resume, a finish note starts a follow-up turn, also when the newest line drew before its rows', async ($, on) => {

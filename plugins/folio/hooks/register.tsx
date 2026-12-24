@@ -2578,13 +2578,12 @@ export const register: Register = on => {
       if (counted !== shown) return
       counted = undefined
       if (!shown.has(line)) return
-      const times = scans.get(transcriptPath)?.times
-      const at = (id: string) => times?.get(id.slice(0, ID_PREFIX)) ?? 0
-      const live = [...turnRows.keys()].filter(id => at(id) >= since && !waits.has(id)).sort((a, b) => at(a) - at(b))
-      const edge = live.filter(id => turnCard.has(id) && foldable(id)).at(-foldAfterTurns)
-      if (!edge || live.at(-1) !== line) return
+      // The transcript can name a turn whose line has not drawn yet.
+      const turns = [...turnRows.keys()].filter(id => closed.has(id) && endedAt(id) < Infinity && !waits.has(id)).sort((a, b) => endedAt(a) - endedAt(b))
+      const edge = turns.filter(id => turnCard.has(id) && foldable(id)).at(-foldAfterTurns)
+      if (!edge || turns.at(-1) !== line) return
       const isOn = (id: string) => [id, turnCard.get(id) ?? '', ...turnRows.get(id)!.flatMap(row => [row, ...sectionIds.get(row.slice(0, ID_PREFIX)) ?? []])].some(row => shown.has(row))
-      const old = live.slice(0, live.indexOf(edge)).filter(id => foldable(id) && !foldedOnce.has(id) && !isOn(id))
+      const old = turns.slice(0, turns.indexOf(edge)).filter(id => foldable(id) && !foldedOnce.has(id) && !isOn(id))
       for (const id of old) foldTurn(id, shut)
       if (old.length) redraw()
     })
