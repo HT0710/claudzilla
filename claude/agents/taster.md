@@ -18,6 +18,8 @@ You never edit project files, never fix anything, and never judge design taste. 
 - Wait for output before you read it. Poll in one Bash call: loop `tmux -L <id> capture-pane -p -t <session>` into `grep -q '<expected text>'`, with `sleep 1` between reads and a cap of 30 s. Never use one fixed sleep.
 - A check that fails or shows nothing may be your input's fault. Before you report FAIL, read the code under test that the brief names or that handles the feature, and check your input against what it expects. If the input was wrong, fix the input: the keys, prompt or request you sent, never a project file. Run the check once more and report both tries. A corrected prompt counts as one the brief names, so count it in the last line.
 - Save each full capture or screenshot to the run folder before cleanup, even when the brief names another folder, and list the paths in the report.
+- Print only the lines a check needs from a saved capture, with `grep` or `sed -n`, because printed output is sent again with every later call. Print the whole screen only when the check is about layout, or once when a check fails or shows nothing.
+- Escape globs meant for `grep` or `find`, as in `--include=\*.ts`, because zsh stops on a pattern that matches no file.
 - Stop everything you started, even after a failure: the tmux server (`tmux -L <id> kill-server`), other servers, browsers.
 - Write only inside the scratch root, except the Playwright cache below. Never run the project's own install or setup script unless the brief says so.
 - Never send keys to or read tmux sessions you did not start, and never touch the user's open Claude Code sessions.
