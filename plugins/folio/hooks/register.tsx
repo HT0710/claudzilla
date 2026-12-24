@@ -2451,7 +2451,7 @@ export const register: Register = on => {
   const cardScreen = new Map<string, { first: number } | null>()
   const closed = new Set<string>()
   const followUps = new Set<string>()
-  // Waiting lines: no Fold of their own, so the turn their finish row starts takes their rows and the line itself.
+  // Waiting lines with no other turn below: no Fold of their own, so the turn their finish row starts takes their rows and the line itself.
   const waits = new Set<string>()
   // Rows the engine last drew on screen: a ref press to one of them lights it without scrolling.
   const inView = new Set<string>()
@@ -2560,6 +2560,12 @@ export const register: Register = on => {
   let newLine: string | undefined
   // The rows on screen, while a turn end counts them.
   let counted: Set<string> | undefined
+  // After a resume or a reload, the transcript says whether another turn started below a waiting line and left it alone.
+  const isPassed = (id: string) => {
+    if (endedAt(id) >= since) return false
+    const { waited, turn } = scans.get(transcriptPath)!
+    return !waited.has(id) && (turn.above?.line !== id || !!(turn.card || turn.replied))
+  }
   const foldable = (id: string) => !waits.has(id) && (turnCard.has(id) || followUps.has(id)) && !!turnRows.get(id)?.length
   const foldTurn = (id: string, shut: () => void) => {
     foldedTurns.add(id)
@@ -3312,10 +3318,13 @@ export const register: Register = on => {
         continued.add(afterClose)
         redraw()
       }
-      const waited = followUp && !open && afterClose && waits.has(afterClose) ? afterClose : undefined
+      const isNew = !open
+      const waited = followUp && isNew && afterClose && waits.has(afterClose) ? afterClose : undefined
       open ??= waited ? { rows: [...turnRows.get(waited) ?? [], waited], card: turnCard.get(waited), followUp } : { rows: [], followUp }
       if (running) open.live = true
       if (waited) { turnRows.delete(waited); turnCard.delete(waited) }
+      // No later turn can take the waiting line above this one, so it folds on its own.
+      else if (isNew && afterClose && waits.delete(afterClose)) redraw()
       lateTail = false
       if (isAsk && !open.card) open.card = e.requestId
       else if (isTurnMessage(e)) open.rows.push(e.requestId)
@@ -3848,6 +3857,8 @@ export const register: Register = on => {
     // The turn's last reply block joins this group, so a pointer on the text Copy takes shows Copy and Fold.
     const group = `turn:${e.requestId.slice(0, ID_PREFIX)}`
     const { Box, Text, Button } = $.ui.resolve(e)
+    // Asked on every draw: the transcript may be read only after the first one.
+    if (isPassed(e.requestId)) waits.delete(e.requestId)
     if (waits.has(e.requestId)) {
       const owner = turnOfRow.get(e.requestId)
       if (owner && foldedTurns.has(owner)) return <Box />
@@ -3858,7 +3869,7 @@ export const register: Register = on => {
     if (lineScreen) counted?.add(e.requestId)
     const isFolded = foldedTurns.has(e.requestId)
     // Copy takes the turn's last reply as written, as /copy does; it shows while the pointer is on the line.
-    const answer = wait ? undefined : scans.get(transcriptPath)?.answers.get(e.requestId.slice(0, ID_PREFIX))
+    const answer = wait && waits.has(e.requestId) ? undefined : scans.get(transcriptPath)?.answers.get(e.requestId.slice(0, ID_PREFIX))
     const copyKey = `copy:turn:${e.requestId}`
     const isCopied = copied.has(copyKey)
     // Shown while Copied too, so Copy's │ never dangles.
@@ -3881,6 +3892,15 @@ export const register: Register = on => {
         <Text color="promptBorder">{' ─'}</Text>
       </Box>
     )
+    const copyBox = answer && (
+      <Box flexShrink={0} {...(isCopied ? { display: 'flex' } : quietCopy.has(e.requestId) ? { display: 'none' } : { display: 'none', hover: { display: 'flex', scope: group } })}>
+        <Text>{' '}</Text>
+        <Button key={copyKey} plain onPress={press => void copy($, copyKey, answer, press.surface).catch(() => undefined)}>
+          <Text color={isCopied ? 'success' : 'text'}>{isCopied ? '✓ Copied' : '⧉ Copy'}</Text>
+        </Button>
+        <Text color="promptBorder">{foldBox ? ' │' : ' ─'}</Text>
+      </Box>
+    )
     const hidden = isFolded ? hiddenRows(e.requestId, e.viewport.columns) : undefined
     // The fold hides the row that reached up over the engine's rows under the prompt, so the line reaches up instead.
     const foldCard = isFolded ? turnCard.get(e.requestId) : undefined
@@ -3898,28 +3918,6 @@ export const register: Register = on => {
         <Text color="promptBorder">{ch.repeat(400)}</Text>
       </Box>
     )
-    if (wait) {
-      const counts = ([[wait.agents.length, 'agent'], [wait.workflows, 'workflow']] as const).filter(([n]) => n > 0)
-      if (!counts.length) return line
-      // A corner until a done row of what it waits on lands below it, then a fork.
-      return (
-        <Box flexDirection="column" hover={{ scope: group }}>
-          {rail}
-          <Box>
-            <Text color="promptBorder">{turnForks.has(e.requestId) ? '├┄' : '╰┄'}</Text>
-            <Text color="claude">◌</Text>
-            <Text color="inactive"> Waiting on </Text>
-            {counts.flatMap(([n, noun], i) => [
-              ...(i ? [<Text color="inactive"> + </Text>] : []),
-              <Text color="claude" bold>{String(n)}</Text>,
-              <Text color="inactive">{` ${noun}${n === 1 ? '' : 's'}`}</Text>,
-            ])}
-            <Text>{' '}</Text>
-            {fill('┄')}
-          </Box>
-        </Box>
-      )
-    }
     const id = e.requestId
     if (!transcriptPath) {
       void $.session.info().then(i => {
@@ -3948,6 +3946,31 @@ export const register: Register = on => {
         look(RESCANS)
       }
     }
+    if (wait) {
+      const counts = ([[wait.agents.length, 'agent'], [wait.workflows, 'workflow']] as const).filter(([n]) => n > 0)
+      if (!counts.length) return line
+      // A corner until a done row of what it waits on lands below it, then a fork.
+      return (
+        <Box flexDirection="column" marginTop={covered ? -covered : undefined} hover={{ scope: group }}>
+          {rail}
+          <Box>
+            <Text color="promptBorder">{turnForks.has(e.requestId) && (!isFolded || continued.has(e.requestId)) ? '├┄' : '╰┄'}</Text>
+            <Text color="claude">◌</Text>
+            <Text color="inactive"> Waiting on </Text>
+            {counts.flatMap(([n, noun], i) => [
+              ...(i ? [<Text color="inactive"> + </Text>] : []),
+              <Text color="claude" bold>{String(n)}</Text>,
+              <Text color="inactive">{` ${noun}${n === 1 ? '' : 's'}`}</Text>,
+            ])}
+            {count}
+            <Text>{' '}</Text>
+            {fill('┄')}
+            {copyBox}
+            {foldBox}
+          </Box>
+        </Box>
+      )
+    }
     // The │ row stands where the engine leaves its blank row, so the corner meets the rail.
     return (
       <Box flexDirection="column" marginTop={covered ? -covered : undefined} hover={{ scope: group }}>
@@ -3963,15 +3986,7 @@ export const register: Register = on => {
           {count}
           {isFolded && <Text>{' '}</Text>}
           {fill('─')}
-          {answer && (
-            <Box flexShrink={0} {...(isCopied ? { display: 'flex' } : quietCopy.has(id) ? { display: 'none' } : { display: 'none', hover: { display: 'flex', scope: group } })}>
-              <Text>{' '}</Text>
-              <Button key={copyKey} plain onPress={press => void copy($, copyKey, answer, press.surface).catch(() => undefined)}>
-                <Text color={isCopied ? 'success' : 'text'}>{isCopied ? '✓ Copied' : '⧉ Copy'}</Text>
-              </Button>
-              <Text color="promptBorder">{foldBox ? ' │' : ' ─'}</Text>
-            </Box>
-          )}
+          {copyBox}
           {foldBox}
         </Box>
       </Box>

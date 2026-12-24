@@ -11766,6 +11766,112 @@ test('a composer card after a waiting line opens a new turn', async ($, on) => {
   expect(await tfShown(wait)).toBe(true)
 })
 
+// Turns that waited on an agent, each with your next prompt right below it.
+const wlLog = (on: any, tags: string[], at: (i: number) => number, more: object[] = []) => transcript(on, '/t/wl.jsonl', [...tags.flatMap((t, i) => [
+  { type: 'user', uuid: `req_${t}card`, origin: { kind: 'human' }, message: { content: 'ask' } },
+  { type: 'assistant', uuid: `req_${t}reply`, message: { content: [{ type: 'text', text: `reply ${t}` }] } },
+  { type: 'system', subtype: 'turn_duration', uuid: `turn-${t}`, timestamp: new Date(at(i)).toISOString(), durationMs: 3000, pendingBackgroundAgentCount: 1 },
+]), ...more])
+const wlLive = (i: number) => Date.UTC(2099, 0, 1, 0, i)
+const wlTurn = async ($: any, tag: string, rows: number | null = 3) => {
+  const card = await tfCard($, `req_${tag}card`)
+  const body = await tfSized($, `req_${tag}reply`, rows)
+  return { card, body, line: await afLine($, tag, WAIT) }
+}
+
+test('a waiting line gets Copy and Fold once a prompt lands below it', async ($, on) => {
+  afEngine(on)
+  const copied: string[] = []
+  on('ui.copy', (_: any, e: any) => { copied.push(e.text); return { value: { isCopied: true } } })
+  wlLog(on, ['wa1'], wlLive)
+  const { card, body, line } = await wlTurn($, 'wa1')
+  expect([await tfFolds(line), !!(await line.find({ type: 'Text', text: '⧉ Copy' }))]).toEqual([false, false])
+  const next = await tfCard($, 'req_wa2card')
+  await tfSettle()
+  await line.redraw()
+  expect(await tfFolds(line)).toBe(true)
+  await line.press({ key: 'copy:turn:turn-wa1' })
+  expect(copied).toEqual(['reply wa1'])
+  await tfPress(line, 'turn-wa1', card, body, next)
+  expect(await rsShown(card, body, next)).toEqual([true, false, true])
+  const texts = (await line.findAll({ type: 'Text' })).map((t: any) => t.text)
+  for (const t of [' Waiting on ', '3', ' rows', '▾ Unfold']) expect(texts).toContain(t)
+})
+
+test('auto-fold: a waiting line with a prompt below it counts as a turn and folds', async ($, on) => {
+  afEngine(on)
+  wlLog(on, ['wb1', 'wb2', 'wb3'], wlLive)
+  const one = await wlTurn($, 'wb1', null)
+  const two = await wlTurn($, 'wb2', null)
+  await tfCard($, 'req_wb3card')
+  await tfSized($, 'req_wb3reply', 3)
+  await afLine($, 'wb3', { onScreen: AF_ON })
+  await afEnd($)
+  expect(await afOpen(one, two)).toEqual([false, true])
+})
+
+test('after a reload, a waiting line has Fold only with a prompt below it', async ($, on) => {
+  afEngine(on)
+  wlLog(on, ['wc1', 'wc2'], i => i)
+  const two = await wlTurn($, 'wc2')
+  const one = await wlTurn($, 'wc1')
+  await one.line.redraw()
+  await two.line.redraw()
+  expect([await tfFolds(one.line), await tfFolds(two.line)]).toEqual([true, false])
+})
+
+test('after a reload, a waiting line has Fold while the prompt below it still runs', async ($, on) => {
+  afEngine(on)
+  wlLog(on, ['wd1'], i => i, [{ type: 'user', uuid: 'req_wd2card', origin: { kind: 'human' }, message: { content: 'ask' } }])
+  const { line } = await wlTurn($, 'wd1')
+  await line.redraw()
+  expect(await tfFolds(line)).toBe(true)
+})
+
+const wlAsk = { type: 'user', uuid: 'req_wznextcard', origin: { kind: 'human' }, message: { content: 'ask' } }
+
+test('after a reload, a waiting line that draws before the transcript is read still gets Fold', async ($, on) => {
+  afEngine(on)
+  let isRead = () => {}
+  const read = new Promise<void>(done => { isRead = done })
+  wlLog((name: string, f: any) => on(name, name === 'fs.read' ? async (_: any, e: any) => { await read; return f(_, e) } : f), ['wf1'], i => i, [wlAsk])
+  await tfReplyRow($, 'req_wznextreply', 'live')
+  const line = await afLine($, 'wf1', WAIT)
+  isRead()
+  await tfSettle()
+  await tfSized($, 'req_wf1reply', 3)
+  await tfCard($, 'req_wf1card')
+  await tfSettle()
+  await line.redraw()
+  expect(await tfFolds(line)).toBe(true)
+})
+
+for (const [name, row] of [
+  ['a message from another session', { type: 'user', uuid: 'req_wznextcard', origin: { kind: 'peer' }, message: { content: 'hi' } }],
+  ['a slash command', { type: 'user', uuid: 'req_wznextcard', message: { content: '<command-name>/review</command-name>' } }],
+] as const) {
+  test(`after a reload, a waiting line has Fold while ${name} below it still runs`, async ($, on) => {
+    afEngine(on)
+    wlLog(on, ['wg1'], i => i, [row, { type: 'assistant', uuid: 'req_wznextreply', message: { content: [{ type: 'text', text: 'live' }] } }])
+    await tfReplyRow($, 'req_wznextreply', 'live')
+    const { line } = await wlTurn($, 'wg1')
+    await line.redraw()
+    expect(await tfFolds(line)).toBe(true)
+  })
+}
+
+test('a waiting line that its follow-up took keeps Copy once it turns final', async ($, on) => {
+  afEngine(on)
+  wlLog(on, ['we1'], wlLive)
+  const { line } = await wlTurn($, 'we1')
+  await tfNote($, 'req_wenote')
+  await tfReplyRow($, 'req_we2reply', 'second')
+  await line.unmount()
+  const final = await afLine($, 'we1')
+  await final.redraw()
+  expect([await tfFolds(final), !!(await final.find({ type: 'Text', text: '⧉ Copy' }))]).toEqual([false, true])
+})
+
 test('the line below a waiting line folds its rows, the waiting line and the reply its finish row started', async ($, on) => {
   tfEngine(on)
   const card = await tfCard($, 'req_tw3card')
