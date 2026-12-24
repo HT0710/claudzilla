@@ -5,6 +5,11 @@ test('cells counts CJK and emoji as 2', () => {
   expect(cells('界a')).toBe(3)
 })
 
+test('wrap counts every cell of a multi-cell narrow grapheme', () => {
+  expect(wrap('का का का', 5)).toEqual(['का का', 'का'])
+  expect(widest(['ｶﾞ', 'กำ'])).toBe(2)
+})
+
 test('tidy hides pasted_content tag lines and keeps the paste', () => {
   expect(tidy('look:\n<pasted_content id="f4bf">\n  one\n\n  two\n</pasted_content id="f4bf">\nthanks')).toBe('look:\n  one\n\n  two\nthanks')
   expect(tidy('<pasted_content id="a1">\nonly\n</pasted_content id="a1">')).toBe('only')

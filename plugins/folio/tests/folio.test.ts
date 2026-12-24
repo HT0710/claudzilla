@@ -1501,6 +1501,32 @@ test('Wrap rejoins a long code line on a plain card, and Unwrap puts it back', a
   expect((await ui.find(WRAP('w2', 0)))?.text).toBe('↩ Wrap')
 })
 
+test('a line of multi-cell narrow graphemes past the card gets a Wrap button', async ($, on) => {
+  fenced(on)
+  const long = 'का'.repeat(25)
+  const ui = await mount($, 'w2b', { text: `\`\`\`\n${long}\n\`\`\``, isFirstOfReply: true })
+  expect((await ui.find(WRAP('w2b', 0)))?.text).toBe('↩ Wrap')
+  await ui.press(WRAP('w2b', 0))
+  await ui.redraw()
+  const rows = await codes(ui)
+  const room = (await ui.findAll({ type: 'Box' })).map((b: any) => b.props.width).find((w: unknown) => typeof w === 'number' && w > 4) - 4
+  expect(rows.length).toBeGreaterThan(1)
+  expect(rows.join('')).toBe(long)
+  expect(rows.every((r: string) => Array.from(r).length <= room)).toBe(true)
+})
+
+test('Wrap fills each row with VS16 emoji and never splits one', async ($, on) => {
+  fenced(on)
+  const long = '\u2139\uFE0F'.repeat(40)
+  const ui = await mount($, 'w2c', { text: `\`\`\`\n${long}\n\`\`\``, isFirstOfReply: true })
+  await ui.press(WRAP('w2c', 0))
+  await ui.redraw()
+  const rows = await codes(ui)
+  const room = (await ui.findAll({ type: 'Box' })).map((b: any) => b.props.width).find((w: unknown) => typeof w === 'number' && w > 4) - 4
+  expect(rows[0]).toBe('\u2139\uFE0F'.repeat(room / 2))
+  expect(rows.join('')).toBe(long)
+})
+
 test('Wrap splits a long output line and both pieces keep their colour', async ($, on) => {
   const w = fenced(on)
   shell(on, { exitCode: 0, stdout: LONGOUT, stderr: '' })

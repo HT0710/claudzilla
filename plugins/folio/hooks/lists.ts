@@ -1,5 +1,3 @@
-import { cells } from './prompt'
-
 export type ListItem = { depth: number; marker: string; text: string; blank: boolean; col: number; textCol: number }
 
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/
@@ -84,7 +82,7 @@ export function parseList(block: string): ListItem[] {
     const marker = markerOf(depth, ordered, run.n, it.mark.slice(-1))
     // Each level stands 1 cell in from the text above, so a list hangs under its lead line or parent item.
     const col = (stack.length ? stack[stack.length - 1]!.textCol : 0) + 1
-    const textCol = col + cells(marker) + 1
+    const textCol = col + marker.length + 1
     const src = it.text ? line.length - it.text.length : it.indent + it.mark.length + 1
     items.push({ depth, marker, text: it.text, blank: blank && items.length > 0, col, textCol })
     stack.push({ src, textCol })
