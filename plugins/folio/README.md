@@ -26,7 +26,7 @@ The output streams into the card as the command writes it. The card shows the la
 
 A card with a line wider than itself also gets `↩ Wrap`. On a shell card it wraps the Run output; on any other card it wraps the code. Rows break at a space when they can, and `→ Unwrap` puts the cut lines back. A card stays wrapped when you press Run again. A URL that fits the card moves whole to the next row. A longer one splits, and each piece links to the full URL. A wrapped output line shows its first 20 rows, then `… +N rows`.
 
-<img src="../../.github/assets/run.gif" alt="A reply with an sh card and a json card: two clicks on Run stream npm test's results into the sh card, then Copy on the json card reads ✓ Copied" width="720">
+<img src="../../.github/assets/run.gif" alt="A reply with a bash card and a json card: two clicks on Run stream npm test's results into the bash card, then Copy on the json card reads ✓ Copied" width="720">
 
 *2× speed. Click Run twice: the tests stream into the card. The json block gets only Copy.*
 
@@ -68,11 +68,11 @@ A thin line in the `shared.tableLine` colour runs under each `##` and `###` head
 
 In the fullscreen layout, each `##` or `###` heading of a reply shows `▾` in the rail. Click anywhere on a heading's rows to fold the section to its heading, which then shows `▸`, and click again to open it. A folded heading that hides lines ends in a faint `╌` fill and the count of hidden lines, such as `▸ Fix ╌╌╌ 2 lines`. The count is in rows at the chat's current width and leaves out blank lines. A heading draws as bold text, without code or link styling. The reply's opening lines and its `**Next:**` lines never fold. Folds hold across `/reload-plugins` and resumes, and reset on `/clear`.
 
-<img src="../../.github/assets/fold.png" alt="A turn on the rail: folded Ran and Edited rows, a named subagent row marked done, and the reply between them" width="647">
+<img src="../../.github/assets/fold.png" alt="A turn on the rail: folded Used N tools rows, a named subagent row marked done, and the reply between them" width="647">
 
-*One turn: tool runs fold onto the rail, and a subagent gets its own row with its name, model and any effort, then its time when done.*
+*One turn: tool runs fold onto the rail, and a subagent gets its own row with its name, its model and any effort when the row has room, then its time when done.*
 
-<img src="../../.github/assets/edits.png" alt="Two reads and two edits folded into one Read (2 files) · Edited (2 files) row, clicked open to a tree of the read and updated files, with line counts on the updated ones" width="720">
+<img src="../../.github/assets/edits.png" alt="Two reads and two edits folded into one Used 4 tools row, clicked open to a tree of the read and updated files, with line counts on the updated ones" width="720">
 
 *Two edits in one turn fold into one row; a click opens the tree. Click a file to open it in the Explorer at the edit.*
 
@@ -88,7 +88,7 @@ claudzilla's `install.sh` installs it.
 
 ## Needs
 
-Tested with Claude Code 2.1.312; mod events and methods can change between releases.
+Tested with Claude Code 2.1.357; mod events and methods can change between releases.
 
 ## Develop
 
