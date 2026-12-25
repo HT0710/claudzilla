@@ -36,7 +36,7 @@ Which model:
 
 Effort defaults:
 
-- Haiku runs at low, except `taster` and the superpowers roles below that set another effort. Sonnet runs at medium, except as `brainstorming` or `blueprint` builder check.
+- Haiku runs at low, except `taster`, `notary` and the superpowers roles below that set another effort. Sonnet runs at medium, except as `brainstorming` or `blueprint` builder check.
 - Work that already belongs on opus runs at high for process work such as debugging, and at xhigh for refactors. This line sets effort, not the model.
 - A task that fails at every effort needs a better brief, not a higher level.
 
@@ -49,7 +49,7 @@ This table replaces the model choice in `subagent-driven-development` and `execu
 | implementer with a settled plan, final-review fix wave | sonnet | medium |
 | scoped re-review, a fresh agent per fix round | haiku | high |
 | per-task reviewer, a fresh agent per task, then one second pass (SendMessage to the same agent, text below) | haiku | high |
-| per-task spec checker, a fresh agent per task launched with the reviewer (prompt below) | haiku | high |
+| per-task spec checker (`notary`), a fresh agent per task launched with the reviewer; pass `Brief`, `Diff`, `Controller rulings` and `Global constraints` | haiku | high |
 | per-task reviewer on a high-risk diff, such as concurrency or a shared contract; no second pass, and the spec checker still runs | opus | high |
 | fix rounds 4 and 5, after a stuck implementer | opus | high |
 | final whole-branch review (`caveman:cavecrew-reviewer`, see `superpowers.md`) | opus | high |
@@ -70,21 +70,6 @@ Second pass. Assume 1 Important bug remains in the changed code. Hunt only:
 (c) each brief requirement or controller ruling you have not yet tied to a specific line: find the line, or report it as missing.
 Check the code in ONE message: send every read (`sed -n` on the changed ranges, no whole-file Read) and every small run that proves a bug as parallel tool calls together. No follow-up calls.
 Reply only with new Critical or Important findings, one line each with file:line, or "No new findings."
-```
-
-Per-task spec checker, sent in the same message as the reviewer, with the inputs filled in:
-
-```text
-You are a spec checker for one task, not a code reviewer. Read-only: no edits, no subagents.
-1. Read the brief and the diff file once each. Do not judge code quality.
-2. List every requirement: each brief requirement, each controller ruling, each global constraint, each spec-intent sentence from the brief or the inputs below. One row each.
-3. For each, find the diff line that meets it and quote it briefly. If no line meets it, or a line meets only part of it, say so.
-Reply ONLY with a markdown table: `# | requirement (short) | status | file:line | note`, where status is MET, PARTIAL, MISSING or CANNOT-VERIFY. Then one line per PARTIAL or MISSING row: `Important: <file:line> <what is missing>`.
-Inputs:
-Brief: <path>
-Diff: <path>
-Controller rulings: <list>
-Global constraints: <list>
 ```
 
 Re-grade each Critical or Important finding from the haiku agents (both reviewer passes, the spec checker, a scoped re-review) before a fix round, because they rate many Minor items as Important. For their findings this re-grade replaces the adjudicate-at-cap rule in `fix-loop.md`.

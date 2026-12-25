@@ -567,7 +567,7 @@ You change claudzilla through a few files of your own.
 #### Two rules first
 
 - **Which file wins.** For settings, `~/.claude/settings.overrides.json` wins over claudzilla's settings and over `~/.claude/settings.json`. The installer merges it, so run `~/claudzilla/install.sh` after you edit it. For the guard, a later file wins: `~/.claude/claudzilla.json` (this machine), then `<repo>/.claude/claudzilla.json` (shared, commit it), then `<repo>/.claude/claudzilla.local.json` (yours only). The guard reads them on each prompt. It skips a bad value and tells Claude about it on your next prompt.
-- **Never edit the linked files.** `~/.claude/CLAUDE.md`, `~/.claude/rules/`, the hooks, claudzilla's skills, and the `atlas.md` and `taster.md` agents in `~/.claude/agents/`, are links into the clone at `~/claudzilla`. An edit there is an uncommitted change in the clone, so any release that changes the same part waits, and you get only a notice.
+- **Never edit the linked files.** `~/.claude/CLAUDE.md`, `~/.claude/rules/`, the hooks, claudzilla's skills, and the `atlas.md`, `notary.md` and `taster.md` agents in `~/.claude/agents/`, are links into the clone at `~/claudzilla`. An edit there is an uncommitted change in the clone, so any release that changes the same part waits, and you get only a notice.
 
 #### What to change
 
@@ -660,7 +660,7 @@ An experimental feature is new behaviour that may change or be removed. Most are
   - **Compact:** the first prompt after `/compact` says where HEAD was at Claude's last reply, and when the summary was written if known.
 - **Steward** (`steward`, called `agentRouting` before v1.9): on by default from v1.9; run `/claudzilla experimental steward off` to turn it off. Claude decides for each task whether to hand the work to a subagent. It picks the cheapest model and effort that does the job. Tracing code across files, such as following calls or imports, goes to a search subagent from the first step.
   - **Superpowers skills:** subagent-driven development and parallel agents use a fixed model and effort per role. Implementers run on Sonnet, and the final review and stuck fixes run on Opus.
-  - **Reviews:** each task gets a Haiku review at high effort, a second pass that hunts for a missed bug, and a Haiku spec checker that ties each requirement to a line. Re-reviews after a fix run on Haiku too, and their brief names any fix to shared code so the reviewer checks its other callers.
+  - **Reviews:** each task gets a Haiku review at high effort, a second pass that hunts for a missed bug, and `notary`, a Haiku spec checker that ties each requirement to a line. Re-reviews after a fix run on Haiku too, and their brief names any fix to shared code so the reviewer checks its other callers.
   - **Re-grade:** Claude re-checks each Important finding from these Haiku agents. A finding with no broken requirement and no shown wrong behavior becomes Minor and is noted, not fixed.
   - **Cost:** it may start more subagents. A saving has not been measured yet.
   - **Proven when:** the cost per completed task drops while the pass rate stays the same, measured over real sessions.
@@ -1009,6 +1009,9 @@ Every part of claudzilla is a creature with a name. Most come from the print sho
 - **atlas:** a read-only scout on haiku who roams the code. Ask where X is defined, and it comes back with a `file:line` map. It never tells you how to fix what it finds.
   - **Habit:** it travels light. It skips `CLAUDE.md`, carries only Read, Grep, Glob and read-only Bash, and sends its searches out side by side.
   - **First seen:** v1.9.
+- **notary:** a read-only haiku scout who checks one task against its spec. Give it the brief, the diff, the controller rulings and the global constraints, and it ties every requirement to a line without judging code style.
+  - **Habit:** it travels light, skips `CLAUDE.md`, and replies only with a status table (`MET`, `PARTIAL`, `MISSING` or `CANNOT-VERIFY`) plus `Important:` lines for gaps.
+  - **First seen:** v1.14.
 - **taster:** a haiku scout who tries a change where you would see it. It starts the terminal app, the plugin and status line, the web page or the HTTP call in a throwaway place, and comes back with pass or fail for each item and a screen capture. It never edits your files.
   - **Habit:** it travels light too. It skips `CLAUDE.md` and carries only the `run` skill, so it starts on about 11K tokens, where a `general-purpose` agent starts on about 30K.
   - **First seen:** v1.11.
