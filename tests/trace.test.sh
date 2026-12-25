@@ -55,9 +55,13 @@ sparse "$T/old.p.jsonl" 0 192; : > "$T/fresh.p.jsonl"
 js "t.cleanup()"
 check "cleanup: 8-day-old file gone, fresh kept" bash -c '[ ! -e "$1/old.p.jsonl" ] && [ -e "$1/fresh.p.jsonl" ]' _ "$T"
 fresh; mkdir -p "$T"
-for i in 1 2 3; do sparse "$T/f$i.p.jsonl" 30 "$((i+3))"; done
+for i in 1 2; do sparse "$T/k$i.p.jsonl" 200 "$((i+3))"; done
 js "t.cleanup()"
-check "cleanup: oldest removed until < 50 MB" bash -c '[ ! -e "$1/f3.p.jsonl" ] && [ ! -e "$1/f2.p.jsonl" ] && [ -e "$1/f1.p.jsonl" ]' _ "$T"
+check "cleanup: 400 MB within 7 days kept" bash -c '[ -e "$1/k1.p.jsonl" ] && [ -e "$1/k2.p.jsonl" ]' _ "$T"
+fresh; mkdir -p "$T"
+for i in 1 2 3; do sparse "$T/f$i.p.jsonl" 300 "$((i+3))"; done
+js "t.cleanup()"
+check "cleanup: oldest removed until < 500 MB" bash -c '[ ! -e "$1/f3.p.jsonl" ] && [ ! -e "$1/f2.p.jsonl" ] && [ -e "$1/f1.p.jsonl" ]' _ "$T"
 
 fresh; echo '{"rulesGuard":{"trace":false}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 ln -s "$TR" "$TMP/link.mjs"; node "$TMP/link.mjs" --session-start </dev/null; rc=$?

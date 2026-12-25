@@ -9,7 +9,7 @@ const newId = () => Math.floor(Math.random() * 2 ** 32).toString(16).padStart(8,
 const HOME = homedir();
 export const TRACE_DIR = join(process.env.CLAUDE_CONFIG_DIR || join(HOME, ".claude"), "claudzilla-trace");
 const OFF = join(TRACE_DIR, ".off");
-const ROTATE = 5 * 1024 * 1024, KEEP_MS = 7 * 864e5, DIR_MAX = 50 * 1024 * 1024, CUT = 2000, EVERY = 100;
+const ROTATE = 5 * 1024 * 1024, KEEP_MS = 7 * 864e5, DIR_MAX = 500 * 1024 * 1024, CUT = 2000, EVERY = 100;
 const SECRETS = [
   /sk-[A-Za-z0-9_-]{20,}/g, /gh[pousr]_[A-Za-z0-9]{36,}/g, /github_pat_[A-Za-z0-9_]{22,}/g, /AKIA[0-9A-Z]{16}/g,
   /Bearer\s+[A-Za-z0-9._~+/-]+=*/g, /eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,
