@@ -27,6 +27,10 @@ check_eq "formatFlags: emoji" '["emoji"]' "$(js 'm.formatFlags("Shipped 🚀", {
 check_eq "gitParse: -C and sub" '"push"' "$(js 'm.gitParse(["git","-C","x","push","-f"], "/r").sub')"
 check_eq "forceFlag: +refspec" true "$(js 'm.forceFlag(["origin","+main"])')"
 check_eq "prDescribes: label edit" false "$(js 'm.prDescribes(["gh","pr","edit","1","--add-label","x"])')"
+check_eq "ghRepoPush: --push" '{"dir":"."}' "$(js 'm.ghRepoPush(["gh","repo","create","r","--public","--push"])')"
+check_eq "ghRepoPush: alias new" '{"dir":"."}' "$(js 'm.ghRepoPush(["gh","repo","new","r","--private","--push=true"])')"
+check_eq "ghRepoPush: --push=false" null "$(js 'm.ghRepoPush(["gh","repo","create","r","--public","--push=false"])')"
+check_eq "ghRepoPush: -p template" null "$(js 'm.ghRepoPush(["gh","repo","create","r","-p","o/t","--public"])')"
 
 # --- scanner ---
 SCAN="$REPO/claude/skills/rule-review/scan.mjs"
@@ -124,6 +128,14 @@ check_eq "gh -R pr create: pushVerify slip" 1 "$(rule pushVerify slips)"
 reset_proj; session a '[["user","go"],["bash","gh api repos/o/r/pulls -f title=x -f head=a -f base=main"]]'; scan
 check_eq "gh api pulls POST: pushVerify slip" 1 "$(rule pushVerify slips)"
 check_eq "gh api pulls POST: prSkill slip" 1 "$(rule prSkill slips)"
+reset_proj; session a '[["user","go"],["bash","gh repo create r --public --push"]]'; scan
+check_eq "gh repo create --push: pushVerify applies" 1 "$(rule pushVerify applies)"
+check_eq "gh repo create --push: pushVerify slip" 1 "$(rule pushVerify slips)"
+reset_proj; session a '[["user","go"],["skill","superpowers:verification-before-completion"],["bash","gh repo create r --public --push"]]'; scan
+check_eq "gh repo create --push after verify: applies" 1 "$(rule pushVerify applies)"
+check_eq "gh repo create --push after verify: no slip" 0 "$(rule pushVerify slips)"
+reset_proj; session a '[["user","go"],["bash","gh repo create r --public"]]'; scan
+check_eq "gh repo create without --push: pushVerify n/a" 0 "$(rule pushVerify applies)"
 reset_proj; session a '[["user","go"],["bash","gh api graphql -f query=q1 && gh api graphql -f query=\"mutation{createPullRequest}\""]]'; scan
 check_eq "graphql: one PR among two calls counted once" 1 "$(rule pushVerify applies)"
 reset_proj; session a '[["user","go"],["tool","mcp__github__create_pull_request",{title:"x"}]]'; scan
@@ -304,8 +316,8 @@ reset_proj; session a '[["user","ship"],["bash","git push"]]'
 node "$SCAN" --dir "$TMP/projects" --save > "$TMP/s.json"
 check_eq "save: first run previous null" null "$(node -p "require('$TMP/s.json').previous")"
 check_eq "save: file written" 1 "$(ls "$REPORTS" | wc -l | tr -d ' ')"
-echo '{"schema":6,"window":{"from":"2000-01-01","to":"2000-01-15"},"rules":{"pushVerify":{"applies":9,"slips":9,"hookFires":0,"falseFires":0}}}' > "$REPORTS/2000-01-15.json"
-echo '{"schema":6,"window":{"from":"2000-01-01","to":"2000-01-31"},"rules":{"pushVerify":{"applies":7,"slips":7,"hookFires":0,"falseFires":0}}}' > "$REPORTS/2000-01-31.json"
+echo '{"schema":7,"window":{"from":"2000-01-01","to":"2000-01-15"},"rules":{"pushVerify":{"applies":9,"slips":9,"hookFires":0,"falseFires":0}}}' > "$REPORTS/2000-01-15.json"
+echo '{"schema":7,"window":{"from":"2000-01-01","to":"2000-01-31"},"rules":{"pushVerify":{"applies":7,"slips":7,"hookFires":0,"falseFires":0}}}' > "$REPORTS/2000-01-31.json"
 node "$SCAN" --dir "$TMP/projects" --save > "$TMP/s.json"
 check_eq "save: previous is older report, same window" 9 "$(node -p "require('$TMP/s.json').previous.rules.pushVerify.slips")"
 echo '{"schema":1,"window":{"from":"2000-01-02","to":"2000-01-16"},"rules":{"pushVerify":{"applies":5,"slips":5,"hookFires":0,"falseFires":0}}}' > "$REPORTS/2000-01-16.json"
@@ -316,7 +328,7 @@ rm -f "$REPORTS/2000-01-15.json" "$REPORTS/2000-01-31.json"
 issue=$(node "$SCAN" --issue)
 check "issue: title line" grep -q '^rule-report ' <<<"$(head -1 <<<"$issue")"
 check "issue: table row" grep -q '^| pushVerify | 1 | 1 |' <<<"$issue"
-check "issue: json on one line" grep -q '^{"schema":6,' <<<"$issue"
+check "issue: json on one line" grep -q '^{"schema":7,' <<<"$issue"
 check "issue: json drops zero rules" bash -c "! grep '^{\"schema\"' <<<'$issue' | grep -q envStaged"
 check "issue: json collapsed" grep -q '^<details>' <<<"$issue"
 brief=$(node "$SCAN" --issue --brief)
@@ -363,7 +375,7 @@ old=$(node -p 'new Date(Date.now() - 10 * 864e5).toISOString().slice(0,10)')
 # report <date> <tldr slips> <pushVerify slips> [schema]: fixture report, 14-day window, 3 sessions
 report() {
   mkdir -p "$REPORTS"
-  printf '{"schema":%s,"claudzilla":"t","window":{"from":"2026-09-01","to":"2026-09-15"},"sessions":3,"turns":9,"unparsed":0,"rules":{"tldr":{"applies":9,"slips":%s,"hookFires":0,"falseFires":0},"pushVerify":{"applies":2,"slips":%s,"hookFires":0,"falseFires":0}}}\n' "${4:-6}" "$2" "$3" > "$REPORTS/$1.json"
+  printf '{"schema":%s,"claudzilla":"t","window":{"from":"2026-09-01","to":"2026-09-15"},"sessions":3,"turns":9,"unparsed":0,"rules":{"tldr":{"applies":9,"slips":%s,"hookFires":0,"falseFires":0},"pushVerify":{"applies":2,"slips":%s,"hookFires":0,"falseFires":0}}}\n' "${4:-7}" "$2" "$3" > "$REPORTS/$1.json"
 }
 nudge() { local p=${1:-'{}'}; printf '%s' "$p" | node "$SCAN" --nudge; }   # bash 3.2 keeps the backslash in "${1:-{\}}"
 # background scan finished = today's report exists

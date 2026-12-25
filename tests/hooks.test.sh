@@ -316,10 +316,17 @@ git -c user.name=t -c user.email=t@t stash -q; printf 3 > a.txt; printf u > u.tx
 new_session; hook UserPromptSubmit prompt=ship >/dev/null
 check "push: no verification -> deny" denied "$(sh_ 'git push')"
 check "gh pr create: no verification -> deny" denied "$(sh_ 'gh pr create --fill')"
+check "gh repo create --push: no verification -> deny" denied "$(sh_ 'gh repo create my-repo --public --push')"
+check "gh repo new --push: no verification -> deny" denied "$(sh_ 'gh repo new my-repo --private --push')"
+check "gh repo create --push=true: no verification -> deny" denied "$(sh_ 'gh repo create my-repo --public --push=true')"
+for c in 'gh repo create my-repo --public' 'gh repo create my-repo --public --push=false' 'gh repo create my-repo -p owner/tmpl --public' 'gh repo create my-repo -d --push --public' 'gh repo create -- --push' 'gh repo create my-repo --push --help'; do
+  check "gh repo create non-push allowed: $c" silent sh_ "$c"
+done
 hook PostToolUse tool_name=Skill tool_input.skill=superpowers:verification-before-completion >/dev/null
 NOCHECK="only a command run after the skill counts"
 out=$(sh_ 'git push -u origin feat/x')
 check "push: verify skill, no check after -> deny" denied "$out"
+check "gh repo create --push: verify skill, no check after -> deny" denied "$(sh_ 'gh repo create my-repo --public --push')"
 check "push: deny asks for a check after the skill" has "$out" "$NOCHECK"
 check "push: git command is not a check" has "$(sh_ 'git status && git push')" "$NOCHECK"
 check "push: check after push in same command -> deny" denied "$(sh_ 'git push && npm test')"
@@ -330,6 +337,7 @@ check "gh pr create: heredoc body is not a check" has "$(sh_ $'gh pr create --ti
 check "push: piped text is not a check" has "$(sh_ 'echo x | git push')" "$NOCHECK"
 check "push: check before push in same command -> allowed" silent sh_ 'npm test && git push'
 check "push: verified -> allowed" silent sh_ 'git push -u origin feat/x'
+check "gh repo create --push: verified -> allowed" silent sh_ 'gh repo create my-repo --public --push'
 hook PostToolUse tool_name=Skill tool_input.skill=superpowers:verification-before-completion >/dev/null
 check "push: re-invoked verify needs a new check" denied "$(sh_ 'git push')"
 hook UserPromptSubmit 'prompt=<task-notification>x</task-notification>' >/dev/null
@@ -1600,7 +1608,7 @@ check "merge checks: a red answer with a failing exit code is denied" denied "$(
 # All green here: the hold is about which PR or commit those checks belong to.
 mcfg '{"rulesGuard":{"rules":{"pushVerify":"off"}}}'
 for c in 'gh pr merge 5 -sdR o/r' 'GH_REPO=o/r gh pr merge 5' 'export GH_HOST=h; gh pr merge 5' 'echo 5 | xargs gh pr merge' \
-  'gh pr merge $PR' 'gh pr merge $(cat n)' 'gh pr merge 5 -R $R' 'git push && gh pr merge 5' 'git switch x && gh pr merge -s' 'gh pr checkout 7 && gh pr merge -s'; do
+  'gh pr merge $PR' 'gh pr merge $(cat n)' 'gh pr merge 5 -R $R' 'git push && gh pr merge 5' 'gh repo create r --public --push && gh pr merge 5' 'git switch x && gh pr merge -s' 'gh pr checkout 7 && gh pr merge -s'; do
   out=$(ghc "$(ck pass)" "$c"); check "merge checks: unclear target is denied: $c" denied "$out"
   check "merge checks: asks for the plain command: $c" has "$out" "as its own command"
 done

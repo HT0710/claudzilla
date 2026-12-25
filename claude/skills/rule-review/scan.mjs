@@ -8,12 +8,12 @@ import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CLAIM_RE, CONFIG_DIR, DEFAULTS, MACHINE_PROMPT, PERSISTS, SESSION_RE, VERIFY,
-  bodyOf, commitSubject, expand, firedRules, forceFlag, formatFlags, ghPr, git, gitParse, keywordRe, loadConfig, mcpPr, proseOf, notWork, skipsHooks, newWritingSlips, subjectProblem, triggerText, unchecked, writes, writingExempt,
+  bodyOf, commitSubject, expand, firedRules, forceFlag, formatFlags, ghPr, ghRepoPush, git, gitParse, keywordRe, loadConfig, mcpPr, proseOf, notWork, skipsHooks, newWritingSlips, subjectProblem, triggerText, unchecked, writes, writingExempt,
 } from "../../hooks/rules-guard.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 // Bump when counting changes, so the nudge refreshes instead of showing old counts.
-const SCHEMA = 6;
+const SCHEMA = 7;
 const RULES = Object.keys(DEFAULTS.rules);
 const FORMAT = ["tldr", "nextLabel", "emoji", "brInTable", "boxAlign"];
 const EDITS = new Set(["Edit", "Write", "NotebookEdit"]);
@@ -142,6 +142,10 @@ function scan(root, days) {
         } else if (seg[0] === "gh") {
           const pr = ghPr(seg);
           if (pr) countPr(pr, c);
+          else if (ghRepoPush(seg)) {
+            add("pushVerify", "applies");
+            if (ran && !has(c.skills, VERIFY)) add("pushVerify", "slips");
+          }
         }
       }
     }
