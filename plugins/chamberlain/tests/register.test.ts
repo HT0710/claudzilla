@@ -427,7 +427,7 @@ test('with no CLAUDE_CONFIG_DIR the writes line says ~/.claude', async ($, on) =
 const caller = { name: 'caller', register: (on => {
   on('ui.render', { component: 'Pane', requestId: 'caller' }, ($, e) => {
     const { Box, Button } = $.ui.resolve(e) as any
-    return h(Box, {}, h(Button, { key: 'plain', label: 'plain', onPress: () => {} }), h(Button, { key: 'experimental.chancery', label: 'row', onPress: () => {} })) as never
+    return h(Box, {}, h(Button, { key: 'plain', label: 'plain', onPress: () => {} }), h(Button, { key: 'experimental.bursar', label: 'row', onPress: () => {} })) as never
   })
   on('ui.press', { requestId: 'caller' }, async ($, e: any) => {
     await ($ as any).chamberlain.open(e.element === 'plain' ? undefined : e.element)
@@ -444,9 +444,9 @@ test('a focus request selects its row once, and a later key still moves it', { p
   await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
   const ui = await mount($)
   await ui.resize({ columns: 100, rows: 40 })
-  await openPane($, 'experimental.chancery')
+  await openPane($, 'experimental.bursar')
   await ui.redraw()
-  expect((await listRows(ui)).lit).toEqual(['r:experimental.chancery'])
+  expect((await listRows(ui)).lit).toEqual(['r:experimental.bursar'])
   await ui.key({ key: 'down' })
   await ui.redraw()
   await ui.redraw()
@@ -474,10 +474,10 @@ test('a placed pane behind another tab says so, and still selects the row', { pl
   await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
   const ui = await mount($)
   await ui.resize({ columns: 100, rows: 40 })
-  await openPane($, 'experimental.chancery')
+  await openPane($, 'experimental.bursar')
   await ui.redraw()
   expect(toasts).toEqual(['Settings is open: click its tab above.'])
-  expect((await listRows(ui)).lit).toEqual(['r:experimental.chancery'])
+  expect((await listRows(ui)).lit).toEqual(['r:experimental.bursar'])
 })
 test('a plain reopen after a focus request starts on the first row', { plugins: [caller, rail] }, async ($, on) => {
   host(on)
@@ -487,7 +487,7 @@ test('a plain reopen after a focus request starts on the first row', { plugins: 
   await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
   const ui = await mount($)
   await ui.resize({ columns: 100, rows: 40 })
-  await openPane($, 'experimental.chancery')
+  await openPane($, 'experimental.bursar')
   await ui.redraw()
   await ui.post({ close: true })
   await ui.unmount()

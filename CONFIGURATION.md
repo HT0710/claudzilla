@@ -169,13 +169,13 @@ The margin's one option, `intent` (default on), lives in Claude Code's `/config`
 
 ## Experimental features
 
-Steward (agent routing, `steward`), Chancery (designs with `blueprint`, `chancery`) and Baton (handoff offers, `baton`) are on by default. Bursar (cost estimates, `bursar`), Vigil (stale fact warnings, `vigil`) and Stylus (short-term notes, `stylus`) are off until you turn them on. The key sits at the top level of `claudzilla.json`:
+Steward (agent routing, `steward`) and Baton (handoff offers, `baton`) are on by default. Bursar (cost estimates, `bursar`), Vigil (stale fact warnings, `vigil`) and Stylus (short-term notes, `stylus`) are off until you turn them on. The key sits at the top level of `claudzilla.json`:
 
 ```json
 {"experimental": {"steward": false}}
 ```
 
-Only an exact `true` turns a feature on, and only an exact `false` turns Steward, Chancery or Baton off. Any other value leaves a feature at its default. Install moves the `agentRouting` key from before v1.9 to `steward`, so an `agentRouting: false` keeps Steward off. claudzilla reads this key only from `~/.claude/claudzilla.json`, never from a project file. Run `/claudzilla experimental` to open the Settings pane on the features and see whether each is on, and `/claudzilla labs` for what each one does.
+Only an exact `true` turns a feature on, and only an exact `false` turns Steward or Baton off. Any other value leaves a feature at its default. A `chancery` key from before v1.14 does nothing, because Chancery is no longer an experiment. Install moves the `agentRouting` key from before v1.9 to `steward`, so an `agentRouting: false` keeps Steward off. claudzilla reads this key only from `~/.claude/claudzilla.json`, never from a project file. Run `/claudzilla experimental` to open the Settings pane on the features and see whether each is on, and `/claudzilla labs` for what each one does.
 
 ## Keybindings
 

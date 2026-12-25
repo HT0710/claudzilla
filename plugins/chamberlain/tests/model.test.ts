@@ -61,19 +61,19 @@ test('rowsFrom: counts and section order', () => {
 })
 test('rowsFrom: stage from the current release', () => {
   const stage = (release: string) => Object.fromEntries(rowsFrom(DESCRIBE, EXPERIMENTAL, release).filter(r => r.section === 'EXPERIMENTAL').map(r => [r.path.slice(13), r.stage?.word]))
-  expect(stage('v1.11.0')).toEqual({ baton: 'trial', bursar: 'new', chancery: 'proven', steward: 'proven', stylus: 'trial', vigil: 'trial' })
-  expect(stage('v1.12.3')).toEqual({ baton: 'trial', bursar: 'trial', chancery: 'proven', steward: 'proven', stylus: 'trial', vigil: 'new' })
+  expect(stage('v1.11.0')).toEqual({ baton: 'trial', bursar: 'new', steward: 'proven', stylus: 'trial', vigil: 'trial' })
+  expect(stage('v1.12.3')).toEqual({ baton: 'trial', bursar: 'trial', steward: 'proven', stylus: 'trial', vigil: 'new' })
   // Turned on by default in this release: proven at once.
   expect(stage('v1.13.0')).toMatchObject({ baton: 'proven' })
   // 1.10 sorts after 1.9 by number, not by text.
-  expect(stage('v1.10.0')).toMatchObject({ baton: 'new', chancery: 'new', steward: 'proven' })
+  expect(stage('v1.10.0')).toMatchObject({ baton: 'new', steward: 'proven' })
   expect(rowsFrom(DESCRIBE, EXPERIMENTAL, '').every(r => r.stage === undefined)).toBe(true)
   expect(row('experimental.steward').stage).toBeUndefined()
 })
 
 test('focusPathFor: exact path, else the first row under the prefix, else none', () => {
   const rows = rowsFrom(DESCRIBE, EXPERIMENTAL)
-  expect(focusPathFor(rows, 'experimental.chancery')).toBe('experimental.chancery')
+  expect(focusPathFor(rows, 'experimental.bursar')).toBe('experimental.bursar')
   expect(focusPathFor(rows, 'experimental')).toBe('experimental.baton')
   expect(focusPathFor(rows, 'experimental.nosuch')).toBeUndefined()
 })

@@ -71,11 +71,11 @@ check "hook: runs through a symlink" [ "$(node "$TMP/cfg/hooks/experimental.mjs"
 fresh; conf '{"experimental":{"alpha":true}}'
 check_eq "list: ids, descriptions, state" '[{"id":"alpha","description":"First feature.","on":true,"default":false},{"id":"beta","description":"Second feature.","on":false,"default":false},{"id":"empty","description":"","on":false,"default":false}]' "$(node "$SCRIPT" --list)"
 
-fresh; cp "$REPO/claude/experimental/steward.md" "$REPO/claude/experimental/chancery.md" "$FEAT/"
-check_eq "list: default marks steward and chancery only" 'alpha:false steward:true chancery:true' "$(node "$SCRIPT" --list | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));const d=Object.fromEntries(l.map(f=>[f.id,f.default]));process.stdout.write(["alpha","steward","chancery"].map(i=>i+":"+d[i]).join(" "))')"
+fresh; cp "$REPO/claude/experimental/steward.md" "$REPO/claude/experimental/baton.md" "$FEAT/"
+check_eq "list: default marks steward and baton only" 'alpha:false steward:true baton:true' "$(node "$SCRIPT" --list | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));const d=Object.fromEntries(l.map(f=>[f.id,f.default]));process.stdout.write(["alpha","steward","baton"].map(i=>i+":"+d[i]).join(" "))')"
 
 fresh; rm -f "$FEAT"/*.md; cp "$REPO"/claude/experimental/*.md "$FEAT/"
-check_eq "list: releases per feature" 'baton:1.10:1.13 bursar:1.11:null chancery:1.10:1.11 steward:1.8:1.9 stylus:1.13:null vigil:1.12:null' "$(node "$SCRIPT" --list | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(l.map(f=>f.id+":"+f.since+":"+f.defaultSince).join(" "))')"
+check_eq "list: releases per feature" 'baton:1.10:1.13 bursar:1.11:null steward:1.8:1.9 stylus:1.13:null vigil:1.12:null' "$(node "$SCRIPT" --list | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(l.map(f=>f.id+":"+f.since+":"+f.defaultSince).join(" "))')"
 check_eq "list: every feature has since, defaultSince set exactly when default" 'true' "$(node "$SCRIPT" --list | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(String(l.length>0&&l.every(f=>/^\d+\.\d+$/.test(f.since)&&(f.defaultSince===null)===!f.default&&(f.default?/^\d+\.\d+$/.test(f.defaultSince):true))))')"
 
 fresh; conf '{"experimental":{"stylus":true}}'; cp "$REPO/claude/experimental/stylus.md" "$FEAT/"
@@ -303,7 +303,6 @@ jq1() { node -e 'process.stdout.write(JSON.stringify(process.argv[1]))' "$1"; }
 CMD='node "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/experimental.mjs" --subagent'
 check_eq "settings: SubagentStart runs --subagent SubagentStart" "[1,null,$(jq1 "$CMD SubagentStart"),5]" "$(sget 'const g=s.SubagentStart;[g.length,g[0].matcher??null,g[0].hooks[0].command,g[0].hooks[0].timeout]')"
 check_eq "settings: own SessionStart entry runs --subagent SessionStart" "[\"startup|clear|compact\",$(jq1 "$CMD SessionStart"),5]" "$(sget 'const g=s.SessionStart.find(g=>g.hooks.some(h=>h.command.endsWith("--subagent SessionStart")));[g.matcher,g.hooks[0].command,g.hooks[0].timeout]')"
-check "repo: chancery listed and on by default" [ "$(CLAUDE_CONFIG_DIR="$TMP/rcfg" node "$REPO/claude/hooks/experimental.mjs" --list | node -e 'const f=JSON.parse(require("fs").readFileSync(0,"utf8")).find(f=>f.id==="chancery");process.stdout.write(String(f&&f.on===true))')" = true ]
 check "repo: bursar listed and off by default" [ "$(CLAUDE_CONFIG_DIR="$TMP/rcfg" node "$REPO/claude/hooks/experimental.mjs" --list | node -e 'const f=JSON.parse(require("fs").readFileSync(0,"utf8")).find(f=>f.id==="bursar");process.stdout.write(String(f&&f.on===false))')" = true ]
 check "repo: vigil listed and off by default" [ "$(CLAUDE_CONFIG_DIR="$TMP/rcfg" node "$REPO/claude/hooks/experimental.mjs" --list | node -e 'const f=JSON.parse(require("fs").readFileSync(0,"utf8")).find(f=>f.id==="vigil");process.stdout.write(String(f&&f.on===false&&f.default===false))')" = true ]
 check_eq "settings: rules-guard sees Bash, ListAgents and SendMessage after a tool, SendMessage before" '["Skill|Bash|ListAgents|SendMessage",true]' "$(sget 'const rg=g=>g.hooks.some(h=>/rules-guard/.test(h.command));[s.PostToolUse.find(rg).matcher,s.PreToolUse.some(g=>g.matcher==="SendMessage"&&rg(g))]')"
