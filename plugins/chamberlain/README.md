@@ -15,7 +15,7 @@ claudzilla's `install.sh` installs it, as the `chamberlain` part, and binds alt+
 
 ## Needs
 
-Tested with Claude Code 2.1.337; mod events and methods can change between releases. `node` and claudzilla's `hooks/rules-guard.mjs` and `hooks/experimental.mjs` list the settings; `git` finds the repo and the version.
+Tested with Claude Code 2.1.357; mod events and methods can change between releases. `node` and claudzilla's `hooks/rules-guard.mjs` and `hooks/experimental.mjs` list the settings; `git` finds the repo and the version.
 
 ## Develop
 

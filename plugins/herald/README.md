@@ -26,7 +26,7 @@ claudzilla's `install.sh` installs it.
 
 ## Needs
 
-Tested with Claude Code 2.1.334; mod events and methods can change between releases. `sh`, `readlink -f`, `git` and `tail` on the PATH.
+Tested with Claude Code 2.1.357; mod events and methods can change between releases. `sh`, `readlink -f`, `git` and `tail` on the PATH.
 
 ## Develop
 
