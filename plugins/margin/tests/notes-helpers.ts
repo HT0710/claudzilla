@@ -86,3 +86,13 @@ export const recordFs = (on: Body[1]) => {
   }) as any)
   return { removes, renames, stale }
 }
+
+// `$.store` on a Map, so a test can seed and read a key. Not with notesFiles: a second store.keys handler fails the load.
+export const linkStore = (on: Body[1]) => {
+  const kept = new Map<string, unknown>()
+  on('store.get', (_, e) => ({ value: kept.get(e.key) }) as any)
+  on('store.set', (_, e) => (kept.set(e.key, e.value), { value: undefined }) as any)
+  on('store.keys', () => ({ value: [...kept.keys()] }))
+  on('store.delete', (_, e) => (kept.delete(e.key), { value: undefined }))
+  return kept
+}
