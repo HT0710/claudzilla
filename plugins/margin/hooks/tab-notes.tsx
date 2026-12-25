@@ -13,6 +13,7 @@ import { cardList, cardWindow, cue, cutLine, leaveSearch } from './card-list'
 import { wrapLines } from './tab-overview'
 import { OPEN_EDITOR_SH, SHOW_IN_FOLDER_SH } from './explorer-load'
 import { capWidth, copyText, escapeSent, fitField, openLink, openWanted, paneBase, seedOf } from './tab-file'
+import { resetLinks } from './note-link'
 
 const modal = atom({ plugin: 'margin', key: 'modal' } as const, null as Modal | null)
 
@@ -69,6 +70,7 @@ let state = fresh()
 export function resetNotes(): void {
   state = fresh()
   resetFallback()
+  resetLinks()
 }
 
 // ctrl+c clears the engine's field in one event; a deliberate edit never drops 2 or more characters at once to empty.
