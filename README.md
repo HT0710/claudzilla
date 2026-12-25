@@ -6,8 +6,8 @@
 
 One command turns a stock `~/.claude` into a careful senior dev's setup. Every part also has a name and a story: meet them in *Worlds* (alt+w).
 
-[![Release](https://img.shields.io/github/v/release/HT0710/claudzilla?style=flat-square)](https://github.com/HT0710/claudzilla/releases/latest)
-[![Tests](https://img.shields.io/github/actions/workflow/status/HT0710/claudzilla/test.yml?branch=main&label=tests&style=flat-square)](https://github.com/HT0710/claudzilla/actions/workflows/test.yml)
+[![Release](https://img.shields.io/github/v/release/zillanest/claudzilla?style=flat-square)](https://github.com/zillanest/claudzilla/releases/latest)
+[![Tests](https://img.shields.io/github/actions/workflow/status/zillanest/claudzilla/test.yml?branch=main&label=tests&style=flat-square)](https://github.com/zillanest/claudzilla/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 ![Platforms](https://img.shields.io/badge/macOS%20%7C%20Linux%20%7C%20WSL-555?style=flat-square)
 
@@ -16,7 +16,7 @@ One command turns a stock `~/.claude` into a careful senior dev's setup. Every p
 ## Install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/HT0710/claudzilla/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/zillanest/claudzilla/main/install.sh | bash
 ```
 
 **Requires:** `git`, `curl`, `tar`, `perl` and [Claude Code](https://claude.com/claude-code). Missing `node` or [`rtk`](https://github.com/rtk-ai/rtk) is installed to `~/.local` without sudo; keep `~/.local/bin` on your `PATH`. Native Windows is not supported; use WSL.
@@ -37,7 +37,7 @@ On a fresh install it asks **Full (recommended)** or **Custom**; re-runs keep yo
 Flags go after `bash -s --`. For example, only the status line:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/HT0710/claudzilla/main/install.sh | bash -s -- --add hud
+curl -fsSL https://raw.githubusercontent.com/zillanest/claudzilla/main/install.sh | bash -s -- --add hud
 ```
 
 | part | covers |

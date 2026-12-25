@@ -32,7 +32,7 @@ A side pane that opens on its Overview tab, at session start as the last session
 claudzilla's `install.sh` installs it. Without claudzilla:
 
 ```
-/plugin install margin --marketplace HT0710/claudzilla
+/plugin install margin --marketplace zillanest/claudzilla
 ```
 
 ## Open it

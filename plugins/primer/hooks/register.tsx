@@ -59,7 +59,7 @@ export function find(sections: Section[], arg: string): { section?: Section; not
 }
 
 const PANE = 'primer'
-const MISSING = 'Guide not found. Read it at https://github.com/HT0710/claudzilla/blob/main/GUIDE.md'
+const MISSING = 'Guide not found. Read it at https://github.com/zillanest/claudzilla/blob/main/GUIDE.md'
 const cells = (row: string) => row.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim())
 
 // Markdown in a pane sizes tables to the terminal, not the pane: a table wider than `columns` becomes one line per row.

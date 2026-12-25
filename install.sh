@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # claudzilla installer: links ~/.claude/* to this repo, merges settings,
 # installs node + rtk + plugins. Safe to re-run.
-#   git clone https://github.com/HT0710/claudzilla ~/claudzilla && ~/claudzilla/install.sh
-#   curl -fsSL https://raw.githubusercontent.com/HT0710/claudzilla/main/install.sh | bash
+#   git clone https://github.com/zillanest/claudzilla ~/claudzilla && ~/claudzilla/install.sh
+#   curl -fsSL https://raw.githubusercontent.com/zillanest/claudzilla/main/install.sh | bash
 set -euo pipefail
 
-REPO_URL="${CLAUDZILLA_REPO:-https://github.com/HT0710/claudzilla}"
+REPO_URL="${CLAUDZILLA_REPO:-https://github.com/zillanest/claudzilla}"
 DIR="${CLAUDZILLA_DIR:-$HOME/claudzilla}"
 DEST="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 NODE_MAJOR="${NODE_MAJOR:-24}"
