@@ -6,6 +6,8 @@
 
 One command turns a stock `~/.claude` into a careful senior dev's setup. Every part also has a name and a story: meet them in *Worlds* (alt+w).
 
+<sub>Unofficial add-on for Claude Code, not affiliated with or endorsed by Anthropic.</sub>
+
 [![Release](https://img.shields.io/github/v/release/zillanest/claudzilla?style=flat-square)](https://github.com/zillanest/claudzilla/releases/latest)
 [![Tests](https://img.shields.io/github/actions/workflow/status/zillanest/claudzilla/test.yml?branch=main&label=tests&style=flat-square)](https://github.com/zillanest/claudzilla/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
