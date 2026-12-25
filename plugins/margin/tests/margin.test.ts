@@ -4271,6 +4271,55 @@ test("a handoff note's Overview carries over: its earlier asks as TOPICS, its wr
   await clock.settle()
 })
 
+// A handoff session whose Overview never read, with `typed` prompts after the handoff's ask.
+const carriedRead = async ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], typed: string[], first = '') => {
+  const note = `# Handoff from chat-0\n\n## Earlier asks\n\n${first}- Theme colours\n- Dark mode toggle\n\n## User's ask\n\nadd a dark theme`
+  const rows = [JSON.stringify({ type: 'user', origin: { kind: 'plugin', name: 'primer', asUser: true }, timestamp: '1970-01-01T00:00:00Z', message: { content: note } })]
+  const answer = `${first && '- Theme colours\n'}- Dark mode toggle\n- CSV export\n- Release notes\n- Login fix`
+  const { clock, asks } = overviewHosts(on, () => ({ isAnswered: true, text: answer, usage: {} }), typed, true, rows)
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
+  await ui.press({ key: 'History' })
+  await ui.press({ key: 'Overview' })
+  await clock.settle()
+  await ui.drawn()
+  expect(asks).toHaveLength(1)
+  return { ui, clock, asks }
+}
+const EACH_NEW = 'a new topic for each different piece of work the prompts started'
+
+test('a first read of carried topics over several prompts adds every new topic, and the next read asks for the last only', async ($, on) => {
+  const typed = ['add csv export', 'ship it']
+  const { ui, clock, asks } = await carriedRead($, on, typed)
+  expect(asks[0]!.prompt).toContain(EACH_NEW)
+  expect(asks[0]!.prompt).toContain('- Theme colours\n- Dark mode toggle')
+  expect(await ui.find({ type: 'Text', text: /Login fix/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'update failed' })).toBeUndefined()
+  typed.push('fix the login')
+  await send($, 'fix the login')
+  await clock.advance(10)
+  await clock.settle()
+  expect(asks).toHaveLength(2)
+  expect(asks[1]!.prompt).not.toContain(EACH_NEW)
+  expect(asks[1]!.prompt).toContain('followed by a new last topic')
+  expect(asks[1]!.prompt).toContain('- Theme colours\n- Dark mode toggle\n- CSV export\n- Release notes\n- Login fix\n')
+})
+
+test('a carried topic the answer repeats is kept once', async ($, on) => {
+  const typed = ['add csv export', 'ship it']
+  const { clock, asks } = await carriedRead($, on, typed, '- Setup guide\n')
+  typed.push('fix the login')
+  await send($, 'fix the login')
+  await clock.advance(10)
+  await clock.settle()
+  expect(asks[1]!.prompt).toContain('- Setup guide\n- Theme colours\n- Dark mode toggle\n- CSV export\n- Release notes\n- Login fix\n')
+})
+
+test('a first read of carried topics with one prompt asks for the last topic only', async ($, on) => {
+  const { asks } = await carriedRead($, on, [])
+  expect(asks[0]!.prompt).toContain('followed by a new last topic')
+  expect(asks[0]!.prompt).not.toContain(EACH_NEW)
+})
+
 test('an old handoff note, asks as "Line N:" and no Chain, carries no TOPICS: those asks are long intent text', async ($, on) => {
   const handoff = `# Handoff from chat-0\n\nWritten 2026-11-16.\n\n## Earlier asks\n\n- Line 40: Dark mode toggle for the whole CLI\n\n## User's ask\n\nadd a dark theme`
   const rows = [JSON.stringify({ type: 'user', origin: { kind: 'plugin', name: 'primer', asUser: true }, timestamp: '2026-11-16T08:45:52Z', message: { content: handoff } })]
