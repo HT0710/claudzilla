@@ -4,7 +4,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const CONFIG_DIR = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
@@ -1197,7 +1197,7 @@ function mergeChecks(t, cwd, hits, cmd, moved) {
   if (cfg.rules.mergeChecks === "off" || t.some((x) => ["--disable-auto", "--help", "-h"].includes(x))) return;
   const pr = ghWord(["gh", ...ghWords(t)]), i = t.findIndex((x) => REPO_FLAG.test(x));
   const repo = i < 0 ? [] : t.slice(i, i + (/^(?:-R|--repo)$/.test(t[i]) ? 2 : 1));
-  if (moved.push || (moved.branch && !pr) || /[$`]/.test([pr, ...repo].join(" ")) || t.some((x) => /^-[dmrs]+R/.test(x)) || /\bGH_(?:REPO|HOST)=|\bxargs\b[^;&|\n]*\bgh\b/.test(cmd))
+  if (moved.lost || !existsSync(cwd) || moved.push || (moved.branch && !pr) || /[$`]/.test([pr, ...repo].join(" ")) || t.some((x) => /^-[dmrs]+R/.test(x)) || /\bGH_(?:REPO|HOST)=|\bxargs\b[^;&|\n]*\bgh\b/.test(cmd))
     return hitter(cfg, hits)("mergeChecks", `${MERGE_UNCLEAR} Run \`gh pr merge <number>\` as its own command, with the number and any -R <owner/repo> written out.`);
   // A failing exit code can still carry the list.
   const { stdout } = spawnSync("gh", ["pr", "checks", ...(pr ? [pr] : []), ...repo, "--json", "name,bucket"], { cwd, encoding: "utf8", timeout: 10000 });
@@ -1276,7 +1276,13 @@ function checkBash(cmd, cwd, s) {
   let stale = false, ghN = 0;
   const moved = {};
   for (const t of expand(cmd)) {
-    if (t[0] === "cd" && t[1]) { cwd = resolve(cwd, home(t[1])); continue; }
+    // popd and a bare or rotating pushd land in a folder the command doesn't name.
+    if (t[0] === "popd" || (t[0] === "pushd" && !/^[^+-]/.test(t[1] ?? ""))) { moved.lost = true; continue; }
+    if ((t[0] === "cd" || t[0] === "pushd") && t[1]) {
+      moved.lost = t[1] === "-" || /[$`]/.test(t[1]) || (moved.lost && !isAbsolute(home(t[1])));
+      cwd = resolve(cwd, home(t[1]));
+      continue;
+    }
     if (t[0] === "git") {
       checkGit(t, cwd, cmd, s, hits, branches, stale);
       const { sub } = gitParse(t, cwd);
