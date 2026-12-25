@@ -1173,6 +1173,25 @@ function ghMerge(t, cwd, text) {
   return mergeWords(m[2], /^\{owner\}\/\{repo\}$/.test(m[1]) ? undefined : m[1]);
 }
 
+// `gh repo create|new --push` pushes local commits, so pushVerify gates it.
+const REPO_CREATE_VALUE = /^(?:-(?:c*[dghlrpst])|--(?:description|gitignore|hash-algorithm|homepage|license|remote|source|team|template))$/;
+function ghRepoPush(t, cwd = ".") {
+  const a = ghWords(t);
+  if (a[0] !== "repo" || !["create", "new"].includes(a[1])) return null;
+  let push = false, dir = cwd;
+  for (let i = 2; i < a.length && a[i] !== "--"; i++) {
+    const w = a[i];
+    if (/^--help(?:=(?:true|1|t))?$/i.test(w)) return null;
+    if (/^--push(?:=(?:true|1|t))?$/i.test(w)) { push = true; continue; }
+    if (/^--push=/i.test(w)) { push = false; continue; }
+    if ((w === "-s" || w === "--source" || /^-c*s$/.test(w)) && a[i + 1] !== undefined) { dir = resolve(cwd, home(a[++i])); continue; }
+    if (w.startsWith("--source=")) { dir = resolve(cwd, home(w.slice(9))); continue; }
+    if (/^-c*s.+/.test(w)) { dir = resolve(cwd, home(w.slice(w.indexOf("s") + 1))); continue; }
+    if (REPO_CREATE_VALUE.test(w)) i++;
+  }
+  return push ? { dir } : null;
+}
+
 function ghPr(t, cwd, text) {
   const a = ghWords(t);
   if (a[0] === "pr") return ["create", "edit"].includes(a[1]) && { op: a[1], describes: prDescribes(["gh", ...a]) };
@@ -1312,8 +1331,9 @@ function checkBash(cmd, cwd, s) {
       else if (sub === "switch" || sub === "checkout") moved.branch = true;
     }
     else if (t[0] === "gh") {
-      const pr = ghPr(t, cwd, cmd);
+      const pr = ghPr(t, cwd, cmd), rp = !pr && ghRepoPush(t, cwd);
       if (pr) prGates(pr, cwd, cmd, s, hits);
+      else if (rp) { hitter(loadConfig(rp.dir).cfg, hits)("pushVerify", !verified(s) && WHY.pushVerify); moved.push = true; }
       else if (ghWords(t).slice(0, 2).join(" ") === "pr checkout") moved.branch = true;
       const merge = !pr && ghMerge(t, cwd, cmd);
       if (merge) { mergeChecks(merge, cwd, hits, cmd, moved); releaseSync(cwd, hits); }
@@ -1743,5 +1763,5 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
 
 export {
   BODY, CLAIM_RE, CONFIG_DIR, DEFAULTS, HEREDOC_RE, MACHINE_PROMPT, MSG, PERSISTS, SESSION_RE, TELLS, VERIFY, WHY,
-  bodyOf, ghBody, writingMsg, commitSubject, describeSettings, expand, firedRules, forceFlag, formatFlags, skipsHooks, ghPr, git, gitParse, keywordRe, loadConfig, mcpPr, nudge, prDescribes, proseOf, notWork, subjectProblem, triggerText, unchecked, unquote, writes, writingExempt, writingSlip, newWritingSlips,
+  bodyOf, ghBody, writingMsg, commitSubject, describeSettings, expand, firedRules, forceFlag, formatFlags, skipsHooks, ghPr, ghRepoPush, git, gitParse, keywordRe, loadConfig, mcpPr, nudge, prDescribes, proseOf, notWork, subjectProblem, triggerText, unchecked, unquote, writes, writingExempt, writingSlip, newWritingSlips,
 };
