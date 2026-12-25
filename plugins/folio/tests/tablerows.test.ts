@@ -35,6 +35,13 @@ test('cutTables: a table at a section end with end lines after it splits when co
   const section = `## A\n\n${table(['1'])}`
   expect(show(cutTables(section, 80, true))).toEqual(['## A', 'body 0'])
 })
+// The draw splits off only a table whose header line starts with `|`, so a cut one would draw it all once per row.
+test('cutTables: a table the draw keeps as text stays uncut', () => {
+  const indented = `## A\n\n- item\n\n  ${table(['1', '2']).replace(/\n/g, '\n  ')}\n\nafter`
+  const bare = `## A\n\n# | what\n---|---\n1 | x\n2 | x\n\nafter`
+  const barehead = `## A\n\n# | what |\n|---|---|\n| 1 | x |\n\nafter`
+  for (const section of [indented, bare, barehead]) expect(show(cutTables(section, 80))).toEqual([section])
+})
 test('cutTables: a fenced table stays text', () => {
   const section = `## A\n\n\`\`\`\n${table(['1'])}\n\`\`\`\n\nafter`
   expect(show(cutTables(section, 80))).toEqual([section])

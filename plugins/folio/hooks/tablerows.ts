@@ -58,8 +58,8 @@ export function cutTables(section: string, room: number, complete = false): Cut[
     const at = starts[i - body.length - 1]!
     const end = starts[j - 1]! + lines[j - 1]!.length
     const text = section.slice(at, end)
-    // The engine draws a wide table whole, so each row of a cut one would draw it all again.
-    if (isWide(text) || !tableGrid(text, room).asGrid) continue
+    // The draw keeps a wide table, or one whose header starts past `|`, as text, so each row of a cut one would draw it all again.
+    if (!line.startsWith('|') || isWide(text) || !tableGrid(text, room).asGrid) continue
     pushText(at)
     body.forEach((_, b) => cuts.push({ table: text, body: b, at, end }))
     from = end
