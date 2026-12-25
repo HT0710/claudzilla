@@ -1274,7 +1274,7 @@ test('auto-fold: a turn keeps its row count when over 500 rows draw before it fo
 })
 
 // Runs turns s1 to s<n> with these settings files, and says which stay open after the last one ends.
-const afSet = async ($: any, on: any, n: number, files: Record<string, object>) => {
+const afSet = async ($: any, on: any, n: number, files: Record<string, object>, starts = true) => {
   afEngine(on)
   const tags = Array.from({ length: n }, (_, i) => `s${i + 1}`)
   const log = chained(tags.flatMap((t, i) => afRows(t, afLive(i)))).map(r => JSON.stringify(r)).join('\n') + '\n'
@@ -1284,7 +1284,7 @@ const afSet = async ($: any, on: any, n: number, files: Record<string, object>) 
   on('env.get', (_: unknown, e: any) => ({ value: e.name === 'CLAUDE_CONFIG_DIR' ? '/cfg' : undefined }))
   on('process.run', () => ({ value: { exitCode: 0, stdout: '/repo\n', stderr: '' } }))
   on('fs.read', (_: unknown, e: any) => (all[e.path] ? { value: all[e.path]!.slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? 1e9)) } : { deny: 'ENOENT' }))
-  await $.session.start(start)
+  if (starts) await $.session.start(start)
   const turns = []
   for (const t of tags) turns.push(await afTurn($, t, t === tags.at(-1) ? AF_ON : null))
   await afEnd($)
@@ -1303,6 +1303,9 @@ test('foldAfterTurns 0 folds nothing, and the Fold button still works', async ($
   expect(open).toEqual([true, true, true])
   await tfPress(turns[0]!.line, 'turn-s1')
   expect(await afOpen(turns[0]!)).toEqual([false])
+})
+test('foldAfterTurns 0 holds with no session.start', async ($, on) => {
+  expect((await afSet($, on, 3, { [AF_USER]: { foldAfterTurns: 0 } }, false)).open).toEqual([true, true, true])
 })
 for (const bad of [-1, 1.5, '1']) {
   test(`foldAfterTurns ${JSON.stringify(bad)} is ignored, and the last valid file stands`, async ($, on) => {

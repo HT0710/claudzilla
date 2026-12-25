@@ -8,6 +8,7 @@ import {
   configured, drawn, endBash, finishRow, finished, group, groupOf, groups, head, launched, leafText, litLabels,
   liveBash, mainSteps, mountGroup, mountRow, native, nativePrompt, npmTest, off, patch, prompt, rail, reads, said,
   sentRow, setRows, shellNotice, start, startRows, textOf, transcript, treeOf, twoReads, useRow,
+  sxSettle,
 } from './folio-helpers'
 
 const created = (content: string) => ({ type: 'create', filePath: '/p/b.txt', content, structuredPatch: [] })
@@ -2301,6 +2302,21 @@ test('hideEditDiff false wins over toolRows simple', async ($, on) => {
   await mountRow($, 'Read', 'x', {}, '/p/b.txt', 'r2')
   expect(await textOf(first, 'r1')).toBe('native')
 })
+
+// /reload-plugins runs no session.start: the first row drawn reads the config.
+for (const [name, folio, want] of [
+  ['hideEditDiff false', { hideEditDiff: false }, 'native'],
+  ['toolRows detailed', { toolRows: 'detailed' }, '◼ Edited (1 file)  +1 −1'],
+] as const) {
+  test(`${name} holds with no session.start`, async ($, on) => {
+    native(on)
+    configured(on, { '/cfg/claudzilla.json': JSON.stringify({ folio }) })
+    const ui = await mountRow($, 'Edit', patch('-a', '+b'))
+    await sxSettle()
+    await ui.redraw()
+    expect(await textOf(ui)).toBe(want)
+  })
+}
 
 test('a bad config file or value leaves the default', async ($, on) => {
   native(on)
