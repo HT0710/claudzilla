@@ -103,7 +103,7 @@ With either value, Claude gets one warning per window and reset once about $2 or
 
 `autoUpdate` (machine file only): at startup or `/clear`, a background job (fetching at most hourly) fast-forwards the clone to the newest release tag (cut on each push to `main`) and re-runs `install.sh`; the next session says it updated (or failed, with the log). Uncommitted edits stay; skipped when the release changes the same part (first two path segments, such as `plugins/margin`) as an edit, or the clone has local commits. `"preview"` follows the newest `origin/release/<version>` branch instead of the newest tag, so it gets work that has not been reviewed yet. `true` switches a clone that preview moved back to the newest `v*` tag on `main`, and `false` only shows a notice with the command to do so.
 
-`trace` (machine file only): `false` stops the local trace in `~/.claude/claudzilla-trace/` (mode 0700, files 0600, secrets masked, 7 days / 50 MB kept, never uploaded) from the next session start. `/claudzilla report` then drafts from the conversation and a snapshot built on the spot.
+`trace` (machine file only): `false` stops the local trace in `~/.claude/claudzilla-trace/` (mode 0700, files 0600, secrets masked, 7 days / 500 MB kept, never uploaded) from the next session start. `/claudzilla report` then drafts from the conversation and a snapshot built on the spot.
 
 `tableWidth`: each prompt tells Claude the chat width (folio's width, else `COLUMNS`, which Claude Code passes to hooks), and a reply whose table renders wider gets flagged.
 
