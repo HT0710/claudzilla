@@ -263,20 +263,25 @@ hudrows sA aaaa1111 "$RF/trace/sA.hud.jsonl" 125:5h::1 200:5h:32:1
 hudrows sB bbbb2222 "$RF/trace/sB.hud.1.jsonl" 0:5h:10:1 100:5h:20:1
 hudrows sB bbbb2222 "$RF/trace/sB.hud.jsonl" 200:5h:32:1
 hudrows sC x "$RF/trace/sC.hud.jsonl" 0:ctx:5:0
-rfit() { js "const ids = new Map([['1', { sessionId: 'sA', type: 'request', ts: 150, usd: 1.8 }], ['2', { sessionId: 'sA', type: 'request', ts: 150, usd: null }], ['3', { sessionId: 'sA', type: 'request', usd: 1 }], ['4', { sessionId: 'sB', type: 'request', ts: 150, usd: 2.4 }], ['5', { sessionId: 'sC', type: 'request', ts: 150, usd: 30 }]$1]); const agents = new Map([['g', { session: 'sA', start: 130, mtime: 170, usd: 3.0 }]]); m.refreshFit({ configDir: '$RF', traceDir: '$RF/trace', ids, agents }); const f = JSON.parse(fs.readFileSync('$RF/claudzilla-fit.json', 'utf8')); out([+f.aaaa1111['5h'].toFixed(4), f.aaaa1111.wk, +f.bbbb2222['5h'].toFixed(4), f.bbbb2222.wk, f.cccc3333['5h'], Object.keys(f).length, fs.readdirSync('$RF').filter((n) => n.endsWith('.tmp')).length])"; }
+rfit() { js "const ids = new Map([['1', { sessionId: 'sA', type: 'request', ts: 150, usd: 1.8 }], ['2', { sessionId: 'sC', type: 'request', ts: 150, usd: null }], ['3', { sessionId: 'sA', type: 'request', usd: 1 }], ['4', { sessionId: 'sB', type: 'request', ts: 150, usd: 2.4 }], ['5', { sessionId: 'sC', type: 'request', ts: 150, usd: 30 }]$1]); const agents = new Map([['g', { session: 'sA', start: 130, mtime: 170, usd: 3.0 }]]); m.refreshFit({ configDir: '$RF', traceDir: '$RF/trace', ids, agents }); const f = JSON.parse(fs.readFileSync('$RF/claudzilla-fit.json', 'utf8')); out([+f.aaaa1111['5h'].toFixed(4), f.aaaa1111.wk, +f.bbbb2222['5h'].toFixed(4), f.bbbb2222.wk, f.cccc3333['5h'], Object.keys(f).length, fs.readdirSync('$RF').filter((n) => n.endsWith('.tmp')).length])"; }
 check_eq "refreshFit: per account, vanished window dropped, API key ignored" '[0.4,null,0.2,null,0.9,3,0]' "$(rfit "")"
 check_eq "refreshFit: batch spend skips the pair, old values stay" '[0.4,null,0.2,null,0.9,3,0]' "$(rfit ", ['6', { sessionId: 'sD', type: 'request', ts: 150, usd: 9.6 }]")"
 rm -f "$RF"/trace/*
 check_eq "refreshFit: empty trace folder keeps the file" '[0.4,null,0.2,null,0.9,3,0]' "$(rfit "")"
 
 rf2() { local d="$TMP/rf2"; rm -rf "$d"; mkdir -p "$d/trace"; "$@"; }
-rf2run() { js "const ids = new Map($1); m.refreshFit({ configDir: '$TMP/rf2', traceDir: '$TMP/rf2/trace', ids, agents: new Map() }); const f = JSON.parse(fs.readFileSync('$TMP/rf2/claudzilla-fit.json', 'utf8')); out(Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v['5h'] === null ? null : +v['5h'].toFixed(4)])))"; }
+rf2run() { js "const ids = new Map($1); m.refreshFit({ configDir: '$TMP/rf2', traceDir: '$TMP/rf2/trace', ids, agents: new Map(${2:-}) }); const f = JSON.parse(fs.readFileSync('$TMP/rf2/claudzilla-fit.json', 'utf8')); out(Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v['5h'] === null ? null : +v['5h'].toFixed(4)])))"; }
 rf2 hudrows sA aaaa1111 "$TMP/rf2/trace/sA.hud.jsonl" 0:5h:5:0 100:5h:20:1 200:5h:32:1
 check_eq "refreshFit: untagged row before the tag makes no step" '{"aaaa1111":null}' "$(rf2run "[['1', { sessionId: 'sA', type: 'request', ts: 150, usd: 4.8 }]]")"
 rf2 hudrows sA aaaa1111 "$TMP/rf2/trace/sA.hud.jsonl" 0:5h:10:1 100:5h:20:1 200:5h:32:1
 hudrows sB bbbb2222 "$TMP/rf2/trace/sB.hud.jsonl" 0:5h:10:1 100:5h:20:1 200:5h:32:1
 hudrows sM aaaa1111 "$TMP/rf2/trace/sM.hud.jsonl" 50:5h:15:1 120:5h:30:bbbb2222
 check_eq "refreshFit: mid-session account switch is unknown spend for both" '{"aaaa1111":null,"bbbb2222":null}' "$(rf2run "[['1', { sessionId: 'sA', type: 'request', ts: 150, usd: 4.8 }], ['2', { sessionId: 'sB', type: 'request', ts: 150, usd: 4.8 }], ['3', { sessionId: 'sM', type: 'request', ts: 150, usd: 50 }]]")"
+rf2 hudrows sA aaaa1111 "$TMP/rf2/trace/sA.hud.jsonl" 0:5h:10:1 100:5h:20:1 200:5h:32:1 300:5h:50:1
+TOK="usd: null, model: 'claude-opus-5-6', tokens: { input: 0, output: 1e5, cacheRead: 1e6, cacheWrite5m: 2e5, cacheWrite1h: 2e5 }"
+check_eq "refreshFit: a request logged without a price is priced from its tokens" '{"aaaa1111":0.32}' "$(rf2run "[['1', { sessionId: 'sA', type: 'request', ts: 150, $TOK }], ['2', { sessionId: 'sA', type: 'request', ts: 250, usd: 4.8 }]]")"
+check_eq "refreshFit: an agent logged without a price is priced from its tokens" '{"aaaa1111":0.32}' "$(rf2run "[['2', { sessionId: 'sA', type: 'request', ts: 250, usd: 4.8 }]]" "[['g', { session: 'sA', start: 130, mtime: 170, $TOK }]]")"
+check_eq "refreshFit: a request with no known price skips its pair" '{"aaaa1111":0.4}' "$(rf2run "[['1', { sessionId: 'sA', type: 'request', ts: 150, usd: 4.8 }], ['2', { sessionId: 'sA', type: 'request', ts: 250, ${TOK/opus-5-6/foo-1} }]]")"
 printf '{"cccc3333":{"5h":0.9,"wk":0.5,"at":1}}' > "$TMP/rf2/claudzilla-fit.json"; chmod 000 "$TMP/rf2/claudzilla-fit.json"
 check_eq "refreshFit: unreadable fit file is not overwritten" '["cccc3333"]' "$(js "m.refreshFit({ configDir: '$TMP/rf2', traceDir: '$TMP/rf2/trace', ids: new Map(), agents: new Map() }); fs.chmodSync('$TMP/rf2/claudzilla-fit.json', 0o600); out(Object.keys(JSON.parse(fs.readFileSync('$TMP/rf2/claudzilla-fit.json', 'utf8'))))")"
 
