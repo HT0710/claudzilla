@@ -474,6 +474,47 @@ test('after a restart a saved reply draws whole', async ($, on) => {
   expect(placed).toEqual([])
 })
 
+// A resumed chat with nothing saved: reply R is under a finished turn, reply L is the running turn's.
+const sxResumed = (on: any) => {
+  on('session.end', () => ({ sessionId: 's1' }))
+  const at = '1970-01-01T00:00:00.000Z'
+  const reply = (tag: string) => ({ type: 'assistant', uuid: sxId(tag), timestamp: at, message: { content: [{ type: 'text', text: sxSplit }] } })
+  transcript(on, '/t/s.jsonl', [
+    { type: 'user', uuid: 'p1', timestamp: at, origin: { kind: 'human' }, message: { content: 'ask' } },
+    reply('R'),
+    { type: 'system', subtype: 'turn_duration', uuid: 'line-1', timestamp: at },
+    { type: 'user', uuid: 'p2', timestamp: at, origin: { kind: 'human' }, message: { content: 'ask more' } },
+    reply('L'),
+  ])
+}
+
+test('an old reply first drawn mid-turn places nothing, before the transcript is read', async ($, on) => {
+  sxResumed(on)
+  const placed = await sxSetup($, on)
+  await $.session.end({ reason: 'resume' } as any)
+  for await (const _ of $.turn.step({ turnId: 't2', index: 0, model: 'm', messageCount: 1 } as any));
+  await sxReply($, 'R', sxSplit)
+  await sxSettle()
+  expect(placed).toEqual([])
+  expect(await sxShown(await sxReply($, 'R', sxSplit))).toContain('body-b')
+  await sxReply($, 'L', sxSplit)
+  await sxSettle()
+  expect(placed).toEqual([`${sxId('L')}-s1`, `${sxId('L')}-s2`])
+})
+
+test('an old reply draws whole at once when the transcript is read', async ($, on) => {
+  sxResumed(on)
+  const placed = await sxSetup($, on)
+  await $.session.end({ reason: 'resume' } as any)
+  for await (const _ of $.turn.step({ turnId: 't2', index: 0, model: 'm', messageCount: 1 } as any));
+  // The live reply's placement reads the transcript.
+  await sxReply($, 'L', sxSplit)
+  await sxSettle()
+  expect(await sxShown(await sxReply($, 'R', sxSplit))).toContain('body-b')
+  await sxSettle()
+  expect(placed).toEqual([`${sxId('L')}-s1`, `${sxId('L')}-s2`])
+})
+
 test('a saved reply drawn mid-turn before its rows draws whole, with no new placement', async ($, on) => {
   on('session.id', () => ({ value: 's1' }))
   sxSaved(on, 'R')

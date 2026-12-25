@@ -369,6 +369,13 @@ export function callsSeen(read: ReadText, path: string, scan: Scan, ids: string[
   return scan.run
 }
 
+// Reads until a finished turn holds `key` or the file ends.
+export function lineSeen(read: ReadText, path: string, scan: Scan, key: string, chunk = 4 * 1024 * 1024): Promise<unknown> {
+  if (!path) return Promise.resolve()
+  scan.run = scan.run.then(() => scanMore(read, path, scan, () => scan.lineOf.has(key), chunk)).catch(() => {})
+  return scan.run
+}
+
 // Reads until the reply's stop hook rows are in or the file ends.
 export function stopsSeen(read: ReadText, path: string, scan: Scan, key: string, chunk = 4 * 1024 * 1024): Promise<unknown> {
   if (!path) return Promise.resolve()

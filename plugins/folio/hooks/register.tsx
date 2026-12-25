@@ -8,7 +8,7 @@ import { layoutOf, pairWidths, parseDiff, type Hunk as DiffHunk } from './diff'
 import { DEFAULTS, readPalette } from './palette'
 import { drawnHash } from './drawn-hash.mjs'
 import { frame, restore } from './stream-format.mjs'
-import { callsSeen, cells as textCells, doneAt, foldLines, foldNeedsScroll, framePieces, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, newScan, opensInView, rowLines, sentAt, shouldScroll, splitAsk, stamp, stopsSeen, textRows, tidy, unpaste, widest, wrap } from './prompt'
+import { callsSeen, cells as textCells, doneAt, foldLines, foldNeedsScroll, framePieces, HIDDEN_TOOLS, ID_PREFIX, INTENT_TOOL, lineSeen, newScan, opensInView, rowLines, sentAt, shouldScroll, splitAsk, stamp, stopsSeen, textRows, tidy, unpaste, widest, wrap } from './prompt'
 import type { ReadText, Scan } from './prompt'
 import { listEnd, listLine, parseList } from './lists'
 import { cardText, engineLines, layCard, locate, settle, sliceShows, spanCells, type CardSpans } from './peekcard'
@@ -563,6 +563,15 @@ async function keptState($: EngineInterface): Promise<Kept | undefined> {
     for (const row of saved?.folded ?? []) folded.add(row)
     return { key, value: saved ?? { rows: {}, folded: [] } }
   }).catch(() => undefined)
+}
+// The transcript's scan, read up to the finished turn holding `key` or to its end.
+async function scanned($: EngineInterface, scans: Map<string, Scan>, known: string, key: string) {
+  const path = known || (await $.session.info().catch(() => undefined))?.transcriptPath
+  if (!path) return undefined
+  let scan = scans.get(path)
+  if (!scan) scans.set(path, scan = newScan())
+  await lineSeen((f, offset, length) => $.fs.read(f, { offset, length }) as Promise<string>, path, scan, key)
+  return scan
 }
 // Saves the folds, and a reply's placed rows when given.
 async function keep($: EngineInterface, key?: string, rows?: KeptRow[]) {
@@ -2545,6 +2554,7 @@ export const register: Register = on => {
   // Drawn rows not yet found in a finished turn of the transcript, with their keys there.
   const unfiled = new Map<string, { keys: string[]; isAsk: boolean }>()
   const endedAt = (line: string) => scans.get(transcriptPath)?.times.get(line.slice(0, ID_PREFIX)) ?? Infinity
+  const endedBefore = (scan: Scan | undefined, key: string) => (scan?.times.get(scan.lineOf.get(key)?.slice(0, ID_PREFIX) ?? '') ?? Infinity) < since
   // The line of a turn that ended before a resume or a reload: its rows draw in any order, so the transcript says whose they are.
   const oldLine = (keys: string[]) => {
     const lineOf = scans.get(transcriptPath)?.lineOf
@@ -4544,7 +4554,8 @@ export const register: Register = on => {
     }
     if (!placeable.has(key)) {
       if (placeable.size > 500) placeable.clear()
-      placeable.set(key, live && running)
+      // An old reply can first draw on a scroll up, mid-turn.
+      placeable.set(key, live && running && !oldLine([key]))
     }
     const cut = live && placeable.get(key) ? cutSections(e.props.text) : undefined
     const draw = async (source: string, after?: Part) => {
@@ -4600,6 +4611,13 @@ export const register: Register = on => {
         const want = planRows(key, sec, ended.has(key)).find(r => !sec.rows.some(x => x.id === r.id))
         if (!want) break
         const id = want.id
+        // Asked here, not at the draw, which would hold up the streaming reply.
+        if (!sec.rows.length && endedBefore(await scanned($, scans, transcriptPath, key), key)) {
+          sec.failed = true
+          placeable.set(key, false)
+          noteSections(key, 'whole', { reason: 'old reply' })
+          break
+        }
         if (!running) {
           if (sec.rows.length) sec.blocked = true
           else sec.failed = true
