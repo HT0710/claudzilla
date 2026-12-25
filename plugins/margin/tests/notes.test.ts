@@ -162,6 +162,38 @@ test('trash: the header button lists trashed notes under a Trash title, named wi
   expect(await ui.find({ key: 'notes:card:20261212-140455.txt' })).toBeDefined()
 })
 
+// The tick's read of `path` is held, `key` is pressed, then the read answers late.
+const pressDuringRead = async (ui: Awaited<ReturnType<typeof openTrashList>>, path: string, key: string) => {
+  disk.set(path, { text: disk.get(path)!.text, mtimeMs: 2 })
+  hold.reads = []
+  const waiting = hold.reads
+  const tick = clock.advance(5000)
+  await waitFor(() => waiting.length > 0)
+  hold.reads = undefined
+  await ui.press({ key })
+  await ui.redraw()
+  waiting.forEach(release => release())
+  await tick
+  await ui.redraw()
+}
+
+test('trash: a list read that ends after trash is pressed shows no live note under Trash', async ($, on) => {
+  const ui = await notesPane($, on, 'one', undefined, undefined, { cards: true, trash: IN_TRASH })
+  await ui.redraw()
+  await pressDuringRead(ui, NOTE, 'notes:trash')
+  expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('Trash')
+  expect(await ui.find({ key: 'notes:card:20261212-140455.txt' })).toBeUndefined()
+  expect(await ui.find({ key: 'notes:card:20261220-211218 old.txt' })).toBeDefined()
+})
+
+test('trash: a list read that ends after back is pressed shows no trashed note under Notes', async ($, on) => {
+  const ui = await openTrashList($, on)
+  await pressDuringRead(ui, '/repo/.claude/notes/.trash/20261220-211218 old.txt', 'notes:back')
+  expect(textOf(await ui.find({ key: 'notes:title' }))).toBe('Notes')
+  expect(await ui.find({ key: 'notes:card:20261220-211218 old.txt' })).toBeUndefined()
+  expect(await ui.find({ key: 'notes:card:20261212-140455.txt' })).toBeDefined()
+})
+
 test('trash: one note trashed twice gives two cards, and restore takes the pressed one', async ($, on) => {
   const { renames } = recordFs(on)
   const ui = await openTrashList($, on, { '20261219-100000 todo.txt': { text: 'first', mtimeMs: 1 }, '20261220-100000 todo.txt': { text: 'second', mtimeMs: 1 } })

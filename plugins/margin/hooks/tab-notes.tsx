@@ -272,7 +272,7 @@ async function settleNote($: EngineInterface, st: State): Promise<boolean> {
 export async function goCards($: EngineInterface): Promise<void> {
   const st = state
   if (!(await settleNote($, st))) return
-  st.cards = await listNotes($, st.root!, st.cards, folderOf(st))
+  await loadCards($, st)
   // The list has this key too; focus left on the edit field would land on the list button in its place.
   await $.ui.focus({ requestId: 'margin', key: 'notes:back' }).catch(() => undefined)
   st.view = 'cards'
@@ -341,10 +341,17 @@ async function cancelDelete(ctx: TabCtx): Promise<void> {
   await ctx.setModal(() => null)
 }
 
+// Dropped when trash or back changed the folder during the read; that press reads its own.
+async function loadCards($: EngineInterface, st: State): Promise<void> {
+  const folder = folderOf(st)
+  const cards = await listNotes($, st.root!, st.cards, folder)
+  if (folderOf(st) === folder) st.cards = cards
+}
+
 async function refreshCards($: EngineInterface): Promise<void> {
   const st = state
   st.root ??= await noteRoot($)
-  st.cards = await listNotes($, st.root, st.cards, folderOf(st))
+  await loadCards($, st)
   $.ui.invalidate('ui.render')
 }
 
@@ -422,7 +429,7 @@ export async function deleteNow($: EngineInterface, ctx: TabCtx): Promise<void> 
 export async function notesTick($: EngineInterface, shown = true): Promise<string[]> {
   const st = state
   if (shown && st.view === 'cards' && st.root && !st.saving) {
-    st.cards = await listNotes($, st.root, st.cards, folderOf(st))
+    await loadCards($, st)
     await redrawPane($)
   }
   if (st.view === 'note' && !st.trash && st.path && !st.saving && !st.renaming) {
@@ -439,7 +446,7 @@ export async function notesTick($: EngineInterface, shown = true): Promise<strin
 // The list kept while another tab showed is old; read before Notes draws.
 export async function rereadCards($: EngineInterface): Promise<void> {
   const st = state
-  if (st.view === 'cards' && st.root && !st.saving) st.cards = await listNotes($, st.root, st.cards, folderOf(st))
+  if (st.view === 'cards' && st.root && !st.saving) await loadCards($, st)
 }
 
 export async function fillPath($: EngineInterface, path: string): Promise<void> {
@@ -684,7 +691,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   })()
   const fade = sheet ? { fade: { keep: new Set(['modal']) } } : {}
   if (st.view === 'cards') {
-    st.cards ??= await listNotes($, st.root!, [], folderOf(st))
+    if (!st.cards) await loadCards($, st)
     const list = await cardList(
       $,
       ctx,
