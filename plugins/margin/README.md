@@ -8,7 +8,7 @@ A side pane that opens on its Overview tab, at session start as the last session
 
 <img src="../../.github/assets/git.png" alt="The Git tab: master with one changed file under CHANGES and one commit under COMMITS" width="430"> <img src="../../.github/assets/explorer.png" alt="The Explorer tab: the acme-api folder page with auth expanded to token.js and token.test.js" width="430">
 
-<img src="../../.github/assets/notes.png" alt="The Notes tab: a release checklist note shown as text" width="430"> <img src="../../.github/assets/memory.png" alt="The Memory tab: four memory cards with their names, descriptions and types" width="430">
+<img src="../../.github/assets/notes.png" alt="The Notes tab: a Markdown release checklist drawn with headings, checkboxes, a table, a quote and a code card" width="430"> <img src="../../.github/assets/memory.png" alt="The Memory tab: four memory cards with their names, descriptions and types" width="430">
 
 - **Click a prompt:** the chat scrolls to it.
 - **`↻`:** puts the prompt back in the prompt box.
@@ -62,7 +62,7 @@ On macOS `alt` is Option; your terminal must send it as Meta — see [Option key
 
 ## Needs
 
-Tested with Claude Code 2.1.312; mod events and methods can change between releases.
+Tested with Claude Code 2.1.357; mod events and methods can change between releases.
 
 `git` (Git tab), `gh` logged in (the Git tab's PR rows; without it they stay hidden), `tail` (`⤓ latest`) and `find` (agent transcripts) on `PATH`, `node` and claudzilla's `hooks/cost-trace.mjs` (Usage tab; without them it shows `Could not read the cost log.`), and `grep`: without it, the list still shows, read whole from the prompt history (up to 4 MiB), and a click finds only prompts already drawn.
 

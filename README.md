@@ -70,7 +70,7 @@ Answer first, evidence cited, one fix proposed, nothing edited until you say go,
 ### Answers you can scan
 - **Terse replies:** TL;DR first, tables over prose, every claim backed by a `file:line` or a command, or marked unverified.
 
-  <img src=".github/assets/answer.png" alt="Claude Code with claudzilla answering why a test fails: TL;DR first, then cause bullets citing file:line and the real test output" width="720">
+  <img src=".github/assets/answer.png" alt="Claude Code with claudzilla answering why a test fails: TL;DR first, then the cause, citing file:line and the real test output" width="720">
 
 - **Plain docs and commits:** docs, commits, PRs, issues and memory get full sentences, one idea per bullet; chat replies stay terse.
 
@@ -111,7 +111,7 @@ Answer first, evidence cited, one fix proposed, nothing edited until you say go,
 
 - **Verify before push:** push and PR wait until verification ran; "done" claims with no check run after the last edit get sent back.
 
-  <img src=".github/assets/verify.png" alt="Told not to run anything, Claude calls its edit untested; the stop hook still checks the reply for a done claim, and Claude answers no claim" width="720">
+  <img src=".github/assets/verify.png" alt="Told not to run anything, Claude calls its edit untested; the stop hook sends the reply back for its done claim, and Claude says it is not claiming a pass" width="720">
 
 - **Clean history:** Conventional Commits enforced, Claude session links and the "Generated with Claude Code" line stripped from commits and PRs ([details](plugins/byline/README.md)).
 - **Two sessions, one file:** before Claude edits a file another session edited in the last 30 minutes, it pauses once and the other session is told ([details](plugins/ledger/README.md)).
@@ -119,9 +119,9 @@ Answer first, evidence cited, one fix proposed, nothing edited until you say go,
 ### A better terminal
 - **Statusline:** cwd, branch, masked account email, context / prompt cache / 5h / weekly meters, model, effort, active skill, claudzilla version. `{"hud":{"layout":"compact"}}` in `~/.claude/claudzilla.json` draws it in 3 rows, `"minimal"` in 1 row.
 
-  <img src=".github/assets/statusline.png" alt="The status line during a turn: the context meter and the loaded skill beside the model" width="720">
+  <img src=".github/assets/statusline.png" alt="The full status line after a turn: the context meter and the loaded skill beside the model" width="720">
 
-  *During a real turn: the context meter and the skill Claude loaded. The `5h` and `wk` meters show only on a Claude subscription login, such as Pro, Max or Team. With an API key, the spend here, today and this month and a 24-hour chart take their place; on OpenRouter, today and month come from its bill. The symbols need the MesloLGS NF font; without it, basic symbols.*
+  *After a real turn: the context meter and the skill Claude loaded. The `5h` and `wk` meters show only on a Claude subscription login, such as Pro, Max or Team. With an API key, the spend here, today and this month and a 24-hour chart take their place; on OpenRouter, today and month come from its bill. The symbols need the MesloLGS NF font; without it, basic symbols.*
 
   <img src=".github/assets/statusline-compact.png" alt="The compact status line: four meters on one row, then the model, loaded skill and session name" width="720">
 
@@ -162,7 +162,7 @@ Margin Usage tab: what fills the context window, and what the session cost at AP
 
 Margin Notes tab: your own notes for the project, saved as you type.
 
-<img src=".github/assets/notes.png" alt="The margin's Notes tab: a release checklist note shown as text" width="523">
+<img src=".github/assets/notes.png" alt="The margin's Notes tab: a Markdown release checklist drawn with headings, checkboxes, a table, a quote and a code card" width="523">
 
 Margin Memory tab: what Claude remembers about the project, as cards you can search and group.
 
