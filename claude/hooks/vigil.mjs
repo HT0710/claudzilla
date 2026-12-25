@@ -563,10 +563,10 @@ export function curlWrites(words) {
   return false;
 }
 
-function writeLog(d, dir, kind, keys, cmd) {
+function writeLog(d, dir, kind, keys) {
   try {
     const name = actions.sessionName(deps.CONFIG_DIR, d.session_id);
-    actions.append(dir, { sid: d.session_id, ...(name && { name }), kind, keys, summary: actions.summaryOf(cmd) }, Date.now());
+    actions.append(dir, { sid: d.session_id, ...(name && { name }), kind, keys }, Date.now());
   } catch { /* the log never breaks a tool call */ }
 }
 
@@ -734,7 +734,7 @@ function settleBackground(s, fp, d, dir, now, logged = []) {
     b.since = now;
     refresh(s, fp, own, now);
     for (const k of logKeys) claimed.add(k);
-    if (logKeys.size) writeLog(d, dir, "git", [...logKeys], b.cmd);
+    if (logKeys.size) writeLog(d, dir, "git", [...logKeys]);
   }
 }
 
@@ -868,8 +868,8 @@ export function vigilPreTool(d, dir) {
     // Our own write is not a change: drop the Bash read of the same file.
     const key = `file:${resolve(p)}`;
     // Logged before the file changes, so a failed call still leaves a line.
-    if (f) writeLog(d, dir, "memory", [`memory:${f}`], `${d.tool_name} ${p}`);
-    if (nf) writeLog(d, dir, "note", [`note:${nf}`], `${d.tool_name} ${p}`);
+    if (f) writeLog(d, dir, "memory", [`memory:${f}`]);
+    if (nf) writeLog(d, dir, "note", [`note:${nf}`]);
     update(dir, d.session_id, (s) => ({ ...s, ...((f || nf) && { pending: { ...s.pending, ...(f && { [f]: true }), ...(nf && { [`note:${nf}`]: true }) } }), reads: (s.reads ?? []).filter((r) => r.key !== key) }));
   }
   const noteList = noteChanges(d, dir, undefined, recs), notes = [...noteList], res = { notes };
@@ -909,18 +909,18 @@ export function vigilPostTool(d, dir, failed = false) {
     delete s.calls?.[id];
     if (!failed && d.tool_name === "Bash") recordBash(s, String(d.tool_input?.command ?? ""), cwd, ctx.memDir, ctx.noteDir, now, branch, running);
     else if (!failed && d.tool_name === "ListAgents") recordPeers(s, d.tool_response, d.session_id, now);
-    if (d.tool_name === "SendMessage") writeLog(d, dir, "message", [], `SendMessage ${d.tool_input?.to}`);
+    if (d.tool_name === "SendMessage") writeLog(d, dir, "message", []);
     const entries = stateChanges(d.tool_name, d.tool_input, cwd, ctx.memDir, branch);
     const memKeys = entries.filter((e) => e.kind === "memory").map((e) => `memory:${e.file}`);
-    if (memKeys.length) writeLog(d, dir, "memory", [...new Set(memKeys)], d.tool_input?.command);
+    if (memKeys.length) writeLog(d, dir, "memory", [...new Set(memKeys)]);
     if (!failed && !running) {
       for (const e of entries) {
-        if (e.kind === "gh" && e.fact) writeLog(d, dir, e.logKind, [e.fact], d.tool_input?.command);
+        if (e.kind === "gh" && e.fact) writeLog(d, dir, e.logKind, [e.fact]);
         const ids = (e.kind === "ticket" || e.kind === "cloud") && !e.quiet ? realFacts(e.facts) : [];
-        if (ids.length) writeLog(d, dir, e.kind, ids, d.tool_input?.command);
+        if (ids.length) writeLog(d, dir, e.kind, ids);
       }
       const made = createKeys(d, cwd, branch);
-      if (made) writeLog(d, dir, "pr-create", made, d.tool_input?.command);
+      if (made) writeLog(d, dir, "pr-create", made);
     }
     if (!s.snap) return s;
     const plan = d.tool_name === "Bash" ? refreshPlan(String(d.tool_input?.command ?? ""), cwd, ctx.memDir, ctx.noteDir) : [];
@@ -942,12 +942,12 @@ export function vigilPostTool(d, dir, failed = false) {
       const moving = plan.filter((e) => e.write || e.sub === "fetch").map((e) => ({ ...e, keys: e.sub === "push" ? e.remoteKeys : e.keys.filter(keep).map((k) => k.replace(/^\?/, "")) }));
       const before = {}, logs = {};
       for (const { repo, keys } of moving) for (const k of Object.keys(fp)) if (keys.some((p) => matches(k, p))) { before[k] = fp[k]; logs[k] = reflogSize(repo, k); }
-      if (moving.length) s.bg = { ...s.bg, [id]: { at: now, since: now, cmd: actions.summaryOf(d.tool_input?.command), plan: moving, before, logs } };
+      if (moving.length) s.bg = { ...s.bg, [id]: { at: now, since: now, plan: moving, before, logs } };
     }
     const links = plan.flatMap((e) => (e.repo && e.keys.includes(`head:${e.repo.top}`) ? linksInto(fp, e.repo) : []));
     refresh(s, fp, [...plan.flatMap((e) => (e.write || e.sub === "fetch" ? inWorktrees(s, e.keys, e.repo, fp, e.write ? before ?? {} : null) : e.keys)).filter(keep).map((k) => k.replace(/^\?/, "")), ...links], now);
     acceptPending(s, fp, now);
-    if (logKeys.size) writeLog(d, dir, "git", [...logKeys], d.tool_input?.command);
+    if (logKeys.size) writeLog(d, dir, "git", [...logKeys]);
     return s;
   });
 }

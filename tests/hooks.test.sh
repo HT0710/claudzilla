@@ -2853,11 +2853,11 @@ printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 # va <js> [args]: run js with the module as `a`, node:fs as `fs`, a fresh log folder as `dir` and the args as `x`
 va() { node --input-type=module -e 'import * as a from "'"$REPO"'/claude/hooks/actions.mjs"; import * as fs from "node:fs";
 const [dir, ...x] = process.argv.slice(1), NOW = Date.UTC(2026, 0, 2, 12), DAY = 864e5, f = (t = NOW) => `${dir}/actions-${a.day(t)}.jsonl`;
-const rec = (sid, k) => ({ sid, kind: k, keys: [k], summary: k }), kinds = (r) => r.recs.map((e) => e.kind).join();
+const rec = (sid, k) => ({ sid, kind: k, keys: [k] }), kinds = (r) => r.recs.map((e) => e.kind).join();
 const out = (...v) => process.stdout.write(v.join(" "));
 '"$1" "$(mktemp -d "$TMP/act.XXXX")" "${@:2}"
 }
-check_eq "append: one line with t, sid, kind, keys, summary" "{\"t\":$(node -p 'Date.UTC(2026,0,2,12)'),\"sid\":\"s\",\"kind\":\"git\",\"keys\":[\"git\"],\"summary\":\"git\"}|600" "$(va 'a.append(dir, rec("s", "git"), NOW); out(fs.readFileSync(f(), "utf8").replace("\n", "|") + (fs.statSync(f()).mode & 0o777).toString(8))')"
+check_eq "append: one line with t, sid, kind, keys" "{\"t\":$(node -p 'Date.UTC(2026,0,2,12)'),\"sid\":\"s\",\"kind\":\"git\",\"keys\":[\"git\"]}|600" "$(va 'a.append(dir, rec("s", "git"), NOW); out(fs.readFileSync(f(), "utf8").replace("\n", "|") + (fs.statSync(f()).mode & 0o777).toString(8))')"
 check "append: a day file that is a directory is silent and does not throw" silent va 'fs.mkdirSync(f()); a.append(dir, rec("s", "git"), NOW)'
 check_eq "readNew: an unfinished last line is held back" "0 0" "$(va 'fs.writeFileSync(f(), "{\"sid\":\"o\""); const r = a.readNew(dir, { day: a.day(NOW), pos: 0 }, "me", NOW); out(r.recs.length, r.cur.pos)')"
 # Assigned first: bash 3.2 (macOS) brace-expands {a,b} inside an argument's "$(...)".
@@ -2870,9 +2870,6 @@ check_eq "readNew: a day change reads the old file's rest, then the new day" "a,
 check_eq "readNew: every day since the cursor is read, the first from its position" "a,b,c,d" "$(va 'const y = NOW - 3 * DAY; a.append(dir, rec("o", "seen"), y); const c = a.startCursor(dir, y); a.append(dir, rec("o", "a"), y); a.append(dir, rec("o", "b"), NOW - 2 * DAY); a.append(dir, rec("o", "c"), NOW - DAY); a.append(dir, rec("o", "d"), NOW); out(kinds(a.readNew(dir, c, "me", NOW)))')"
 check_eq "readNew: past 1 MiB it reads the last 1 MiB, whole lines only" "1048 52 1099 1100000" "$(va 'for (let i = 0; i < 1100; i++) { const s = JSON.stringify({ sid: "o", i: 1000 + i, p: "" }); fs.appendFileSync(f(), s.replace("\"p\":\"", "\"p\":\"" + "x".repeat(999 - s.length)) + "\n"); } const r = a.readNew(dir, { day: a.day(NOW), pos: 0 }, "me", NOW); out(r.recs.length, r.recs[0].i - 1000, r.recs.at(-1).i - 1000, r.cur.pos)')"
 check_eq "findLines: every sid since the time, across days" "b,c" "$(va 'a.append(dir, rec("o", "a"), NOW - DAY - 1); a.append(dir, rec("o", "b"), NOW - DAY); a.append(dir, rec("me", "c"), NOW); out(a.findLines(dir, NOW - DAY, NOW).map((e) => e.kind).join())')"
-check "summaryOf: a 48-hex token is masked and the home folder becomes ~" [ "$(va 'out(a.summaryOf("cat  " + process.env.HOME + "/k\n " + "ab12".repeat(12)))')" = "cat ~/k [masked]" ]
-check_eq "summaryOf: cut to 200 characters" 200 "$(va 'out(a.summaryOf("a ".repeat(300)).length)')"
-check_eq "append: a long summary is dropped, the line stays" "git false" "$(va 'a.append(dir, { ...rec("s", "git"), summary: "é".repeat(2100) }, NOW); const r = JSON.parse(fs.readFileSync(f(), "utf8")); out(r.kind, "summary" in r)')"
 check_eq "append: a line still 4096 bytes or more is not written" 0 "$(va 'a.append(dir, { ...rec("s", "git"), keys: ["é".repeat(2100)] }, NOW); out(fs.readdirSync(dir).length)')"
 check_eq "sessionName: the matching session file's name" "itsm-c4" "$(va 'fs.mkdirSync(`${dir}/sessions`); fs.writeFileSync(`${dir}/sessions/1.json`, "{bad"); fs.writeFileSync(`${dir}/sessions/2.json`, JSON.stringify({ sessionId: "s7", name: "" })); fs.writeFileSync(`${dir}/sessions/3.json`, JSON.stringify({ sessionId: "s7", name: "itsm-c4" })); out(a.sessionName(dir, "s7"))')"
 check_eq "sessionName: no file or bad JSON gives empty" "||" "$(va 'const none = a.sessionName(dir, "s7"); fs.mkdirSync(`${dir}/sessions`); fs.writeFileSync(`${dir}/sessions/1.json`, "{bad"); out(`${none}|${a.sessionName(dir, "s7")}|`)')"
@@ -2990,8 +2987,7 @@ check_eq "background pull: a removed worktree gets no line" 0 "$(own | grep -c "
 hook PostToolUse tool_name=SendMessage tool_input.to=peer >/dev/null
 check "SendMessage writes a message line with no keys" has "$(own)" '"kind":"message","keys":[]'
 vkmk; new_session; vkp >/dev/null; vkrun "git commit -q --allow-empty -m $(printf 'ab12%.0s' {1..12})"
-check "git: the summary is masked" has "$(own)" "[masked]"
-check_eq "git: the token is not in the line" 0 "$(own | grep -c 'ab12ab12')"
+check_eq "git: the commit message is not in the line" 0 "$(own | grep -c 'ab12ab12')"
 vkmk; new_session; mkdir -p "$CLAUDE_CONFIG_DIR/sessions"; printf '{"name":"itsm-c4","sessionId":"%s"}' "$SID" > "$CLAUDE_CONFIG_DIR/sessions/vklog.json"
 vkp >/dev/null; vkrun "git commit -q --allow-empty -m named"
 check "git: the line has the session name" has "$(own)" '"name":"itsm-c4"'
@@ -3057,8 +3053,6 @@ vkmk; new_session; vkp >/dev/null
 before=$(vkmem); vked Edit "$VKT/memory/a.md"
 check_eq "memory: an Edit adds one memory line" "$(expr "$before" + 1)" "$(vkmem)"
 check "memory: the line has the real path" has "$(own)" "\"memory:$(cd "$VKT/memory" && pwd -P)/a.md\""
-# A long temp path (macOS) is masked in the summary, so only its end is compared.
-check "memory: the Edit line has its summary" grep -q '"summary":"Edit [^"]*/memory/a\.md"' <<<"$(own)"
 before=$(vkmem); vkb "echo more >> $VKT/memory/a.md" >/dev/null
 check_eq "memory: a Bash write logs nothing at PreToolUse" "$before" "$(vkmem)"
 echo more >> "$VKT/memory/a.md"; vkpost "echo more >> $VKT/memory/a.md"
@@ -3217,6 +3211,10 @@ tcpost "curl -X POST https://x.example/issue/ABC-9" PostToolUseFailure "error=Ex
 check_eq "ticket write: a failed call writes no line" 0 "$(own | grep -c ABC-9)"
 tcpost "aws ec2 terminate-instances --instance-ids $EID"
 check "cloud write: a terminate writes a cloud line" has "$(own)" "\"kind\":\"cloud\",\"keys\":[\"cloud:$EID\"]"
+new_session; tcp >/dev/null
+tcpost "curl -X POST -H 'PRIVATE-TOKEN: hunter2' https://x.example/issue/ABC-11?api_key=hunter3"
+check "ticket write: a curl with a token is logged by ticket" has "$(own)" '"keys":["ticket:ABC-11"]'
+check_eq "ticket write: nothing of the command is in the log" 0 "$(own | grep -cE 'hunter|curl|TOKEN|example')"
 new_session; tcp >/dev/null
 tcpost "curl -X POST https://x.example/other"
 check_eq "ticket write: no id, no line" "" "$(own)"
