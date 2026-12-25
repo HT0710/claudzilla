@@ -316,7 +316,7 @@ test('a link in an H2 draws lilac', async ($, on) => {
   expect(leaf(await ui.findAll({ type: 'Text' }), 'Docs 2')?.props.color).toBe('#a396d2')
 })
 
-const CURL = 'curl -fsSL https://raw.githubusercontent.com/HT0710/claudzilla/main/install.sh | bash -s -- --add hud'
+const CURL = 'curl -fsSL https://raw.githubusercontent.com/zillanest/claudzilla/main/install.sh | bash -s -- --add hud'
 const readme = `# Install\n\n\`\`\`bash\n${CURL}\n\n--add hud\n\`\`\`\n`
 const sources = async (ui: any) => (await ui.findAll({ type: 'Code' })).map((c: any) => c.props.source)
 

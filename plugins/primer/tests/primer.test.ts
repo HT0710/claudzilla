@@ -29,7 +29,7 @@ test('fit joins extra cells with a dot', () => { expect(fit('| a | b | c |\n|---
 test('fit leaves tables in fences alone', () => { expect(fit('```\n' + TABLE + '\n```', 10)).toBe('```\n' + TABLE + '\n```') })
 
 const ran = (exitCode: number, stdout: string) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
-const MISSING = 'Guide not found. Read it at https://github.com/HT0710/claudzilla/blob/main/GUIDE.md'
+const MISSING = 'Guide not found. Read it at https://github.com/zillanest/claudzilla/blob/main/GUIDE.md'
 const props = (bodyColumns = 100, placement: 'dock' | 'inline' = 'dock', bodyRows = 40) => ({ title: 'guide', isFocused: true, bodyColumns, placement, scroll: { offset: 0, bodyRows }, view: {} })
 
 // Stands for the clone lookup and GUIDE.md; drives /claudzilla the way a session does.

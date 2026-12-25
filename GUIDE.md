@@ -9,7 +9,7 @@ This file is the user guide for claudzilla. You can read it here, or type `/clau
 
 [Claude Code](https://code.claude.com/docs/en/how-claude-code-works) is an AI coding agent. It runs in your terminal: you describe a task, and Claude reads your files, edits code and runs commands to do it.
 
-[claudzilla](https://github.com/HT0710/claudzilla) is a layer of configuration on top of Claude Code. It makes Claude a steadier partner for real work, and adds a bit of fun on the side. Its parts are rules that Claude follows, the *guard* (a hook that checks Claude's git commands and its "done" claims), skills for common workflows, and plugins that change what you see. Its files live in a *clone*, `~/claudzilla` by default, and the installer sets them up in `~/.claude`, the folder where Claude Code reads your configuration.
+[claudzilla](https://github.com/zillanest/claudzilla) is a layer of configuration on top of Claude Code. It makes Claude a steadier partner for real work, and adds a bit of fun on the side. Its parts are rules that Claude follows, the *guard* (a hook that checks Claude's git commands and its "done" claims), skills for common workflows, and plugins that change what you see. Its files live in a *clone*, `~/claudzilla` by default, and the installer sets them up in `~/.claude`, the folder where Claude Code reads your configuration.
 
 What changes compared with stock Claude Code:
 
@@ -440,7 +440,7 @@ Each changed file shows git's two status letters and its line counts: the first,
 
 Each commit shows its subject and age; unpushed commits are bright and counted as `↑N` in the header. Hover one for its id, author, branches, tags and size. Click it for its message and files, with `copy` for its id and, once pushed, `github` for its page on GitHub, GitLab, Codeberg or SourceHut.
 
-The mouse wheel scrolls each list. The `⇕` rule between CHANGES and COMMITS sets how the rows are shared: drag it or turn the wheel over it, and each side keeps at least one row; click it to move it to the top, and click it there to move it to the bottom. The [margin README](https://github.com/HT0710/claudzilla/blob/main/plugins/margin/README.md) has the full detail.
+The mouse wheel scrolls each list. The `⇕` rule between CHANGES and COMMITS sets how the rows are shared: drag it or turn the wheel over it, and each side keeps at least one row; click it to move it to the top, and click it there to move it to the bottom. The [margin README](https://github.com/zillanest/claudzilla/blob/main/plugins/margin/README.md) has the full detail.
 
 **Usage** shows where the context window and the money went. CONTEXT fills a grid of 100 squares by category, like `/context`, with a legend of tokens and percent; a narrow pane shows the legend without the grid. SPENT shows what the session, today, this week or this month cost at API list prices, split by cause: agents, chat, cache re-read and compaction. Hover the `for session ▾` chip and click a span in its menu. Under it, Breakdown splits the same dollars by model, agent, session or day; hover the `by model ▾` chip to pick, and scroll a long list with the wheel. The tab reads when it opens, after a span pick and after each main-chat reply while it shows. After the first read, each other span is read once in the background, so its first pick draws at once. A week or month read takes a while the first time, then reads a cache. Without `node` or the `hooks/cost-trace.mjs` file, SPENT says `Could not read the cost log.`
 
@@ -494,7 +494,7 @@ Choosing `both` or `claude` also sets `promptSuggestionEnabled` to `true` in `se
 - **`both`:** ballot's pick waits when the reply gave one, and Claude Code's own suggestion waits when it did not. This turns Claude Code's suggestion on, which sends a hidden request after each reply.
 - **`claude`:** only Claude Code's own suggestion waits, and the ballot card still appears. This turns Claude Code's suggestion on. While Claude Code's suggestion is off, ballot's pick fills the prompt box instead.
 
-The [ballot README](https://github.com/HT0710/claudzilla/blob/main/plugins/ballot/README.md) has the full detail.
+The [ballot README](https://github.com/zillanest/claudzilla/blob/main/plugins/ballot/README.md) has the full detail.
 
 ### Other plugins
 <!-- topic: plugins -->
@@ -503,13 +503,13 @@ If you installed them, four more plugins also run.
 
 **folio** draws the reply's frame and divider lines at your chat's width, so they never wrap, and links file paths to the margin. It also draws the card a new chat starts with: the claudzilla and Claude Code versions, the model and plan, and the last ask you typed in this folder, or the folder when `hideLastAsk` is `true`.
 
-**herald** toasts claudzilla update progress, usage limits passing 50, 75 and 90%, and when to compact. When another open session ends a turn with no background agents still running, or waits on a permission or a question, it toasts that for 10 seconds, such as `! claudzilla-35 waits on you · Bash permission · ⎇ main`. It also names each interactive session once, after its first clear answer with no background agents still running, as `<project>-<task>` such as `claudzilla-debug-flaky-test`, names it again after `/clear` or `/branch`, and keeps any name you set with `/rename`. After `/claudzilla handoff` the fresh session keeps the old name, also one you set, and gets its number in the chain right away, such as `claudzilla-debug-flaky-test-2`. If no usable name comes back, herald tries again on each of the next 2 turns, then takes a first name from its own list, such as `claudzilla-juliet`. The new name first shows as a `~~~ known as claudzilla-debug-flaky-test ~~~` line under that answer, or under a later one when a turn or a background shell is still running, and takes effect with your next prompt, so no `/rename` row appears. On sign-ins where Claude Code's built-in `cc-plugin-sec-default` guard skips plugin prompt hooks, such as Team, claudzilla's rules-guard applies the name with your next prompt instead, so no `/rename` row shows. Without rules-guard, herald falls back to `/rename` one turn later, so a `Session renamed to:` row follows the `known as` line. `{"herald":{"names":"nickname"}}` gives a one-word nickname instead, such as `claudzilla-kickstand`, and `{"herald":{"names":"off"}}` turns naming off. To change how long a herald toast shows, or turn one off, put its kind under `herald` in `~/.claude/claudzilla.json`, such as `{"herald":{"waiting":0}}`. The kinds and their times are in [CONFIGURATION.md](https://github.com/HT0710/claudzilla/blob/main/CONFIGURATION.md#guard-hook-config).
+**herald** toasts claudzilla update progress, usage limits passing 50, 75 and 90%, and when to compact. When another open session ends a turn with no background agents still running, or waits on a permission or a question, it toasts that for 10 seconds, such as `! claudzilla-35 waits on you · Bash permission · ⎇ main`. It also names each interactive session once, after its first clear answer with no background agents still running, as `<project>-<task>` such as `claudzilla-debug-flaky-test`, names it again after `/clear` or `/branch`, and keeps any name you set with `/rename`. After `/claudzilla handoff` the fresh session keeps the old name, also one you set, and gets its number in the chain right away, such as `claudzilla-debug-flaky-test-2`. If no usable name comes back, herald tries again on each of the next 2 turns, then takes a first name from its own list, such as `claudzilla-juliet`. The new name first shows as a `~~~ known as claudzilla-debug-flaky-test ~~~` line under that answer, or under a later one when a turn or a background shell is still running, and takes effect with your next prompt, so no `/rename` row appears. On sign-ins where Claude Code's built-in `cc-plugin-sec-default` guard skips plugin prompt hooks, such as Team, claudzilla's rules-guard applies the name with your next prompt instead, so no `/rename` row shows. Without rules-guard, herald falls back to `/rename` one turn later, so a `Session renamed to:` row follows the `known as` line. `{"herald":{"names":"nickname"}}` gives a one-word nickname instead, such as `claudzilla-kickstand`, and `{"herald":{"names":"off"}}` turns naming off. To change how long a herald toast shows, or turn one off, put its kind under `herald` in `~/.claude/claudzilla.json`, such as `{"herald":{"waiting":0}}`. The kinds and their times are in [CONFIGURATION.md](https://github.com/zillanest/claudzilla/blob/main/CONFIGURATION.md#guard-hook-config).
 
 **ledger** pauses Claude's first edit of a file that another live session edited in the last 30 minutes, and tells that session.
 
 **chamberlain** opens the settings pane. Press alt+s, click the Settings button on the margin rail's top row, or type `/claudzilla-settings`. The pane docks in the side panel beside the chat until you press Escape, twice if you clicked the list. It lists every claudzilla setting with all its choices on the row. Click a choice to save it, or click the list once and each key press saves one value. A pane edit never writes a committed file: a value shared with your project goes to `.claude/claudzilla.local.json`, and a default for all projects goes to `~/.claude/claudzilla.json`. `allowMain` is the exception: it is meant for one repo, so turning it on writes `.claude/claudzilla.local.json`. Lists, such as the guard's word lists, stay file edits. Each experimental row shows its stage: `new` in its first release, `trial` while it is off by default, and `proven` once it is on by default. A pane too narrow for every row's choices drops the stage words from the list, and the row's detail still shows its stage.
 
-For the names and what each one does, see [BESTIARY.md](https://github.com/HT0710/claudzilla/blob/main/BESTIARY.md).
+For the names and what each one does, see [BESTIARY.md](https://github.com/zillanest/claudzilla/blob/main/BESTIARY.md).
 
 ## Settings and cost
 
@@ -571,7 +571,7 @@ In this list, `env`, `permissions` and `model` go in `~/.claude/settings.overrid
 - **Set how strictly Claude keeps changes small:** set `PONYTAIL_DEFAULT_MODE` to `full` to stop Claude pushing back on parts of a request, `lite` to build what you asked, or `off` (if you installed ponytail).
 - **Get fewer permission prompts:** set `permissions.defaultMode` to `acceptEdits` or `auto`. See *Approve actions* (`/claudzilla approve`).
 - **Use another model or effort:** run `/model` or `/effort` in a session. A default that `/model` or `/effort` saves lasts only until the next update; for every session, set `model` or `effortLevel` in `settings.overrides.json`, such as `"model": "sonnet"`.
-- **Loosen a guard rule:** set it under `rules`. Values: blocks take `deny`, `remind` or `off`; `doneClaim` takes `now`, `flag` or `off`; skill reminders take `remind` or `off`; reply format checks take `flag` or `off`; `specExclude` takes `on` or `off`; `nearLimit` takes `ask` or `continue`. The rule names are in [CONFIGURATION.md](https://github.com/HT0710/claudzilla/blob/main/CONFIGURATION.md#guard-hook-config).
+- **Loosen a guard rule:** set it under `rules`. Values: blocks take `deny`, `remind` or `off`; `doneClaim` takes `now`, `flag` or `off`; skill reminders take `remind` or `off`; reply format checks take `flag` or `off`; `specExclude` takes `on` or `off`; `nearLimit` takes `ask` or `continue`. The rule names are in [CONFIGURATION.md](https://github.com/zillanest/claudzilla/blob/main/CONFIGURATION.md#guard-hook-config).
 - **Commit to `main` in a solo repository:** put `{"rulesGuard":{"allowMain":true}}` in `<repo>/.claude/claudzilla.local.json`.
 - **Stop auto-update:** put `{"rulesGuard":{"autoUpdate":false}}` in `~/.claude/claudzilla.json`; you still get the notice. If preview moved your clone to a release branch, that notice also shows the command to return to the newest tag on `main`.
 - **Change other guard settings:** `compactNudge` (the context size, in tokens, at which Claude suggests compacting; `0` turns it off), `coldCompact` (how many times `compactNudge` the context must reach before claudzilla compacts by itself while you are away, `2` by default; `0` never), `reviewNudge`, `autoUpdate` and `trace` (`false` stops the local trace; machine file only) sit next to `rules`, not inside it.
@@ -870,7 +870,7 @@ cd ~/claudzilla && git pull && ./install.sh
 
 #### Add or remove parts
 
-Run `~/claudzilla/install.sh --add margin` to add a part, or `--remove margin` to take it out. The [README](https://github.com/HT0710/claudzilla/blob/main/README.md#install) lists the other flags, such as `--full`, `--custom` and `--yes`. The parts are `hud` (the status line), `rtk`, `caveman`, `ponytail`, `folio`, `margin`, `ballot`, `chamberlain` (the settings pane), `herald`, `byline` and `ledger`.
+Run `~/claudzilla/install.sh --add margin` to add a part, or `--remove margin` to take it out. The [README](https://github.com/zillanest/claudzilla/blob/main/README.md#install) lists the other flags, such as `--full`, `--custom` and `--yes`. The parts are `hud` (the status line), `rtk`, `caveman`, `ponytail`, `folio`, `margin`, `ballot`, `chamberlain` (the settings pane), `herald`, `byline` and `ledger`.
 
 #### Uninstall
 
@@ -885,9 +885,9 @@ It asks first, then removes claudzilla's links, settings entries, keys and plugi
 #### Get help
 
 - Run `/help` to list Claude Code's commands, or `/doctor` to check your Claude Code setup.
-- Report a claudzilla problem or ask a question in [claudzilla's GitHub issues](https://github.com/HT0710/claudzilla/issues).
-- Read every claudzilla setting in [CONFIGURATION.md](https://github.com/HT0710/claudzilla/blob/main/CONFIGURATION.md).
-- Read each plugin's README: [margin](https://github.com/HT0710/claudzilla/blob/main/plugins/margin/README.md), [ballot](https://github.com/HT0710/claudzilla/blob/main/plugins/ballot/README.md), [chamberlain](https://github.com/HT0710/claudzilla/blob/main/plugins/chamberlain/README.md), [folio](https://github.com/HT0710/claudzilla/blob/main/plugins/folio/README.md), [byline](https://github.com/HT0710/claudzilla/blob/main/plugins/byline/README.md), [primer](https://github.com/HT0710/claudzilla/blob/main/plugins/primer/README.md), [herald](https://github.com/HT0710/claudzilla/blob/main/plugins/herald/README.md), [ledger](https://github.com/HT0710/claudzilla/blob/main/plugins/ledger/README.md).
+- Report a claudzilla problem or ask a question in [claudzilla's GitHub issues](https://github.com/zillanest/claudzilla/issues).
+- Read every claudzilla setting in [CONFIGURATION.md](https://github.com/zillanest/claudzilla/blob/main/CONFIGURATION.md).
+- Read each plugin's README: [margin](https://github.com/zillanest/claudzilla/blob/main/plugins/margin/README.md), [ballot](https://github.com/zillanest/claudzilla/blob/main/plugins/ballot/README.md), [chamberlain](https://github.com/zillanest/claudzilla/blob/main/plugins/chamberlain/README.md), [folio](https://github.com/zillanest/claudzilla/blob/main/plugins/folio/README.md), [byline](https://github.com/zillanest/claudzilla/blob/main/plugins/byline/README.md), [primer](https://github.com/zillanest/claudzilla/blob/main/plugins/primer/README.md), [herald](https://github.com/zillanest/claudzilla/blob/main/plugins/herald/README.md), [ledger](https://github.com/zillanest/claudzilla/blob/main/plugins/ledger/README.md).
 - Learn Claude Code itself in [Claude Code's docs](https://code.claude.com/docs/en/overview).
 - claudzilla is built on [caveman](https://github.com/JuliusBrussee/caveman), [ponytail](https://github.com/DietrichGebert/ponytail), [superpowers](https://github.com/obra/superpowers) and [rtk](https://github.com/rtk-ai/rtk).
 
@@ -1042,7 +1042,7 @@ Every part of claudzilla is a creature with a name. Most come from the print sho
   - **Lair:** `docs/chancery/`, one folder per job.
   - **First seen:** v1.10.
 
-For each creature's full entry, and the rules for naming a new one, see [BESTIARY.md](https://github.com/HT0710/claudzilla/blob/main/BESTIARY.md).
+For each creature's full entry, and the rules for naming a new one, see [BESTIARY.md](https://github.com/zillanest/claudzilla/blob/main/BESTIARY.md).
 
 ### Chronicle
 <!-- topic: chronicle -->
