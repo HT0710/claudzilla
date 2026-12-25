@@ -13,11 +13,10 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(realpathSync(fileURLToPath(import.meta.url)));
 const DIR = join(HERE, "..", "experimental");
 const ID = /^[a-z][A-Za-z0-9]*$/;
-const DEFAULT_ON = new Set(["steward", "chancery", "baton"]);
+const DEFAULT_ON = new Set(["steward", "baton"]);
 // Release each feature first shipped in, and the one it became on by default in (null: still off by default).
 const RELEASES = {
   steward: { since: "1.8", defaultSince: "1.9" },
-  chancery: { since: "1.10", defaultSince: "1.11" },
   baton: { since: "1.10", defaultSince: "1.13" },
   bursar: { since: "1.11", defaultSince: null },
   vigil: { since: "1.12", defaultSince: null },

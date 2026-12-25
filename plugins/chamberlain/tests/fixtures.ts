@@ -503,14 +503,6 @@ export const EXPERIMENTAL = [
   "defaultSince": null
  },
  {
-  "id": "chancery",
-  "description": "Designs a feature with the `blueprint` skill instead of `superpowers:brainstorming`, and keeps each job's papers in `docs/chancery/`.",
-  "on": true,
-  "default": true,
-  "since": "1.10",
-  "defaultSince": "1.11"
- },
- {
   "id": "steward",
   "description": "Picks, per task, whether to delegate to a subagent and at which model and effort.",
   "on": true,

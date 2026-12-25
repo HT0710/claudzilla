@@ -1393,10 +1393,8 @@ function onPreTool(d) {
     return report(hits);
   }
   if (d.tool_name === "Skill") {
-    // A permissions.deny entry can't follow the experiment switch, so the chancery gate lives here.
-    const skill = String(d.tool_input?.skill ?? "");
-    if (isOn("chancery") ? skill === "superpowers:brainstorming" : skill === "blueprint")
-      deny(isOn("chancery") ? "Chancery is on: use the blueprint skill instead of superpowers:brainstorming." : "blueprint is off: the chancery experiment is not on. Use superpowers:brainstorming.");
+    // A permissions.deny entry can't name the skill to use instead.
+    if (d.tool_input?.skill === "superpowers:brainstorming") deny("Use the blueprint skill instead of superpowers:brainstorming.");
     return;
   }
   if (!["Edit", "Write", "NotebookEdit"].includes(d.tool_name)) return;

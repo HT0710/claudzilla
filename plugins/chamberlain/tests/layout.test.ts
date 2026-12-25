@@ -212,7 +212,6 @@ test('experiment row: stage word between the name and the choices, in its role c
   expect(style(l, 'trial')).toBe('warning')
   expect(style(rowLayout(srow('bursar'), st(true), 65, SCOL), 'new')).toBe('fix')
   expect(style(rowLayout(srow('steward'), st(true), 65, SCOL), 'proven')).toBe('success')
-  expect(rowLayout(srow('chancery'), st(true), 65, SCOL).text.startsWith('  chancery   proven')).toBe(true)
 })
 test('experiment row width does not change on select, and a narrow row drops the stage', () => {
   for (const id of ['baton', 'bursar', 'steward']) {
@@ -255,7 +254,6 @@ test('detail: stage line for an experiment', () => {
   expect(text('steward')).toBe('proven: since v1.8, on by default since v1.9')
   expect(text('baton')).toBe('trial: since v1.10, on by default since v1.13')
   expect(text('bursar')).toBe('new: since v1.11, off by default')
-  expect(text('chancery')).toBe('proven: since v1.10, on by default since v1.11')
   expect(detailRows(row('herald.names'), view({ value: 'task' }), 65).some(d => d.label === 'stage')).toBe(false)
 })
 test('a later row says Claude Code applies its part after the next update', () => {

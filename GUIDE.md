@@ -20,7 +20,7 @@ What changes compared with stock Claude Code:
 - **Permissions:** sessions start in Manual mode, so Claude asks before it edits files or runs commands. Recent versions of stock Claude Code start in auto mode, where a classifier reviews most actions instead of asking you.
 - **Screen:** if you installed them, the status line, the margin, the ballot card, the folio dividers and the herald toasts.
 - **Subagents:** Claude decides for each task whether to hand parts of it to subagents. This is Steward, on by default.
-- **Design:** Claude designs a new feature with the `blueprint` skill before any build. This is Chancery, on by default.
+- **Design:** Claude designs a new feature with the `blueprint` skill before any build. This is Chancery.
 - **Handoffs:** in a long session, Claude offers to continue the job in a fresh session after `/claudzilla handoff`. This is Baton, on by default.
 - **A bit of fun:** every part has a name and a story. Meet them in *Worlds* (`/claudzilla bestiary`).
 
@@ -241,8 +241,8 @@ Some skills hand tasks to *subagents*: helpers that each work in their own conte
 claudzilla adds these skills of its own:
 
 - **`pr`:** Claude runs it before it opens or edits a pull request: pre-PR checks, then the description template. The guard blocks a pull request without it.
-- **`blueprint`:** designs a feature or change before any build. It asks only what it must, writes a short spec, and waits for your go before planning. When the value is in how it feels to use, it also offers a rough version to try first. It is part of the Chancery experiment, on by default from v1.11 in place of `brainstorming`: run `/claudzilla experimental chancery off` to go back.
-  - **Switch:** while Chancery is off, the guard stops Claude from calling `blueprint`. While it is on, the guard stops Claude from calling `superpowers:brainstorming`. Typing either skill yourself still runs it.
+- **`blueprint`:** designs a feature or change before any build. It asks only what it must, writes a short spec, and waits for your go before planning. When the value is in how it feels to use, it also offers a rough version to try first. It is the first skill of Chancery, which keeps each job's spec and plan in one folder under `docs/chancery/`.
+  - **Instead of `brainstorming`:** the guard stops Claude from calling `superpowers:brainstorming`. Typing it yourself still runs it.
 - **`/rule-review`:** counts how often each claudzilla rule slipped, from your local transcripts. Only you run it; a weekly summary appears at startup. It shares the counts, never the text, as a GitHub issue only after you say yes.
 - **`claudzilla-report` and `claudzilla-compact`:** run by `/claudzilla report` and `/claudzilla compact`. See *Report a problem* and *Manage context*.
 - **`claudzilla-tour`:** run by `/claudzilla tour`. See *What claudzilla is*.
@@ -619,7 +619,7 @@ The key names in each table:
 ### Experimental features
 <!-- topic: labs -->
 
-An experimental feature is new behaviour that may change or be removed. Most are off until you turn them on. Steward (agent routing), Chancery (designs with `blueprint`) and Baton (handoff offers) are on by default, and you can turn any of them off. Once it proves itself, it moves into the normal rules.
+An experimental feature is new behaviour that may change or be removed. Most are off until you turn them on. Steward (agent routing) and Baton (handoff offers) are on by default, and you can turn either off. Once a feature proves itself, it moves into the normal rules and loses its switch, as Chancery did in v1.14.
 
 #### Switch one on or off
 
@@ -629,8 +629,6 @@ An experimental feature is new behaviour that may change or be removed. Most are
 
 #### The features
 
-- **Chancery** (`chancery`): on by default from v1.11; run `/claudzilla experimental chancery off` to turn it off. Claude designs features with the `blueprint` skill instead of `brainstorming`, and keeps each job's spec and plan in one folder under `docs/chancery/`.
-  - **Guard:** the guard blocks Claude's call to whichever skill is off: `blueprint` while Chancery is off, `superpowers:brainstorming` while it is on. This starts at the next tool call, while the rule text applies from the next session.
 - **Baton** (`baton`): on by default from v1.13; run `/claudzilla experimental baton off` to turn it off. With Stylus on, Claude can save facts that only the chat holds to a short-term note first, so a fresh session loses less.
   - **Offer:** once context passes the `compactNudge` threshold, Claude can offer to continue the same job in a fresh session after `/claudzilla handoff`. A turn that a finished background agent starts can bring the offer too.
   - **Suggestion:** if you installed the ballot plugin, it puts that command in your empty prompt box as a dim suggestion. Tab takes it, Enter sends it.
@@ -930,7 +928,7 @@ Headline features of recent versions. Restart Claude after an update to use them
 - **Reply rail:** in the fullscreen terminal, folio's rail runs beside the whole reply, so a turn reads as one line from your prompt to its last row. A prompt card of 13 or more lines, such as a handoff note, folds until you click it (`/claudzilla replies`).
 - **taster:** a lean haiku scout checks a change live in a terminal app, a Claude Code plugin or the status line, a web page or an HTTP API, and starts on about 11K tokens instead of 30K (`/claudzilla bestiary`).
 - **Theme renamed:** claudzilla's theme is now `custom:claudzilla`. If you set `custom:mine` in `settings.overrides.json`, change it to `custom:claudzilla`. A theme file you put in the old linked `themes` folder stays in the clone; move it to `~/.claude/themes`.
-- **Chancery on by default:** Claude designs features with the `blueprint` skill instead of `brainstorming`. It asks fewer questions, gives each pick a reason, and keeps each job's papers in one folder. Run `/claudzilla experimental chancery off` to go back (`/claudzilla labs`).
+- **Chancery on by default:** Claude designs features with the `blueprint` skill instead of `brainstorming`. It asks fewer questions, gives each pick a reason, and keeps each job's papers in one folder (`/claudzilla skills`).
 
 ## Worlds
 
@@ -1020,8 +1018,6 @@ Every part of claudzilla is a creature with a name. Most come from the print sho
   - **Habit:** when a usage window is nearly spent, it taps Claude once, so the work stops at a clean step.
   - **Taming:** `/claudzilla experimental bursar on` wakes it.
   - **First seen:** v1.11.
-- **chancery:** awake by default from v1.11. It designs every job with `blueprint` instead of `brainstorming`. Its full entry is under Summons.
-  - **Taming:** `/claudzilla experimental chancery off` puts it to sleep.
 - **steward:** a court officer who stands behind every task. It decides which parts to send off to subagents, and on which model. Tamed in v1.9, it now runs by default.
   - **Habit:** the third inline search in a turn with no subagent call is refused, so a long lookup goes to a scout such as atlas.
   - **Taming:** it still counts as a wild one, so `/claudzilla experimental steward off` puts it back to sleep.
@@ -1296,7 +1292,7 @@ Subagents had been quietly breaking the guard. Their tool calls reached it under
 
 Two old names changed as well. The pane called Guide became Primer, because it was the only pane not named after its plugin. The beast's colours took their own name, so the theme is now `custom:claudzilla`.
 
-Last came chancery, asleep since v1.10. A trace of 22 blueprint sessions and 48 brainstorming sessions settled it. blueprint reached a plan in 3 turns against 7, with fewer questions. The tamer woke chancery for everyone. `/claudzilla experimental chancery off` puts it back to sleep.
+Last came chancery, asleep since v1.10. A trace of 22 blueprint sessions and 48 brainstorming sessions settled it. blueprint reached a plan in 3 turns against 7, with fewer questions. The tamer woke chancery for everyone.
 
 Then the gate came, as it always does. Small fixes filled the last days: the status line learned to draw without `Digest::SHA`, and chamberlain learned to keep `allowMain` in the one repo it was meant for.
 
