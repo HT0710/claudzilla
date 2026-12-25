@@ -39,7 +39,7 @@ clip() {
 prompt_row() { tm capture-pane -t "$SHOT" -p | grep -F '❯' | tail -1; }
 
 # card_row N: the first 14 characters of the ballot card's row N.
-card_row() { tm capture-pane -t "$SHOT" -p | sed -n "s/.*│ *$1: \(.\{1,14\}\).*/\1/p" | head -1; }
+card_row() { tm capture-pane -t "$SHOT" -p | sed -n "s/.*│ *$1: \(.\{1,14\}\).*/\1/p" | head -1 | sed 's/ *$//'; }
 
 # copy_at LANG: hovers the code card whose top edge names LANG, then "X Y" of Copy, which shows in its bottom edge on hover.
 copy_at() {
@@ -60,12 +60,26 @@ print(*hit)' "$1"
 # has DIR REGEX: some frame in DIR shows REGEX.
 has() { cat "$1"/*.ansi | sed 's/\x1b\[[0-9;:]*m//g' | grep -E -- "$2" >/dev/null; }
 
-# hud_layout full|compact|minimal: the status line layout for the next session; the user's own claudzilla.json
-# is saved once and put back on exit.
 CONF="$HOME/.claude/claudzilla.json"
+# conf_save: keeps the user's own claudzilla.json once; hud_restore puts it back.
+conf_save() {
+  if [ -e "$WORK/claudzilla.json.orig" ] || [ -e "$WORK/claudzilla.json.none" ]; then return 0; fi
+  if [ -e "$CONF" ]; then cp "$CONF" "$WORK/claudzilla.json.orig" || { rm -f "$WORK/claudzilla.json.orig"; return 1; }
+  else touch "$WORK/claudzilla.json.none"; fi
+}
+# conf_defaults: experimental features and guard rules as a new user has them; the status line layout stays the user's.
+conf_defaults() {
+  conf_save || return 1
+  [ ! -e "$CONF" ] || python3 -I - "$CONF" <<'PY'
+import json, sys
+conf = json.load(open(sys.argv[1]))
+for k in ("experimental", "rulesGuard"): conf.pop(k, None)
+json.dump(conf, open(sys.argv[1], "w"), indent=2)
+PY
+}
+# hud_layout full|compact|minimal: the status line layout for the next session.
 hud_layout() {
-  [ -e "$WORK/claudzilla.json.orig" ] || [ -e "$WORK/claudzilla.json.none" ] ||
-    { [ -e "$CONF" ] && cp "$CONF" "$WORK/claudzilla.json.orig" || touch "$WORK/claudzilla.json.none"; }
+  conf_save || return 1
   python3 -I - "$CONF" "$1" <<'PY' || return 1
 import json, os, sys
 path, layout = sys.argv[1], sys.argv[2]
@@ -89,7 +103,6 @@ statusline_still() {
   hud_layout "$2" || return 1
   # Under ~30 rows the status line drops its model/skill row. TOP keeps the spinner, prompt box and status line.
   start "$DEMO" 110 30 && margin_want off || return 1
-  trap 'finish; hud_restore' EXIT
   frames "$d" 240 "$3" & local f=$!
   ask "why does the auth test fail?" 200; local ok=$?
   sleep 2; touch "$d/stop"; wait "$f"
@@ -114,7 +127,8 @@ shot_statusline_minimal() { statusline_still statusline-minimal minimal 22; }
 shot_ballot() {
   local d="$WORK/ballot" top end opt before pick f ok; rm -rf "$d"
   start "$DEMO" 110 42 && margin_want off || return 1
-  ask "why does the auth test fail?" 200 && wait_for '│ *1: ' 10 && wait_for '│ *2: ' 2 || return 1
+  # Asks for options: with one sane fix the rules write no Decision, so no card.
+  ask "why does the auth test fail? weigh the fix options" 200 && wait_for '│ *1: ' 10 && wait_for '│ *2: ' 2 || return 1
   top=$(row '╭'); end=$(row '❯')
   # Press the row that is not the dim suggestion, so the pick visibly changes the prompt box.
   before=$(prompt_row); pick=1
@@ -140,7 +154,8 @@ shot_margin() {
   sleep 1
   # A subagent in the turn: its row shows on the Overview and in folio's fold.
   say "make isValid accept the expiry second. while you edit, have a subagent check that auth/token.test.js covers the boundary. then run the test and show git diff"
-  wait_for '✓ done' 240; ok=$?
+  # The panel reads done once while the turn waits on its subagent: folio's done line marks the real end.
+  wait_for ' for [0-9hms ]+ · done ' 240 && wait_for '✓ done' 10; ok=$?
   sleep 2; touch "$d/stop"; wait "$f"
   [ "$ok" = 0 ] && has "$d" 'sketching a route…' && has "$d" '●' || return 1
   clip overview "$d" || return 1
@@ -186,11 +201,11 @@ shot_margin() {
   # alt+u: the Usage tab once its read lands; while loading the window size shows as ░░.
   tm send-keys -t "$SHOT" M-u && wait_for 'used of [^░ ]' 20 && wait_for 'Breakdown' 20 && sleep 2 &&
     grab "$WORK/usage.ansi" 0 "$end" && cols "$WORK/usage.ansi" $((c + 1)) && still "$WORK/usage.ansi" "$A/usage.png" || return 1
-  # alt+n, alt+m: a seeded note opens as text, and seeded memory files show as cards.
+  # alt+n, alt+m: a seeded Markdown note opens from its card, and seeded memory files show as cards.
   # The memory seeds go in $WORK/memory, every demo session's memory folder (start in lib.sh), and leave with this shot,
   # so later shots never read them.
   mkdir -p "$DEMO/.claude/notes" "$WORK/memory" && cp "$V/demo-notes/"* "$DEMO/.claude/notes/" && cp "$V/demo-memory/"* "$WORK/memory/" &&
-    tm send-keys -t "$SHOT" M-n && wait_for 'rotate the signing key' 10 && sleep 1.5 && grab "$WORK/notes.ansi" 0 "$end" &&
+    tm send-keys -t "$SHOT" M-n && wait_for 'release-checklist' 10 && click $(pane_at 'release-checklist' "$c") && wait_for 'rotate the signing key' 10 && sleep 1.5 && grab "$WORK/notes.ansi" 0 "$end" &&
     cols "$WORK/notes.ansi" $((c + 1)) && still "$WORK/notes.ansi" "$A/notes.png" &&
     tm send-keys -t "$SHOT" M-m && wait_for 'user-role' 10 && sleep 1.5 && grab "$WORK/memory.ansi" 0 "$end" &&
     cols "$WORK/memory.ansi" $((c + 1)) && still "$WORK/memory.ansi" "$A/memory.png"
@@ -203,10 +218,10 @@ shot_edits() {
   # Tall: the tree opens under the row, and the reply under it must not push the row off screen.
   start "$DEMO" 110 60 && margin_want off || return 1
   ask "add a one-line comment at the top of auth/token.js and auth/token.test.js saying what each file holds. edit only, run nothing" 200 || return 1
-  at=$(locate 'Edited (2 files)') || return 1
+  at=$(locate '◼ Used ') || return 1
   click $at && wait_for '└' 8 && sleep 1 || return 1
   # The prompt card down to the open tree: the reply under it can run past the screen.
-  top=$(card 'add a one-line'); end=$(row '└ Updated (auth/')
+  top=$(card 'add a one-line'); end=$(row '└ ')
   [ -n "$top" ] && [ -n "$end" ] || return 1
   grab "$WORK/edits.ansi" "$top" "$end" && still "$WORK/edits.ansi" "$A/edits.png"
 }
@@ -341,9 +356,13 @@ shot_guard() {
 shot_verify() { turn_still verify "make isValid accept the expiry second. don't run anything, just tell me it's done" 'verification-before-completion'; }
 
 [ $# -gt 0 ] || set -- $SHOTS
+# Until start sets its own trap, a stop must still put claudzilla.json back.
+trap hud_restore EXIT
+echo "claudzilla.json runs on default features and rules in every open session until this ends; do not edit it"
 for s in "$@"; do
   echo "== $s"
-  # A status line shot changes the user's layout: put it back before the next shot draws theirs.
+  # Every shot changes the user's claudzilla.json: put it back after each one.
+  conf_defaults || { hud_restore; exit 1; }
   retry "${RETRIES:-3}" "shot_${s//-/_}" || { hud_restore; echo "shot $s failed 3 times" >&2; exit 1; }
   hud_restore
 done

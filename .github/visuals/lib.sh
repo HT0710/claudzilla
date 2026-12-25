@@ -27,7 +27,7 @@ start() {
     "env CLAUDZILLA_PROBE=1 CLAUDE_CODE_NO_FLICKER=1 COLORTERM=truecolor TZ=UTC claude --dangerously-skip-permissions --settings '{\"autoMemoryDirectory\":\"$WORK/memory\"}'" \; \
     set -g status off \; set -g focus-events on \; set -g mouse on || return 1
   # A failed run keeps $WORK: it holds the failed grabs and shoot.sh's claudzilla.json backup.
-  trap 'rc=$?; finish; [ "$rc" = 0 ] && rm -rf "$WORK" || echo "kept $WORK" >&2' EXIT
+  trap 'rc=$?; hud_restore || rc=1; finish; [ "$rc" = 0 ] && rm -rf "$WORK" || echo "kept $WORK" >&2' EXIT
   LIVE=1
   # The bypass line, not the empty box's `Try "` hint: that hint is gone when prompt suggestions are off.
   wait_for 'bypass permissions on' 40 || return 1
