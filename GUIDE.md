@@ -241,7 +241,7 @@ Some skills hand tasks to *subagents*: helpers that each work in their own conte
 claudzilla adds these skills of its own:
 
 - **`pr`:** Claude runs it before it opens or edits a pull request: pre-PR checks, then the description template. The guard blocks a pull request without it.
-- **`blueprint`:** designs a feature or change before any build. It asks only what it must, writes a short spec, and waits for your go before planning. It is part of the Chancery experiment, on by default from v1.11 in place of `brainstorming`: run `/claudzilla experimental chancery off` to go back.
+- **`blueprint`:** designs a feature or change before any build. It asks only what it must, writes a short spec, and waits for your go before planning. When the value is in how it feels to use, it also offers a rough version to try first. It is part of the Chancery experiment, on by default from v1.11 in place of `brainstorming`: run `/claudzilla experimental chancery off` to go back.
   - **Switch:** while Chancery is off, the guard stops Claude from calling `blueprint`. While it is on, the guard stops Claude from calling `superpowers:brainstorming`. Typing either skill yourself still runs it.
 - **`/rule-review`:** counts how often each claudzilla rule slipped, from your local transcripts. Only you run it; a weekly summary appears at startup. It shares the counts, never the text, as a GitHub issue only after you say yes.
 - **`claudzilla-report` and `claudzilla-compact`:** run by `/claudzilla report` and `/claudzilla compact`. See *Report a problem* and *Manage context*.
