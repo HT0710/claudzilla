@@ -24,7 +24,7 @@ export const notesFiles = async ($: Body[0], on: Body[1], files: Record<string, 
   runOver.fn = a => (a.includes('--git-common-dir') ? ran(0, `${root}/.git\n`) : a.includes('info/exclude') ? ran(0, '.git/info/exclude\n') : a.includes('check-ignore') ? ran(1) : undefined)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('ui.panes', () => ({ value: [{ id: 'margin', isPlaced: !opts.unplaced }] }) as any)
-  on('store.keys', () => ({ value: [] }))
+  if (!withLinks.has(on)) on('store.keys', () => ({ value: [] }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('tool.register', (_, e) => ({ value: { tool: `mcp__margin__${e.name}` } }) as any)
   store.set('tab', 'Notes')
@@ -87,8 +87,12 @@ export const recordFs = (on: Body[1]) => {
   return { removes, renames, stale }
 }
 
-// `$.store` on a Map, so a test can seed and read a key. Not with notesFiles: a second store.keys handler fails the load.
+// A second store.keys handler fails the load, so notesFiles leaves it to linkStore.
+const withLinks = new WeakSet<Body[1]>()
+
+// `$.store` on a Map, so a test can seed and read a key. Call it before notesFiles.
 export const linkStore = (on: Body[1]) => {
+  withLinks.add(on)
   const kept = new Map<string, unknown>()
   on('store.get', (_, e) => ({ value: kept.get(e.key) }) as any)
   on('store.set', (_, e) => (kept.set(e.key, e.value), { value: undefined }) as any)

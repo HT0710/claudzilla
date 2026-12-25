@@ -1,5 +1,5 @@
 import type { EngineInterface } from 'claude-code'
-import { HUD, PAD, TABLE_LINE, basicGlyphs, emptyNote, redrawPane } from './kit'
+import { HUD, PAD, TABLE_LINE, basicGlyphs, emptyNote, nf, redrawPane } from './kit'
 import type { Els, TabCtx } from './kit'
 import type { NoteRow } from './notes-file'
 import { cellsOf } from './explorer-layout'
@@ -23,6 +23,7 @@ export type CardListOptions = {
   onIndex?: () => unknown
   onTrash?: () => unknown
   onBack?: () => unknown
+  linked?: string
 }
 
 const CARD = 4
@@ -114,6 +115,7 @@ export async function cardList($: EngineInterface, ctx: TabCtx, st: ListState, o
   const { prefix, cards } = opts
   const rows = Math.max(0, ctx.props.scroll.bodyRows)
   const basic = await basicGlyphs($)
+  const icon = nf(0xeb15, '⇄')
   const W = ctx.props.bodyColumns - 2 * PAD
   const trash = basic ? 'x' : String.fromCharCode(0xea81)
   const now = await $.clock.now()
@@ -129,6 +131,7 @@ export async function cardList($: EngineInterface, ctx: TabCtx, st: ListState, o
   const q = st.search.toLowerCase()
   const order = (a: CardRow, b: CardRow) => (st.sortBy === 'time' ? a.stamp.mtimeMs - b.stamp.mtimeMs : a.name.localeCompare(b.name))
   const shown = cards.filter(c => (c.hay ?? [c.name, c.text]).some(h => h.toLowerCase().includes(q))).sort((a, b) => (st.sortDesc ? order(b, a) : order(a, b)))
+  shown.sort((a, b) => Number(b.path === opts.linked) - Number(a.path === opts.linked))
   const tagged = cards.some(c => c.tag)
   const grouped = !!st.grouped && tagged
   const groupOf = (c: CardRow) => c.tag ?? 'other'
@@ -144,7 +147,7 @@ export async function cardList($: EngineInterface, ctx: TabCtx, st: ListState, o
       })
   // The first heading keeps a blank row under the sort row.
   const gapOf = (group: string) => (group === groups[0] ? 1 : 0)
-  const heights = items.map(x => ('group' in x ? 1 + gapOf(x.group) : CARD))
+  const heights = items.map(x => ('group' in x ? 1 + gapOf(x.group) : CARD + Number(x.path === opts.linked)))
   const starts = startsOf(heights)
   const firstCard = items.find((x): x is CardRow => !('group' in x))
   // The arrow flips the order; the key switches time and name, each starting in its natural order: newest first, A to Z.
@@ -213,6 +216,9 @@ export async function cardList($: EngineInterface, ctx: TabCtx, st: ListState, o
     )
   }
   const edge = (l: string, r: string) => <Text color="promptBorder">{`${l}${'─'.repeat(inner + 2)}${r}`}</Text>
+  // At least one dash each side of the mark.
+  const mark = [` ${icon} linked `, ` ${icon} `].find(m => inner + 2 - cellsOf(m) >= 2)
+  const fill = inner + 2 - cellsOf(mark ?? '')
   const body = [
     <Box key={`${prefix}:head`} height={1} flexShrink={0}>
       <Box key={`${prefix}:title`} width={W} justifyContent="center">
@@ -350,13 +356,22 @@ export async function cardList($: EngineInterface, ctx: TabCtx, st: ListState, o
         const name = cutLine(card.name, Math.max(1, inner - cellsOf(tag) - cellsOf(age) - 1))
         const first = matchPreview(card, st.search, inner)
         const scope = `${prefix}:hover:${fnv1a(id)}`
+        const linked = card.path === opts.linked
         return (
-          <Box key={`${prefix}:clip:${id}`} flexDirection="column" height={Math.min(CARD, win.top + room - starts[from + i]!)} flexShrink={0} overflow="hidden" hover={{ scope }}>
+          <Box key={`${prefix}:clip:${id}`} flexDirection="column" height={Math.min(heights[from + i]!, win.top + room - starts[from + i]!)} flexShrink={0} overflow="hidden" hover={{ scope }}>
             {/* A Box inside makes it a card Button: the pointer bars its left column, which the cover hides, instead of inverting it. */}
             <Button plain key={`${prefix}:card:${id}`} onPress={() => void opts.onOpen(card.path)}>
               <Box>
                 <Text>
-                  {edge('╭', '╮')}
+                  {linked && mark ? (
+                    <Text color="promptBorder">
+                      {`╭${'─'.repeat(Math.floor(fill / 2))}`}
+                      <Text color="claude">{mark}</Text>
+                      {`${'─'.repeat(Math.ceil(fill / 2))}╮`}
+                    </Text>
+                  ) : (
+                    edge('╭', '╮')
+                  )}
                   {'\n'}
                   {side(
                     <Text>
@@ -404,6 +419,7 @@ export async function cardList($: EngineInterface, ctx: TabCtx, st: ListState, o
               </Box>
               <Text color="promptBorder">─╯</Text>
             </Box>
+            {linked && <Text color={TABLE_LINE}>{` ${'─'.repeat(inner + 4)}`}</Text>}
             <Box key={`${prefix}:card:${id}:cover`} position="absolute" top={0} left={0} width={1} height={CARD}>
               <Text>{Array(CARD).fill(' ').join('\n')}</Text>
             </Box>

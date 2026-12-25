@@ -13,7 +13,7 @@ import { cardList, cardWindow, cue, cutLine, leaveSearch } from './card-list'
 import { wrapLines } from './tab-overview'
 import { OPEN_EDITOR_SH, SHOW_IN_FOLDER_SH } from './explorer-load'
 import { capWidth, copyText, escapeSent, fitField, openLink, openWanted, paneBase, seedOf } from './tab-file'
-import { resetLinks } from './note-link'
+import { readLink, resetLinks } from './note-link'
 
 const modal = atom({ plugin: 'margin', key: 'modal' } as const, null as Modal | null)
 
@@ -644,6 +644,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const confirm = st.confirm && open?.key === 'notes-delete' ? st.confirm : undefined
   if (st.confirm && !confirm) st.confirm = undefined
   const basic = await basicGlyphs($)
+  const link = await readLink($).catch(() => undefined)
   const W = ctx.props.bodyColumns - 2 * PAD
   const trash = basic ? 'x' : String.fromCharCode(0xea81)
   const rule = (
@@ -722,6 +723,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
             onDelete: card => askDelete($, ctx, card, 'card'),
             onNew: () => newDraft($),
             onTrash: () => openTrash($),
+            linked: link?.path,
           },
     )
     return {
