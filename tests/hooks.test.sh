@@ -921,49 +921,49 @@ ust() {
 PRO="tier\tdefault_claude_ai\n"
 printf '{"experimental":{"bursar":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 ust 1a2b3c4d "5h\t62\n5h_reset\t$FUT\nwk\t31\nwk_reset\t$FUT\n$PRO"; echo '{"1a2b3c4d":{"5h":0.35,"wk":2.2,"at":1}}' > "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
-check_eq "usage: fit, both windows" 'Usage: ctx ~0k · cache cold, new session · 5h 62% ($0.35 per 1%, ~$13 left) · week 31% ($2.2 per 1%, ~$152 left) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
+check_eq "usage: fit, both windows" 'Usage: ctx ~0k · cache cold, new session · 5h 62% used, 38% of plan quota left (not money; 1% ≈ $0.35 at list price) · week 31% used, 69% of plan quota left (not money; 1% ≈ $2.2 at list price) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
 ust 1a2b3c4d "5h\t62\n5h_reset\t$FUT\n$PRO"
-check_eq "usage: pro plan est" 'Usage: ctx ~0k · cache cold, new session · 5h 62% ($0.35 per 1% plan est, ~$13 left) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
+check_eq "usage: pro plan est" 'Usage: ctx ~0k · cache cold, new session · 5h 62% used, 38% of plan quota left (not money; 1% ≈ $0.35 at list price, plan est) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
 ust 1a2b3c4d "5h\t62\n5h_reset\t$FUT\ntier\tdefault_claude_max_5x\n"
-check_eq "usage: max 5x plan est" 'Usage: ctx ~0k · cache cold, new session · 5h 62% ($1.75 per 1% plan est, ~$67 left) · notice ~$8.75, ask ~$26.25' "$(ul prompt=q)"
+check_eq "usage: max 5x plan est" 'Usage: ctx ~0k · cache cold, new session · 5h 62% used, 38% of plan quota left (not money; 1% ≈ $1.75 at list price, plan est) · notice ~$8.75, ask ~$26.25' "$(ul prompt=q)"
 ust 1a2b3c4d "5h\t62\n5h_reset\t$FUT\ntier\tteam\n"
 out=$(ul prompt=q)
-check_eq "usage: team tier, no ratio" 'Usage: ctx ~0k · cache cold, new session · 5h 62%' "$out"
+check_eq "usage: team tier, no ratio" 'Usage: ctx ~0k · cache cold, new session · 5h 62% used, 38% of plan quota left' "$out"
 ust -; mkdir -p "$TMP/cfgacct"; printf '{"oauthAccount":{"accountUuid":"u"}}' > "$CLAUDE_CONFIG_DIR/.claude.json"
 check_eq "usage: no acct, .claude.json unread" 'Usage: ctx ~0k · cache cold, new session' "$(ul prompt=q)"
 rm -f "$CLAUDE_CONFIG_DIR/.claude.json"
 ust -; printf 'key_left\t73.6\n' >> "$STATE/hud-$SID"
-check_eq "usage: key budget, no acct" 'Usage: ctx ~0k · cache cold, new session · key ~$74 left' "$(ul prompt=q)"
+check_eq "usage: key budget, no acct" 'Usage: ctx ~0k · cache cold, new session · API key: ~$74 real money left' "$(ul prompt=q)"
 ust -; printf 'key_left\t-3\n' >> "$STATE/hud-$SID"
-check_eq "usage: overdrawn key reads ~\$0" 'Usage: ctx ~0k · cache cold, new session · key ~$0 left' "$(ul prompt=q)"
+check_eq "usage: overdrawn key reads ~\$0" 'Usage: ctx ~0k · cache cold, new session · API key: ~$0 real money left' "$(ul prompt=q)"
 ust -
 check_eq "usage: no key_left, line unchanged" 'Usage: ctx ~0k · cache cold, new session' "$(ul prompt=q)"
 ust 1a2b3c4d "5h\t62\n5h_reset\t$FUT\n$PRO"; printf '5h\t90\n5h_reset\t%s\n' "$FUT" > "$STATE/hud-acct-deadbeef"
 check "usage: idle session reads the account file" has "$(ul prompt=q)" '5h 62%'
 check_eq "usage: other account not read" 0 "$(ul prompt=q | grep -c 90)"
 ust 1a2b3c4d "5h\t62\n5h_reset\t1\nwk\t31\nwk_reset\t$FUT\n$PRO"
-check_eq "usage: levels count a dropped window's ratio" 'Usage: ctx ~0k · cache cold, new session · week 31% ($2.2 per 1% plan est, ~$152 left) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
+check_eq "usage: levels count a dropped window's ratio" 'Usage: ctx ~0k · cache cold, new session · week 31% used, 69% of plan quota left (not money; 1% ≈ $2.2 at list price, plan est) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
 ust 1a2b3c4d "5h\t62\n5h_reset\t1\n$PRO"
 check_eq "usage: dropped window hidden, levels kept" 'Usage: ctx ~0k · cache cold, new session · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
 ust 1a2b3c4d "5h\t0\ntier\tteam\n"
-check_eq "usage: zero with no reset stays" 'Usage: ctx ~0k · cache cold, new session · 5h 0%' "$(ul prompt=q)"
+check_eq "usage: zero with no reset stays" 'Usage: ctx ~0k · cache cold, new session · 5h 0% used, 100% of plan quota left' "$(ul prompt=q)"
 # Offsets sit 20 s under the minute, so the rounded-up minutes hold while the hook starts.
 NOW=$(date +%s)
 ust 1a2b3c4d "5h\t92\n5h_reset\t$((NOW + 38*60 - 20))\nwk\t85\nwk_reset\t$((NOW + 2*86400 + 3*3600 + 600))\n$PRO"
-check_eq "usage: reset time at 80% or more" 'Usage: ctx ~0k · cache cold, new session · 5h 92% ($0.35 per 1% plan est, ~$3 left, resets in 38m) · week 85% ($2.2 per 1% plan est, ~$33 left, resets in 2d 3h) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
+check_eq "usage: reset time at 80% or more" 'Usage: ctx ~0k · cache cold, new session · 5h 92% used, 8% of plan quota left (not money; 1% ≈ $0.35 at list price, plan est, resets in 38m) · week 85% used, 15% of plan quota left (not money; 1% ≈ $2.2 at list price, plan est, resets in 2d 3h) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
 ust 1a2b3c4d "5h\t80\n5h_reset\t$((NOW + 4*3600 + 40*60 - 20))\nwk\t79\nwk_reset\t$((NOW + 600))\ntier\tteam\n"
-check_eq "usage: reset time with no ratio, none under 80%" 'Usage: ctx ~0k · cache cold, new session · 5h 80% (resets in 4h 40m) · week 79%' "$(ul prompt=q)"
+check_eq "usage: reset time with no ratio, none under 80%" 'Usage: ctx ~0k · cache cold, new session · 5h 80% used, 20% of plan quota left (resets in 4h 40m) · week 79% used, 21% of plan quota left' "$(ul prompt=q)"
 printf '{"experimental":{"bursar":true},"rulesGuard":{"rules":{"nearLimit":"continue"}}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 ust 1a2b3c4d "5h\t62\n5h_reset\t$FUT\nwk\t31\nwk_reset\t$FUT\n$PRO"; echo '{"1a2b3c4d":{"5h":0.35,"wk":2.2,"at":1}}' > "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
-check_eq "usage: near limit continue suffix" 'Usage: ctx ~0k · cache cold, new session · 5h 62% ($0.35 per 1%, ~$13 left) · week 31% ($2.2 per 1%, ~$152 left) · notice ~$1.75, ask ~$5.25 · near limit: continue' "$(ul prompt=q)"
+check_eq "usage: near limit continue suffix" 'Usage: ctx ~0k · cache cold, new session · 5h 62% used, 38% of plan quota left (not money; 1% ≈ $0.35 at list price) · week 31% used, 69% of plan quota left (not money; 1% ≈ $2.2 at list price) · notice ~$1.75, ask ~$5.25 · near limit: continue' "$(ul prompt=q)"
 printf '{"experimental":{"bursar":true},"rulesGuard":{"rules":{"nearLimit":"ask"}}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
-check_eq "usage: near limit ask, no suffix" 'Usage: ctx ~0k · cache cold, new session · 5h 62% ($0.35 per 1%, ~$13 left) · week 31% ($2.2 per 1%, ~$152 left) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
+check_eq "usage: near limit ask, no suffix" 'Usage: ctx ~0k · cache cold, new session · 5h 62% used, 38% of plan quota left (not money; 1% ≈ $0.35 at list price) · week 31% used, 69% of plan quota left (not money; 1% ≈ $2.2 at list price) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
 printf '{"experimental":{"bursar":true},"rulesGuard":{"rules":{"nearLimit":"stop"}}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 check "near limit: bad value warns" has "$(hook UserPromptSubmit prompt=q)" 'rulesGuard.rules.nearLimit ignored: expected ask or continue'
-check_eq "near limit: bad value falls back to ask" 'Usage: ctx ~0k · cache cold, new session · 5h 62% ($0.35 per 1%, ~$13 left) · week 31% ($2.2 per 1%, ~$152 left) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
+check_eq "near limit: bad value falls back to ask" 'Usage: ctx ~0k · cache cold, new session · 5h 62% used, 38% of plan quota left (not money; 1% ≈ $0.35 at list price) · week 31% used, 69% of plan quota left (not money; 1% ≈ $2.2 at list price) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
 printf '{"experimental":{"bursar":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 ust 1a2b3c4d "5h\t62\n5h_reset\t$FUT\n$PRO"; echo '{"1a2b3c4d":{"5h":0}}' > "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
-check_eq "usage: fit 0 uses the plan ratio" 'Usage: ctx ~0k · cache cold, new session · 5h 62% ($0.35 per 1% plan est, ~$13 left) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
+check_eq "usage: fit 0 uses the plan ratio" 'Usage: ctx ~0k · cache cold, new session · 5h 62% used, 38% of plan quota left (not money; 1% ≈ $0.35 at list price, plan est) · notice ~$1.75, ask ~$5.25' "$(ul prompt=q)"
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
 ust 1a2b3c4d '{not json'; printf '{not json' > "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
 check_eq "usage: corrupt account and fit" 'Usage: ctx ~0k · cache cold, new session' "$(ul prompt=q)"
@@ -1005,16 +1005,16 @@ ucase() {
 }
 S52="5h\t62\n5h_reset\t$FUT\n5h_samples\t$((NOW-1500)):52,$((NOW-120)):62\n"
 M50=$(((NOW-3000)*1000))
-L1='Usage: ctx ~150k · cache warm, 10m idle of 1h · 5h 62% ($0.35 per 1%, ~$13 left, others ~$0.09/min) · notice ~$1.75, ask ~$5.25'
-L6='Usage: ctx ~150k · cache warm, 10m idle of 1h · 5h 62% ($0.35 per 1%, ~$13 left) · notice ~$1.75, ask ~$5.25'
+L1='Usage: ctx ~150k · cache warm, 10m idle of 1h · 5h 62% used, 38% of plan quota left (not money; 1% ≈ $0.35 at list price, others ~$0.09/min) · notice ~$1.75, ask ~$5.25'
+L6='Usage: ctx ~150k · cache warm, 10m idle of 1h · 5h 62% used, 38% of plan quota left (not money; 1% ≈ $0.35 at list price) · notice ~$1.75, ask ~$5.25'
 : > "$TX"; reply "$TX" 10 150000 0 1h
 check_eq "usage: others rate when the account rose more than own spend" "$L1" "$(ucase "$S52" "$M50" 0.35)"
 check_eq "usage: others under \$1 shows nothing" "$L6" "$(ucase "5h\t62\n5h_reset\t$FUT\n5h_samples\t$((NOW-1500)):58,$((NOW-120)):62\n" "$M50" 0.35)"
 : > "$TX"
-check_eq "usage: one week step shows nothing" 'Usage: ctx ~0k · cache cold, new session · week 31% ($2.2 per 1%, ~$152 left) · notice ~$1.75, ask ~$5.25' "$(ucase "wk\t31\nwk_reset\t$FUT\nwk_samples\t$((NOW-1500)):30,$((NOW-120)):31\n" "$M50" 0.35)"
-check_eq "usage: two week steps show" 'Usage: ctx ~0k · cache cold, new session · week 32% ($2.2 per 1%, ~$150 left, others ~$0.18/min) · notice ~$1.75, ask ~$5.25' "$(ucase "wk\t32\nwk_reset\t$FUT\nwk_samples\t$((NOW-1500)):30,$((NOW-120)):32\n" "$M50" 0.35)"
+check_eq "usage: one week step shows nothing" 'Usage: ctx ~0k · cache cold, new session · week 31% used, 69% of plan quota left (not money; 1% ≈ $2.2 at list price) · notice ~$1.75, ask ~$5.25' "$(ucase "wk\t31\nwk_reset\t$FUT\nwk_samples\t$((NOW-1500)):30,$((NOW-120)):31\n" "$M50" 0.35)"
+check_eq "usage: two week steps show" 'Usage: ctx ~0k · cache cold, new session · week 32% used, 68% of plan quota left (not money; 1% ≈ $2.2 at list price, others ~$0.18/min) · notice ~$1.75, ask ~$5.25' "$(ucase "wk\t32\nwk_reset\t$FUT\nwk_samples\t$((NOW-1500)):30,$((NOW-120)):32\n" "$M50" 0.35)"
 : > "$TX"; reply "$TX" 10 150000 0 1h; reply "$TX" 1 150000 0 1h
-check_eq "others: a reply after the newest sample is not own" 'Usage: ctx ~150k · cache warm, 1m idle of 1h · 5h 62% ($0.35 per 1%, ~$13 left, others ~$0.09/min) · notice ~$1.75, ask ~$5.25' "$(ucase "$S52" "$M50" 0.35)"
+check_eq "others: a reply after the newest sample is not own" 'Usage: ctx ~150k · cache warm, 1m idle of 1h · 5h 62% used, 38% of plan quota left (not money; 1% ≈ $0.35 at list price, others ~$0.09/min) · notice ~$1.75, ask ~$5.25' "$(ucase "$S52" "$M50" 0.35)"
 : > "$TX"; reply "$TX" 10 150000 0 1h
 check_eq "others: no base 20 minutes old, no rate" "$L6" "$(ucase "5h\t62\n5h_reset\t$FUT\n5h_samples\t$((NOW-600)):52,$((NOW-60)):62\n" "$M50" 0.35)"
 check_eq "others: bad pairs dropped, good pairs kept" "$L1" "$(ucase "5h\t62\n5h_reset\t$FUT\n5h_samples\t$((NOW-1500)):52,junk,$((NOW-120)):62,9:x\n" "$M50" 0.35)"
@@ -1029,9 +1029,9 @@ check_eq "marks: a prompt adds an offset when the newest is 5 minutes old" 2 "$(
 ucase "$S52" "$(((NOW-200)*1000))" 0.35 >/dev/null
 check_eq "marks: no new offset inside 5 minutes" 1 "$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).marks.length' "$STATE/$SID.json")"
 : > "$TX"; reply "$TX" 10 1250000 0 1h
-check_eq "others: under 20% of own spend, no rate" 'Usage: ctx ~1250k · cache warm, 10m idle of 1h · 5h 62% ($0.5 per 1%, ~$19 left) · notice ~$2.5, ask ~$7.5' "$(ucase "5h\t62\n5h_reset\t$FUT\n5h_samples\t$((NOW-1500)):39,$((NOW-120)):62\n" "$M50" 0.5)"
+check_eq "others: under 20% of own spend, no rate" 'Usage: ctx ~1250k · cache warm, 10m idle of 1h · 5h 62% used, 38% of plan quota left (not money; 1% ≈ $0.5 at list price) · notice ~$2.5, ask ~$7.5' "$(ucase "5h\t62\n5h_reset\t$FUT\n5h_samples\t$((NOW-1500)):39,$((NOW-120)):62\n" "$M50" 0.5)"
 : > "$TX"; mkdir -p "${TX%.jsonl}/subagents"; reply "${TX%.jsonl}/subagents/agent-a.jsonl" 10 150000 0 1h
-check_eq "others: subagent spend is own spend" 'Usage: ctx ~0k · cache cold, new session · 5h 62% ($0.35 per 1%, ~$13 left, others ~$0.09/min) · notice ~$1.75, ask ~$5.25' "$(ucase "$S52" "$M50" 0.35)"
+check_eq "others: subagent spend is own spend" 'Usage: ctx ~0k · cache cold, new session · 5h 62% used, 38% of plan quota left (not money; 1% ≈ $0.35 at list price, others ~$0.09/min) · notice ~$1.75, ask ~$5.25' "$(ucase "$S52" "$M50" 0.35)"
 rm -rf "${TX%.jsonl}"; rm -f "$CLAUDE_CONFIG_DIR/claudzilla-fit.json"
 printf '{"experimental":{"bursar":false}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 check_eq "usage: bursar off, no line" '(none)' "$(ul prompt=q "transcript_path=$TX")"
@@ -2555,7 +2555,7 @@ nacct() { printf "$1" > "$STATE/hud-acct-1a2b3c4d"; }
 nls() { hook PreToolUse tool_name=Bash "tool_input.command=ls"; }
 ust 1a2b3c4d "5h\t94\n5h_reset\t$FUT\n"; nfit '{"1a2b3c4d":{"5h":0.3}}'
 out=$(nls)
-check "near: 5h with a ratio" has "$out" 'bursar: Near limit: 5h 94%, ~$1.8 left'
+check "near: 5h with a ratio" has "$out" 'bursar: Near limit: 5h 94% used, 6% of plan quota left, resets in'
 out=$(nls)
 check "near: once per reset" lacks "$out" "Near limit:"
 nacct "5h\t94\n5h_reset\t$((NOW + 3600))\n"
@@ -2565,7 +2565,7 @@ out=$(nls)
 check "near: a new window names both" has "$out" "5h 9"
 check "near: a new window names both (week)" has "$out" "week 99%"
 ust 1a2b3c4d "5h\t40\n5h_reset\t$FUT\nwk\t99\nwk_reset\t$FUT\n"; nfit '{"1a2b3c4d":{"wk":2.4}}'
-check "near: week window" has "$(nls)" 'Near limit: week 99%, ~$2.4 left'
+check "near: week window" has "$(nls)" 'Near limit: week 99% used, 1% of plan quota left'
 ust 1a2b3c4d "5h\t95\n5h_reset\t$FUT\n"
 out=$(nls)
 check "near: no ratio" has "$out" "Near limit: 5h 95%"
@@ -2580,7 +2580,7 @@ check "near: reset text" has "$(nls)" "resets in 38m"
 ust 1a2b3c4d "5h\t97\n5h_reset\t1\n"; nfit '{"1a2b3c4d":{"5h":0.3}}'
 check "near: past reset is not near" lacks "$(nls)" "Near limit:"
 ust 1a2b3c4d "5h\t92\n5h_reset\t$FUT\n"; nfit '{"1a2b3c4d":{"5h":0.25}}'
-check "near: two dollars left is near" has "$(nls)" 'Near limit: 5h 92%, ~$2.0 left'
+check "near: two dollars left is near" has "$(nls)" 'Near limit: 5h 92% used, 8% of plan quota left'
 ust 1a2b3c4d "5h\t40\n5h_reset\t$FUT\n$PRO"; nfit '{"1a2b3c4d":{"5h":0}}'
 check "near: fit 0 at 40% is quiet" lacks "$(nls)" "Near limit:"
 ust 1a2b3c4d "5h\t96\n5h_reset\t$FUT\n"; nfit '{"1a2b3c4d":{"5h":0}}'
@@ -2588,9 +2588,9 @@ out=$(nls)
 check "near: fit 0, no tier" has "$out" "Near limit: 5h 96%"
 check "near: fit 0, no tier, no dollars" lacks "$out" '~$'
 ust 1a2b3c4d "5h\t96\n5h_reset\t$FUT\n$PRO"; nfit '{"1a2b3c4d":{"5h":0}}'
-check "near: fit 0 falls back to the plan" has "$(nls)" 'Near limit: 5h 96%, ~$1.4 left'
+check "near: fit 0 falls back to the plan" has "$(nls)" 'Near limit: 5h 96% used, 4% of plan quota left'
 ust 1a2b3c4d "5h\t96\n5h_reset\t$FUT\n$PRO"; nfit '{not json'
-check "near: bad fit file falls back to the plan" has "$(nls)" 'Near limit: 5h 96%, ~$1.4 left'
+check "near: bad fit file falls back to the plan" has "$(nls)" 'Near limit: 5h 96% used, 4% of plan quota left'
 ust -
 check_eq "near: no account, silent" "" "$(nls)"
 ust 1a2b3c4d "5h\t94\n5h_reset\t$FUT\n"; nfit '{"1a2b3c4d":{"5h":0.3}}'
