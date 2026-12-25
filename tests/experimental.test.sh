@@ -288,6 +288,7 @@ has_authority() { grep -qF 'counts as the user asking' "$AR" && grep -qF 'author
 check "size: each SessionStart string under 10,000" each_under_limit
 check "bursar: names the mapped line" grep -qF 'bursar: Mapped:' "$RF/bursar.md"
 check "bursar: a priced go-ahead holds up to twice its price" grep -qF 'the total passes twice the approved price' "$RF/bursar.md"
+check "bursar: plan quota is never told as money" grep -qF 'never as dollars left' "$RF/bursar.md"
 own_vigil() {
   local d="$TMP/owncfg" a b c
   rm -rf "$d"; mkdir -p "$d"; printf '{"experimental":{"vigil":true}}' >"$d/claudzilla.json"

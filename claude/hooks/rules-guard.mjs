@@ -467,6 +467,7 @@ function untilText(sec) {
   const m = Math.max(1, Math.ceil(sec / 60)), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60);
   return d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : `${m}m`;
 }
+const quotaText = (name, v) => `${name} ${v}% used, ${Math.max(0, 100 - v)}% of plan quota left`;
 function usageLine(ctx, cache, acct, rec, fit, nearLimit, keyLeft, others = {}) {
   const parts = [`ctx ~${Math.round(ctx / 1000)}k`], num = (n) => String(Number(n.toFixed(2)));
   if (cache) parts.push(cache);
@@ -477,10 +478,10 @@ function usageLine(ctx, cache, acct, rec, fit, nearLimit, keyLeft, others = {}) 
     const r = windowRatio(acct, rec, fit, w), fitted = fit[acct]?.[w] > 0, has = typeof r === "number" && Number.isFinite(r);
     if (v === null) continue;
     const reset = v >= 80 && rec[w + "_reset"] !== undefined ? `resets in ${untilText(rec[w + "_reset"] - nowSec)}` : "";
-    const note = [has && `$${num(r)} per 1%${fitted ? "" : " plan est"}`, has && `~$${Math.round((100 - v) * r)} left`, others[w] > 0 && num(others[w]) !== "0" && `others ~$${num(others[w])}/min`, reset].filter(Boolean).join(", ");
-    parts.push(note ? `${name} ${v}% (${note})` : `${name} ${v}%`);
+    const note = [has && `not money; 1% ≈ $${num(r)} at list price${fitted ? "" : ", plan est"}`, others[w] > 0 && num(others[w]) !== "0" && `others ~$${num(others[w])}/min`, reset].filter(Boolean).join(", ");
+    parts.push(quotaText(name, v) + (note ? ` (${note})` : ""));
   }
-  if (keyLeft !== null) parts.push(`key ~$${Math.round(Math.max(0, keyLeft))} left`);
+  if (keyLeft !== null) parts.push(`API key: ~$${Math.round(Math.max(0, keyLeft))} real money left`);
   const line = parts.join(" · ");
   return `Usage: ${line}${lv ? ` · notice ~$${num(lv.notice)}, ask ~$${num(lv.ask)}` : ""}${nearLimit === "continue" ? " · near limit: continue" : ""}`;
 }
@@ -493,7 +494,7 @@ function nearWindows(acct, rec, fit, nowSec) {
     if (v === null) continue;
     const r = windowRatio(acct, rec, fit, w), has = typeof r === "number" && Number.isFinite(r);
     const left = has ? (100 - v) * r : null;
-    if (has ? Math.round(left * 100) / 100 <= 2 || v >= 99 : v >= 95) near.push({ w, name, v, left, reset: rec[w + "_reset"] });
+    if (has ? Math.round(left * 100) / 100 <= 2 || v >= 99 : v >= 95) near.push({ w, name, v, reset: rec[w + "_reset"] });
   }
   return near;
 }
@@ -505,7 +506,7 @@ function nearLimitWarning(d, warned) {
   // hud.pl rewrites the reset from the engine's value, which drifts a few seconds between renders: within 60 s is the same reset.
   const same = ({ w, reset }) => w in warned && (reset === undefined ? warned[w] === null : warned[w] !== null && Math.abs(warned[w] - reset) <= 60);
   if (!near.length || near.every(same)) return null;
-  const text = ({ name, v, left, reset }) => `${name} ${v}%${left === null ? "" : `, ~$${left.toFixed(1)} left`}${reset === undefined ? "" : `, resets in ${untilText(reset - nowSec)}`}`;
+  const text = ({ name, v, reset }) => `${quotaText(name, v)}${reset === undefined ? "" : `, resets in ${untilText(reset - nowSec)}`}`;
   return { line: `bursar: Near limit: ${near.map(text).join("; ")}. Finish the current step, leave the work resumable (edits saved, what is left stated in the reply), then end the turn.`, near: near.map(({ w, reset }) => ({ w, reset: reset ?? null })), sent: false };
 }
 
