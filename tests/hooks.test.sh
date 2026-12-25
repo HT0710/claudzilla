@@ -1597,12 +1597,19 @@ done
 for c in 'git switch x && gh pr merge 5' 'git fetch && gh pr merge 5 --match-head-commit $(git rev-parse x)' 'gh pr merge 5 && git push' 'ls | xargs echo; gh pr merge 5'; do
   check "merge checks: clear target is quiet: $c" silent ghc "$(ck pass)" "$c"
 done
+for c in 'cd $REPO && gh pr merge 5' 'cd "$(cat d)" && gh pr merge 5' 'cd `cat d` && gh pr merge 5' 'cd - && gh pr merge 5' \
+  '(cd $REPO && gh pr merge 5)' 'pushd $REPO && gh pr merge 5' 'pushd . && popd && gh pr merge 5' 'cd $REPO && cd sub && gh pr merge 5' 'cd -P "$REPO" && gh pr merge 5' 'cd su* && gh pr merge 5' 'cd nope && gh pr merge 5'; do
+  check "merge checks: unreadable cd is denied: $c" denied "$(ghc "$(ck pass)" "$c")"
+done
+mkdir -p sub
+for c in 'cd sub && gh pr merge 5' '(cd sub && gh pr merge 5)' 'pushd sub && gh pr merge 5' "cd \$REPO && cd $W && gh pr merge 5"; do
+  check "merge checks: readable cd is quiet: $c" silent ghc "$(ck pass)" "$c"
+done
 mcfg '{"rulesGuard":{"rules":{"mergeChecks":"remind"}}}'
 out=$(ghc "$(ck fail)"); check "merge checks: remind level reminds" reminded "$out"
 check "merge checks: remind level does not say held" lacks "$out" "held"
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 check "merge checks: an empty list reminds" reminded "$(ghc '[]')"
-check "merge checks: gh that cannot start reminds" reminded "$(ghc "$(ck pass)" 'cd nope && gh pr merge 5')"
 check "merge checks: --help is quiet" silent ghc "$(ck fail)" 'gh pr merge --help'
 check "merge checks: --auto=true counts as --auto" silent ghc "$(ck pending)" 'gh pr merge 5 --auto=true'
 mcfg '{"rulesGuard":{"rules":{"mergeChecks":"off","pushVerify":"off"}}}'
