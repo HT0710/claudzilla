@@ -559,14 +559,21 @@ export function readHud(traceDir) {
   return { tagged, traced, steps };
 }
 
+// A row logged before its model had a price keeps usd null; its tokens price it now.
+// shortcut: the log keeps no speed, so a fast-mode row prices at standard rates; log the speed when fits read low
+const loggedUsd = ({ usd, model, tokens: t }) => usd ?? (t && costOf(model, {
+  input_tokens: t.input, output_tokens: t.output, cache_read_input_tokens: t.cacheRead, cache_creation_input_tokens: t.cacheWrite5m + t.cacheWrite1h,
+  cache_creation: { ephemeral_5m_input_tokens: t.cacheWrite5m, ephemeral_1h_input_tokens: t.cacheWrite1h },
+}));
+
 export function refreshFit({ configDir, traceDir, ids, agents }) {
   try {
     const { tagged, traced, steps } = readHud(traceDir);
     const accts = new Set([...tagged.values()].flatMap((s) => [...s]));
     if (!accts.size) return;
     const rows = [];
-    for (const r of ids.values()) if (r.type === "request") rows.push({ session: r.sessionId, t0: r.ts, t1: r.ts, usd: r.usd });
-    for (const a of agents.values()) rows.push({ session: a.session, t0: a.start, t1: a.mtime, usd: a.usd });
+    for (const r of ids.values()) if (r.type === "request") rows.push({ session: r.sessionId, t0: r.ts, t1: r.ts, usd: loggedUsd(r) });
+    for (const a of agents.values()) rows.push({ session: a.session, t0: a.start, t1: a.mtime, usd: loggedUsd(a) });
     const num = (x) => typeof x === "number" && Number.isFinite(x);
     const unknown = [];
     for (const r of rows) if ((!traced.has(r.session) || tagged.get(r.session)?.size > 1) && num(r.t0) && num(r.t1)) unknown.push({ t0: r.t0, t1: r.t1 });
@@ -580,8 +587,9 @@ export function refreshFit({ configDir, traceDir, ids, agents }) {
     if (typeof fit !== "object" || Array.isArray(fit)) fit = {};
     for (const acct of accts) {
       const own = (r) => { const t = tagged.get(r.session); return t?.size === 1 && t.has(acct); };
-      const spend = rows.filter((r) => own(r) && num(r.t0) && num(r.t1) && num(r.usd));
-      const res = fitRatios({ steps: steps.filter((x) => x.acct === acct), spend, unknown });
+      const mine = rows.filter((r) => own(r) && num(r.t0) && num(r.t1));
+      const spend = mine.filter((r) => num(r.usd)), unpriced = mine.filter((r) => !num(r.usd));
+      const res = fitRatios({ steps: steps.filter((x) => x.acct === acct), spend, unknown: [...unknown, ...unpriced] });
       const old = fit[acct] ?? {};
       fit[acct] = { "5h": res["5h"] ?? old["5h"] ?? null, wk: res.wk ?? old.wk ?? null, at: Date.now() };
     }
