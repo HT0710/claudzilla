@@ -911,12 +911,21 @@ const showInMargin = async ($: EngineInterface, at: { path: string; line?: numbe
 // shortcut: one cols-<session> file per session stays in TMPDIR ($.fs has no delete); clean it on session.end if $.fs gains one.
 // "<session id>:<columns>" of the last cols file written.
 let wroteColumns = ''
-// The session's folio.hideEditDiff; read at session.start.
+// The session's folio.hideEditDiff; read at session.start, or by the first row drawn after a /reload-plugins.
 let hideEditDiff = true
-// The session's folio.toolRows; read at session.start.
+// The session's folio.toolRows; read as hideEditDiff is.
 let toolRows: ToolRows = 'simple'
-// The session's folio.foldAfterTurns; read at session.start.
+// The session's folio.foldAfterTurns; read as hideEditDiff is.
 let foldAfterTurns = 2
+let isConfigRead = false
+// Takes a read config; true when rows drawn with the earlier values need a redraw.
+function applyConfig(read: { hide: boolean; toolRows: ToolRows; foldAfterTurns: number }) {
+  const moved = hideEditDiff !== read.hide || toolRows !== read.toolRows
+  hideEditDiff = read.hide
+  toolRows = read.toolRows
+  foldAfterTurns = read.foldAfterTurns
+  return moved
+}
 // Auto-fold leaves a turn with this many rows of reply text, or fewer, open.
 const SHORT_TURN_ROWS = 12
 // Tools whose rows fold into a run; any mcp__ tool too.
@@ -1810,13 +1819,9 @@ export const register: Register = on => {
     NOTE = shared.note
     SKILL = hud.skill
     DIVIDER = shared.tableLine
+    isConfigRead = true
     const read = await readFolioConfig($, e.cwd)
-    // Rows drawn before this read used the defaults.
-    const moved = hideEditDiff !== read.hide || toolRows !== read.toolRows
-    hideEditDiff = read.hide
-    toolRows = read.toolRows
-    foldAfterTurns = read.foldAfterTurns
-    if (moved) $.ui.invalidate('ui.render')
+    if (applyConfig(read)) $.ui.invalidate('ui.render')
     root = read.top || e.cwd
     linksOf.clear()
     folders = undefined
@@ -1883,6 +1888,11 @@ export const register: Register = on => {
   let started: Start = { version: '' }
   let readFor: string | undefined
   on('ui.render', { component: ['AssistantMessage', 'ToolGroup', 'ToolUse', 'ToolResult', 'UserMessage', 'Placed'] }, async ($, e, next) => {
+    // /reload-plugins runs no session.start.
+    if (!isConfigRead) {
+      isConfigRead = true
+      void $.session.root().then(root => readFolioConfig($, root)).then(read => { if (applyConfig(read)) $.ui.invalidate('ui.render') }, () => {})
+    }
     const out = await next(e)
     if (!hideNow(e)) {
       if (!expanded && e.component !== 'ToolResult' && e.surface === 'terminal' && e.viewport?.isFullscreen && e.requestId !== 'placeholder' && (e.component !== 'Placed' || e.props.plugin === 'folio')) {
