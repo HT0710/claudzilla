@@ -5,7 +5,7 @@ import { RAIL_COLUMNS } from '../hooks/register'
 import { cardWindow, cutLine, goCards, resetNotes, wrapCells } from '../hooks/tab-notes'
 import { escapeSent, resetSeeds } from '../hooks/tab-file'
 import { clock, disk, hold, keyMatching, lines, lists, props, realPaths, runs, store, textOf, tree, waitFor } from './explorer-helpers'
-import { NOTE, notesFiles, notesPane, recordFs, recordWrites } from './notes-helpers'
+import { NOTE, linkStore, notesFiles, notesPane, recordFs, recordWrites } from './notes-helpers'
 import { fnv1a } from '../hooks/git-data'
 
 // The colour of the first Text inside a node.
@@ -2781,3 +2781,88 @@ for (const [title, file, text, shown] of [
     await ui.redraw()
     expect(await ui.find({ type: 'Text', text: new RegExp(`^${shown}$`) })).toBeDefined()
   })
+
+const linkable = { 'other.md': { text: 'o', mtimeMs: 1 }, 'plan.md': { text: 'p', mtimeMs: 2 }, 'third.md': { text: 't', mtimeMs: 3 } }
+const PLAN = '/repo/.claude/notes/plan.md'
+const linkedList = async ($: Parameters<Parameters<typeof test>[1]>[0], on: Parameters<Parameters<typeof test>[1]>[1], width = 64, bodyRows = 30, path = PLAN) => {
+  const kept = linkStore(on)
+  kept.set('noteLink:chat-1', { path, by: 'write' })
+  const pane = { ...props, isFocused: true, bodyColumns: width, scroll: { offset: 0, bodyRows } }
+  const ui = await notesFiles($, on, linkable, pane, '/repo', { cards: true, trash: IN_TRASH })
+  await ui.redraw()
+  return { ui, kept }
+}
+const topRow = async (ui: Ui, id = 'plan.md') => cardRow(textOf(await ui.find({ key: `notes:card:${id}` })), 0)
+
+test('card list: the linked card is first under all four sort orders', async ($, on) => {
+  const { ui } = await linkedList($, on)
+  const press = async (key: string) => (await ui.press({ key }), await ui.redraw())
+  const order = async () => (await cardKeys(ui)).map(k => k.slice('notes:card:'.length))
+  expect(await order()).toEqual(['plan.md', 'third.md', 'other.md'])
+  await press('notes:sort-dir')
+  expect(await order()).toEqual(['plan.md', 'other.md', 'third.md'])
+  await press('notes:sort-key')
+  expect(await order()).toEqual(['plan.md', 'other.md', 'third.md'])
+  await press('notes:sort-dir')
+  expect(await order()).toEqual(['plan.md', 'third.md', 'other.md'])
+})
+
+test('card list: the linked card has one divider row under it', async ($, on) => {
+  const { ui } = await linkedList($, on)
+  const clip = (await ui.find({ key: 'notes:clip:plan.md' }))!
+  expect(clip.props.height).toBe(5)
+  // Button, bottom border, divider, cover.
+  const divider = clip.children.at(-2) as any
+  expect(textOf(divider)).toBe(' ' + '─'.repeat(58))
+  expect(colourOf(divider)).toBe(TABLE_LINE)
+  const plain = (await ui.find({ key: 'notes:clip:other.md' }))!
+  expect(plain.props.height).toBe(4)
+  expect(plain.children.length).toBe(clip.children.length - 1)
+})
+
+test('card list: the linked border carries the mark, centred', async ($, on) => {
+  const { ui } = await linkedList($, on)
+  const row = '╭' + '─'.repeat(23) + ' \uEB15 linked ' + '─'.repeat(23) + '╮'
+  expect(await topRow(ui)).toBe(row)
+  const texts = await ui.findAll({ type: 'Text' })
+  expect(colourOf(texts.find(t => textOf(t) === ' \uEB15 linked '))).toBe('claude')
+  expect(colourOf(texts.find(t => textOf(t) === row))).toBe('promptBorder')
+  expect(await topRow(ui, 'other.md')).not.toContain('linked')
+})
+
+test('card list: the word drops at mount 19 and the icon stays', async ($, on) => {
+  const { ui } = await linkedList($, on, 19)
+  expect(await topRow(ui)).toBe('╭' + '─'.repeat(4) + ' \uEB15 ' + '─'.repeat(4) + '╮')
+})
+
+const narrow = (width: number, row: string) => async ($: Parameters<Parameters<typeof test>[1]>[0], on: Parameters<Parameters<typeof test>[1]>[1]) => {
+  const { ui } = await linkedList($, on, width)
+  expect(await topRow(ui)).toBe(row)
+}
+test('card list: at mount 10 the card has no room for the mark', narrow(10, '╭───╮'))
+test('card list: at mount 12 the card has no room for the mark', narrow(12, '╭────╮'))
+test('card list: at mount 20 the whole mark fits with one dash each side', narrow(20, '╭─ \uEB15 linked ─╮'))
+
+test('card list: scrolling counts the divider', async ($, on) => {
+  const { ui, kept } = await linkedList($, on, 64, 14)
+  expect(textOf(await ui.find({ key: 'notes:down-row' }))).toContain('↓ 2 more')
+  kept.delete('noteLink:chat-1')
+  await ui.redraw()
+  expect(textOf(await ui.find({ key: 'notes:down-row' }))).toContain('↓ 1 more')
+})
+
+test('card list: the Trash list draws no mark', async ($, on) => {
+  const id = Object.keys(IN_TRASH)[0]!
+  const { ui } = await linkedList($, on, 64, 30, `/repo/.claude/notes/.trash/${id}`)
+  await ui.press({ key: 'notes:trash' })
+  await ui.redraw()
+  expect(await topRow(ui, id)).not.toContain('\uEB15')
+  expect((await ui.find({ key: `notes:clip:${id}` }))!.props.height).toBe(4)
+})
+
+test('card list: a search that misses the linked note hides it', async ($, on) => {
+  const { ui } = await linkedList($, on)
+  await find(ui, 'other')
+  expect(await cardKeys(ui)).toEqual(['notes:card:other.md'])
+  expect(await topRow(ui, 'other.md')).not.toContain('linked')
+})
