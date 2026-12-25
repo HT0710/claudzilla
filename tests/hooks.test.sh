@@ -1605,6 +1605,27 @@ mkdir -p sub
 for c in 'cd sub && gh pr merge 5' '(cd sub && gh pr merge 5)' 'pushd sub && gh pr merge 5' "cd \$REPO && cd $W && gh pr merge 5"; do
   check "merge checks: readable cd is quiet: $c" silent ghc "$(ck pass)" "$c"
 done
+for c in 'rtk gh pr merge 5' 'rtk -v gh pr merge 5' 'rtk proxy gh pr merge 5' 'sudo rtk gh pr merge 5' \
+  'gh api -X PUT repos/o/r/pulls/5/merge' 'gh api repos/o/r/pulls/5/merge --method=PUT -f merge_method=rebase' \
+  "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'"; do
+  check "merge checks: a reworded merge is denied: $c" denied "$(ghc "$(ck fail)" "$c")"
+done
+check "merge checks: a push through rtk counts" has "$(ghc "$(ck pass)" 'rtk git push && gh pr merge 5')" "can't tell"
+: > "$TMP/gh.log"; ghc "$(ck pass)" 'gh api -XPUT /repos/o/r/pulls/5/merge' >/dev/null
+check_eq "merge checks: the API path asks about that PR" 'pr checks 5 -R o/r --json name,bucket' "$(cat "$TMP/gh.log")"
+: > "$TMP/gh.log"; ghc "$(ck pass)" 'gh api -X PUT repos/{owner}/{repo}/pulls/5/merge' >/dev/null
+check_eq "merge checks: API placeholders mean this repo" 'pr checks 5 --json name,bucket' "$(cat "$TMP/gh.log")"
+check "merge checks: an API merge after a push is unclear" has "$(ghc "$(ck pass)" 'git push && gh api -X PUT repos/o/r/pulls/5/merge')" "can't tell"
+for c in 'gh api repos/o/r/pulls/5/merge' "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {pullRequestId: \"x\"}) { clientMutationId } }'" 'rtk gain' 'rtk' 'rtk read gh pr merge 5'; do
+  check "merge checks: not a merge: $c" silent ghc "$(ck fail)" "$c"
+done
+mm() { GH_CHECKS=$1 hook PreToolUse tool_name=mcp__github__merge_pull_request "${@:2}"; }
+: > "$TMP/gh.log"; check "merge checks: MCP merge with a failed check is denied" denied "$(mm "$(ck fail)" tool_input.owner=o tool_input.repo=r tool_input.pullNumber=5)"
+check_eq "merge checks: MCP merge asks about that PR" 'pr checks 5 -R o/r --json name,bucket' "$(cat "$TMP/gh.log")"
+check "merge checks: MCP pull_number counts too" denied "$(mm "$(ck fail)" tool_input.owner=o tool_input.repo=r tool_input.pull_number=5)"
+check "merge checks: MCP green merge is quiet" silent mm "$(ck pass)" tool_input.owner=o tool_input.repo=r tool_input.pullNumber=5
+check "merge checks: MCP merge with no number is unclear" has "$(mm "$(ck pass)" tool_input.owner=o tool_input.repo=r)" "can't tell"
+check "merge checks: settings send the MCP merge tool to the guard" grep -q '"mcp__\.\*__(create|update|merge)_pull_request"' "$REPO/settings.base.json"
 mcfg '{"rulesGuard":{"rules":{"mergeChecks":"remind"}}}'
 out=$(ghc "$(ck fail)"); check "merge checks: remind level reminds" reminded "$out"
 check "merge checks: remind level does not say held" lacks "$out" "held"

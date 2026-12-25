@@ -58,7 +58,7 @@
         ]
       },
       {
-        "matcher": "mcp__.*__(create|update)_pull_request",
+        "matcher": "mcp__.*__(create|update|merge)_pull_request",
         "hooks": [
           { "type": "command", "command": "node \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/rules-guard.mjs\"" }
         ]
