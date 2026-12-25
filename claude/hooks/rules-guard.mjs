@@ -1115,6 +1115,7 @@ function checkGit(t, cwd, cmd, s, hits, branches, stale) {
 
 const REPO_FLAG = /^(?:-R|--repo(?=$|=))/;
 const PULLS = /^(?:https?:\/\/[^?]*?)?\/?repos\/[^/]+\/[^/]+\/pulls(\/\d+)?\/?(?:\?.*)?$/;
+const MERGE_PATH = /^(?:https?:\/\/[^?]*?)?\/?repos\/(.+)\/pulls\/([^/?]+)\/merge\/?(?:\?.*)?$/;
 // gh -R/--repo may sit anywhere, even before the subcommand; `gh api` writes to pulls create or edit a PR too.
 // gh reads `-F query=@file` from disk (`@-`: stdin, here the raw command's heredoc); the mutation lives there.
 // No cwd (the scanner, later): skip, the file may have changed.
@@ -1150,6 +1151,27 @@ function ghWord(words) {
   }
   return null;
 }
+function apiMethod(a) {
+  let method;
+  for (let i = 1; i < a.length; i++) {
+    const m = a[i].match(/^(?:-X|--method)(?:=?(.+))?$/);
+    if (m) method = (m[1] ?? a[++i] ?? "").toUpperCase();
+  }
+  return method ?? (a.some((x) => /^(?:-[fF]|--field|--raw-field|--input)/.test(x)) ? "POST" : "GET");
+}
+
+// The `gh pr merge` words a call stands for; a "$" number reads as unclear.
+const mergeWords = (pr = "$", repo) => ["gh", "pr", "merge", String(pr), ...(repo ? ["-R", repo] : [])];
+function ghMerge(t, cwd, text) {
+  const a = ghWords(t);
+  if (a[0] === "pr") return a[1] === "merge" ? t : null;
+  if (a[0] !== "api") return null;
+  if (a.includes("graphql")) return /\bmergePullRequest\b/.test(`${a.join(" ")} ${queryFile(a, cwd, text)}`) ? mergeWords() : null;
+  const m = a.map((x) => MERGE_PATH.exec(x)).find(Boolean);
+  if (!m || apiMethod(a) !== "PUT") return null;
+  return mergeWords(m[2], /^\{owner\}\/\{repo\}$/.test(m[1]) ? undefined : m[1]);
+}
+
 function ghPr(t, cwd, text) {
   const a = ghWords(t);
   if (a[0] === "pr") return ["create", "edit"].includes(a[1]) && { op: a[1], describes: prDescribes(["gh", ...a]) };
@@ -1161,12 +1183,7 @@ function ghPr(t, cwd, text) {
   }
   const pulls = a.map((x) => PULLS.exec(x)).find(Boolean);
   if (!pulls) return;
-  let method;
-  for (let i = 1; i < a.length; i++) {
-    const m = a[i].match(/^(?:-X|--method)(?:=?(.+))?$/);
-    if (m) method = (m[1] ?? a[++i] ?? "").toUpperCase();
-  }
-  method ??= a.some((x) => /^(?:-[fF]|--field|--raw-field|--input)/.test(x)) ? "POST" : "GET";
+  const method = apiMethod(a);
   if (!pulls[1]) return method === "POST" && { op: "create", describes: true };
   const describes = a.some((x) => x === "--input" || /(?:^|=|^-[fF])(?:title|body)=/.test(x));
   return method === "PATCH" && { op: "edit", describes };
@@ -1230,6 +1247,10 @@ function expand(cmd, depth = 0) {
   const all = [];
   for (const t of segments(cmd)) {
     while (t.length && (KEYWORDS.has(bare(t[0])) || /^\w+=/.test(t[0]))) t.shift();
+    // The rtk hook rewrites commands; `rtk read f` and `rtk gain` are its own, so they stay.
+    let past = 1;
+    while (t[past]?.startsWith("-") || t[past] === "proxy") past++;
+    if (bare(t[0]) === "rtk" && RUNS(bare(t[past]))) t.splice(0, past);
     if (WRAPPERS.has(bare(t[0]))) { const i = t.findIndex((x) => RUNS(bare(x))); if (i > 0) t.splice(0, i); }
     if (t.length) t[0] = bare(t[0]);
     const c = t.indexOf("-c");
@@ -1292,8 +1313,9 @@ function checkBash(cmd, cwd, s) {
     else if (t[0] === "gh") {
       const pr = ghPr(t, cwd, cmd);
       if (pr) prGates(pr, cwd, cmd, s, hits);
-      else if (ghWords(t).slice(0, 2).join(" ") === "pr merge") { mergeChecks(t, cwd, hits, cmd, moved); releaseSync(cwd, hits); }
       else if (ghWords(t).slice(0, 2).join(" ") === "pr checkout") moved.branch = true;
+      const merge = !pr && ghMerge(t, cwd, cmd);
+      if (merge) { mergeChecks(merge, cwd, hits, cmd, moved); releaseSync(cwd, hits); }
       writingHit(cwd, hits, ghBody(t, cmd, cwd, ghN), s);
       if (isGhWrite(t)) ghN++;
     }
@@ -1354,6 +1376,13 @@ function onPreTool(d) {
     if (!checkBash(cmd, d.cwd ?? process.cwd(), s)) s.edited = unchecked(s.edited, cmd);
     if (s.checked !== was || s.edited !== edited) save(stateId(d), s);
     return;
+  }
+  if (/^mcp__.+__merge_pull_request$/.test(d.tool_name ?? "")) {
+    const { owner, repo, pullNumber, pull_number } = d.tool_input ?? {}, n = pullNumber ?? pull_number;
+    const cwd = d.cwd ?? process.cwd(), hits = [];
+    mergeChecks(owner && repo ? mergeWords(n, `${owner}/${repo}`) : mergeWords(), cwd, hits, "", {});
+    releaseSync(cwd, hits);
+    return report(hits);
   }
   const pr = mcpPr(d.tool_name, d.tool_input);
   if (pr) {

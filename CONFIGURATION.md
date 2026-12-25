@@ -95,7 +95,7 @@ Files in `/tmp` and `.superpowers/sdd/`, and any turn that runs `caveman-compres
 
 With either value, Claude gets one warning per window and reset once about $2 or 1% is left. When Bursar has no dollar figure for the window, the warning comes at 95% used.
 
-`mergeChecks` (deny by default): `gh pr merge` is refused unless every check on the pull request passed or was skipped. The message names each check that is not green, such as `macos (cancel)`. With `--auto`, a pending check is fine. A merge whose pull request or commit the hook cannot tell, such as `gh pr merge $PR` or a push earlier in the same command, is refused too, and Claude runs it again as its own command. When GitHub returns no checks, Claude gets a reminder and the merge runs.
+`mergeChecks` (deny by default): `gh pr merge` is refused unless every check on the pull request passed or was skipped. The message names each check that is not green, such as `macos (cancel)`. With `--auto`, a pending check is fine. The same check covers `rtk gh pr merge`, a `gh api` `PUT` on a pull request's `merge` path and a GitHub MCP merge tool, while a GraphQL `mergePullRequest` call is refused as one it cannot tell. A merge whose pull request or commit the hook cannot tell, such as `gh pr merge $PR` or a push earlier in the same command, is refused too, and Claude runs it again as its own command. When GitHub returns no checks, Claude gets a reminder and the merge runs.
 
 `releaseSync` (off by default): for a release-branch flow, where features collect on `release/X.Y` before `main`. Set to `remind`, every `gh pr merge` in a repo with a `release/*` branch reminds Claude that a merge into `main` means rebasing the newest release branch onto it and pushing with `--force-with-lease`, after your ok.
 
