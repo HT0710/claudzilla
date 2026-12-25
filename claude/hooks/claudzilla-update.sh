@@ -14,6 +14,10 @@ ev=$gd/claudzilla-update.events seen=$gd/claudzilla-update.seen
 timer=${CLAUDZILLA_UPDATE_TIMER:-}
 # Local trace line for this stage; no session id, since reading stdin would hang a caller that keeps it open; never changes output or exit code.
 trace() { perl "$here/trace.pl" nosession update "$@" >/dev/null 2>&1 </dev/null || true; }
+# The repo's address before it moved to zillanest: git follows GitHub's redirect, issue search does not.
+url=$(git -C "$repo" config remote.origin.url)
+case ${url%.git} in https://github.com/HT0710/claudzilla | *@github.com[:/]HT0710/claudzilla)
+  git -C "$repo" remote set-url origin "${url%HT0710/*}zillanest/${url##*/}" 2>/dev/null ;; esac
 
 json() { printf '%s' "$1" | sed 's/[\\"]/\\&/g'; }
 # <epoch>\t<kind>\t<text>; kind start|live|fail, read by plugins/herald.

@@ -1465,6 +1465,16 @@ git -C "$TMP/uclone5" remote set-url origin ssh://git@example.invalid/x/y.git; g
 CLAUDE_CONFIG_DIR="$UC" sh "$TMP/uclone5/claude/hooks/claudzilla-update.sh" >/dev/null
 wait_for "$TMP/plink5.rec"
 check "updater fetch: plink core.sshCommand, no BatchMode" bash -c "[ -s '$TMP/plink5.rec' ] && ! grep -q BatchMode '$TMP/plink5.rec'"
+# updater origin: only the repo's old address is rewritten; a fresh FETCH_HEAD keeps the run off the network
+git clone -q "$TMP/uorigin" "$TMP/uclone6"; mkdir -p "$TMP/uclone6/claude/hooks"
+cp "$REPO"/claude/hooks/{claudzilla-update.sh,rules-guard.mjs,trace.mjs,trace.pl} "$TMP/uclone6/claude/hooks/"
+moved() { git -C "$TMP/uclone6" remote set-url origin "$1"; touch "$TMP/uclone6/.git/FETCH_HEAD"
+  CLAUDE_CONFIG_DIR="$UC" sh "$TMP/uclone6/claude/hooks/claudzilla-update.sh" 2>&1; git -C "$TMP/uclone6" config remote.origin.url; }
+check_eq "updater origin: old https address moves" https://github.com/zillanest/claudzilla "$(moved https://github.com/HT0710/claudzilla)"
+check_eq "updater origin: old ssh address stays ssh" git@github.com:zillanest/claudzilla.git "$(moved git@github.com:HT0710/claudzilla.git)"
+check_eq "updater origin: a fork is left alone" https://github.com/someone/claudzilla "$(moved https://github.com/someone/claudzilla)"
+check_eq "updater origin: a mirror path that names the old address is left alone" /srv/github.com/HT0710/claudzilla "$(moved /srv/github.com/HT0710/claudzilla)"
+check_eq "updater origin: another repo of the old owner is left alone" https://github.com/HT0710/claudzilla-x "$(moved https://github.com/HT0710/claudzilla-x)"
 # margin's Git tab auto-fetch follows the same ssh order, run as the plugin runs it
 qf=$(sed -n "s/^const QUIET_FETCH = '\(.*\)'$/\1/p" "$REPO/plugins/margin/hooks/tab-git.tsx")
 git clone -q "$TMP/uorigin" "$TMP/mclone"; git -C "$TMP/mclone" remote set-url origin ssh://git@example.invalid/x/y.git
