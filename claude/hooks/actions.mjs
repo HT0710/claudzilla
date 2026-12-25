@@ -54,7 +54,7 @@ function tail(path, from) {
 
 export function readNew(dir, cur, sid, now) {
   const today = day(now), same = cur.day === today;
-  const rest = same ? [] : tail(fileOf(dir, cur.day), cur.pos).recs;
+  const rest = days(dir).filter((d) => d >= cur.day && d < today).flatMap((d) => tail(fileOf(dir, d), d === cur.day ? cur.pos : 0).recs);
   const { recs, end } = tail(fileOf(dir, today), same ? cur.pos : 0);
   return { recs: [...rest, ...recs].filter((r) => r.sid !== sid), cur: { day: today, pos: end } };
 }
