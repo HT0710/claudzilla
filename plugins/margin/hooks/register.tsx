@@ -415,6 +415,14 @@ const LATEST_ASK = [
   'and followed by a new last topic when they start a different piece of work, so one or two lines each starting "- ", at most 8 words.',
   IN_LANGUAGE,
 ].join(' ')
+// Topics carried from a handoff have prompts no read has covered, so each new piece of work gets its line.
+const CARRIED_ASK = [
+  PROMPTS_ARE,
+  SESSION_LINE,
+  'Reply with only the session line, then the last topic: reworded to fit the prompts, or kept word for word,',
+  'then a new topic for each different piece of work the prompts started, oldest first, one per line starting "- ", at most 8 words.',
+  IN_LANGUAGE,
+].join(' ')
 const OVERVIEW_KEEP = [
   TOPIC_IS,
   'Current topics, shown to the user, oldest first; all but the last stay as they are:',
@@ -486,8 +494,9 @@ const readOverview = async ($: EngineInterface, retries = 0, fromPeer = false) =
     const refresh = grew || SESSION_REFRESH.some(mark => before < mark && mark <= prompts.length)
     // The first read and a merge get the whole list back; any other read only the last topic or two.
     const latest = shown.length > 0 && !merging
+    const carried = latest && !before && prompts.length > 1
     const keep = (was && !refresh ? `\n${SESSION_KEEP}\n> ${was}` : '') + (shown.length ? `\n${merging ? overviewMerge(shown.length) : OVERVIEW_KEEP}\n${shown.map(topic => `- ${topic}`).join('\n')}` : '')
-    const prompt = `${latest ? LATEST_ASK : OVERVIEW_ASK}${keep}\n\nPrompts:\n${prompts.map(one => `- ${flat(one.display).slice(0, 'sent' in one ? SENT_CAP : 300)}`).join('\n')}`
+    const prompt = `${carried ? CARRIED_ASK : latest ? LATEST_ASK : OVERVIEW_ASK}${keep}\n\nPrompts:\n${prompts.map(one => `- ${flat(one.display).slice(0, 'sent' in one ? SENT_CAP : 300)}`).join('\n')}`
     const ask = () => $.model.complete({ model: 'opus', prompt, effort: 'low', maxTokens: OVERVIEW_TOKENS, timeoutMs: 20_000 })
     let reply = await ask()
     // A timeout leaves SESSION and TOPIC empty until the next prompt, so retry it once.
@@ -500,7 +509,7 @@ const readOverview = async ($: EngineInterface, retries = 0, fromPeer = false) =
     const kept = latest ? shown.slice(0, -1) : []
     // An echo of the kept topics is dropped only when exact: one reworded on the way back would add a near-copy.
     const echoed = kept.length > 0 && kept.every((topic, i) => got[i] === topic)
-    const fresh = [...new Set(echoed ? got.slice(kept.length) : got)]
+    const fresh = [...new Set(echoed ? got.slice(kept.length) : carried ? got.filter(topic => !kept.includes(topic)) : got)]
     const topics = [...kept, ...fresh]
     const summary = reply.isAnswered ? parseSummary(reply.text) : undefined
     // A cut reply loses its last lines, the current topic among them.
@@ -510,7 +519,7 @@ const readOverview = async ($: EngineInterface, retries = 0, fromPeer = false) =
         ? 'unreadable'
         : reply.usage.output_tokens >= OVERVIEW_TOKENS
           ? 'cut short'
-          : (latest ? fresh.length <= 2 : !merging || keptTopics(shown, topics))
+          : (latest ? carried || fresh.length <= 2 : !merging || keptTopics(shown, topics))
             ? undefined
             : 'dropped topics'
     t.event('overview.read', { prompts: prompts.length, topics: topics.length, failed })
