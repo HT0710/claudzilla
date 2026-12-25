@@ -13,7 +13,7 @@ import { cardList, cardWindow, cue, cutLine, leaveSearch } from './card-list'
 import { wrapLines } from './tab-overview'
 import { OPEN_EDITOR_SH, SHOW_IN_FOLDER_SH } from './explorer-load'
 import { capWidth, copyText, escapeSent, fitField, openLink, openWanted, paneBase, seedOf } from './tab-file'
-import { readLink, resetLinks } from './note-link'
+import { markOpened, readLink, relink, resetLinks } from './note-link'
 
 const modal = atom({ plugin: 'margin', key: 'modal' } as const, null as Modal | null)
 
@@ -474,6 +474,11 @@ export function notesEscape(): boolean {
   return true
 }
 
+async function moveLink($: EngineInterface, from: string, to: string): Promise<void> {
+  const moved = await relink($, link => (link?.path === from ? { ...link, path: to } : link))
+  if (moved) markOpened(await $.session.id(), moved)
+}
+
 async function renameTo($: EngineInterface, raw: string): Promise<void> {
   const st = state
   const name = cleanName(raw)
@@ -495,9 +500,13 @@ async function renameTo($: EngineInterface, raw: string): Promise<void> {
     let taken = false
     if (st.path) {
       await saveNow($)
-      const to = await renameNote($, root, st.path, name)
+      const from = st.path
+      const to = await renameNote($, root, from, name)
       if (to === 'taken') taken = true
-      else Object.assign(st, { path: to, stamp: (await statNote($, to)) ?? st.stamp })
+      else {
+        await moveLink($, from, to).catch(() => undefined)
+        Object.assign(st, { path: to, stamp: (await statNote($, to)) ?? st.stamp })
+      }
     } else {
       const text = st.text
       const out = await createNamed($, root, name, text)

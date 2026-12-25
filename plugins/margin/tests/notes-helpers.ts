@@ -100,3 +100,13 @@ export const linkStore = (on: Body[1]) => {
   on('store.delete', (_, e) => (kept.delete(e.key), { value: undefined }))
   return kept
 }
+
+// A chat file holding one handoff per list, oldest first. Call it after notesFiles.
+export const handoffs = (...lists: string[][]) => {
+  const rows = lists.map((paths, i) => {
+    const content = `# Handoff from chat-0\n\n## Paths\n\nShort-term notes, read the ones on your ask's topic before starting:\n${paths.map(path => `- ${path}`).join('\n')}\n\n## User's ask\n\ngo`
+    return JSON.stringify({ type: 'user', origin: { kind: 'plugin', name: 'primer', asUser: true }, timestamp: `2026-12-26T0${i}:00:00Z`, message: { content } })
+  })
+  const earlier = runOver.fn
+  runOver.fn = a => (a[0] === 'find' ? ran(0, '/home/me/.claude/projects/-repo/chat-1.jsonl\n') : a[0] === 'grep' && a.includes('"asUser":true') ? ran(0, rows.join('\n')) : earlier?.(a))
+}
