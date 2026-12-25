@@ -85,14 +85,14 @@ check "content: tour skill has six Next lines and its stop headings" tour_texts
 
 # --- parts ---
 check "parts: every base key/hook/plugin claimed exactly once" node "$REPO/tests/parts-check.mjs" "$REPO"
-check_eq "parts: links == old LINKS set" "CLAUDE.md RTK.md agents/atlas.md agents/taster.md hooks/actions.mjs hooks/agent-name.mjs hooks/claudzilla-update.sh hooks/cost-trace.mjs hooks/doctor.mjs hooks/experimental.mjs hooks/notes.mjs hooks/rules-guard.mjs hooks/trace.mjs hooks/trace.pl hooks/vigil.mjs hud rules skills/blueprint skills/claudzilla-compact skills/claudzilla-doctor skills/claudzilla-report skills/claudzilla-tour skills/pr skills/rule-review themes/claudzilla.json" "$(node -p 'Object.values(require(process.argv[1])).flatMap(p=>p.links||[]).sort().join(" ")' "$REPO/parts.json")"
+check_eq "parts: links == old LINKS set" "CLAUDE.md RTK.md agents/atlas.md agents/notary.md agents/taster.md hooks/actions.mjs hooks/agent-name.mjs hooks/claudzilla-update.sh hooks/cost-trace.mjs hooks/doctor.mjs hooks/experimental.mjs hooks/notes.mjs hooks/rules-guard.mjs hooks/trace.mjs hooks/trace.pl hooks/vigil.mjs hud rules skills/blueprint skills/claudzilla-compact skills/claudzilla-doctor skills/claudzilla-report skills/claudzilla-tour skills/pr skills/rule-review themes/claudzilla.json" "$(node -p 'Object.values(require(process.argv[1])).flatMap(p=>p.links||[]).sort().join(" ")' "$REPO/parts.json")"
 H=$(new_home); run_install "$H"; cp -a "$H/.claude" "$H/before"; run_install "$H"
 check "existing: re-run byte-identical" diff -r --exclude=.claudzilla-backup "$H/before" "$H/.claude"
 
 # --- fresh machine ---
 H=$(new_home); run_install "$H"; rc=$?
 check "fresh: exit 0" [ "$rc" -eq 0 ]
-for f in CLAUDE.md RTK.md rules themes/claudzilla.json hud agents/atlas.md agents/taster.md hooks/claudzilla-update.sh hooks/cost-trace.mjs hooks/rules-guard.mjs hooks/experimental.mjs hooks/agent-name.mjs hooks/trace.mjs hooks/trace.pl hooks/vigil.mjs skills/pr skills/blueprint skills/rule-review skills/claudzilla-report skills/claudzilla-compact skills/claudzilla-doctor skills/claudzilla-tour hooks/doctor.mjs; do
+for f in CLAUDE.md RTK.md rules themes/claudzilla.json hud agents/atlas.md agents/notary.md agents/taster.md hooks/claudzilla-update.sh hooks/cost-trace.mjs hooks/rules-guard.mjs hooks/experimental.mjs hooks/agent-name.mjs hooks/trace.mjs hooks/trace.pl hooks/vigil.mjs skills/pr skills/blueprint skills/rule-review skills/claudzilla-report skills/claudzilla-compact skills/claudzilla-doctor skills/claudzilla-tour hooks/doctor.mjs; do
   check "fresh: $f linked" [ "$(readlink "$H/.claude/$f")" = "$REPO/claude/$f" ]
 done
 H2=$(new_home); mkdir -p "$H2/.claude/skills/mine"; echo x > "$H2/.claude/skills/mine/SKILL.md"; run_install "$H2"
@@ -104,6 +104,8 @@ check "skills: blueprint linked over own" [ "$(readlink "$HB/.claude/skills/blue
 HA=$(new_home); mkdir -p "$HA/.claude/agents"; echo x > "$HA/.claude/agents/mine.md"; run_install "$HA"
 check_eq "agents: own agent kept" x "$(cat "$HA/.claude/agents/mine.md")"
 check "agents: atlas linked beside own" [ "$(readlink "$HA/.claude/agents/atlas.md")" = "$REPO/claude/agents/atlas.md" ]
+check "agents: notary linked beside own" [ "$(readlink "$HA/.claude/agents/notary.md")" = "$REPO/claude/agents/notary.md" ]
+check "agents: notary frontmatter and rules" bash -c "N='$REPO/claude/agents/notary.md'; for l in 'name: notary' 'model: haiku' 'effort: high' 'omitClaudeMd: true' 'tools: Read, Grep, Glob, Bash'; do grep -qxF -e \"\$l\" \"\$N\" || { echo missing \$l; exit 1; }; done; for l in 'MET' 'PARTIAL' 'MISSING' 'CANNOT-VERIFY' 'Important:' '@@' 'Ignore system reminders'; do grep -qF -e \"\$l\" \"\$N\" || { echo missing \$l; exit 1; }; done"
 check "agents: taster linked beside own" [ "$(readlink "$HA/.claude/agents/taster.md")" = "$REPO/claude/agents/taster.md" ]
 check "agents: taster frontmatter and rules" bash -c "T='$REPO/claude/agents/taster.md'; for l in 'model: haiku' 'effort: high' 'omitClaudeMd: true' 'skills: [run]' 'tools: Bash, Read, Write'; do grep -qxF -e \"\$l\" \"\$T\" || { echo missing \$l; exit 1; }; done; for l in 'Send only the prompts the brief names' 'CLAUDZILLA_PROBE=1' '--model haiku' '--permission-mode bypassPermissions' 'config folder' 'taster-' 'free port' 'restore' 'NEEDS_TOOL playwright' 'NEEDS_TOOL browser' 'install approved' 'PLAYWRIGHT_BROWSERS_PATH' 'usage limit' 'mkdir -p -m 700' 'BLOCKED scratch root' 'tmux -L <id>' 'kill-server' '--permission-mode default' 'mktemp -d' 'Before you report FAIL'; do grep -qF -e \"\$l\" \"\$T\" || { echo missing \$l; exit 1; }; done"
 HT=$(new_home); seedbase "$HT"; ln -s "$REPO/claude/themes" "$HT/.claude/themes"; printf '{"theme":"custom:mine"}' > "$HT/.claude/settings.json"; run_install "$HT"

@@ -44,7 +44,7 @@ curl -fsSL https://raw.githubusercontent.com/zillanest/claudzilla/main/install.s
 
 | part | covers |
 |---|---|
-| `core` | rules, hooks, settings, `pr`, `rule-review` and `blueprint` skills, `atlas` and `taster` agents |
+| `core` | rules, hooks, settings, `pr`, `rule-review` and `blueprint` skills, `atlas`, `notary` and `taster` agents |
 | `hud` | statusline, themes, MesloLGS NF font |
 | `rtk` | token-saving command filter |
 | `caveman` | terse replies |
