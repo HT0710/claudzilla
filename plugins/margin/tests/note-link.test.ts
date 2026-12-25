@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { asLink, handoffPaths, linkAfter, markOpened, readLink, resetLinks, takeOpening, writeLink } from '../hooks/note-link'
 import type { NoteLink } from '../hooks/note-link'
-import { linkStore } from './notes-helpers'
+import { linkStore, notesFiles } from './notes-helpers'
 
 const A = '/repo/.claude/notes/a.md'
 const B = '/repo/.claude/notes/b.md'
@@ -97,4 +97,14 @@ test('pruneLinks: keeps the newest 50 sessions and leaves midTurn keys alone', a
   // Session start is where the plugin prunes.
   await $.session.start({ cwd: '/proj', surface: null, isInteractive: false })
   expect([...kept.keys()]).toEqual(['midTurn:s0', ...Array.from({ length: 50 }, (_, i) => `noteLink:s${i + 10}`)])
+})
+
+test('card list: the linked mark uses ⇄ with Nerd glyphs off', async ($, on) => {
+  on('fs.exists', (_, e) => ({ value: String((e as any).path ?? '').endsWith('.claudzilla-basic-glyphs') }))
+  linkStore(on).set('noteLink:chat-1', { path: A, by: 'write' })
+  const ui = await notesFiles($, on, { 'a.md': { text: 'a', mtimeMs: 1 } }, undefined, undefined, { cards: true })
+  await ui.redraw()
+  const drawn = JSON.stringify(await ui.drawn())
+  expect(drawn).toContain(' ⇄ linked ')
+  expect(drawn).not.toContain('\uEB15')
 })

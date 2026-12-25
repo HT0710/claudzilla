@@ -1,7 +1,7 @@
 import { atom, read } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type { Modal } from '../types'
-import { CARD as MENU_BG, HUD, PAD, TABLE_FIT, basicGlyphs, mdView, redrawPane } from './kit'
+import { CARD as MENU_BG, HUD, PAD, TABLE_FIT, basicGlyphs, mdView, nf, redrawPane } from './kit'
 import { contentFrame, modalFrame } from './modal'
 import type { TabCtx, TabDraw } from './kit'
 import { linkCells, mdRows, rowCells } from './markdown'
@@ -752,6 +752,7 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
   const nameKey = `notes:name:${st.nameN}`
   const live = !!st.path
   const readOnly = st.trash || st.deleted
+  const linkMark = !st.trash && st.path && st.path === link?.path ? `${nf(0xeb15, '⇄')} ` : ''
   const said = st.kept ? [IN_TRASH, PUTS_BACK] : [PUTS_BACK]
   const oneLine = cellsOf(said.join(' ')) <= W - 2
   const card = st.deleted ? { title: wrapLines(GONE, W - 2), lines: oneLine ? [said.join(' ')] : said.flatMap(l => wrapLines(l, W - 2)) } : undefined
@@ -905,21 +906,29 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
           {readOnly ? (
             <Text bold color={HUD.label}>{title}</Text>
           ) : st.naming === undefined ? (
-            <Button
-              plain
-              key="notes:title"
-              onPress={async () => {
-                st.naming = name
-                st.nameN++
-                $.ui.invalidate('ui.render')
-                // With the caret in the prompt the pane holds no keys, and the field does not draw until it does; take them, as takeSearch does.
-                escapeSent.value = true
-                await $.ui.open({ ...paneBase, closeOnEscape: true, focus: true }).catch(() => undefined)
-                await $.ui.focus({ requestId: 'margin', key: `notes:name:${st.nameN}` }).catch(() => undefined)
-              }}
-            >
-              <Text bold color={HUD.label}>{title}</Text>
-            </Button>
+            <Box flexShrink={0}>
+              {/* Outside the title's press, in the gap left of it, so the title stays centred. */}
+              {linkMark ? (
+                <Box position="absolute" top={0} left={-cellsOf(linkMark)}>
+                  <Text color="claude">{linkMark}</Text>
+                </Box>
+              ) : null}
+              <Button
+                plain
+                key="notes:title"
+                onPress={async () => {
+                  st.naming = name
+                  st.nameN++
+                  $.ui.invalidate('ui.render')
+                  // With the caret in the prompt the pane holds no keys, and the field does not draw until it does; take them, as takeSearch does.
+                  escapeSent.value = true
+                  await $.ui.open({ ...paneBase, closeOnEscape: true, focus: true }).catch(() => undefined)
+                  await $.ui.focus({ requestId: 'margin', key: `notes:name:${st.nameN}` }).catch(() => undefined)
+                }}
+              >
+                <Text bold color={HUD.label}>{title}</Text>
+              </Button>
+            </Box>
           ) : (
             <Box width={capWidth(st.naming, 'rename', W - 2 * edge)} flexShrink={0}>
               <Input key={nameKey} value={seedOf(nameKey, st.naming)} submitLabel="rename" autoFocus onInput={v => ((st.naming = fitField($, v, W - 2 * edge - 5 - 'rename'.length, st.naming ?? '', () => st.nameN++)), $.ui.invalidate('ui.render'))} onSubmit={v => void renameTo($, v)} />

@@ -1,10 +1,12 @@
+import type { Register } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
 import { HUD, ICON, PAD, TABLE_LINE } from '../hooks/kit'
 import { RAIL_COLUMNS } from '../hooks/register'
 import { cardWindow, cutLine, goCards, resetNotes, wrapCells } from '../hooks/tab-notes'
 import { escapeSent, resetSeeds } from '../hooks/tab-file'
-import { clock, disk, hold, keyMatching, lines, lists, props, realPaths, runs, store, textOf, tree, waitFor } from './explorer-helpers'
+import { resetLinks } from '../hooks/note-link'
+import { clock, disk, hold, keyMatching, lines, lists, props, realPaths, runs, store, textOf, tree, waitFor, open } from './explorer-helpers'
 import { NOTE, linkStore, notesFiles, notesPane, recordFs, recordWrites } from './notes-helpers'
 import { fnv1a } from '../hooks/git-data'
 
@@ -2865,4 +2867,184 @@ test('card list: a search that misses the linked note hides it', async ($, on) =
   await find(ui, 'other')
   expect(await cardKeys(ui)).toEqual(['notes:card:other.md'])
   expect(await topRow(ui, 'other.md')).not.toContain('linked')
+})
+
+const linkTo = (kept: Map<string, unknown>, name: string) => kept.set('noteLink:chat-1', { path: `/repo/.claude/notes/${name}`, by: 'write' })
+// The note view's title; undefined on the card list.
+const viewed = async (ui: Ui) => {
+  const title = textOf(await ui.find({ key: 'notes:title' }))
+  return title && title !== 'Notes' ? title : undefined
+}
+// The tab opens a wanted note from a timer its draw sets.
+const settled = async (ui: Ui) => {
+  await ui.redraw()
+  await clock.advance(1)
+  for (let i = 0; i < 3; i++) await ui.redraw()
+}
+const arrive = async (ui: Ui) => {
+  store.set('tab', 'Git')
+  await ui.redraw()
+  await ui.redraw()
+  await ui.press({ key: 'wide:Notes' })
+  await settled(ui)
+}
+const arrival = async ($: Parameters<Parameters<typeof test>[1]>[0], on: Parameters<Parameters<typeof test>[1]>[1], link?: string, opts: { unplaced?: boolean } = {}) => {
+  hostOk(on)
+  const kept = linkStore(on)
+  if (link) linkTo(kept, link)
+  const ui = await notesFiles($, on, linkable, { ...props, isFocused: true, bodyColumns: 64 }, '/repo', { cards: true, trash: IN_TRASH, ...opts })
+  return { ui, kept }
+}
+const openMargin = ($: any) => $.command.run({ command: 'margin', args: '', origin: { kind: 'composer' } } as any)
+
+test('pick: the linked note opens when Notes comes on screen from another tab', async ($, on) => {
+  const { ui } = await arrival($, on, 'plan.md')
+  await arrive(ui)
+  expect(await viewed(ui)).toBe('plan')
+})
+
+test('pick: a link made off screen opens on the next arrival', async ($, on) => {
+  const { ui, kept } = await arrival($, on)
+  store.set('tab', 'Git')
+  await ui.redraw()
+  linkTo(kept, 'plan.md')
+  await arrive(ui)
+  expect(await viewed(ui)).toBe('plan')
+})
+
+test('pick: a missing linked file opens nothing and never reaches Explorer', async ($, on) => {
+  const { ui } = await arrival($, on, 'gone.md')
+  await arrive(ui)
+  expect(await viewed(ui)).toBeUndefined()
+  expect(await ui.find({ key: 'path' })).toBeUndefined()
+  expect((await cardKeys(ui)).length).toBe(3)
+})
+
+test('pick: a linked file that goes missing before the draw never reaches Explorer', async ($, on) => {
+  const { ui } = await arrival($, on, 'plan.md')
+  store.set('tab', 'Git')
+  await ui.redraw()
+  await ui.redraw()
+  await ui.press({ key: 'wide:Notes' })
+  disk.delete(PLAN)
+  await settled(ui)
+  expect(await viewed(ui)).toBeUndefined()
+  expect(await ui.find({ key: 'path' })).toBeUndefined()
+})
+
+test('openPane: a closed margin left on Notes opens the linked note', async ($, on) => {
+  on('ui.open', () => ({ value: { isPlaced: true } }) as any)
+  const { ui } = await arrival($, on, 'plan.md', { unplaced: true })
+  await openMargin($)
+  await settled(ui)
+  expect(await viewed(ui)).toBe('plan')
+})
+
+test('openPane: a pane that waits for room opens the linked note once it is drawn', async ($, on) => {
+  on('ui.open', () => ({ value: { isPlaced: false } }) as any)
+  const toasts = toastsOf(on)
+  const { ui } = await arrival($, on, 'plan.md', { unplaced: true })
+  await openMargin($)
+  expect(toasts).toEqual(['Margin waits: terminal too narrow.'])
+  await settled(ui)
+  expect(await viewed(ui)).toBe('plan')
+})
+
+test('openPane: a link made while the pane waits replaces the older one', async ($, on) => {
+  on('ui.open', () => ({ value: { isPlaced: false } }) as any)
+  toastsOf(on)
+  const { ui, kept } = await arrival($, on, 'plan.md', { unplaced: true })
+  await openMargin($)
+  linkTo(kept, 'other.md')
+  await openMargin($)
+  await settled(ui)
+  expect(await viewed(ui)).toBe('other')
+})
+
+test('a link made earlier is not opened again', async ($, on) => {
+  const { ui, kept } = await arrival($, on, 'plan.md')
+  await arrive(ui)
+  expect(await viewed(ui)).toBe('plan')
+  await toCards(ui)
+  await arrive(ui)
+  expect(await viewed(ui)).toBeUndefined()
+  linkTo(kept, 'other.md')
+  await arrive(ui)
+  expect(await viewed(ui)).toBe('other')
+  await toCards(ui)
+  linkTo(kept, 'plan.md')
+  await arrive(ui)
+  expect(await viewed(ui)).toBeUndefined()
+})
+
+const marginShow = { name: 'folio-press', register: (on => { on('command.run', { command: 'show-path' }, async ($, e) => (await ($ as any).margin.show(JSON.parse((e as any).args)), {})) }) as Register }
+
+test('$.margin.show to another note uses up the opening', { plugins: [marginShow] }, async ($, on) => {
+  const { ui } = await arrival($, on, 'plan.md')
+  store.set('tab', 'Git')
+  await ui.redraw()
+  await $.command.run({ command: 'show-path', args: JSON.stringify({ path: '/repo/.claude/notes/other.md' }), origin: { kind: 'composer' } } as any)
+  await settled(ui)
+  expect(await viewed(ui)).toBe('other')
+  await arrive(ui)
+  expect(await viewed(ui)).toBe('other')
+})
+
+test("pressed link: an arrival keeps the pressed note and spends the link's opening", async ($, on) => {
+  const { ui } = await arrival($, on, 'plan.md')
+  disk.set('/repo/a.md', { text: '[x](.claude/notes/other.md)', mtimeMs: 1 })
+  store.set('tab', 'Explorer')
+  open({ path: '/repo/a.md' })
+  await ui.redraw()
+  await ui.redraw()
+  const link = (await ui.findAll({ type: 'Button' })).map((b: any) => b.props.key ?? b.key).find((k: string) => k?.includes(':link:'))
+  await ui.press({ key: link })
+  await settled(ui)
+  expect(await viewed(ui)).toBe('other')
+  await toCards(ui)
+  await arrive(ui)
+  expect(await viewed(ui)).toBeUndefined()
+})
+
+test('reload with Notes on screen opens nothing', async ($, on) => {
+  hostOk(on)
+  const kept = linkStore(on)
+  linkTo(kept, 'plan.md')
+  resetLinks()
+  const ui = await notesFiles($, on, linkable, undefined, '/repo', { cards: true })
+  await settled(ui)
+  expect(await viewed(ui)).toBeUndefined()
+})
+
+const iconTexts = async (ui: Ui) => (await ui.findAll({ type: 'Text' })).filter(t => textOf(t) === '\uEB15 ')
+const openCard = async (ui: Ui, name: string) => (await ui.press({ key: `notes:card:${name}` }), await ui.redraw())
+
+test('title: the linked note shows the link icon left of the title', async ($, on) => {
+  const { ui } = await arrival($, on, 'plan.md')
+  await openCard(ui, 'plan.md')
+  expect(await viewed(ui)).toBe('plan')
+  const icons = await iconTexts(ui)
+  expect(icons).toHaveLength(1)
+  expect(colourOf(icons[0])).toBe('claude')
+})
+
+test('title: other notes and the Trash show no link icon', async ($, on) => {
+  const id = Object.keys(IN_TRASH)[0]!
+  const { ui, kept } = await arrival($, on, 'plan.md')
+  await openCard(ui, 'other.md')
+  expect(await iconTexts(ui)).toHaveLength(0)
+  await toCards(ui)
+  kept.set('noteLink:chat-1', { path: `/repo/.claude/notes/.trash/${id}`, by: 'write' })
+  await ui.press({ key: 'notes:trash' })
+  await ui.redraw()
+  await openCard(ui, id)
+  expect(await cardKeys(ui)).toHaveLength(0)
+  expect(await iconTexts(ui)).toHaveLength(0)
+})
+
+test('title: the link icon is hidden while the title is being renamed', async ($, on) => {
+  const { ui } = await arrival($, on, 'plan.md')
+  await openCard(ui, 'plan.md')
+  await openName(ui)
+  expect(await iconTexts(ui)).toHaveLength(0)
 })

@@ -7,7 +7,7 @@ export type OwnTab = 'Notes' | 'Memory'
 
 // Read at session start, because `$.margin.show` cannot pass its engine on.
 let folders: Record<OwnTab, string> | undefined
-let wanted: { tab: OwnTab; path: string } | undefined
+let wanted: { tab: OwnTab; path: string; linked: boolean } | undefined
 
 export async function readFolders($: EngineInterface): Promise<void> {
   const root = await noteRoot($)
@@ -24,15 +24,17 @@ export function ownTab(path: string, line = 1): OwnTab | undefined {
 }
 
 // The tab opens it after its next draw (`openWanted`).
-export function want(tab: OwnTab, path: string): void {
-  wanted = { tab, path }
+export function want(tab: OwnTab, path: string, linked = false): void {
+  wanted = { tab, path, linked }
 }
 
 export const isWanted = (tab: OwnTab): boolean => wanted?.tab === tab
 
-export function takeWanted(tab: OwnTab): string | undefined {
+export const isPressed = (tab: OwnTab): boolean => wanted?.tab === tab && !wanted.linked
+
+export function takeWanted(tab: OwnTab): { path: string; linked: boolean } | undefined {
   if (wanted?.tab !== tab) return undefined
-  const { path } = wanted
+  const { path, linked } = wanted
   wanted = undefined
-  return path
+  return { path, linked }
 }
