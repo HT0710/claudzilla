@@ -16,8 +16,9 @@ import { draw as drawHistory } from './tab-history'
 import { draw as drawUsage, readUsage } from './tab-usage'
 import { beforeEdit, draw as drawNotes, leaveNotesSearch, notesEscape, notesTick, notesWantsEscape, noteRing, rereadCards, saveNow, stepNote, unpinNoteMenu } from './tab-notes'
 import { draw as drawMemory, leaveMemory, leaveMemorySearch, memoryTick } from './tab-memory'
-import { ownTab, readFolders, want } from './own-tabs'
-import { pruneLinks } from './note-link'
+import { statNote } from './notes-file'
+import { isPressed, ownTab, readFolders, want } from './own-tabs'
+import { asLink, linkKey, markOpened, pruneLinks, readLink, takeOpening } from './note-link'
 import { draw as drawOverview, resetStepsHeld, same } from './tab-overview'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
@@ -1062,7 +1063,11 @@ const pick = async ($: EngineInterface, next: Tab) => {
   // Picking Git reads the repo afresh: it may have changed outside this chat.
   if (next === 'Git') resetGitReads()
   if (next !== 'Explorer') resetSeeds()
-  if (next === 'Notes' && (await read($, tab)) !== 'Notes') await rereadCards($).catch(() => undefined)
+  if (next === 'Notes' && (await read($, tab)) !== 'Notes') {
+    await rereadCards($).catch(() => undefined)
+    // Before the tab write, so its draw finds the want. A closed pane is left to openPane.
+    if (await isPlaced($).catch(() => false)) await wantLinked($)
+  }
   await update($, tab, () => next)
   if (next === 'Overview' && overviewStale && (await isPlaced($))) $.clock.after(0, () => readOverview($))
   // Each write draws the pane; a second draw could land before the first, and the terminal
@@ -1078,6 +1083,14 @@ const pick = async ($: EngineInterface, next: Tab) => {
 const tabCommand = (name: string) => `margin-${name.toLowerCase()}`
 // A pane waiting for room is not shown: the person's open places it.
 const isPlaced = async ($: EngineInterface) => (await $.ui.panes()).some(pane => pane.id === PANE && pane.isPlaced)
+const onScreenNotes = async ($: EngineInterface) => (await isPlaced($)) && (await read($, tab)) === 'Notes'
+const wantLinked = async ($: EngineInterface) => {
+  const link = await readLink($).catch(() => undefined)
+  if (!link || !(await statNote($, link.path).catch(() => undefined))) return
+  const id = await $.session.id().catch(() => undefined)
+  // The opening is spent even when a pressed note opens instead.
+  if (id !== undefined && takeOpening(id, link) && !isPressed('Notes')) want('Notes', link.path, true)
+}
 const closePane = ($: EngineInterface) => $.ui.close({ id: PANE })
 // The pane's open arguments. While a Git modal is open the pane takes Escape as a close, which ui.close turns
 // into closing the modal: the engine reports Escape and the pane's close mark alike.
@@ -1106,7 +1119,10 @@ const setModal = async ($: EngineInterface, change: (m: Modal | null) => Modal |
 const openPane = async ($: EngineInterface) => {
   await $.store.set('open', true).catch(() => undefined)
   // The closed pane's card list is old: notes change while no tool call re-reads it.
-  if ((await read($, tab)) === 'Notes') await rereadCards($).catch(() => undefined)
+  if ((await read($, tab)) === 'Notes') {
+    await rereadCards($).catch(() => undefined)
+    if (!(await onScreenNotes($).catch(() => false))) await wantLinked($)
+  }
   const opened = await $.ui.open(await paneArgs($))
   // No output text: a key toggles often, and a chat row per toggle is noise.
   if (!opened.isPlaced) $.ui.toast('Margin waits: terminal too narrow.')
@@ -1260,6 +1276,12 @@ export const register: Register = (on, options) => {
       if ((await built.state.get({ plugin: 'margin', key: 'modal' } as const)).value) {
         await built.state.set({ plugin: 'margin', key: 'modal' } as const, null)
         if (placed) await built.ui.open({ id: PANE, title: 'Margin', columns: 40 }).catch(() => undefined)
+      }
+      // A pressed note is this arrival's note, so the link's opening is spent.
+      if (own === 'Notes' && !(placed && (await built.state.get({ plugin: 'margin', key: 'tab' } as const)).value === own)) {
+        const id = await built.session.id().catch(() => undefined)
+        const link = id === undefined ? undefined : asLink(await built.store.get(linkKey(id)).catch(() => undefined))
+        if (id !== undefined && link && (await built.fs.stat(link.path).catch(() => undefined))) markOpened(id, link)
       }
       // One write when its own tab opens: a second would start a draw that cancels the first one's reads. As redrawPane when the tab already shows.
       if (!own || (await built.state.get({ plugin: 'margin', key: 'tab' } as const)).value !== own) {

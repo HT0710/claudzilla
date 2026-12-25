@@ -329,9 +329,10 @@ export async function openLink($: EngineInterface, ctx: TabCtx, folder: string, 
 export function openWanted($: EngineInterface, ctx: TabCtx, own: OwnTab, open: (path: string) => Promise<boolean>): void {
   if (!isWanted(own)) return
   $.clock.after(0, async () => {
-    const path = takeWanted(own)
-    if (path === undefined || (await open(path))) return
-    await openPlace($, { path })
+    const next = takeWanted(own)
+    // A linked note was not pressed: one that is gone stays out of Explorer.
+    if (!next || (await open(next.path)) || next.linked) return
+    await openPlace($, { path: next.path })
     await ctx.pick('Explorer')
   })
 }
