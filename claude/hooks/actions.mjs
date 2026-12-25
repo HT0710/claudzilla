@@ -1,18 +1,14 @@
 // State-changing calls, one JSON line each, in a per-day file shared by all of one user's sessions.
 import { appendFileSync, closeSync, fstatSync, openSync, readFileSync, readSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { mask } from "./trace.mjs";
 
 const WINDOW = 1048576, LINE_MAX = 4096, KEEP_MS = 7 * 864e5;
 export const day = (now) => new Date(now).toISOString().slice(0, 10);
 const fileOf = (dir, d) => join(dir, `actions-${d}.jsonl`);
-export const summaryOf = (cmd) => mask(String(cmd)).replace(/\s+/g, " ").trim().slice(0, 200);
 
 export function append(dir, rec, now) {
   try {
-    const entry = { t: now, ...rec };
-    let line = `${JSON.stringify(entry)}\n`;
-    if (Buffer.byteLength(line) >= LINE_MAX) line = `${JSON.stringify({ ...entry, summary: undefined })}\n`;
+    const line = `${JSON.stringify({ t: now, ...rec })}\n`;
     if (Buffer.byteLength(line) < LINE_MAX) appendFileSync(fileOf(dir, day(now)), line, { mode: 0o600 });
   } catch { /* the log never breaks a tool call */ }
 }
