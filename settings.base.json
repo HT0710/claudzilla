@@ -16,20 +16,9 @@
         "hooks": [
           { "type": "command", "command": "node \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/rules-guard.mjs\"" }
         ]
-      },
-      {
-        "hooks": [
-          { "type": "command", "command": "exec node \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/delegate-nudge.mjs\"", "timeout": 5 }
-        ]
       }
     ],
     "PreToolUse": [
-      {
-        "matcher": "Bash|Grep|Glob|Agent",
-        "hooks": [
-          { "type": "command", "command": "exec node \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/delegate-nudge.mjs\"", "timeout": 5 }
-        ]
-      },
       {
         "matcher": "Agent",
         "hooks": [

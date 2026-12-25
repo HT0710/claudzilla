@@ -221,7 +221,10 @@ unlink_part() {  # $1: part; drops its links only while they still point into th
 }
 
 drop_retired() {  # links to files that no part lists anymore; same rule as unlink_part
-  case "$(readlink "$DEST/hooks/md-display.pl" 2>/dev/null || true)" in "$REPO/claude/"*) rm -f "$DEST/hooks/md-display.pl" ;; esac
+  local f
+  for f in hooks/md-display.pl hooks/delegate-nudge.mjs; do
+    case "$(readlink "$DEST/$f" 2>/dev/null || true)" in "$REPO/claude/"*) rm -f "$DEST/$f" ;; esac
+  done
 }
 
 # Claude's Bash tool has no terminal: print what Claude should ask, change nothing.
