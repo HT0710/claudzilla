@@ -12,13 +12,13 @@ Design before building: find out what the user wants, write a spec, then plan. A
 - Never use `AskUserQuestion`. Ask in plain text, with lettered options.
 - Keep replies short. Use tables where the reader compares, and never play back what the user said.
 - Define a term in a few words the first time you use it.
-- Give every pick a reason with its source: a `file:line`, a command and its result, or the user's words.
+- Give every pick a reason with its source: a `file:line`, a command and its result, or the user's words. A "can't" or a "risky" held against an option needs a source too. Look first for an earlier try in memory, past specs and git history. With no source, mark it *unverified*.
 
 ## Flow
 
 ```text
 recon, reply 1 (TL;DR, found table, one why-question or Decisions), picks,
-spec, builder check, re-read, approval, writing-plans
+spec, builder check, re-read, approval, spike if taken, writing-plans
 ```
 
 1. **Opt-out.** When the request already settles the design, or the user says to skip the questions, ask none and go to the spec. Repo rules about waiting for a go-ahead still apply.
@@ -38,7 +38,10 @@ spec, builder check, re-read, approval, writing-plans
 9. **Size.** Always size the work. Small means one sitting, one part and a clear done. A project has several parts or sittings, or an unclear done. Split a request that is really several projects, and sequence the parts first. The user can override the size.
 10. **Spec.** Small work gets a short spec, a line or two per section. A project gets the full spec. Save it as `docs/chancery/<YYYY-MM-DD>-<topic>/spec.md`, dated the day it is written, unless the user names a path. A repo's design-doc home supplies the template only. Say where it went. If a planning doc or issue lists the item, link the spec there. Before showing the spec, check it against the writing rules.
 11. **Builder check, every spec.** Give a one-line cost notice first. Then send a fresh agent the prompt in `builder-check-prompt.md`, with the domain and the spec path filled in. Settle what the conversation already answered, decide minor points and mark them in the spec. Then re-read the whole spec once, because the settling edits can leave stale lines or two lines that disagree. Fix what you find and list it. Bring only the user's points, from the check and the re-read, back as Decisions in one reply.
-12. **Gate.** Build nothing until the user approves the spec. The one exception is a spike the user agrees to, which stays throwaway (see `reference.md`). After approval, invoke `superpowers:writing-plans` and no other skill, and tell it to save the plan as `plan.md` in the job folder. Once the plan is approved and the context is large, suggest a fresh session for building.
+12. **Gate.** Build nothing until the user approves the spec. The one exception is a spike the user agrees to, which stays throwaway (see `reference.md`). After approval, and after the spike if the user took it, invoke `superpowers:writing-plans` and no other skill, and tell it to save the plan as `plan.md` in the job folder. Once the plan is approved and the context is large, suggest a fresh session for building.
+   - When the value is in how it feels to use, or in Claude following a new rule, offer that spike with the approval ask: a rough live version to try, or the rule replayed on past prompts. Skip the offer when the build is as quick as the spike.
+   - Give approval and the spike separate reply words, such as `go` and `spike`. When the spike changes the design, update the spec and ask for approval again before `superpowers:writing-plans`.
+   - With the approval ask, list each wish the user typed since the request, also those sent while you worked, with the spec line that holds it or the reason it was left out. This list is the one exception to never playing back what the user said. With no such wishes, leave it out.
 
 ## Spec layout
 
