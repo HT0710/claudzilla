@@ -16,9 +16,10 @@ import { draw as drawHistory } from './tab-history'
 import { draw as drawUsage, readUsage } from './tab-usage'
 import { beforeEdit, draw as drawNotes, leaveNotesSearch, notesEscape, notesTick, notesWantsEscape, noteRing, rereadCards, saveNow, stepNote, unpinNoteMenu } from './tab-notes'
 import { draw as drawMemory, leaveMemory, leaveMemorySearch, memoryTick } from './tab-memory'
-import { statNote } from './notes-file'
+import { noteBase, statNote } from './notes-file'
 import { isPressed, ownTab, readFolders, want } from './own-tabs'
-import { asLink, linkKey, markOpened, pruneLinks, readLink, takeOpening } from './note-link'
+import { asLink, handoffPaths, linkAfter, linkKey, markOpened, pruneLinks, readLink, relink, takeOpening } from './note-link'
+import type { NoteLink } from './note-link'
 import { draw as drawOverview, resetStepsHeld, same } from './tab-overview'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
@@ -1083,13 +1084,42 @@ const pick = async ($: EngineInterface, next: Tab) => {
 const tabCommand = (name: string) => `margin-${name.toLowerCase()}`
 // A pane waiting for room is not shown: the person's open places it.
 const isPlaced = async ($: EngineInterface) => (await $.ui.panes()).some(pane => pane.id === PANE && pane.isPlaced)
-const onScreenNotes = async ($: EngineInterface) => (await isPlaced($)) && (await read($, tab)) === 'Notes'
+const onScreenNotes = async ($: EngineInterface) => (await read($, tab)) === 'Notes' && (await isPlaced($))
 const wantLinked = async ($: EngineInterface) => {
   const link = await readLink($).catch(() => undefined)
   if (!link || !(await statNote($, link.path).catch(() => undefined))) return
   const id = await $.session.id().catch(() => undefined)
   // The opening is spent even when a pressed note opens instead.
   if (id !== undefined && takeOpening(id, link) && !isPressed('Notes')) want('Notes', link.path, true)
+}
+// A file's name in a toast: no control bytes, and a bounded length.
+const toastName = (name: string) => {
+  const cps = [...name.replace(/[\x00-\x1f\x7f-\x9f]/g, '')]
+  return cps.length > 40 ? `${cps.slice(0, 39).join('')}…` : cps.join('')
+}
+type LinkCall = { path: string; by: NoteLink['by']; created: boolean }
+// Runs before the call: only then can a Write tell a new note from an update.
+const linkCall = async ($: EngineInterface, e: { tool: string } & Record<string, unknown>): Promise<LinkCall | undefined> => {
+  const path = e.file_path
+  if (e.agentId || !['Write', 'Edit', 'Read'].includes(e.tool) || typeof path !== 'string' || ownTab(path) !== 'Notes') return undefined
+  return { path, by: e.tool === 'Read' ? 'read' : 'write', created: e.tool === 'Write' && !(await statNote($, path)) }
+}
+const recordLink = async ($: EngineInterface, { path, by, created }: LinkCall) => {
+  if (by === 'read') {
+    // Such a read changes nothing, so it skips the search of the whole chat file.
+    const now = await readLink($)
+    if (now?.by === 'write' || now?.path === path) return
+    // The chat file is oldest first.
+    const note = (await sentPrompts($)).flatMap(one => ('note' in one && one.note ? [one.note] : [])).at(-1)
+    if (!note || !handoffPaths(note).includes(path)) return
+  }
+  const link = await relink($, prev => linkAfter(prev, by, path))
+  // A link made while Notes shows never replaces what the user looks at.
+  if (link && (await onScreenNotes($))) {
+    markOpened(await $.session.id(), link)
+    await redrawPane($)
+  }
+  if (created) $.ui.toast(`Note linked: ${toastName(noteBase(path.slice(path.lastIndexOf('/') + 1)))}`)
 }
 const closePane = ($: EngineInterface) => $.ui.close({ id: PANE })
 // The pane's open arguments. While a Git modal is open the pane takes Escape as a close, which ui.close turns
@@ -1303,7 +1333,7 @@ export const register: Register = (on, options) => {
     const { palette, ignored } = await readPalette($)
     applyPalette(palette)
     // Paths are the user's own JSON keys: no control bytes into the toast, and a bounded length.
-    const named = ignored.slice(0, 5).map(path => [...path.replace(/[\x00-\x1f\x7f-\x9f]/g, '')]).map(cps => (cps.length > 40 ? `${cps.slice(0, 39).join('')}…` : cps.join('')))
+    const named = ignored.slice(0, 5).map(toastName)
     const more = ignored.length > 5 ? ` +${ignored.length - 5} more` : ''
     if (named.length) $.ui.toast(`claudzilla.json: ignored ${named.join(', ')}${more}`)
     await t.start(traceIo($))
@@ -1739,6 +1769,8 @@ export const register: Register = (on, options) => {
         }
         void t.start(traceIo($))
         void readOverview($)
+        // The title icon on Notes follows the chat's link.
+        if (await onScreenNotes($).catch(() => false)) await redrawPane($)
       }
       $.clock.after(100, () => void moved(50))
     }
@@ -1749,9 +1781,11 @@ export const register: Register = (on, options) => {
   // A tool call may change the repo; the built-in read-only ones never do, and each reread is 5 git runs.
   on('tool.call', async ($, e, next) => {
     await beforeEdit($, e as { tool: string } & Record<string, unknown>).catch(() => undefined)
+    const linking = await linkCall($, e as { tool: string } & Record<string, unknown>).catch(() => undefined)
     const result = await next(e)
+    if (linking && !('deny' in result) && !result.isError) await recordLink($, linking).catch(() => undefined)
     if (['Bash', 'Edit', 'Write'].includes(e.tool)) {
-      const shown = (await read($, tab)) === 'Notes' && (await isPlaced($))
+      const shown = await onScreenNotes($)
       for (const line of await notesTick($, shown).catch(() => [])) t.event(line)
     }
     if (EDITS.has(e.tool) && !('deny' in result) && !result.isError) {

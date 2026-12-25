@@ -52,6 +52,22 @@ export async function writeLink($: EngineInterface, link: NoteLink): Promise<voi
   await $.store.set(linkKey(await $.session.id()), link).catch(() => undefined)
 }
 
+// One update at a time: parallel tool calls would each write over what the other one read.
+let queue: Promise<unknown> = Promise.resolve()
+
+// Stores what `change` makes of the current link; undefined when it kept that link.
+export function relink($: EngineInterface, change: (link: NoteLink | undefined) => NoteLink | undefined): Promise<NoteLink | undefined> {
+  const run = queue.then(async () => {
+    const prev = await readLink($)
+    const link = change(prev)
+    if (!link || link === prev) return undefined
+    await writeLink($, link)
+    return link
+  })
+  queue = run.catch(() => undefined)
+  return run
+}
+
 export async function pruneLinks($: EngineInterface): Promise<void> {
   // Keys come back in the order first set: the oldest sessions' links go.
   const keys = (await $.store.keys().catch(() => [])).filter(key => key.startsWith(PREFIX))

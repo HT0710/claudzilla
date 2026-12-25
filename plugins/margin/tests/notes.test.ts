@@ -7,7 +7,7 @@ import { cardWindow, cutLine, goCards, resetNotes, wrapCells } from '../hooks/ta
 import { escapeSent, resetSeeds } from '../hooks/tab-file'
 import { resetLinks } from '../hooks/note-link'
 import { clock, disk, hold, keyMatching, lines, lists, props, realPaths, runs, store, textOf, tree, waitFor, open } from './explorer-helpers'
-import { NOTE, linkStore, notesFiles, notesPane, recordFs, recordWrites } from './notes-helpers'
+import { NOTE, handoffs, linkStore, notesFiles, notesPane, recordFs, recordWrites } from './notes-helpers'
 import { fnv1a } from '../hooks/git-data'
 
 // The colour of the first Text inside a node.
@@ -3047,4 +3047,45 @@ test('title: the link icon is hidden while the title is being renamed', async ($
   await openCard(ui, 'plan.md')
   await openName(ui)
   expect(await iconTexts(ui)).toHaveLength(0)
+})
+
+test('write: the card list shows the new link at once, the written note first', async ($, on) => {
+  const { ui } = await arrival($, on)
+  await $.tool.call({ tool: 'Write', file_path: '/repo/.claude/notes/other.md' } as any)
+  expect((await cardKeys(ui))[0]).toBe('notes:card:other.md')
+  expect(await topRow(ui, 'other.md')).toContain('linked')
+})
+
+test('read: a read link redraws the card list while Notes is on screen', async ($, on) => {
+  const { ui } = await arrival($, on)
+  handoffs(['/repo/.claude/notes/other.md'])
+  expect((await cardKeys(ui))[0]).toBe('notes:card:third.md')
+  await $.tool.call({ tool: 'Read', file_path: '/repo/.claude/notes/other.md' } as any)
+  expect((await cardKeys(ui))[0]).toBe('notes:card:other.md')
+})
+
+const renamed = async ($: Parameters<Parameters<typeof test>[1]>[0], on: Parameters<Parameters<typeof test>[1]>[1], open: string) => {
+  recordFs(on)
+  const { ui, kept } = await arrival($, on, 'plan.md')
+  await openCard(ui, open)
+  await renameTo(ui, 'ideas')
+  expect(await viewed(ui)).toBe('ideas')
+  return { ui, kept }
+}
+
+test('rename: renaming the linked note moves the link to the new name', async ($, on) => {
+  const { kept } = await renamed($, on, 'plan.md')
+  expect(kept.get('noteLink:chat-1')).toEqual({ path: '/repo/.claude/notes/ideas.md', by: 'write' })
+})
+
+test('rename: the list shows after a rename, leaving and returning', async ($, on) => {
+  const { ui } = await renamed($, on, 'plan.md')
+  await toCards(ui)
+  await arrive(ui)
+  expect(await viewed(ui)).toBeUndefined()
+})
+
+test('rename: renaming another note leaves the link', async ($, on) => {
+  const { kept } = await renamed($, on, 'other.md')
+  expect(kept.get('noteLink:chat-1')).toEqual({ path: PLAN, by: 'write' })
 })
