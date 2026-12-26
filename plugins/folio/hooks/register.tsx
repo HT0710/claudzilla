@@ -2547,7 +2547,8 @@ export const register: Register = on => {
     const prefixes = new Set<string>()
     for (const row of turnRows.get(turn) ?? []) {
       const prefix = row.slice(0, ID_PREFIX)
-      const sections = prefixes.has(prefix) ? [] : [...(sectionIds.get(prefix) ?? [])]
+      // A reply that drew whole again replaced its section rows.
+      const sections = prefixes.has(prefix) || placeable.get(prefix) === false ? [] : [...(sectionIds.get(prefix) ?? [])]
       prefixes.add(prefix)
       for (const id of [row, ...sections]) {
         const n = hiddenOf.get(`${id}:${columns}`) ?? lastOf.get(id)
@@ -3091,7 +3092,7 @@ export const register: Register = on => {
     const run = runs.get(ids[0]!)
     const last = run?.order.at(-1)
     return toolRows === 'simple' && !!last && !last.startsWith('finish:') && ids.includes(last)
-      && (isActive || (running && run !== spoken && shownView === undefined && run === current))
+      && (isActive || (running && run !== spoken && shownView === undefined && run === current && !oldLine(ids)))
   }
   // Stores a member's latest props; true for a new member or one whose state moved, which redraws the run's owner.
   const remember = (requestId: string, call: ToolGroupCall) => {
