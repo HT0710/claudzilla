@@ -2855,6 +2855,7 @@ check_eq "stylus vigil: stylus off gives no note line" 0 "$(grep -c 'note.* chan
 mcfg '{"experimental":{"vigil":false,"stylus":true}}'
 check_eq "stylus vigil: vigil off gives no note line" 0 "$(grep -c 'note.* changed' <<<"$(nvp)")"
 check "stylus: a typed prompt gets the note reminder" has "$(nvp)" "Stylus: this reply leaves a waiting ask"
+check "stylus: the reminder keeps a note that waits on a person" has "$(nvp)" "a leftover waits on a person and is not optional or on hold → keep the note"
 check_eq "stylus: a notification gets no note reminder" 0 "$(cd "$NV" && hook UserPromptSubmit 'prompt=<task-notification>x</task-notification>' "transcript_path=$NVT/t.jsonl" | grep -c 'Stylus:')"
 mcfg '{"experimental":{"stylus":false}}'
 check_eq "stylus: off gives no note reminder" 0 "$(grep -c 'Stylus:' <<<"$(nvp)")"
