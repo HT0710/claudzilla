@@ -26,7 +26,7 @@ test('refParts: each number listed after a word ref is its own ref, with the cha
     ' and',
     { text: ' 5.', word: 'Fixes', cell: '5', pad: [1, 1] },
   ])
-  expect(refParts('Finding 4, 5')).toEqual([{ text: 'Finding 4', word: 'Finding', cell: '4' }, ',', { text: ' 5', word: 'Finding', cell: '5', pad: [1, 0] }])
+  expect(refParts('Findings 4, 5')).toEqual([{ text: 'Findings 4', word: 'Findings', cell: '4' }, ',', { text: ' 5', word: 'Findings', cell: '5', pad: [1, 0] }])
   expect(refParts('Fix 2 and 1B, 3 items')).toEqual([{ text: 'Fix 2', word: 'Fix', cell: '2' }, ' and ', { text: '1B', word: 'Decision 1', cell: 'B' }, ', 3 items'])
 })
 
@@ -170,4 +170,17 @@ test('tablesOf: a line that opens with inline code opens no fence', () => {
 
 test('refParts: an emoji after a listed number stays whole', () => {
   expect(refParts('Fixes 1, 2😀 done').at(-1)).toBe('😀 done')
+})
+
+test('tablesOf: a heading of any other level ends the section above it', () => {
+  const table = '| # | a |\n|---|---|\n| 1 | x |'
+  expect(tablesOf(`### Findings\n\n${table}\n\n#### Other\n\n${table}`).map(t => t.name)).toEqual(['Findings'])
+  expect(tablesOf(`### Fixes\n\ntext\n\n# Appendix\n\n${table}`)).toEqual([])
+})
+
+test('findRefs: a comma after a singular word starts no list', () => {
+  expect(findRefs('After Fix 1, 2 files changed').map(r => r.cell)).toEqual(['1'])
+  expect(findRefs('Fix 1 and 2, or Fix 3, and 4').map(r => r.cell)).toEqual(['1', '2', '3', '4'])
+  expect(findRefs('Fix 1, 2 and 3').map(r => r.cell)).toEqual(['1', '2', '3'])
+  expect(findRefs('Fix 1 and 2, 3 files changed').map(r => r.cell)).toEqual(['1', '2'])
 })
