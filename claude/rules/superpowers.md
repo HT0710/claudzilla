@@ -2,7 +2,7 @@
 
 Tiers below override `using-superpowers` "invoke on 1% chance".
 Brevity governs output, not whether to invoke.
-Unprefixed names below = `superpowers:<name>` in the Skill tool, except `blueprint`, a claudzilla skill called by that bare name; others carry their plugin prefix or say built-in.
+Unprefixed names below = `superpowers:<name>` in the Skill tool, except `blueprint` and `workplan`, claudzilla skills called by those bare names; others carry their plugin prefix or say built-in.
 
 ## Auto — invoke without asking
 
@@ -22,7 +22,7 @@ Unprefixed names below = `superpowers:<name>` in the Skill tool, except `bluepri
 
 | trigger | skill |
 |---|---|
-| new feature, behaviour change, multi-file (not refactor / migration) | `blueprint` → `writing-plans` |
+| new feature, behaviour change, multi-file (not refactor / migration) | `blueprint` → `workplan` |
 | plan exists, execute it | `executing-plans` / `subagent-driven-development` |
 | 2+ independent tasks | `dispatching-parallel-agents` |
 | isolated feature work | `using-git-worktrees` — location `../<repo>-<slug>` (git.md); never `.worktrees/` or a `.gitignore` commit |
@@ -44,6 +44,7 @@ Shape:
 - TDD: keep red-first order; test count per Ponytail (smallest check that fails).
 - Skill asks questions (`blueprint` included) → this beats its one-open-question-per-message flow: ask only what changes the design and the request, code or repo can't answer; the rest take a sane default, listed as one `Assumed:` line the user can correct. Open question with no options yet → plain text. Otherwise one `Decision — <topic>` table per reply (ballot draws the card), or two in `blueprint` (no card, so end with `**Picks:**`), with Recommend + Why; next question after the answer. Never `AskUserQuestion`. Nothing design-changing left → present the design.
 - `brainstorming` would trigger, another skill names it, or plan mode wants a brainstorm first → `blueprint`. A hook denies Claude's Skill call to `superpowers:brainstorming`; the user typing it still runs it.
+- `writing-plans` would trigger, or another skill names it → `workplan`. A hook denies Claude's Skill call to `superpowers:writing-plans`; the user typing it still runs it.
 - Skill asks for a long spec/plan → keep response-format.md (TL;DR, tables, no prose).
 - Skill asks to announce itself ("Announce at start", "Using [skill] to…") → skip it; the skill name shows in the tool row.
 - Skill reports to the user (SDD / executing-plans progress, end report, finishing summary) → response-format.md, caveman voice. Ledgers and report files the skill reads back keep its format.

@@ -20,7 +20,7 @@ What changes compared with stock Claude Code:
 - **Permissions:** sessions start in Manual mode, so Claude asks before it edits files or runs commands. Recent versions of stock Claude Code start in auto mode, where a classifier reviews most actions instead of asking you.
 - **Screen:** if you installed them, the status line, the margin, the ballot card, the folio dividers and the herald toasts.
 - **Subagents:** Claude decides for each task whether to hand parts of it to subagents. This is Steward, on by default.
-- **Design:** Claude designs a new feature with the `blueprint` skill before any build. This is Chancery.
+- **Design and plans:** Claude designs a new feature with `blueprint` and writes its plan with `workplan` before any build. This is Chancery.
 - **Handoffs:** in a long session, Claude offers to continue the job in a fresh session after `/claudzilla handoff`. This is Baton, on by default.
 - **A bit of fun:** every part has a name and a story. Meet them in *Worlds* (`/claudzilla bestiary`).
 
@@ -232,7 +232,7 @@ With caveman, a refactor or a migration runs `caveman:safe-refactor` or `caveman
 
 When your prompt contains words such as "bug", "error" or "crash", the guard reminds Claude to use the debugging skill.
 
-For bigger steps, Claude suggests a skill and waits. The reply names it on the **Recommend:** line, or ends with `say "go" and I'll run <name>`. Type `go` to run it. For example: `blueprint`, then `writing-plans`, for a new feature; `subagent-driven-development` to carry out a plan; `finishing-a-development-branch` when a branch is done.
+For bigger steps, Claude suggests a skill and waits. The reply names it on the **Recommend:** line, or ends with `say "go" and I'll run <name>`. Type `go` to run it. For example: `blueprint`, then `workplan`, for a new feature; `subagent-driven-development` to carry out a plan; `finishing-a-development-branch` when a branch is done.
 
 When `brainstorming` or `blueprint` has options for you, it asks its questions as Decisions, so the ballot card lets you answer with a number.
 
@@ -243,6 +243,8 @@ claudzilla adds these skills of its own:
 - **`pr`:** Claude runs it before it opens or edits a pull request: pre-PR checks, then the description template. The guard blocks a pull request without it.
 - **`blueprint`:** designs a feature or change before any build. It asks only what it must, writes a short spec, and waits for your go before planning. When the value is in how it feels to use, it also offers a rough version to try first. It is the first skill of Chancery, which keeps each job's spec and plan in one folder under `docs/chancery/`.
   - **Instead of `brainstorming`:** the guard stops Claude from calling `superpowers:brainstorming`. Typing it yourself still runs it.
+- **`workplan`:** turns an approved spec or clear request into a checkable `plan.md` in the job's `docs/chancery/` folder, runs a fresh reviewer on project plans, and asks how to carry the plan out. It is Chancery's second skill.
+  - **Instead of `writing-plans`:** the guard stops Claude from calling `superpowers:writing-plans`. Typing it yourself still runs it.
 - **`/rule-review`:** counts how often each claudzilla rule slipped, from your local transcripts. Only you run it; a weekly summary appears at startup. It shares the counts, never the text, as a GitHub issue only after you say yes.
 - **`claudzilla-report` and `claudzilla-compact`:** run by `/claudzilla report` and `/claudzilla compact`. See *Report a problem* and *Manage context*.
 - **`claudzilla-tour`:** run by `/claudzilla tour`. See *What claudzilla is*.
@@ -1041,8 +1043,8 @@ Every part of claudzilla is a creature with a name. Most come from the print sho
 
 #### Summons (skills)
 
-- **chancery:** the court's keeper of papers. Summoned whenever a job needs designing, it keeps one folder for every job.
-  - **Habit:** `blueprint` is its first. It asks what you want, writes the spec, and waits for your go before a plan.
+- **chancery:** the court's keeper of papers. Summoned whenever a job needs designing or planning, it keeps one folder for every job.
+  - **Habit:** `blueprint` asks what you want, writes the spec, and waits for your go; `workplan` turns that spec into a checkable plan.
   - **Lair:** `docs/chancery/`, one folder per job.
   - **First seen:** v1.10.
 

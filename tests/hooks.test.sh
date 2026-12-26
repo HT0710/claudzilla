@@ -760,11 +760,23 @@ check "chancery: outside a repo makes no git dir" [ ! -e "$N/.git" ]
 new_session
 check "chancery: brainstorming denied" denied "$(hook PreToolUse tool_name=Skill tool_input.skill=superpowers:brainstorming)"
 check "chancery: deny names blueprint" has "$(hook PreToolUse tool_name=Skill tool_input.skill=superpowers:brainstorming)" "blueprint"
-check "chancery: other skill runs" silent hook PreToolUse tool_name=Skill tool_input.skill=superpowers:writing-plans
+check "chancery: writing-plans denied" denied "$(hook PreToolUse tool_name=Skill tool_input.skill=superpowers:writing-plans)"
+check "chancery: writing-plans deny names workplan" has "$(hook PreToolUse tool_name=Skill tool_input.skill=superpowers:writing-plans)" "workplan"
+check "chancery: workplan runs" silent hook PreToolUse tool_name=Skill tool_input.skill=workplan
+check "chancery: other skill runs" silent hook PreToolUse tool_name=Skill tool_input.skill=superpowers:executing-plans
 printf '{"experimental":{"chancery":false}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 check "chancery: old off key still denies brainstorming" denied "$(hook PreToolUse tool_name=Skill tool_input.skill=superpowers:brainstorming)"
 check "chancery: old off key lets blueprint run" silent hook PreToolUse tool_name=Skill tool_input.skill=blueprint
+check "chancery: old off key still denies writing-plans" denied "$(hook PreToolUse tool_name=Skill tool_input.skill=superpowers:writing-plans)"
+check "chancery: old off key lets workplan run" silent hook PreToolUse tool_name=Skill tool_input.skill=workplan
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
+new_session; hook UserPromptSubmit prompt=/superpowers:writing-plans >/dev/null
+check_eq "chancery: user slash writing-plans recorded" '"superpowers:writing-plans"' "$(state '.skills[0]')"
+P=$(repo); pplan="$P/docs/chancery/2026-11-27-rate-limit/plan.md"
+new_session
+check "chancery: plan verify arrow passes writing lint" silent hook PreToolUse tool_name=Write tool_input.file_path="$pplan" "tool_input.content=- [ ] Step 1 → verify: npm test"
+check "chancery: plan write excluded once" [ "$(grep -cx 'docs/chancery/' "$P/.git/info/exclude")" -eq 1 ]
+check "chancery: plan write now ignored" git -C "$P" check-ignore -q "$pplan"
 
 # --- Stop ---
 stop() { hook Stop "last_assistant_message=$1"; }

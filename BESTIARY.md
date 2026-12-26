@@ -45,7 +45,7 @@ Each entry here is a skill that Claude calls up for one job. A summons leaves wh
 
 | name | what it does |
 |---|---|
-| `chancery` | The court's keeper of papers. Keeps one folder per job in `docs/chancery/`. Its first skill is `blueprint`, which designs a feature before any build. It was a wild one until v1.14. |
+| `chancery` | The court's keeper of papers. Keeps one folder per job in `docs/chancery/`. Its skills are `blueprint`, which designs a feature before any build, and `workplan`, which writes the plan. It was a wild one until v1.14. |
 
 ## Naming a new part
 
