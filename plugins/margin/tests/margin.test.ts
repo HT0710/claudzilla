@@ -5882,8 +5882,34 @@ test('pressing more shows every agent of that step, less folds them, one step op
   expect(await textOf(ui, 'o:more:1')).toBeDefined()
 })
 
-test('a done step folds all its agents into one count row; pressing it shows them, less folds them', async ($, on) => {
-  const ui = await agentsPane($, on, { a1: 'completed', a2: 'running' })
+test('a done step keeps its running agents in view and folds the rest', async ($, on) => {
+  const ui = await agentsPane($, on, { a1: 'running', a2: 'completed' })
+  await $.tool.call({ tool: INTENT, ...REPORT, steps: [{ text: 'spec', status: 'in_progress', agents: ['b1', 'b2'] }, { text: 'plan', status: 'pending' }] } as any)
+  for (const one of ['b1', 'b2']) await spawn($, one)
+  await $.tool.call({ tool: INTENT, ...REPORT, steps: [{ text: 'spec', status: 'completed', agents: ['b1', 'b2'] }, { text: 'plan', status: 'in_progress' }] } as any)
+  await ui.drawn()
+  expect(await textOf(ui, 'o:more:0')).toBe('  ├ … 1 agent')
+  expect((await agentRow(ui, 0, 0))?.text).toBe('  └ ◌ b1')
+  expect(await agentRow(ui, 0, 1)).toBeUndefined()
+  await tapRow(ui, 'o:more:0')
+  await ui.drawn()
+  expect(await textOf(ui, 'o:less')).toBe('  ├ … less')
+  expect((await agentRow(ui, 0, 1))?.text).toBe('  └ ✓ b2')
+})
+
+test('a done step whose agents all still run draws no fold', async ($, on) => {
+  const ui = await agentsPane($, on, { a1: 'running' })
+  await $.tool.call({ tool: INTENT, ...AGENTS_REPORT } as any)
+  await spawn($, 'Read code')
+  await $.tool.call({ tool: INTENT, ...REPORT, steps: [{ text: 'spec', status: 'completed', agents: ['Read code'] }, { text: 'plan', status: 'in_progress' }] } as any)
+  await ui.drawn()
+  expect((await agentRow(ui, 0, 0))?.text).toBe('  └ ◌ Read code')
+  expect(await textOf(ui, 'o:more:0')).toBeUndefined()
+  expect(await textOf(ui, 'o:less')).toBeUndefined()
+})
+
+test('a done step folds all its finished agents into one count row; pressing it shows them, less folds them', async ($, on) => {
+  const ui = await agentsPane($, on, { a1: 'completed', a2: 'completed' })
   await $.tool.call({ tool: INTENT, ...REPORT, steps: [{ text: 'spec', status: 'in_progress', agents: ['b1', 'b2'] }, { text: 'plan', status: 'pending' }] } as any)
   for (const one of ['b1', 'b2']) await spawn($, one)
   await $.tool.call({ tool: INTENT, ...REPORT, steps: [{ text: 'spec', status: 'completed', agents: ['b1', 'b2'] }, { text: 'plan', status: 'in_progress' }] } as any)
@@ -5895,7 +5921,7 @@ test('a done step folds all its agents into one count row; pressing it shows the
   await ui.drawn()
   expect(await textOf(ui, 'o:less')).toBe('  ├ … less')
   expect((await agentRow(ui, 0, 0))?.text).toBe('  ├ ✓ b1')
-  expect((await agentRow(ui, 0, 1))?.text).toBe('  └ ◌ b2')
+  expect((await agentRow(ui, 0, 1))?.text).toBe('  └ ✓ b2')
 })
 
 test('a done step with one agent folds it too', async ($, on) => {
