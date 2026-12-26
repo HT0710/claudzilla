@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src=".github/assets/logo.svg" alt="claudzilla logo: a blue pixel beast with amber horns, two fangs and a thick tail" width="180">
+
 # claudzilla
 
 **Claude Code, tamed: terse answers, small diffs, verified work, guarded git.**
