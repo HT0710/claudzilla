@@ -148,7 +148,7 @@ export function parse(answer: string): Offer | null {
       // The first `- **Why:**` bullet under the Recommend line.
       const w = current.afterRecommend && !current.why ? line.match(/^\s*-\s*\*\*Why:\*\*\s*(.+)$/) : null
       // Drawn as plain text, so markdown marks would show raw.
-      if (w) current.why = w[1]!.replace(/\*\*|`/g, '')
+      if (w) current.why = w[1]!.replace(/`[^`]*`|\[([^\]]+)\]\((?:[^()]|\([^()]*\))*\)/g, (all, title) => title ?? all).replace(/\*\*|`/g, '')
       current.afterRecommend = r ? true : current.afterRecommend && line.trim() !== ''
     }
     // A plain `Next:` label is drift from the bold one; `\1` keeps the ** paired.

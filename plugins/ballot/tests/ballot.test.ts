@@ -290,6 +290,14 @@ test("parse: the Why under Recommend is kept for the footer", () => {
   expect(parse(LETTERS)?.why).toBe('')
 })
 
+test('parse: a link in the Why reads as its title', () => {
+  const why = (text: string) => parse(LONE.replace(/(- \*\*Why:\*\*) .*/, (_, label) => `${label} ${text}`))?.why
+  expect(why('safe to retry ([RFC 9110](https://www.rfc-editor.org/rfc/rfc9110)).')).toBe('safe to retry (RFC 9110).')
+  expect(why('[`a.ts`](https://x.dev/a_(b)) and [**two**](https://x.dev).')).toBe('a.ts and two.')
+  expect(why('row [1] (kept) stays.')).toBe('row [1] (kept) stays.')
+  expect(why('`on[name](event)` runs.')).toBe('on[name](event) runs.')
+})
+
 test('parse: several Decision tables or none give no rows', () => {
   expect(parse(TWO)?.rows).toEqual([])
   expect(parse(PICKS)?.rows).toEqual([])
