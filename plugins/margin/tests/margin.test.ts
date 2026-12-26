@@ -4320,6 +4320,36 @@ test('a first read of carried topics with one prompt asks for the last topic onl
   expect(asks[0]!.prompt).not.toContain(EACH_NEW)
 })
 
+test('a read after several prompts with the tab hidden names how many are new and adds every new topic', async ($, on) => {
+  const typed = ['add a dark theme']
+  const { clock, asks, pane } = overviewHosts(on, n => ({ isAnswered: true, text: n === 1 ? '> Theme work\n- Dark mode' : '> Theme work\n- Dark mode\n- CSV export\n- Release notes\n- Login fix', usage: {} }), typed)
+  const ui = await $.ui.mount({ plugin: 'margin', surface: 'terminal', component: 'Pane', props, requestId: 'margin' })
+  await ui.press({ key: 'History' })
+  await ui.press({ key: 'Overview' })
+  await clock.settle()
+  expect(asks).toHaveLength(1)
+  pane.isOpen = false
+  for (const text of ['add csv export', 'write the notes', 'fix the login']) {
+    typed.push(text)
+    await send($, text)
+    await clock.advance(10)
+  }
+  expect(asks).toHaveLength(1)
+  pane.isOpen = true
+  await ui.press({ key: 'History' })
+  await ui.press({ key: 'Overview' })
+  await clock.settle()
+  expect(asks).toHaveLength(2)
+  expect(asks[1]!.prompt).toContain('a new topic for each different piece of work the last 3 prompts started')
+  await ui.drawn()
+  expect(await ui.find({ type: 'Text', text: 'update failed' })).toBeUndefined()
+  typed.push('ship it')
+  await send($, 'ship it')
+  await clock.advance(10)
+  await clock.settle()
+  expect(asks[2]!.prompt).toContain('- Dark mode\n- CSV export\n- Release notes\n- Login fix\n')
+})
+
 test('an old handoff note, asks as "Line N:" and no Chain, carries no TOPICS: those asks are long intent text', async ($, on) => {
   const handoff = `# Handoff from chat-0\n\nWritten 2026-11-16.\n\n## Earlier asks\n\n- Line 40: Dark mode toggle for the whole CLI\n\n## User's ask\n\nadd a dark theme`
   const rows = [JSON.stringify({ type: 'user', origin: { kind: 'plugin', name: 'primer', asUser: true }, timestamp: '2026-11-16T08:45:52Z', message: { content: handoff } })]
