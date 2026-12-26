@@ -476,11 +476,11 @@ export const zoneWindow = (n: number, top: number, room: number) => {
   return rows < 3 ? { top: Math.max(0, Math.min(top, n - rows)), shown: Math.min(rows, n), above: 0, below: 0 } : scrollWindow(n, top, rows, false)
 }
 // A row too wide for its layer (a stacked modal is narrower than the rows it reuses) is cut at the left side's
-// end, as one string, 2 columns before the right side: every row breaks at the same column.
-export const line = (el: Els, left: JSX.Element | JSX.Element[], right?: JSX.Element) => {
+// end, as one string, `gap` columns before the right side: every row breaks at the same column.
+export const line = (el: Els, left: JSX.Element | JSX.Element[], right?: JSX.Element, gap = 2) => {
   const { Box, Text } = el
   return (
-    <Box justifyContent="space-between" gap={2}>
+    <Box justifyContent="space-between" gap={gap}>
       <Text wrap="truncate-end">{left}</Text>
       {right ? <Box flexShrink={0}>{right}</Box> : null}
     </Box>

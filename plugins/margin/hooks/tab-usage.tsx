@@ -404,6 +404,8 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
           <Text color={SCOPE}>{pct(used)}</Text>
         </Text>,
       ),
+      // At the narrowest grid the row has 24 cells, and a 2-cell gap would cut `400k`.
+      1,
     ),
   ]
   const rows = side.map((right, r) => narrow ? <Box key={r} flexDirection="column">{right}</Box> : (

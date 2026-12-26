@@ -881,6 +881,27 @@ test('the grid shows from a content width of 47: 46 is narrow (the pane takes 4 
   expect(gridRuns(await texts(await mountAt($, 57)))).toBe(108)
 })
 
+test('at 57 columns the used row fits beside the grid, so the window size stays whole', async ($, on) => {
+  quiet(on)
+  const big = breakdown({ totalTokens: 123400, rawMaxTokens: 400000 })
+  big.categories[5] = row('messages', 'used', 84700)
+  seedUsage(on, state(big))
+  const ui = await mountAt($, 57)
+  const flat = (n: any): string => (typeof n === 'string' ? n : Array.isArray(n) ? n.map(flat).join('') : n ? flat(n.children ?? n.props?.children) : '')
+  const rows: any[] = []
+  const walk = (n: any) => {
+    if (!n || typeof n !== 'object') return
+    if (Array.isArray(n)) return n.forEach(walk)
+    if (n.props?.justifyContent === 'space-between' && flat(n).startsWith('used of')) rows.push(n)
+    walk(n.children ?? n.props?.children)
+  }
+  walk(await ui.drawn())
+  expect(rows).toHaveLength(1)
+  expect(flat(rows[0])).toBe('used of 400k123.4k  31%')
+  // 24: the content width of 47 less the grid and its gap.
+  expect(flat(rows[0]).length + rows[0].props.gap).toBeLessThanOrEqual(24)
+})
+
 test('at 57 columns the wide draw keeps its notes', async ($, on) => {
   quiet(on)
   seedUsage(on, spent())
