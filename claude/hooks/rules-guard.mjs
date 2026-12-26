@@ -1396,6 +1396,30 @@ function excludeSpecs(file, specDir) {
   appendFileSync(ex, `${cur && !cur.endsWith("\n") ? "\n" : ""}${specDir}/\n`);
 }
 
+// Matches only at the end of a note, so text the user typed below the line is never cut.
+const SESSION_LINE = /[\r\n]+---[\r\n]+\*Session: [^\n]*\*\\?\r?\n\*Updated: [^\n]*\*\s*$/;
+
+// The Write or Edit input with this session's line at the end of the note; null leaves the call as sent.
+function signNote(d, file) {
+  if (!file.endsWith(".md") || !inNotesFolder(file)) return null;
+  const { content, old_string: from, new_string: to, replace_all } = d.tool_input;
+  const sign = (text) => {
+    const name = sessionName(CONFIG_DIR, d.session_id).replace(/[\x00-\x1f*\\]/g, ""), t = new Date(), two = (n) => String(n).padStart(2, "0");
+    const when = `${two(t.getHours())}:${two(t.getMinutes())} ${two(t.getDate())}-${two(t.getMonth() + 1)}-${t.getFullYear()}`;
+    return `${text.replace(SESSION_LINE, "").trimEnd()}\n\n---\n\n*Session: ${[name, d.session_id.slice(0, 8)].filter(Boolean).join(" · ")}*\\\n*Updated: ${when}*\n`;
+  };
+  if (d.tool_name === "Write") return typeof content === "string" && content.trim() ? { ...d.tool_input, content: sign(content) } : null;
+  if (!from || typeof to !== "string" || !existsSync(file)) return null;
+  // An Edit can't reach the end of the note, so it becomes one of the whole text. A call that would fail, or that
+  // touches the line, stays as sent.
+  // shortcut: text the tool matches only by swapping curly quotes keeps the older line; the next Write renews it.
+  const cur = readFileSync(file, "utf8"), body = `${cur.replace(SESSION_LINE, "")}\n`;
+  if (/\r|^\uFEFF/.test(cur) || !SESSION_LINE.test(cur) || !body.includes(from) || (!replace_all && cur.split(from).length > 2)) return null;
+  // As the Edit tool does: a deleted text takes its line break along.
+  const text = body.split(!to && !from.endsWith("\n") && body.includes(`${from}\n`) ? `${from}\n` : from).join(to);
+  return text.trim() ? { ...d.tool_input, old_string: cur, new_string: sign(text), replace_all: false } : null;
+}
+
 function onPreTool(d) {
   transcript = d.transcript_path;
   const v = d.tool_name === "Agent" ? null : vig?.vigilPreTool(d, stateDir());
@@ -1437,14 +1461,15 @@ function onPreTool(d) {
   const specDir = SPEC_DIRS.find((s) => file.includes(`/${s}/`));
   if (cfg.rules.specExclude === "on" && d.tool_name === "Write" && specDir) excludeSpecs(file, specDir);
   if (d.tool_name === "Write" && file.includes(`/${NOTE_DIR}/`) && inNotesFolder(file)) excludeSpecs(file, NOTE_DIR);
+  const signed = signNote(d, file), rewrite = signed && { updatedInput: signed };
   const wmsg = mdWritingMsg(d, cfg, file, s);
   // The debug gate waits for the user's go, which a dispatched subagent already has.
-  if (d.agent_id) return wmsg && out("PreToolUse", { additionalContext: wmsg });
+  if (d.agent_id) return (wmsg || signed) && out("PreToolUse", { ...rewrite, ...(wmsg && { additionalContext: wmsg }) });
   let ctx;
   if (wmsg && !s.writingNudged.includes(file)) { s.writingNudged.push(file); ctx = wmsg; }
   if (cfg.rules.debugGate === "remind" && s.debug && !s.debugNudged) { s.debugNudged = true; ctx = [ctx, nudge("debugGate")].filter(Boolean).join("\n\n"); }
   if (!notWork(file)) s.edited = true;
-  if (ctx) out("PreToolUse", { additionalContext: ctx });
+  if (ctx || signed) out("PreToolUse", { ...rewrite, ...(ctx && { additionalContext: ctx }) });
   save(d.session_id, s);
 }
 // Reminder for new writing slips in a .md Write or Edit; null when quiet.
@@ -1722,6 +1747,7 @@ function traceEvent(d, before, ts) {
 let isOn = () => false;
 let vig = null;
 let notes = null;
+let sessionName = () => "";
 let turnUsd = () => { throw new Error("cost-trace unavailable"); };
 let estimateLogPath = () => "";
 let estimateMapPath, buildEstimateMap;
@@ -1753,6 +1779,8 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
       try { vig = await import("./vigil.mjs"); vig.init({ expand, ghWord, gitParse, writes, home, MACHINE_PROMPT, CONFIG_DIR, noteDir: (d) => (notes ? notes.folderFor(d.transcript_path, d.cwd ?? process.cwd()) : "") }); } catch { vig = null; /* vigil stays off */ }
     if (!d.agent_id && (d.hook_event_name === "UserPromptSubmit" || d.hook_event_name === "PreToolUse") && isOn("bursar"))
       try { ({ turnUsd, estimateLogPath, estimateMapPath, buildEstimateMap, priceOf } = await import("./cost-trace.mjs")); } catch { /* spend untracked */ }
+    if (d.hook_event_name === "PreToolUse" && /^(Edit|Write)$/.test(d.tool_name))
+      try { ({ sessionName } = await import("./actions.mjs")); } catch { /* the note's line shows the id alone */ }
     session = d.session_id;
     const h = d.session_id && HANDLERS[d.hook_event_name];
     if (h) {
