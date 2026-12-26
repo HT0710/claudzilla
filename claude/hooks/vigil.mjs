@@ -439,20 +439,31 @@ const hidden = (w) => /[$`]/.test(w ?? "");
 
 // Each command segment with the directory it runs in, after cd tracking; lost: a cd went somewhere unreadable.
 function* segments(cmd, cwd) {
-  let lost = false;
+  const dirs = { "": { cwd, lost: false } };
+  // A subshell starts where its parent is and leaves the parent where it was.
+  const dirOf = (scope) => (dirs[scope] ??= { ...dirOf(scope.slice(0, scope.lastIndexOf("/"))) });
   for (let t of deps.expand(cmd)) {
+    const at = dirOf(t.scope ?? "");
     // rtk hook rewrites commands: `rtk git ...` is git, `rtk read f` is cat f.
     const rtk = t[0] === "rtk";
     if (rtk) t = t.slice(1);
     if (rtk && t[0] === "proxy") t = t.slice(1);
     if (rtk && t[0] === "read") t = ["cat", ...t.slice(1).filter((w, i, a) => !/^--(max|tail)-lines$/.test(w) && !/^--(max|tail)-lines$/.test(a[i - 1]))];
     if (t[0] === "cd" && t[1]) {
-      lost = hidden(t[1]) || (lost && !isAbsolute(deps.home(t[1])));
-      cwd = resolve(cwd, deps.home(t[1]));
+      const { cwd: from, lost, prev } = at;
+      Object.assign(at, t[1] === "-" && prev ? prev : { cwd: resolve(from, deps.home(t[1])), lost: hidden(t[1]) || (lost && !isAbsolute(deps.home(t[1]))) }, { prev: { cwd: from, lost } });
       continue;
     }
-    yield { t, cwd, lost };
+    yield { t, cwd: at.cwd, lost: at.lost };
   }
+}
+
+// True when a variable hides which repository a git command runs in.
+function hidesRepo(t, lost) {
+  for (let i = 1; t[i]?.startsWith("-"); i += t[i] === "-C" || t[i] === "-c" ? 2 : 1) {
+    if (t[i] === "-C") lost = hidden(t[i + 1]) || (lost && !isAbsolute(deps.home(t[i + 1] ?? "")));
+  }
+  return lost;
 }
 
 // Memory files a segment names; a redirect glued to its target (`>>f.md`) counts.
@@ -473,13 +484,13 @@ function memWrites(memDir, cur, t) {
 // Keys ending in * match by prefix. repo is null for keys not tied to one repo.
 export function refreshPlan(cmd, cwd, memDir, noteDir) {
   const plan = [], { gitParse, home } = deps;
-  for (const { t, cwd: cur } of segments(cmd, cwd)) {
+  for (const { t, cwd: cur, lost } of segments(cmd, cwd)) {
     if (memDir) plan.push({ repo: null, keys: wordFiles(memDir, ".md", cur, t).map((f) => `memory:${basename(f)}`) });
     if (noteDir) plan.push({ repo: null, keys: [".md", ".txt"].flatMap((ext) => wordFiles(noteDir, ext, cur, t)).map((f) => `note:${basename(f)}`) });
     if (t[0] === "git") {
       const { dir, sub, a } = gitParse(t, cur), repo = repoOf(dir);
       const entry = gitEntry(t, cur);
-      if (repo) plan.push({ repo, sub, keys: gitKeys(repo, sub, a), ...(entry && { write: true, remoteKeys: entry.remoteKeys }) });
+      if (repo) plan.push({ repo, sub, keys: gitKeys(repo, sub, a), ...(entry && { write: true, remoteKeys: entry.remoteKeys }), unsure: hidesRepo(t, lost) });
     } else if (/(^|\/)install\.sh$/.test(SHELLS.has(t[0]) ? t[1] ?? "" : t[0])) plan.push({ repo: null, keys: ["link:*", "config:*"] });
   }
   return plan;
@@ -798,7 +809,7 @@ export function stateChanges(tool, input, cwd, memDir, branch) {
   if (tool !== "Bash") return [];
   const out = [], cmd = String(input?.command ?? "");
   for (const { t, cwd: cur, lost } of segments(cmd, cwd)) {
-    if (t[0] === "git") { const e = gitEntry(t, cur); if (e) out.push(e); }
+    if (t[0] === "git") { const e = gitEntry(t, cur); if (e) out.push({ ...e, unsure: hidesRepo(t, lost) }); }
     if (memDir) for (const file of memWrites(memDir, cur, t)) out.push({ kind: "memory", file });
     const a = t.slice(1);
     const op = a.filter((w, i) => !w.startsWith("-") && !AWS_VALUE.test(a[i - 1]))[1];
@@ -846,7 +857,7 @@ function blockOf(e, s, fp, d, who) {
     const f = s.foreign[k], label = factLabel(k);
     return `Blocked: ${label} ${VERB[f.kind]} ${byText(f, true)}, after you last read it at ${hhmm(s.reads.find((r) => r.key === k).at)}. Run a read of ${label}, then retry.`;
   }
-  if (e.kind !== "git") return null;
+  if (e.kind !== "git" || e.unsure) return null;
   const top = e.repo.top, folder = basename(top), head = `head:${top}`;
   if (!snap[head]) return null;
   const keys = [head, ...(e.trees ? [`worktrees:${top}`] : []), ...e.branches.map((b) => `ref:${top}:${b}`), ...e.remoteKeys.flatMap((k) => (k.includes("*") ? [...new Set([...Object.keys(fp), ...Object.keys(snap)])].filter((x) => { const [a, b] = k.split("*"); return x.startsWith(a) && x.endsWith(b); }) : [k]))];
@@ -871,7 +882,7 @@ function remindersOf(entries, s, now) {
   const old = (k) => (reads[k] !== undefined && now - reads[k] > AGE_LIMIT_MS ? ago(now - reads[k]) : null);
   for (const e of entries) {
     for (const k of e.kind === "gh" ? [e.fact] : e.facts ?? []) { const t = old(k); if (t) parts.push(`${k?.startsWith("pr:") ? prLabel(k) : k} was last read ${t} ago`); }
-    if (e.kind === "git" && e.origin) {
+    if (e.kind === "git" && e.origin && !e.unsure) {
       const age = fetchAgeMs(e.repo);
       if (age !== null && age > AGE_LIMIT_MS) parts.push(`${basename(e.repo.top)} was last fetched ${ago(age)} ago`);
     }
@@ -966,6 +977,9 @@ export function vigilPostTool(d, dir, failed = false) {
       for (const { repo, keys } of moving) for (const k of Object.keys(fp)) if (keys.some((p) => matches(k, p))) { before[k] = fp[k]; logs[k] = reflogSize(repo, k); }
       if (moving.length) s.bg = { ...s.bg, [id]: { at: now, since: now, plan: moving, before, logs } };
     }
+    // The path was hidden, so only what moved during this call, in any watched repo, is its own; an older change stays foreign.
+    const at = (o, k) => o?.[k] ?? ABSENT;
+    for (const e of plan) if (e.unsure) e.keys = Object.keys({ ...before, ...fp }).filter((k) => /^(head|ref|remote|fetch|worktrees):/.test(k) && at(fp, k) !== at(before, k) && (s.snap[k]?.v ?? ABSENT) === at(before, k));
     const links = plan.flatMap((e) => (e.repo && e.keys.includes(`head:${e.repo.top}`) ? linksInto(fp, e.repo) : []));
     refresh(s, fp, [...plan.flatMap((e) => (e.write || e.sub === "fetch" ? inWorktrees(s, e.keys, e.repo, fp, e.write ? before ?? {} : null) : e.keys)).filter(keep).map((k) => k.replace(/^\?/, "")), ...links], now);
     acceptPending(s, fp, now);

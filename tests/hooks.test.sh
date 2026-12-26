@@ -3356,6 +3356,27 @@ check "link: links into one repository share a line" has "$out" "2 links into $(
 check_eq "link: and get no line each" 0 "$(grep -c 'link vq' <<<"$out")"
 rm -f "$CLAUDE_CONFIG_DIR/vqa" "$CLAUDE_CONFIG_DIR/vqb"
 
+# --- vigil: a repository path in a variable gets no git check ---
+vkmk; new_session; vkp >/dev/null; vgit "$VK" switch -qc hid
+check_eq "hidden repo: git -C with a variable is not blocked" 0 "$(blocked "$(vkb 'git -C "$T" commit -m x')")"
+vkpost 'git -C "$T" commit -m x'
+check_eq "hidden repo: git after cd to a variable is not blocked" 0 "$(blocked "$(vkb 'cd "$T" && git commit -m x')")"
+vkpost 'cd "$T" && git commit -m x'
+check_eq "hidden repo: a plain commit is still blocked afterwards" 1 "$(blocked "$(vkb "git commit -m x")")"
+check_eq "hidden repo: a full -C path after the cd is still blocked" 1 "$(blocked "$(vkb "cd \"\$T\" && git -C $VK commit -m x")")"
+for c in 'git -C "$T" status' 'cd "$T" && git log' 'git -C "$T" fetch'; do
+  vkpost "$c"
+  check_eq "hidden repo: after $c a plain commit is still blocked" 1 "$(blocked "$(vkb "git commit -m x")")"
+done
+for c in '(cd "$T" && make); git commit -m x' 'D=$(cd "$T" && pwd); git commit -m x' 'cd "$T" && make; cd - && git commit -m x' "bash -c 'cd \"\$T\" && make'; git commit -m x"; do
+  check_eq "hidden repo: still blocked: $c" 1 "$(blocked "$(vkb "$c")")"
+done
+check_eq "hidden repo: a commit inside the subshell is not blocked" 0 "$(blocked "$(vkb '(cd "$T" && git commit -m x)')")"
+vkmk; new_session; vkp >/dev/null; VKW="$REPOS/vkw$$"; git -C "$VK" worktree add -q -b feat "$VKW"; vkpost "git worktree add -b feat $VKW"; vkb "git -C $VKW status" >/dev/null; vkpost "git -C $VKW status"
+vkrun "V=$VKW; git -C \"\$V\" -c user.name=t -c user.email=t@t commit -q --allow-empty -m own"
+check_eq "hidden repo: an own commit in a watched worktree does not block the next one there" 0 "$(blocked "$(vkb "git -C $VKW commit -m y")")"
+vkmk; new_session; vkp >/dev/null; vkrun "V=$VK; git -C \"\$V\" -c user.name=t -c user.email=t@t commit -q --allow-empty -m own"
+check_eq "hidden repo: an own commit through a variable does not block the next one" 0 "$(blocked "$(vkb "git commit -m y")")"
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
 check "vigil.md: start text did not grow" [ "$(wc -c < "$REPO/claude/experimental/vigil.md")" -le 1121 ]

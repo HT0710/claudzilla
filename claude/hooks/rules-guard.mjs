@@ -797,16 +797,19 @@ function closeParen(s, i) {
   return s.length;
 }
 
+// Each segment carries `scope`, the path of subshells it runs in: a cd in one ends with it.
+const scoped = (list, scope) => list.map((t) => Object.assign(t, { scope: scope + (t.scope ?? "") }));
 function segments(cmd) {
   const flat = cmd.replace(new RegExp(HEREDOC_RE.source, "g"), "<<$1$2");
-  const segs = [[]];
+  let scope = "", n = 0;
+  const seg = () => scoped([[]], scope)[0], segs = [seg()];
   let word = null, q = null;
   const end = () => { if (word !== null) segs.at(-1).push(word); word = null; };
   // `…` and $(…) run even inside double quotes; their commands go before the one they sit in.
   const sub = (i) => {
     const close = flat[i] === "`" ? flat.indexOf("`", i + 1) : closeParen(flat, i + 2);
     const stop = close === -1 ? flat.length : close;
-    segs.splice(segs.length - 1, 0, ...segments(flat.slice(i + (flat[i] === "`" ? 1 : 2), stop)));
+    segs.splice(segs.length - 1, 0, ...scoped(segments(flat.slice(i + (flat[i] === "`" ? 1 : 2), stop)), `${scope}/${++n}`));
     // Output unknown: a path built from it must not resolve to the current dir.
     word = `${word ?? ""}$(…)`;
     return stop;
@@ -826,7 +829,12 @@ function segments(cmd) {
     } else if (opens) i = sub(i);
     else if (c === "'" || c === '"') { q = c; word ??= ""; }
     else if (c === "\\" && i + 1 < flat.length) word = (word ?? "") + flat[++i];
-    else if ("\n;&|()".includes(c)) { end(); segs.push([]); }
+    else if ("\n;&|()".includes(c)) {
+      end();
+      if (c === "(") scope += `/${++n}`;
+      else if (c === ")") scope = scope.slice(0, Math.max(scope.lastIndexOf("/"), 0));
+      segs.push(seg());
+    }
     else if (/\s/.test(c)) end();
     else word = (word ?? "") + c;
   }
@@ -1274,8 +1282,8 @@ function expand(cmd, depth = 0) {
     if (WRAPPERS.has(bare(t[0]))) { const i = t.findIndex((x) => RUNS(bare(x))); if (i > 0) t.splice(0, i); }
     if (t.length) t[0] = bare(t[0]);
     const c = t.indexOf("-c");
-    if (depth < 3 && SHELLS.has(t[0]) && c > 0 && t[c + 1] !== undefined) all.push(...expand(t[c + 1], depth + 1));
-    else if (depth < 3 && t[0] === "eval") all.push(...expand(t.slice(1).join(" "), depth + 1));
+    if (depth < 3 && SHELLS.has(t[0]) && c > 0 && t[c + 1] !== undefined) all.push(...scoped(expand(t[c + 1], depth + 1), `${t.scope}/c${all.length}`));
+    else if (depth < 3 && t[0] === "eval") all.push(...scoped(expand(t.slice(1).join(" "), depth + 1), t.scope));
     else if (t.length) all.push(t);
   }
   return all;
