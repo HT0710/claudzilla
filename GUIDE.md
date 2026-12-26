@@ -651,7 +651,7 @@ An experimental feature is new behaviour that may change or be removed. Most are
 - **Vigil** (`vigil`): off by default; run `/claudzilla experimental vigil on`. Claude is warned when a fact it read, such as git state or a memory file, may have changed.
   - **When it applies:** the rule text applies from the next session or after `/clear`. Notes and blocks start at the next tool call.
   - **Gap:** a prompt typed 1 hour or more after Claude's last reply gets `vigil: Gap: Nh since your last reply.`
-  - **Notes:** a prompt gets at most 5 vigil lines, the Gap and compact lines included, then `vigil: …and N more`. Every line starts with `vigil:`.
+  - **Notes:** a prompt gets at most 5 vigil lines, the Gap and compact lines included, then `vigil: …and N more`; the rest come with Claude's next tool calls. Changes to `.log` files and to files Claude's own commands changed give no line. Every line starts with `vigil:`.
   - **In the reply:** after a block, or a vigil line Claude acted on, the reply closes with one italic `*vigil: …*` line, before any `Next:` line, that names the fact and what Claude did.
   - **Blocks:** a git write, memory write, pull request merge or edit, ticket write or cloud write is denied when the state it relies on changed since Claude last saw it. A worktree added or removed elsewhere blocks only `git worktree` commands and branch deletes.
   - **Clearing:** a read lifts the block: `git status`, `git branch --show-current` or `git worktree list` for git, `cat` for a memory file, `gh pr view` for a pull request. The deny text names the read to run.
