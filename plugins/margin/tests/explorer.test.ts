@@ -871,7 +871,6 @@ test('a gutter press unpins the card', async ($, on) => {
   await ui.redraw()
   await ui.pointer({ type: 'down', x: 0, y: 1, button: 'left', in: 'explorer:gutter' })
   await ui.pointer({ type: 'up', x: 0, y: 1, button: 'left', in: 'explorer:gutter' })
-  await waitFor(() => false)
   await ui.redraw()
   expect(await card(ui)).toBe('none')
 })

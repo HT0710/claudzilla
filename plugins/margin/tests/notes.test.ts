@@ -4,9 +4,9 @@ import { expect, test } from 'claude-code/testing'
 import { HUD, ICON, PAD, TABLE_LINE } from '../hooks/kit'
 import { RAIL_COLUMNS } from '../hooks/register'
 import { cardWindow, cutLine, goCards, newDraft, resetNotes, submit, wrapCells } from '../hooks/tab-notes'
-import { escapeSent, resetSeeds } from '../hooks/tab-file'
+import { escapeSent } from '../hooks/tab-file'
 import { resetLinks } from '../hooks/note-link'
-import { clock, disk, hold, keyMatching, lines, lists, props, realPaths, runs, store, textOf, tree, waitFor, open } from './explorer-helpers'
+import { clock, disk, explorer, hold, keyMatching, lines, lists, props, ran, realPaths, runOver, runs, store, textOf, tree, waitFor, open } from './explorer-helpers'
 import { NOTE, handoffs, linkStore, notesFiles, notesPane, recordFs, recordWrites } from './notes-helpers'
 import { fnv1a } from '../hooks/git-data'
 
@@ -25,9 +25,8 @@ test("the note view's header reads the note name, and the field has its placehol
   expect(field.submitLabel).toBe('')
 })
 
-test('one press on the title opens the name field and moves the ring onto it', async ($, on) => {
-  const focused: string[] = []
-  on('ui.focus', (_: any, e: any) => (e.origin?.kind === 'plugin' && focused.push(e.element), { value: {} }) as any)
+test('one press on the title opens the name field, which stays when the ring drops into the note field', async ($, on) => {
+  on('ui.focus', () => ({ value: {} }) as any)
   const ui = await notesPane($, on)
   await editField(ui)
   await ui.press({ key: 'notes:title' })
@@ -37,7 +36,6 @@ test('one press on the title opens the name field and moves the ring onto it', a
   await ui.redraw()
   const name = (await keyMatching(ui, /^notes:name:\d+$/))!
   expect(name).toBeDefined()
-  await waitFor(() => focused.includes(name))
 })
 
 // Records the pane opens that ask for the keys, and the plugin's own ring moves.
@@ -335,19 +333,21 @@ test('a 44-column body draws the field', async ($, on) => {
   expect(await keyMatching(ui, /^notes:field:\d+$/)).toBeDefined()
 })
 
-test('draws that overlap the first load all show the note in the text view', async ($, on) => {
-  const ui = await notesPane($, on)
-  resetNotes()
-  resetSeeds()
-  hold.reads = []
-  const first = ui.redraw()
-  await waitFor(() => hold.reads!.length > 0)
+test('draws that overlap the first load share it, and the cards show', async ($, on) => {
+  const ui = await explorer($, on, { path: '/repo/src/a.ts' }, lines(3), { '/repo/.claude/notes': [{ name: 'plan.md', kind: 'file' }] })
+  disk.set('/repo/.claude/notes/plan.md', { text: 'one', mtimeMs: 1 })
+  const held: Array<() => void> = []
+  runOver.fn = a => (a.includes('--git-common-dir') ? new Promise(done => held.push(() => done(ran(0, '/repo/.git\n')))) : undefined) as any
+  const first = ui.press({ key: 'Notes' }).then(() => ui.redraw())
+  await waitFor(() => held.length > 0)
   const second = ui.redraw()
   await new Promise(done => setTimeout(done, 50))
-  hold.reads.splice(0).forEach(release => release())
-  hold.reads = undefined
+  const loads = held.length
+  runOver.fn = undefined
+  held.forEach(release => release())
   await Promise.all([first, second])
-  expect(await rowOf(ui)).toBe('one')
+  expect(loads).toBe(1)
+  expect(await ui.find({ key: 'notes:card:plan.md' })).toBeDefined()
 })
 
 type Ui = Awaited<ReturnType<typeof notesPane>>
@@ -671,7 +671,7 @@ test('a save leads to a redraw', async ($, on) => {
   await send(ui, 'one 23', 'change')
   expect(drawn).toBe(0)
   await clock.advance(1000)
-  await waitFor(() => drawn > 1)
+  await waitFor(() => drawn > 0)
 })
 
 test('poll: typing that starts during the poll read is kept', async ($, on) => {

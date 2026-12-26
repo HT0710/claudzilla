@@ -41,7 +41,10 @@ export const sets: string[] = []
 export const lists: string[] = []
 // Polls until `pred` holds. Each turn yields a macrotask, so answers the host queued can land.
 export const waitFor = async (pred: () => boolean) => {
-  for (let i = 0; i < 1000 && !pred(); i++) await new Promise(done => setTimeout(done, 0))
+  for (let i = 0; !pred(); i++) {
+    if (i === 1000) throw new Error(`waitFor gave up: ${pred}`)
+    await new Promise(done => setTimeout(done, 0))
+  }
 }
 export const textOf = (n: any): string => (n == null ? '' : typeof n === 'string' ? n : Array.isArray(n) ? n.map(textOf).join('') : textOf(n.children ?? n.props?.children))
 // The header's path text across its segments, joined in order. The path Box is keyed `path`.
