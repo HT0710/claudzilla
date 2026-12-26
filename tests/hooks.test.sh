@@ -1194,7 +1194,7 @@ check_eq "note: a subfolder write adds no second line" 1 "$(grep -cx '\.claude/n
 hook PreToolUse tool_name=Write tool_input.file_path=/x/.claude/notes/a.txt >/dev/null
 check_eq "note: a write is not work to check" false "$(state .edited)"
 new_session
-check "writing: a .md note in the notes folder is quiet" silent hook PreToolUse tool_name=Write tool_input.file_path=/x/.claude/notes/a.md 'tool_input.content=Fast — and safe.'
+check_eq "writing: a .md note in the notes folder gets no reminder" 0 "$(hook PreToolUse tool_name=Write tool_input.file_path=/x/.claude/notes/a.md 'tool_input.content=Fast — and safe.' | grep -c additionalContext)"
 check "writing: the same content outside the notes folder is not quiet" not silent hook PreToolUse tool_name=Write tool_input.file_path=/x/memory/a.md 'tool_input.content=Fast — and safe.'
 hook PreToolUse tool_name=Bash 'tool_input.command=echo x >> .claude/notes/todo.txt' >/dev/null
 check_eq "note: a shell append is not work to check" false "$(state .edited)"
@@ -1212,6 +1212,52 @@ check_eq "stylus exclude: through a symlinked .claude adds nothing" 0 "$(grep -c
 Q=$(repo); mkdir -p "$Q/.claude/notes" "$Q/other/deep"; ln -s "$Q/other/deep" "$Q/.claude/notes/x"
 (cd "$Q" && hook PreToolUse tool_name=Write tool_input.file_path="$Q/.claude/notes/x/../a.txt" >/dev/null)
 check_eq "stylus exclude: a dot segment through a symlinked subfolder adds nothing" 0 "$(grep -cx '\.claude/notes/' "$Q/.git/info/exclude")"
+# The session line at the end of a note
+mkdir -p "$CLAUDE_CONFIG_DIR/sessions"; new_session
+FT=$(repo); FN="$FT/.claude/notes/plan.md"; mkdir -p "${FN%/*}"
+printf '{"sessionId":"%s","name":"claudzilla-a"}' "$SID" > "$CLAUDE_CONFIG_DIR/sessions/1.json"
+# field <name>: that field of the rewritten input, with the time and date as T
+field() { node -e 'const v = JSON.parse(require("fs").readFileSync(0, "utf8") || "{}").hookSpecificOutput?.updatedInput?.[process.argv[1]]; process.stdout.write(String(v ?? "none").replace(/\d\d:\d\d \d\d-\d\d-\d{4}/g, "T"))' "$1"; }
+line_of() { printf -- '---\n\n*Session: %s*\\\n*Updated: T*' "$1"; }
+ntool() { hook PreToolUse tool_name="$1" tool_input.file_path="$FN" "${@:2}"; }
+A=$(line_of "claudzilla-a · ${SID:0:8}")
+check_eq "session line: a Write gets it after its text" "- fact"$'\n\n'"$A" "$(ntool Write 'tool_input.content=- fact' | field content)"
+check_eq "session line: the path stays" "$FN" "$(ntool Write 'tool_input.content=- fact' | field file_path)"
+OLD="- fact"$'\n\n---\n\n*Session: claudzilla-old · 01234567*\\\n*Updated: 01:28 27-12-2026*'
+check_eq "session line: a Write replaces the older one" "- fact"$'\n\n'"$A" "$(ntool Write "tool_input.content=$OLD" | field content)"
+printf '%s\n' "$OLD" > "$FN"
+check_eq "session line: an Edit by another session updates it" "- new"$'\n\n'"$A" "$(ntool Edit 'tool_input.old_string=- fact' 'tool_input.new_string=- new' | field new_string)"
+check_eq "session line: the Edit covers the whole note" "${OLD/01:28 27-12-2026/T}" "$(ntool Edit 'tool_input.old_string=- fact' 'tool_input.new_string=- new' | field old_string)"
+check_eq "session line: an Edit keeps \$& in its text" '- $&'$'\n\n'"$A" "$(ntool Edit 'tool_input.old_string=- fact' 'tool_input.new_string=- $&' | field new_string)"
+check_eq "session line: an Edit whose text is missing stays as sent" none "$(ntool Edit 'tool_input.old_string=nope' 'tool_input.new_string=x' | field new_string)"
+check_eq "session line: an Edit whose text shows twice stays as sent" none "$(ntool Edit 'tool_input.old_string=a' 'tool_input.new_string=x' | field new_string)"
+printf 'mine\n' > "$FN"
+check_eq "session line: an Edit of a note without one adds none" none "$(ntool Edit 'tool_input.old_string=mine' 'tool_input.new_string=ours' | field new_string)"
+check_eq "session line: an empty Write gets none" none "$(ntool Write 'tool_input.content= ' | field content)"
+for f in "$FT/.claude/notes/a.txt" "$FT/.claude/notes/.trash/a.md" "$FT/docs/a.md"; do
+  check_eq "session line: none in ${f#"$FT"/}" none "$(hook PreToolUse tool_name=Write tool_input.file_path="$f" tool_input.content=x | field content)"
+done
+three() { printf -- '- one\n- two\n- three\n\n---\n\n*Session: claudzilla-old · 01234567*\\\n*Updated: 01:28 27-12-2026*\n%s' "$1" > "$FN"; }
+nedit() { ntool Edit tool_input.old_string="$1" tool_input.new_string="$2" "${@:3}" | field new_string; }
+three ""
+check_eq "session line: a deleted bullet leaves no blank line" "- one"$'\n'"- three"$'\n\n'"$A" "$(nedit '- two' '')"
+check_eq "session line: replace_all changes the text, not the line" "+ one"$'\n'"+ two"$'\n'"+ three"$'\n\n'"$A" "$(nedit '- ' '+ ' tool_input.replace_all=true)"
+check_eq "session line: an Edit of the line itself stays as sent" none "$(nedit '01:28 27-12-2026*' '01:28 27-12-2026* more')"
+check_eq "session line: an Edit that empties the note stays as sent" none "$(nedit $'- one\n- two\n- three' '')"
+check_eq "session line: a subagent's Edit updates it" "- 1"$'\n'"- two"$'\n'"- three"$'\n\n'"$A" "$(nedit '- one' '- 1' agent_id=a1)"
+three $'\nmine\n'
+check_eq "session line: an Edit above text typed below it stays as sent" none "$(nedit '- two' '- 2')"
+check "session line: a Write keeps text typed below it" has "$(ntool Write "tool_input.content=$(cat "$FN")" | field content)" $'\nmine\n\n---'
+three ""; printf '\xef\xbb\xbf%s' "$(cat "$FN")" > "$FN"
+check_eq "session line: an Edit of a note with a BOM stays as sent" none "$(nedit '- two' '- 2')"
+check_eq "session line: a Write with CRLF replaces the older one" 1 "$(ntool Write "tool_input.content=${OLD//$'\n'/$'\r\n'}" | field content | grep -c 'Session:')"
+SAVED=$SID; new_session; printf '{"sessionId":"%s","name":"claudzilla-b"}' "$SID" > "$CLAUDE_CONFIG_DIR/sessions/2.json"; three ""
+hook UserPromptSubmit prompt="login is broken" >/dev/null; out=$(ntool Edit 'tool_input.old_string=- two' 'tool_input.new_string=- 2')
+check "session line: comes with the debug reminder" has "$out" additionalContext
+check "session line: the debug reminder keeps it" has "$out" claudzilla-b
+rm "$CLAUDE_CONFIG_DIR/sessions/2.json"; SID=$SAVED
+rm "$CLAUDE_CONFIG_DIR/sessions/1.json"
+check_eq "session line: the id alone when the name is unknown" "x"$'\n\n'"$(line_of "${SID:0:8}")" "$(ntool Write tool_input.content=x | field content)"
 mcfg '{"statusline":{"x":1}}'
 new_session; check "config: file without rulesGuard is silent" silent hook UserPromptSubmit prompt=hi
 printf '{bad' > "$CLAUDE_CONFIG_DIR/claudzilla.json"

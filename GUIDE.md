@@ -456,6 +456,8 @@ The tab opens a linked note once per run of Claude Code, the first time it comes
 
 The linked card comes first under every sort order, with a link icon and `linked` in its top border. The open note shows the icon left of its name. When Claude creates a note, a toast says `Note linked: <name>`; an update shows none.
 
+A `.md` note that Claude writes ends with a line naming the session that last wrote it, the start of its id, and the time and date. A hook adds the line, and replaces it when another session writes or edits the note. A note you typed yourself gets the line only if Claude rewrites it whole.
+
 The red `trash` button at the left of the header lists those notes as cards under the title `Trash`, dated by when each was deleted. A card opens its note read-only, and `↺ restore`, on the card's hover edge or in the note header, moves it back to Notes under its name, or `name 2` when that name is taken.
 
 **Memory** shows this project's memory as cards, newest first, and you cannot edit it there. Press the search row and type to filter the cards by name, description, type or text. Press `group` beside the sort to fold the cards under one heading per type, and press a heading to open it. A search opens every type with a match. Click a card to read it as Markdown; pressing a link to another memory there opens it in the same reader, and a link to any other file opens it in Explorer. Hover a card and click its `@`, or click `@ mention` at the top of an open memory, to put its file path into the prompt. Click `index` at the top right to read `MEMORY.md`, the list of memories Claude loads at each session start.
