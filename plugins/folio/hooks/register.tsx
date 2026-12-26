@@ -527,16 +527,25 @@ async function privateDir($: EngineInterface): Promise<string | undefined> {
   return r.exitCode === 0 && r.stdout ? r.stdout : undefined
 }
 // stop-wait.mjs holds Stop on this file where the guard skips classic.Stop: replies still placing rows, then the last live draws.
-type Placing = { busy: number; recent: string[]; marked: string; marks: Promise<void> }
+type Placing = { busy: number; recent: string[]; marked: string; marks: Promise<void>; next?: () => Promise<void> }
 function mark($: EngineInterface, p: Placing) {
-  p.marks = p.marks.then(async () => {
-    const sid = await $.session.id()
-    const dir = await privateDir($)
-    const line = [p.busy ? 1 : 0, ...p.recent].join(' ')
-    if (!dir || `${sid} ${line}` === p.marked) return
-    p.marked = `${sid} ${line}`
-    await $.fs.write(`${dir}/placing-${sid}`, line)
+  // One write waits at a time and takes the state as its shell ends. It is the newest caller's, since an aborted draw's calls fail.
+  const isQueued = !!p.next
+  p.next = () => writeMark($, p)
+  if (isQueued) return
+  p.marks = p.marks.then(() => {
+    const write = p.next!
+    p.next = undefined
+    return write()
   }).catch(() => {})
+}
+async function writeMark($: EngineInterface, p: Placing) {
+  const sid = await $.session.id()
+  const dir = await privateDir($)
+  const line = [p.busy ? 1 : 0, ...p.recent].join(' ')
+  if (!dir || `${sid} ${line}` === p.marked) return
+  p.marked = `${sid} ${line}`
+  await $.fs.write(`${dir}/placing-${sid}`, line)
 }
 const KEPT_SESSIONS = 50
 // The session's placed section rows and folds, in the store so a /reload-plugins draws them again; read once per session.
@@ -4564,8 +4573,8 @@ export const register: Register = on => {
     }
     if (!placeable.has(key)) {
       if (placeable.size > 500) placeable.clear()
-      // An old reply can first draw on a scroll up, mid-turn.
-      placeable.set(key, live && running && !oldLine([key]))
+      // A placed reply stays so past the clear. An old reply can first draw on a scroll up, mid-turn.
+      placeable.set(key, sectionRows.has(key) || live && running && !oldLine([key]))
     }
     const cut = live && placeable.get(key) ? cutSections(e.props.text) : undefined
     const draw = async (source: string, after?: Part) => {

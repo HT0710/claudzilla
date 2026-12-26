@@ -3206,3 +3206,30 @@ test('a section drawn again from the tree cache records its lines', async ($, on
   await $.command.run({ command: 'folio-copy' } as any)
   expect(copies).toEqual([para])
 })
+
+const sxPlain = async ($: any, n: number) => {
+  for (let i = 0; i < n; i++) await (await sxReply($, String.fromCharCode(0x4e00 + i), `r${i}`)).unmount()
+}
+
+test('a placed reply still draws its preamble only once 500 later replies drew', { timeoutMs: 20_000 }, async ($, on) => {
+  on('turn.complete', () => ({ text: '' }))
+  await sxSetup($, on)
+  await sxReply($, 'a', `lead\n\n${sxSplit}`)
+  await sxSettle()
+  await sxPlain($, 502)
+  await $.turn.complete({ turnId: 't1', answer: '', isAborted: false } as any)
+  expect(await sxShown(await sxReply($, 'a', `lead\n\n${sxSplit}`))).not.toContain('body-b')
+})
+
+test('a redraw of many replies shares the shell starts', { timeoutMs: 20_000 }, async ($, on) => {
+  sxMounted.clear()
+  const seen = { sh: 0 }
+  on('env.get', () => ({ value: undefined }))
+  on('session.id', () => ({ value: 's1' }))
+  on('fs.write', () => ({ value: undefined }))
+  on('ui.render', { component: 'AssistantMessage' }, (_$: any, e: any) => ({ type: 'Text' as const, children: [e.props.text] }))
+  on('process.run', async () => { seen.sh++; await sxWait(100); return { value: { exitCode: 0, stdout: '/t/claudzilla-rules-7', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } })
+  await sxPlain($, 25)
+  await sxWait(3000)
+  expect(seen.sh).toBeLessThan(15)
+})
