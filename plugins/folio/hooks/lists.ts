@@ -54,19 +54,27 @@ export function markerOf(depth: number, ordered: boolean, n: number, close: stri
   return `${depth === 1 ? n : depth === 2 ? alpha(n) : roman(n)}${close}`
 }
 
+// A line's hard break: 2 spaces or an unescaped backslash at its end.
+const BREAK = /(?: {2,}|(?<!\\)((?:\\\\)*)\\)$/
+// Joins an item's text with its next line, keeping a hard break.
+const joined = (text: string, prev: string, line: string): string =>
+  BREAK.test(prev) ? `${text.replace(BREAK, '$1')}  \n${line.trim()}` : `${text.trimEnd()} ${line.trim()}`
+
 export function parseList(block: string): ListItem[] {
   // shortcut: item paragraphs join into one row, upgrade when an item needs its own paragraph
   const items: ListItem[] = []
   const stack: { src: number; textCol: number }[] = []
   const runs = new Map<number, { ordered: boolean; n: number }>()
   let blank = false
+  let prev = ''
   for (const raw of block.split('\n')) {
     const line = norm(raw)
-    if (!line.trim()) { blank = true; continue }
+    if (!line.trim()) { blank = true; prev = ''; continue }
     const it = listLine(line)
     if (!it) {
       const last = items[items.length - 1]
-      if (last) last.text = last.text ? `${last.text} ${line.trim()}` : line.trim()
+      if (last) last.text = last.text ? joined(last.text, prev, line) : line.trim()
+      prev = line
       blank = false
       continue
     }
@@ -86,6 +94,7 @@ export function parseList(block: string): ListItem[] {
     const src = it.text ? line.length - it.text.length : it.indent + it.mark.length + 1
     items.push({ depth, marker, text: it.text, blank: blank && items.length > 0, col, textCol })
     stack.push({ src, textCol })
+    prev = line
     blank = false
   }
   return items
