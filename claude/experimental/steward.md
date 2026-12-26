@@ -42,7 +42,7 @@ Effort defaults:
 
 In superpowers skills:
 
-This table replaces the model choice in `subagent-driven-development` and `executing-plans`, and sets the spec and plan roles for `brainstorming`, `blueprint` and `writing-plans`. Set both `model` and `effort` on every dispatch, because the skill templates leave effort out.
+This table replaces the model choice in `subagent-driven-development` and `executing-plans`, and sets the spec and plan roles for `brainstorming`, `blueprint`, `writing-plans` and `workplan`. Set both `model` and `effort` on every dispatch, because the skill templates leave effort out.
 
 | role | model | effort |
 |---|---|---|
@@ -55,9 +55,9 @@ This table replaces the model choice in `subagent-driven-development` and `execu
 | final whole-branch review (`caveman:cavecrew-reviewer`, see `superpowers.md`) | opus | high |
 | `dispatching-parallel-agents` agent, which finds and fixes its own problem | sonnet | medium |
 | `brainstorming` or `blueprint` builder check, a fresh agent that reads the spec and the code it cites before the user approves the spec | sonnet | high |
-| plan writer, from a settled spec, and its fix round (SendMessage to the same agent); a reply with no text has failed, so ask once more for the answer as text | haiku | xhigh |
-| plan reviewer, a fresh agent that reads the spec, plan and code before the user sees the plan; its prompt says a spec that contradicts itself is its own finding with both spec lines, never a side picked | opus | high |
-| plan re-check, scoped to the reviewer's findings | sonnet | medium |
+| `workplan` or `writing-plans` plan writer, for a Project plan from a settled spec, and its fix round (SendMessage to the same agent); a reply with no text has failed, so ask once more for the answer as text | haiku | xhigh |
+| `workplan` or `writing-plans` plan reviewer, a fresh agent for a Project plan that reads the spec, plan and code before the user sees the plan | opus | high |
+| `workplan` or `writing-plans` plan re-check, scoped to the reviewer's findings | sonnet | medium |
 
 A scoped re-review brief names each fix that changes code other callers share, such as a helper, a hook or a default, and asks the reviewer to check what each other caller now does. A re-review reads only the fix diff, so it misses a regression in shared code unless the brief names it.
 

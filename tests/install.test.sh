@@ -85,14 +85,14 @@ check "content: tour skill has six Next lines and its stop headings" tour_texts
 
 # --- parts ---
 check "parts: every base key/hook/plugin claimed exactly once" node "$REPO/tests/parts-check.mjs" "$REPO"
-check_eq "parts: links == old LINKS set" "CLAUDE.md RTK.md agents/atlas.md agents/notary.md agents/taster.md hooks/actions.mjs hooks/agent-name.mjs hooks/claudzilla-update.sh hooks/cost-trace.mjs hooks/doctor.mjs hooks/experimental.mjs hooks/notes.mjs hooks/rules-guard.mjs hooks/trace.mjs hooks/trace.pl hooks/vigil.mjs hud rules skills/blueprint skills/claudzilla-compact skills/claudzilla-doctor skills/claudzilla-report skills/claudzilla-tour skills/pr skills/rule-review themes/claudzilla.json" "$(node -p 'Object.values(require(process.argv[1])).flatMap(p=>p.links||[]).sort().join(" ")' "$REPO/parts.json")"
+check_eq "parts: links == old LINKS set" "CLAUDE.md RTK.md agents/atlas.md agents/notary.md agents/taster.md hooks/actions.mjs hooks/agent-name.mjs hooks/claudzilla-update.sh hooks/cost-trace.mjs hooks/doctor.mjs hooks/experimental.mjs hooks/notes.mjs hooks/rules-guard.mjs hooks/trace.mjs hooks/trace.pl hooks/vigil.mjs hud rules skills/blueprint skills/claudzilla-compact skills/claudzilla-doctor skills/claudzilla-report skills/claudzilla-tour skills/pr skills/rule-review skills/workplan themes/claudzilla.json" "$(node -p 'Object.values(require(process.argv[1])).flatMap(p=>p.links||[]).sort().join(" ")' "$REPO/parts.json")"
 H=$(new_home); run_install "$H"; cp -a "$H/.claude" "$H/before"; run_install "$H"
 check "existing: re-run byte-identical" diff -r --exclude=.claudzilla-backup "$H/before" "$H/.claude"
 
 # --- fresh machine ---
 H=$(new_home); run_install "$H"; rc=$?
 check "fresh: exit 0" [ "$rc" -eq 0 ]
-for f in CLAUDE.md RTK.md rules themes/claudzilla.json hud agents/atlas.md agents/notary.md agents/taster.md hooks/claudzilla-update.sh hooks/cost-trace.mjs hooks/rules-guard.mjs hooks/experimental.mjs hooks/agent-name.mjs hooks/trace.mjs hooks/trace.pl hooks/vigil.mjs skills/pr skills/blueprint skills/rule-review skills/claudzilla-report skills/claudzilla-compact skills/claudzilla-doctor skills/claudzilla-tour hooks/doctor.mjs; do
+for f in CLAUDE.md RTK.md rules themes/claudzilla.json hud agents/atlas.md agents/notary.md agents/taster.md hooks/claudzilla-update.sh hooks/cost-trace.mjs hooks/rules-guard.mjs hooks/experimental.mjs hooks/agent-name.mjs hooks/trace.mjs hooks/trace.pl hooks/vigil.mjs skills/pr skills/blueprint skills/workplan skills/rule-review skills/claudzilla-report skills/claudzilla-compact skills/claudzilla-doctor skills/claudzilla-tour hooks/doctor.mjs; do
   check "fresh: $f linked" [ "$(readlink "$H/.claude/$f")" = "$REPO/claude/$f" ]
 done
 H2=$(new_home); mkdir -p "$H2/.claude/skills/mine"; echo x > "$H2/.claude/skills/mine/SKILL.md"; run_install "$H2"
@@ -101,6 +101,10 @@ check "skills: pr linked beside own" [ "$(readlink "$H2/.claude/skills/pr")" = "
 HB=$(new_home); mkdir -p "$HB/.claude/skills/blueprint"; echo blueprint > "$HB/.claude/skills/blueprint/SKILL.md"; run_install "$HB"
 check "skills: own blueprint kept in backup" bash -c "grep -rqx blueprint '$HB/.claude/.claudzilla-backup'"
 check "skills: blueprint linked over own" [ "$(readlink "$HB/.claude/skills/blueprint")" = "$REPO/claude/skills/blueprint" ]
+HW=$(new_home); mkdir -p "$HW/.claude/skills/workplan"; echo workplan > "$HW/.claude/skills/workplan/SKILL.md"; run_install "$HW"
+check "skills: own workplan kept in backup" bash -c "grep -rqx workplan '$HW/.claude/.claudzilla-backup'"
+check "skills: workplan linked over own" [ "$(readlink "$HW/.claude/skills/workplan")" = "$REPO/claude/skills/workplan" ]
+check "skills: workplan files and rules" bash -c "W='$REPO/claude/skills/workplan'; for f in SKILL.md reviewer-prompt.md reference.md; do [ -f \"\$W/\$f\" ] || { echo missing \$f; exit 1; }; done; grep -qxF 'name: workplan' \"\$W/SKILL.md\" && grep -qF 'inline self-check' \"\$W/SKILL.md\" && grep -qF '**Project:**' \"\$W/SKILL.md\" && grep -qF 'Leave out the \`**Spec:**\` line' \"\$W/SKILL.md\""
 HA=$(new_home); mkdir -p "$HA/.claude/agents"; echo x > "$HA/.claude/agents/mine.md"; run_install "$HA"
 check_eq "agents: own agent kept" x "$(cat "$HA/.claude/agents/mine.md")"
 check "agents: atlas linked beside own" [ "$(readlink "$HA/.claude/agents/atlas.md")" = "$REPO/claude/agents/atlas.md" ]

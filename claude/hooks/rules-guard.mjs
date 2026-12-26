@@ -1429,6 +1429,7 @@ function onPreTool(d) {
   if (d.tool_name === "Skill") {
     // A permissions.deny entry can't name the skill to use instead.
     if (d.tool_input?.skill === "superpowers:brainstorming") deny("Use the blueprint skill instead of superpowers:brainstorming.");
+    if (d.tool_input?.skill === "superpowers:writing-plans") deny("Use the workplan skill instead of superpowers:writing-plans.");
     return;
   }
   if (!["Edit", "Write", "NotebookEdit"].includes(d.tool_name)) return;
