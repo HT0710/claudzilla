@@ -1336,6 +1336,7 @@ function checkBash(cmd, cwd, s) {
       at.cwd = resolve(at.cwd, home(t[1]));
       continue;
     }
+    cwd = at.cwd;
     if (t[0] === "git") {
       checkGit(t, cwd, cmd, s, hits, branches, stale);
       const { sub } = gitParse(t, cwd);
@@ -1406,7 +1407,8 @@ function onPreTool(d) {
   if (d.tool_name === "Bash") {
     const cmd = String(d.tool_input?.command ?? "");
     const was = s.checked, edited = s.edited;
-    if (!checkBash(cmd, d.cwd ?? process.cwd(), s)) s.edited = unchecked(s.edited, cmd);
+    if (checkBash(cmd, d.cwd ?? process.cwd(), s)) vig?.vigilDenied(d, stateDir());
+    else s.edited = unchecked(s.edited, cmd);
     if (s.checked !== was || s.edited !== edited) save(stateId(d), s);
     return;
   }

@@ -1948,12 +1948,12 @@ printf '{"type":"system","subtype":"compact_boundary","timestamp":"2026-11-06T03
 out=$(cd "$VK" && hook UserPromptSubmit prompt=next "transcript_path=$VKT")
 check_eq "compact: after a Stop, exactly one stamp line" 1 "$(grep -o 'After /compact' <<<"$out" | wc -l | tr -d ' ')"
 check "compact: snap gives sha7 and branch" has "$out" "After /compact: HEAD at your last reply was ${VKsha:0:7} on main."
-check "compact: timestamp adds the summary time" has "$out" "The summary was written at $(node -p 'const t = new Date("2026-11-06T03:09:17.471Z"); `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`')."
+check "compact: timestamp adds the summary time" has "$out" "The summary was written at $(node -p 'const t = new Date("2026-11-06T03:09:17.471Z"); `${t.toLocaleDateString("en", { month: "short", day: "numeric" })} ${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`')."
 : > "$VKT"; new_session; (cd "$VK" && hook UserPromptSubmit prompt=hi "transcript_path=$VKT" >/dev/null)
 printf '{"type":"system","subtype":"compact_boundary","timestamp":"2026-11-06T03:09:17.471Z"}\n' >> "$VKT"
 printf '{"type":"attachment","x":"%s"}\n' "$(head -c 200000 /dev/zero | tr '\0' x)" >> "$VKT"
 out=$(cd "$VK" && hook UserPromptSubmit prompt=next "transcript_path=$VKT")
-check "compact: summary time found past 200 KB of later rows" has "$out" "The summary was written at $(node -p 'const t = new Date("2026-11-06T03:09:17.471Z"); `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`')."
+check "compact: summary time found past 200 KB of later rows" has "$out" "The summary was written at $(node -p 'const t = new Date("2026-11-06T03:09:17.471Z"); `${t.toLocaleDateString("en", { month: "short", day: "numeric" })} ${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`')."
 : > "$VKT"; new_session; (cd "$VK" && hook UserPromptSubmit prompt=hi "transcript_path=$VKT" >/dev/null)
 printf '{"type":"system","subtype":"compact_boundary"}\n' >> "$VKT"
 out=$(cd "$VK" && hook UserPromptSubmit prompt=next "transcript_path=$VKT")
@@ -2223,7 +2223,7 @@ check_eq "cwd: the switch notes once across directories" 0 "$(grep -c 'Changed s
 t0=$(date +%s%N); vnp again >/dev/null; t1=$(date +%s%N)
 
 # --- vigil: block or remind before actions ---
-printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+printf '{"experimental":{"vigil":true},"rulesGuard":{"allowMain":true,"rules":{"commitSubject":"off","pushVerify":"off","prSkill":"off"}}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 VKT="$TMP/vk"; mkdir -p "$VKT/memory"; echo a > "$VKT/memory/a.md"; : > "$VKT/t.jsonl"
 vkmk() { VKO=$(mktemp -d "$REPOS/vko.XXXX"); git init -q --bare -b main "$VKO"; VK=$(repo); git -C "$VK" remote add origin "$VKO"; git -C "$VK" push -q origin main; git -C "$VK" fetch -q origin; VKX=$(mktemp -d "$REPOS/vkx.XXXX"); git clone -q "$VKO" "$VKX"; }
 vkp() { (cd "$VK" && hook UserPromptSubmit prompt="${1:-hi}" "transcript_path=$VKT/t.jsonl"); }
@@ -2732,7 +2732,7 @@ hook Stop last_assistant_message=hi "transcript_path=$WARN_T" > /dev/null
 check "bursar end: previous last estimate past the head window covers the ask check" lacks "$(state .flags)" "went on with"
 
 # --- vigil: Claude's own git commands do not change links ---
-printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+printf '{"experimental":{"vigil":true},"rulesGuard":{"allowMain":true,"rules":{"commitSubject":"off","pushVerify":"off","prSkill":"off"}}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 VL=$(repo); mkdir "$VL/sub"; ln -sfn "$VL" "$CLAUDE_CONFIG_DIR/vlink1"; ln -sfn "$VL/sub" "$CLAUDE_CONFIG_DIR/vlink2"
 vlp() { (cd "$VL" && hook PreToolUse tool_name=Bash "tool_input.command=${1:-echo hi}"); }
 new_session; (cd "$VL" && hook UserPromptSubmit prompt=hi >/dev/null)
@@ -2756,7 +2756,7 @@ printf '{"claudeAiOauth":{"accessToken":"x"}}' > "$VCD/.credentials.json"
 check "creds: a file with no ids still gives a stable digest" [ "$(vk "$(vfp fp "$VCR" "$VCD")" creds)" = "$(vk "$(vfp fp "$VCR" "$VCD")" creds)" ] && [ "$(vk "$(vfp fp "$VCR" "$VCD")" creds)" != absent ]
 
 # --- vigil: Claude's own deletes give no note; another actor's delete gives one line ---
-printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+printf '{"experimental":{"vigil":true},"rulesGuard":{"allowMain":true,"rules":{"commitSubject":"off","pushVerify":"off","prSkill":"off"}}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 VD2=$(repo); VDT="/tmp/vdel-$$"; mkdir -p "$VDT/sub"
 vdp() { (cd "$VD2" && hook PreToolUse tool_name=Bash "tool_input.command=${1:-echo hi}"); }
 vdpost() { (cd "$VD2" && hook PostToolUse tool_name=Bash "tool_input.command=$1" >/dev/null); }
@@ -2784,7 +2784,7 @@ check "delete: that one line says the file no longer exists" has "$out" "$VDT/z 
 rm -rf "$VDT" "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
 # --- vigil: link refresh follows HEAD of the repo the link points into ---
-printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+printf '{"experimental":{"vigil":true},"rulesGuard":{"allowMain":true,"rules":{"commitSubject":"off","pushVerify":"off","prSkill":"off"}}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 VL2=$(repo); ln -sfn "$VL2" "$CLAUDE_CONFIG_DIR/vlk1"
 vlq() { (cd "$VL2" && hook PreToolUse tool_name=Bash "tool_input.command=echo hi"); }
 new_session; (cd "$VL2" && hook UserPromptSubmit prompt=hi >/dev/null)
@@ -2861,7 +2861,7 @@ check_eq "stylus: off gives no note reminder" 0 "$(grep -c 'Stylus:' <<<"$(nvp)"
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
 # --- vigil: full-path git and gh ---
-printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+printf '{"experimental":{"vigil":true},"rulesGuard":{"allowMain":true,"rules":{"commitSubject":"off","pushVerify":"off","prSkill":"off"}}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 vkmk; new_session; vkp >/dev/null
 vgit "$VK" switch -qc topic
 check "full path: /usr/bin/git merge is denied after a foreign switch" denied "$(vkb "/usr/bin/git merge --ff-only origin/main")"
@@ -2874,7 +2874,7 @@ check_eq "wrapper: own env /usr/bin/git switch, then git merge is allowed" 0 "$(
 check_eq "full path: echo /usr/bin/git merge is not a git call" 0 "$(blocked "$(vkb "echo /usr/bin/git merge x")")"
 
 # --- vigil: log keys ---
-printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+printf '{"experimental":{"vigil":true},"rulesGuard":{"allowMain":true,"rules":{"commitSubject":"off","pushVerify":"off","prSkill":"off"}}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 vlk() { node --input-type=module -e 'import * as v from "'"$VIG"'"; const [m, k, d] = process.argv.slice(1); process.stdout.write(String(m === "log" ? v.logKeyOf(k, v.repoOf(d)) : m))' "$@"; }
 VR=$(repo); VW="$REPOS/wtl-$$"; vgit "$VR" worktree add -q -b wt1 "$VW"
 C=$(cd "$VR/.git" && pwd -P)
@@ -2887,7 +2887,7 @@ check "logkey: HEAD keys stay per worktree" [ "$(vlk log "head:$VR" "$VR")" != "
 check_eq "logkey: a link key has no log form" null "$(vlk log "link:x" "$VR")"
 
 # --- vigil: action log module ---
-printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+printf '{"experimental":{"vigil":true},"rulesGuard":{"allowMain":true,"rules":{"commitSubject":"off","pushVerify":"off","prSkill":"off"}}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 # va <js> [args]: run js with the module as `a`, node:fs as `fs`, a fresh log folder as `dir` and the args as `x`
 va() { node --input-type=module -e 'import * as a from "'"$REPO"'/claude/hooks/actions.mjs"; import * as fs from "node:fs";
 const [dir, ...x] = process.argv.slice(1), NOW = Date.UTC(2026, 0, 2, 12), DAY = 864e5, f = (t = NOW) => `${dir}/actions-${a.day(t)}.jsonl`;
@@ -2917,7 +2917,7 @@ check "prune: the first prompt removes a 9-day-old action file" [ ! -e "$old" ]
 
 # --- vigil: action log, git and messages ---
 rm -f "$STATE"/actions-*
-printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+printf '{"experimental":{"vigil":true},"rulesGuard":{"allowMain":true,"rules":{"commitSubject":"off","pushVerify":"off","prSkill":"off"}}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 VKT="$TMP/vigil-log.jsonl"; : > "$VKT"
 own() { cat "$STATE"/actions-*.jsonl 2>/dev/null | grep "\"sid\":\"$SID\"" || true; }
@@ -2958,6 +2958,12 @@ for i in $(seq 1 22); do vkid PreToolUse "c$i" "git commit -qm x"; done
 check_eq "only the newest 20 call entries are kept" "$(seq -f 'c%g' 3 22 | paste -sd, -)" "$(vkcalls)"
 vkmk; new_session; vkp >/dev/null; vgit "$VK" switch -qc away; vkid PreToolUse d1 "git commit -qm no"
 check_eq "a denied call keeps no entry" "" "$(vkcalls)"
+vkmk; new_session; vkp >/dev/null; vkid PreToolUse d2 "git commit -qm 'x https://claude.ai/code/session_1'"
+check_eq "a call a guard rule denied keeps no entry" "" "$(vkcalls)"
+vkmk; new_session; vkp >/dev/null
+node -e 'const f=process.argv[1],fs=require("fs"),j=JSON.parse(fs.readFileSync(f));for(const v of Object.values(j.snap))v.seen-=2*864e5;fs.writeFileSync(f,JSON.stringify(j))' "$STATE/vigil-$SID.json"
+vgit "$VK" switch -qc other-day
+check "a change last seen on another day shows the date" has "$(vkp)" "last saw it at $(node -p 'new Date(Date.now()-2*864e5).toLocaleDateString("en",{month:"short",day:"numeric"})') "
 # a background call returns before git moves anything, so its change lands after PostToolUse
 vkbg() { vkid PreToolUse "$1" "$2"; (cd "$VK" && hook PostToolUse tool_name=Bash "tool_use_id=$1" "tool_input.command=$2" tool_input.run_in_background=true "transcript_path=$VKT" >/dev/null); }
 vkstop() { (cd "$VK" && hook Stop last_assistant_message=hi "transcript_path=$VKT" >/dev/null); }
@@ -3035,7 +3041,7 @@ check_eq "vigil off: no action file" 0 "$(ls "$STATE"/actions-* 2>/dev/null | wc
 
 # --- vigil: names on git notes and blocks ---
 rm -f "$STATE"/actions-*
-printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+printf '{"experimental":{"vigil":true},"rulesGuard":{"allowMain":true,"rules":{"commitSubject":"off","pushVerify":"off","prSkill":"off"}}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 VKT="$TMP/vigil-names.jsonl"; : > "$VKT"
 # vkas <dir> <cmd>: a whole Bash call, hooks included, run from dir
@@ -3081,7 +3087,7 @@ rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json" "$STATE"/actions-*
 
 # --- vigil: action log, memory and notes ---
 rm -f "$STATE"/actions-*
-printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+printf '{"experimental":{"vigil":true},"rulesGuard":{"allowMain":true,"rules":{"commitSubject":"off","pushVerify":"off","prSkill":"off"}}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 # the memory folder is a symlink, so log keys and lookups must both use the real path
 VKT="$TMP/vkm"; mkdir -p "$VKT/real-memory"; ln -s real-memory "$VKT/memory"; echo a > "$VKT/memory/a.md"; echo b > "$VKT/memory/b.md"; : > "$VKT/t.jsonl"
@@ -3118,7 +3124,7 @@ rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json" "$STATE"/actions-*
 
 # --- vigil: pull request keys ---
 rm -f "$STATE"/actions-*
-printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+printf '{"experimental":{"vigil":true},"rulesGuard":{"allowMain":true,"rules":{"commitSubject":"off","pushVerify":"off","prSkill":"off"}}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 VKT="$TMP/vkpr"; mkdir -p "$VKT/memory"; : > "$VKT/t.jsonl"
 vprepo() { local r; r=$(repo); git -C "$r" remote add origin "${1:-https://github.com/Ht0710/Itsm.git}"; echo "$r"; }
 prp() { (cd "$1" && hook UserPromptSubmit prompt=hi "transcript_path=$VKT/t.jsonl"); }
@@ -3231,7 +3237,7 @@ rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json" "$STATE"/actions-*
 
 # --- vigil: ticket and cloud writes ---
 rm -f "$STATE"/actions-*
-printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+printf '{"experimental":{"vigil":true},"rulesGuard":{"allowMain":true,"rules":{"commitSubject":"off","pushVerify":"off","prSkill":"off"}}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 VKT="$TMP/vktc"; mkdir -p "$VKT/memory"; : > "$VKT/t.jsonl"
 own() { cat "$STATE"/actions-*.jsonl 2>/dev/null | grep "\"sid\":\"$SID\"" || true; }
 TCR=$(repo)
@@ -3324,7 +3330,7 @@ check_eq "background: and records no read" 0 "$(vs "(x.reads||[]).filter(r=>/^(p
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json" "$STATE"/actions-*
 
 # --- vigil: no repeat lines for logs and own files, link lines joined, hidden lines come back ---
-printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+printf '{"experimental":{"vigil":true},"rulesGuard":{"allowMain":true,"rules":{"commitSubject":"off","pushVerify":"off","prSkill":"off"}}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
 VQ=$(repo); VQD="$TMP/vq"; mkdir -p "$VQD"
 vqpre() { (cd "$VQ" && hook PreToolUse tool_name=Bash "tool_input.command=${1:-echo hi}"); }
 vqpost() { (cd "$VQ" && hook PostToolUse tool_name=Bash "tool_input.command=$1" >/dev/null); }
