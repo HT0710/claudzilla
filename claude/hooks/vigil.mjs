@@ -189,7 +189,11 @@ function fillNewRepos(s, fp, now) {
 }
 
 const NOTE_CAP = 5;
-const hhmm = (ms) => { const t = new Date(ms); return `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`; };
+// The local time, with its date when that is not today.
+const hhmm = (ms) => {
+  const t = new Date(ms), day = t.toDateString() === new Date().toDateString() ? "" : `${t.toLocaleDateString("en", { month: "short", day: "numeric" })} `;
+  return `${day}${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`;
+};
 
 // Current value of a read-record key; a gone file, peer, path or process is absent.
 function readNow(key) {
@@ -928,6 +932,11 @@ export function vigilPreTool(d, dir) {
   // A lock timeout never blocks.
   if (!ok) { delete res.deny; res.notes = noteList; }
   return res;
+}
+
+// A guard rule denied the call after vigilPreTool stored it, and no PostToolUse will drop it.
+export function vigilDenied(d, dir) {
+  update(dir, d.session_id, (s) => { delete s.calls?.[d.tool_use_id ?? ""]; return s; });
 }
 
 // failed: a PostToolUseFailure event; it refreshes what the command touched but records no reads.
