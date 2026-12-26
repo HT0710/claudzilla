@@ -31,6 +31,8 @@ function markList(m: string, pre: string | undefined, word: string, cell: string
   let out = MARK + e + (pre ?? '') + `${word} ${cell}` + MARK
   let at = 0
   for (const n of s.matchAll(MORE)) {
+    // "After Fix 1, 2 files changed": after a singular, a comma lists only on the way to an "and".
+    if (!word.endsWith('s') && !s.slice(n.index).includes(' and ')) break
     const digits = n.index! + n[0].length - n[1]!.length
     const to = Math.min(digits + n[1]!.length + 1, s.length)
     out += s.slice(at, digits - 1) + MARK + e + s.slice(digits - 1, to) + MARK
@@ -75,7 +77,7 @@ export const linkRefs = (text: string, href: (ref: Ref) => string | undefined): 
     })
     .join('')
 
-// The tables of `text`, each named by the nearest `##` or `###` heading above it.
+// The tables of `text`, each named by the nearest heading above it; one that is no `##` or `###` names none.
 export function tablesOf(text: string): RefTable[] {
   const tables: RefTable[] = []
   let fence = ''
@@ -94,9 +96,9 @@ export function tablesOf(text: string): RefTable[] {
       continue
     }
     if (fence) continue
-    if (/^#{2,3}\s/.test(line)) {
+    if (/^#{1,6}\s/.test(line)) {
       name = line.replace(/\*/g, '').match(HEADING)?.[1]?.replace(/\s+/g, ' ') ?? ''
-      heading = line.replace(/\*/g, '').replace(/^#{2,3}\s+/, '').trim()
+      heading = line.replace(/\*/g, '').replace(/^#{1,6}\s+/, '').trim()
       table = undefined
       second = false
       continue
