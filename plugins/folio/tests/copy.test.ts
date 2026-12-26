@@ -170,3 +170,19 @@ test('/folio-copy says why when the copy is refused', async ($, on) => {
   await runCopy($)
   expect(seen.toasts).toEqual(['folio: copy failed (no clipboard)'])
 })
+
+test('a bullet inside a card stays, as it is code', () => {
+  forgetLines()
+  expect(cleanSelection('│ • item\n│ ╭─ txt ───╮\n│ │ • keep   │\n│ │   ◦ too  │\n│ ╰─────────╯')).toBe('- item\n• keep\n  ◦ too')
+})
+
+test("a ref's peek marker is not copied, and its wrapped row still joins", () => {
+  forgetLines()
+  expect(cleanSelection('see ▸ Finding 2, ▾ 1B and Fixes 1, ▸ 2')).toBe('see Finding 2, 1B and Fixes 1, 2')
+  expect(cleanSelection('go ▸ next')).toBe('go ▸ next')
+  setLines('r1', [{ text: 'see ▸ Finding 2 and', end: 'wrap' }, { text: 'more' }])
+  expect(cleanSelection('see ▾ Finding 2 and\nmore')).toBe('see Finding 2 and more')
+  setLines('r1', [{ text: 'see Fixes 1,', end: 'wrap' }, { text: '▸ 2 and more' }])
+  expect(cleanSelection('│ see Fixes 1,\n│ ▸ 2 and more')).toBe('see Fixes 1, 2 and more')
+  forgetLines()
+})
