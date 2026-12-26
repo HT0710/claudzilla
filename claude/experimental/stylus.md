@@ -20,7 +20,7 @@ Claude keeps short-term notes for the current task. An index of them loads at se
 
 **Update when** a fact changed, landed in a file or was wrong.
 
-**Delete when** the task is done and nothing in it is open: in the same turn, without asking, `mv` that one file to `.trash/` under the same dated name. Never `rm`.
+**Delete when** the main job is done; an unmerged PR is not. Move leftovers to the backlog, the job's ticket or memory. Then, in the same turn, without asking, `mv` that one file to `.trash/` under the same dated name. Never `rm`. A leftover could not be moved, or waits on a person and is not optional or on hold: keep the note, cut to it.
 
 **Shared notes:** read a note before acting on its topic. Keep another session's note until its task ends or the user asks. A spec beats a note; fix the note.
 

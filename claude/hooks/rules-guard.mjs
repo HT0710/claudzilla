@@ -715,7 +715,7 @@ function onPrompt(d) {
     lines.push(`Side panel: before this reply's next tool call, ping \`${INTENT_TOOL}\` {"now": n}, n the 1-based step you are working on; full report only if the reading or steps changed.`);
   // The session-start rule alone gave 0 notes in 29 sessions; this line at reply time gave 6/6 in a replay.
   if (!machine && isOn("stylus"))
-    lines.push("Stylus: this reply leaves a waiting ask, a pick, a caveat or a measurement the user must not miss → write or update the task's note in the notes folder the index names (Write tool) before the final reply. Task done and nothing in its note still open → move the note to .trash/ in this turn, without asking, and say so.");
+    lines.push("Stylus: this reply leaves a waiting ask, a pick, a caveat or a measurement the user must not miss → write or update the task's note in the notes folder the index names (Write tool) before the final reply. Main job done, any PR merged → move each leftover in its note (optional, on hold, a later re-check) to the backlog, the job's ticket or memory, then move the note to .trash/ in this turn, without asking, and say so. Main job done but a leftover waits on a person and is not optional or on hold → keep the note, cut to that item.");
   // A file path is no command, but a nested skill, `/apps/web:deploy`, is.
   const typed = p.match(/^\/([^\s\/]+|[^\s:]+:[A-Za-z][\w:-]*)(?:\s|$)/);
   if (typed) s.skills.push(typed[1]);
