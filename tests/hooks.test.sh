@@ -2737,10 +2737,10 @@ vlp "git commit -m own" >/dev/null
 vgit "$VL" commit -q --allow-empty -m own
 (cd "$VL" && hook PostToolUse tool_name=Bash "tool_input.command=git commit -m own" >/dev/null)
 out=$(vlp)
-check_eq "link: own commit in the linked repo gives no link note" 0 "$(grep -c 'link vlink' <<<"$out")"
+check_eq "link: own commit in the linked repo gives no link note" 0 "$(grep -c 'vlink' <<<"$out")"
 vgit "$VL" commit -q --allow-empty -m foreign
 out=$(vlp)
-check "link: a commit by another actor still gives the link note" has "$out" "link vlink1 changed"
+check "link: a commit by another actor still gives the link note" has "$out" "changed (vlink1, vlink2)"
 rm -f "$CLAUDE_CONFIG_DIR/vlink1" "$CLAUDE_CONFIG_DIR/vlink2" "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
 # --- vigil: sign-in fingerprint ignores token refreshes ---
@@ -3319,6 +3319,44 @@ done
 check_eq "background: an unfinished call writes no line" "" "$(own)"
 check_eq "background: and records no read" 0 "$(vs "(x.reads||[]).filter(r=>/^(pr|ticket|cloud):/.test(r.key)).length")"
 rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json" "$STATE"/actions-*
+
+# --- vigil: no repeat lines for logs and own files, link lines joined, hidden lines come back ---
+printf '{"experimental":{"vigil":true}}' > "$CLAUDE_CONFIG_DIR/claudzilla.json"
+VQ=$(repo); VQD="$TMP/vq"; mkdir -p "$VQD"
+vqpre() { (cd "$VQ" && hook PreToolUse tool_name=Bash "tool_input.command=${1:-echo hi}"); }
+vqpost() { (cd "$VQ" && hook PostToolUse tool_name=Bash "tool_input.command=$1" >/dev/null); }
+vqnew() { new_session; (cd "$VQ" && hook UserPromptSubmit prompt=hi >/dev/null); for f in "$@"; do echo a > "$VQD/$f"; vqpost "cat $VQD/$f"; done; }
+vqlines() { grep -o 'Changed since' <<<"$1" | wc -l | tr -d ' '; }
+vqnew 1.txt 2.txt 3.txt 4.txt 5.txt 6.txt 7.txt
+for i in 1 2 3 4 5 6 7; do echo bb >> "$VQD/$i.txt"; done
+vqpre >/dev/null; vqpost "cat $VQD/1.txt"; out=$(vqpre)
+check_eq "hidden: the next call shows the 2 lines the cap hid" "2 0" "$(vqlines "$out") $(grep -c '… *and' <<<"$out")"
+vqnew e1 e2 e3 e4 e5 e6 e7
+for i in 1 2 3 4 5 6 7; do (cd "$VQ" && hook PreToolUse tool_name=Edit "tool_input.file_path=$VQD/e$i" >/dev/null); vqpost "cat $VQD/e$i"; done
+for i in 1 2 3 4 5 6 7; do echo bb >> "$VQD/e$i"; done
+vqpre >/dev/null; vqpost "echo hi"
+check_eq "hidden: a change to an edited file past the cap is not taken as our own" 2 "$(vqlines "$(vqpre)")"
+check_eq "hidden: and the call after that is quiet" 0 "$(vqlines "$(vqpre)")"
+vqnew run.log x.txt; echo bb >> "$VQD/run.log"
+check_eq "log: a changed .log file gives no line" 0 "$(vqlines "$(vqpre)")"
+vqnew own.txt; vqpre "sed -i s/a/b/ $VQD/own.txt" >/dev/null; echo bb >> "$VQD/own.txt"; vqpost "sort -o $VQD/own.txt $VQD/own.txt"
+check_eq "own file: a command that names the file it changes gives no line" 0 "$(vqlines "$(vqpre)")"
+echo cc >> "$VQD/own.txt"
+check "own file: a later change by someone else still gives a line" has "$(vqpre)" "own.txt changed"
+vqnew ed.txt; (cd "$VQ" && hook PreToolUse tool_name=Edit "tool_input.file_path=$VQD/ed.txt" >/dev/null); vqpost "cat $VQD/ed.txt"
+vqpre "make fmt" >/dev/null; echo bb >> "$VQD/ed.txt"; vqpost "make fmt"
+check_eq "own file: a formatter run on a file this chat edited gives no line" 0 "$(vqlines "$(vqpre)")"
+vqnew mv.txt; vqpre "mv $VQD/mv.txt $VQD/mv2.txt" >/dev/null; mv "$VQD/mv.txt" "$VQD/mv2.txt"; vqpost "mv $VQD/mv.txt $VQD/mv2.txt"
+check_eq "own file: an own mv gives no line" 0 "$(vqlines "$(vqpre)")"
+vqnew other.txt; vqpre "make fmt" >/dev/null; echo bb >> "$VQD/other.txt"; vqpost "make fmt"
+check "own file: a file the command does not name still gives a line" has "$(vqpre)" "other.txt changed"
+ln -sfn "$VQ" "$CLAUDE_CONFIG_DIR/vqa"; ln -sfn "$VQ" "$CLAUDE_CONFIG_DIR/vqb"
+vqnew; vgit "$VQ" commit -q --allow-empty -m foreign; out=$(vqpre)
+check "link: links into one repository share a line" has "$out" "2 links into $(basename "$VQ") changed (vqa, vqb)"
+check_eq "link: and get no line each" 0 "$(grep -c 'link vq' <<<"$out")"
+rm -f "$CLAUDE_CONFIG_DIR/vqa" "$CLAUDE_CONFIG_DIR/vqb"
+
+rm -f "$CLAUDE_CONFIG_DIR/claudzilla.json"
 
 check "vigil.md: start text did not grow" [ "$(wc -c < "$REPO/claude/experimental/vigil.md")" -le 1121 ]
 

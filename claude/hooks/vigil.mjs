@@ -253,7 +253,7 @@ const namer = (d, recs, fp, snap, repos, dirs) => (k, sinceMs) => namedBy(recs, 
 
 const firstSeenOf = (snap, now) => Math.min(now, ...Object.values(snap ?? {}).map((e) => e.seen).filter(Number.isFinite));
 
-// Which keys differ from what Claude last saw, as note lines. The caller stores `noted`.
+// Which keys differ from what Claude last saw, as note lines. Only a shown line marks its keys as told. The caller stores `noted`.
 export function changes(s, fp, now, room = NOTE_CAP, who = () => null, extra = []) {
   const snap = s.snap ?? {}, noted = { ...s.noted }, differ = new Map();
   for (const k of new Set([...Object.keys(fp), ...Object.keys(snap)])) {
@@ -267,8 +267,8 @@ export function changes(s, fp, now, room = NOTE_CAP, who = () => null, extra = [
   }
   for (const k of Object.keys(noted)) if (!differ.has(k)) delete noted[k];
   const fresh = [...differ].filter(([k, d]) => noted[k] !== d.cur);
-  const lines = [], mem = [], nts = [];
-  const add = (seen, fact, rec) => lines.push(`Changed since you last saw it at ${hhmm(seen)}: ${fact}${rec ? `, ${byText(rec, false)}` : ""}.`);
+  const lines = [], mem = [], nts = [], links = {};
+  const add = (seen, fact, rec, keys) => lines.push({ text: `Changed since you last saw it at ${hhmm(seen)}: ${fact}${rec ? `, ${byText(rec, false)}` : ""}.`, keys, told: () => { for (const k of keys) noted[k] = differ.get(k).cur; } });
   const firstSeen = firstSeenOf(snap, now);
   for (const [k, d] of fresh) {
     const [kind, ...rest] = k.split(":"), id = rest.join(":");
@@ -278,9 +278,13 @@ export function changes(s, fp, now, room = NOTE_CAP, who = () => null, extra = [
       fact = d.cur === ABSENT ? `${folder}: repo is gone` : d.was === ABSENT ? `${folder}: repo is back`
         : b === null ? `${folder}: branch is now detached`
         : a === null || a !== b ? `${folder}: branch changed from ${a ?? "detached"} to ${b}` : `${folder}: ${b} has new commits`;
-    } else if (kind === "memory") { mem.push([id, d.seen]); noted[k] = d.cur; continue; }
-    else if (kind === "note") { nts.push([id, d.seen]); noted[k] = d.cur; continue; }
-    else if (kind === "link") fact = `link ${id} changed`;
+    } else if (kind === "memory") { mem.push([id, d.seen]); continue; }
+    else if (kind === "note") { nts.push([id, d.seen]); continue; }
+    else if (kind === "link") {
+      const v = d.cur === ABSENT ? d.was : d.cur, top = repoOf(v.slice(0, v.indexOf("|")))?.top ?? id;
+      (links[top] ??= []).push([id, d.seen]);
+      continue;
+    }
     else if (kind === "config") fact = `${id} changed`;
     else if (k === "creds") fact = "the sign-in changed";
     else if (k === "engine") { if (d.was !== ABSENT && d.cur !== ABSENT) fact = `the engine version changed from ${d.was} to ${d.cur}`; }
@@ -288,20 +292,24 @@ export function changes(s, fp, now, room = NOTE_CAP, who = () => null, extra = [
     else if (kind === "peer") fact = `peer ${id} changed its session`;
     else if (kind === "tmp") fact = differ.has(`file:${id}`) ? null : `${id} no longer exists`;
     else if (kind === "pid") fact = `process ${id} is gone`;
-    noted[k] = d.cur;
-    if (fact) add(d.seen ?? firstSeen, fact, who(k, d.seen ?? firstSeen));
+    if (fact) add(d.seen ?? firstSeen, fact, who(k, d.seen ?? firstSeen), [k]);
+    else noted[k] = d.cur;
   }
-  const addFiles = (kind, list, noun) => {
+  const addFiles = (kind, list, what) => {
     if (!list.length) return;
     const since = Math.min(...list.map(([, t]) => t ?? firstSeen));
     const [rec] = list.map(([f]) => who(`${kind}:${f}`, since)).filter(Boolean).sort((a, b) => b.t - a.t);
-    add(since, `${list.length} ${noun}${list.length > 1 ? "s" : ""} changed (${list.map(([f]) => f).join(", ")})`, rec);
+    add(since, what(list.length, list.map(([f]) => f).join(", ")), rec, list.map(([f]) => `${kind}:${f}`));
   };
-  addFiles("memory", mem, "memory file");
-  addFiles("note", nts, "note");
+  const count = (noun) => (n, names) => `${n} ${noun}${n > 1 ? "s" : ""} changed (${names})`;
+  for (const [top, list] of Object.entries(links)) addFiles("link", list, (n, names) => (n > 1 ? `${n} links into ${basename(top)} changed (${names})` : `link ${names} changed`));
+  addFiles("memory", mem, count("memory file"));
+  addFiles("note", nts, count("note"));
   lines.push(...extra);
-  const notes = lines.length > room ? [...lines.slice(0, room), `…and ${lines.length - room} more`] : lines;
-  return { notes, noted };
+  const shown = lines.slice(0, room), notes = shown.map((l) => l.text), untold = lines.slice(room).flatMap((l) => l.keys ?? []);
+  for (const l of shown) l.told();
+  if (lines.length > room) notes.push(`…and ${lines.length - room} more`);
+  return { notes, noted, untold };
 }
 
 export function vigilPrompt(d, { reply, machine, dir }) {
@@ -368,8 +376,7 @@ function logNotes(s) {
   for (const [k, f] of Object.entries(s.foreign ?? {})) {
     const read = s.reads?.find((r) => r.key === k);
     if (!read || s.logNoted?.[k] === f.t) continue;
-    lines.push(`Changed since you last saw it at ${hhmm(read.at)}: ${factLabel(k)} ${VERB[f.kind]}, ${byText(f, true)}.`);
-    s.logNoted = { ...s.logNoted, [k]: f.t };
+    lines.push({ text: `Changed since you last saw it at ${hhmm(read.at)}: ${factLabel(k)} ${VERB[f.kind]}, ${byText(f, true)}.`, told: () => { s.logNoted = { ...s.logNoted, [k]: f.t }; } });
   }
   return lines;
 }
@@ -387,7 +394,7 @@ function noteChanges(d, dir, room, recs) {
     readLog(s, dir, d.session_id, now);
     const r = changes(s, fp, now, room, namer(d, recs, fp, s.snap, repos, ctx), logNotes(s));
     notes = r.notes;
-    return { ...s, noted: r.noted };
+    return { ...s, noted: r.noted, untold: r.untold };
   });
   return notes;
 }
@@ -578,7 +585,7 @@ function note(s, key, now, v) {
   delete s.logNoted?.[key];
 }
 
-function recordBash(s, cmd, cwd, memDir, noteDir, now, branch, running) {
+function recordBash(s, cmd, cwd, memDir, noteDir, now, branch, running, sid) {
   const { gitParse, home } = deps;
   for (const { t, cwd: cur, lost } of segments(cmd, cwd)) {
     const a = t.slice(1), words = a.filter((w) => !w.startsWith("-"));
@@ -594,6 +601,8 @@ function recordBash(s, cmd, cwd, memDir, noteDir, now, branch, running) {
     }
     if (FILE_READERS.has(t[0])) for (const w of words) {
       const p = resolve(cur, home(w));
+      // Logs and this session's own output files grow all the time.
+      if (p.endsWith(".log") || p.includes(sid)) continue;
       try {
         if (statSync(p).isFile() && !(memDir && fileIn(memDir, p, ".md")) && !(noteDir && (fileIn(noteDir, p, ".md") || fileIn(noteDir, p, ".txt")))) note(s, `file:${p}`, now, stamp(p, { size: true }));
       } catch { /* not a file */ }
@@ -617,6 +626,18 @@ function recordBash(s, cmd, cwd, memDir, noteDir, now, branch, running) {
       s.repos = [...(s.repos ?? []).filter((r) => r.top !== repo.top), repo];
       if (GIT_READS.has(sub) && ga.some((w) => /(^|[^\w])origin\//.test(w))) note(s, `origin:${repo.top}`, now);
     }
+  }
+}
+
+// A read file that changed while our own command ran is our change, when the command names it or this chat edited it.
+// shortcut: another session's write to that file during the same call is missed; compare the action log if that shows up.
+function acceptOwnFiles(s, cmd, now) {
+  for (const r of [...s.reads ?? []]) {
+    const p = r.key.slice(5);
+    if (!r.key.startsWith("file:") || s.untold?.includes(r.key) || !(cmd.includes(basename(p)) || s.wrote?.includes(p))) continue;
+    const v = stamp(p, { size: true });
+    if (v === ABSENT) s.reads = s.reads.filter((x) => x.key !== r.key && x.key !== `tmp:${p}`);
+    else if (v !== r.v) Object.assign(r, { v, at: now });
   }
 }
 
@@ -870,7 +891,7 @@ export function vigilPreTool(d, dir) {
     // Logged before the file changes, so a failed call still leaves a line.
     if (f) writeLog(d, dir, "memory", [`memory:${f}`]);
     if (nf) writeLog(d, dir, "note", [`note:${nf}`]);
-    update(dir, d.session_id, (s) => ({ ...s, ...((f || nf) && { pending: { ...s.pending, ...(f && { [f]: true }), ...(nf && { [`note:${nf}`]: true }) } }), reads: (s.reads ?? []).filter((r) => r.key !== key) }));
+    update(dir, d.session_id, (s) => ({ ...s, ...((f || nf) && { pending: { ...s.pending, ...(f && { [f]: true }), ...(nf && { [`note:${nf}`]: true }) } }), wrote: [...(s.wrote ?? []).filter((x) => x !== resolve(p)), resolve(p)].slice(-100), reads: (s.reads ?? []).filter((r) => r.key !== key) }));
   }
   const noteList = noteChanges(d, dir, undefined, recs), notes = [...noteList], res = { notes };
   const cwd = d.cwd ?? process.cwd(), branch = cwdBranch(cwd);
@@ -907,8 +928,9 @@ export function vigilPostTool(d, dir, failed = false) {
     // The command resolves from where it started: cwd here can be where its own cd left it.
     const id = d.tool_use_id ?? "", { before, branch, cwd = d.cwd ?? process.cwd() } = s.calls?.[id] ?? {};
     delete s.calls?.[id];
-    if (!failed && d.tool_name === "Bash") recordBash(s, String(d.tool_input?.command ?? ""), cwd, ctx.memDir, ctx.noteDir, now, branch, running);
+    if (!failed && d.tool_name === "Bash") recordBash(s, String(d.tool_input?.command ?? ""), cwd, ctx.memDir, ctx.noteDir, now, branch, running, d.session_id);
     else if (!failed && d.tool_name === "ListAgents") recordPeers(s, d.tool_response, d.session_id, now);
+    if (d.tool_name === "Bash" && !running) acceptOwnFiles(s, String(d.tool_input?.command ?? ""), now);
     if (d.tool_name === "SendMessage") writeLog(d, dir, "message", []);
     const entries = stateChanges(d.tool_name, d.tool_input, cwd, ctx.memDir, branch);
     const memKeys = entries.filter((e) => e.kind === "memory").map((e) => `memory:${e.file}`);
