@@ -697,11 +697,12 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
                     })(shown.steps.map((step, i) => {
                       const all = agentRows[i] ?? []
                       // Past 3, the earlier ones fold into a count under the step and the 2 newest show, so a fan-out
-                      // does not push later steps out of view. A done step folds them all: its work is behind it.
+                      // does not push later steps out of view. A done step folds all but those still running.
                       const done = step.status === 'completed'
-                      const folds = done ? all.length > 0 : all.length > 3
-                      const rows = folds && open !== i ? (done ? [] : all.slice(-2)) : all
-                      const hidden = all.slice(0, all.length - rows.length)
+                      const kept = done ? all.filter(row => WORKING.includes(row.status)) : all.length > 3 ? all.slice(-2) : all
+                      const folds = kept.length < all.length
+                      const rows = open === i ? all : kept
+                      const hidden = all.filter(row => !rows.includes(row))
                       // A named row's description starts 2 columns past the longest name shown; an unnamed row draws none.
                       const nameCol = Math.max(0, ...rows.flatMap(row => (row.name ? [row.name.length] : [])))
                       // A row that is a Button inverts only its text under the pointer: padded, the whole row does, as the lit row.
@@ -748,7 +749,7 @@ export async function draw($: EngineInterface, ctx: OverviewCtx): Promise<TabDra
                       return [
                         { key: stepKey, left: stepLine, word: STEP_WORD[step.status], mark: shade(MARK_SHADE[step.status]) },
                         folds && (hidden.length ? toggle(`o:more:${i}`, foldLabel, i, rows.length ? '  ├ ' : '  └ ') : toggle('o:less', '… less', -1)),
-                        ...rows.map((row, j) => agentLine(row, j === rows.length - 1 ? '  └ ' : '  ├ ', hidden.length + j)),
+                        ...rows.map((row, j) => agentLine(row, j === rows.length - 1 ? '  └ ' : '  ├ ', all.indexOf(row))),
                       ].filter(Boolean) as StepLine[]
                     }))}
                   </Box>
