@@ -9,10 +9,9 @@ Claude keeps short-term notes for the current task. An index of them loads at se
 **Layout:** scannable in seconds, with any Markdown that fits. 2 to 4 short `##` groups, such as Status, Waiting on, Decided, Facts. Same fields across items: a table, at most 5 columns and 60 characters a row, no mostly empty column. Open steps: `- [ ]` boxes with who and when. Order matters: a numbered list. A warning or the user's words: a `>` quote. Commands, output or a flow sketch: a code block. **Bold** the key word. Otherwise short bullets, never a paragraph in one. Evidence is a link or id, not its story. Link files as `[name](/full/path)`.
 
 **Write when** a fact must outlive the context and has no other home (replaces CLAUDE.md's "Never write one unasked"):
-- the user must know it: a risk, caveat or pick made. Write it even when the chat holds it.
-- an ask waits on the user and the work leaves this session.
+- the user must know it: a risk, caveat, waiting ask or pick made. Write it even when the chat holds it.
 - a decision is not yet in a file.
-- the work waits on something other than the user's answer. Say what to do when it lands.
+- the work waits on something. Say what to do when it lands.
 - it is costly to get again, like a measurement.
 - another session needs it.
 - the user says "note that".
