@@ -219,12 +219,22 @@ test('trash: a card opens its note read-only, with restore in place of mention a
   expect(await ui.find({ key: 'notes:untrash' })).toBeDefined()
   expect(await ui.find({ key: 'notes:menu' })).toBeUndefined()
   expect(await ui.find({ key: 'notes:mention' })).toBeUndefined()
-  await ui.press({ key: 'notes:text' })
+  await ui.press({ key: 'notes:trashed-text' })
   await ui.redraw()
   expect(await keyMatching(ui, /^notes:field:\d+$/)).toBeUndefined()
   await ui.press({ key: 'notes:back' })
   await ui.redraw()
   expect(await ui.find({ key: 'notes:card:20261220-211218 old.txt' })).toBeDefined()
+})
+
+// The engine keeps the focus ring by a Button's place, so back holds the same place in both views.
+test('trash: back is the second button in a trashed note, as in the list', async ($, on) => {
+  const ui = await openTrashList($, on)
+  const keys = async () => (await ui.findAll({ type: 'Button' })).map((b: any) => b.key ?? b.props.key)
+  expect((await keys()).indexOf('notes:back')).toBe(1)
+  await ui.press({ key: 'notes:card:20261220-211218 old.txt' })
+  await ui.redraw()
+  expect((await keys()).indexOf('notes:back')).toBe(1)
 })
 
 test('trash: restore moves the note back under its name and opens it', async ($, on) => {

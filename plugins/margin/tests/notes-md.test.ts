@@ -201,7 +201,7 @@ const trashed = async ($: Args[0], on: Args[1], text: string) => {
 test('md note: a trashed .md note draws its rows and stays read-only', async ($, on) => {
   const ui = await trashed($, on, '**bold**')
   expect(await rowOf(ui)).toBe(' bold')
-  await press(ui, 'notes:text')
+  await press(ui, 'notes:trashed-text')
   expect(await fieldKey(ui)).toBeUndefined()
 })
 

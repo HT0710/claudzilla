@@ -385,6 +385,10 @@ async function restoreTrashed($: EngineInterface, path: string): Promise<void> {
   if (!read) return await leaveTrash($)
   st.cards = undefined
   showNote($, st, to, read)
+  // The ring stays on the pressed restore's place, which holds another button here.
+  await redrawPane($)
+  await $.ui.open({ ...paneBase, ...(escapeSent.value && { closeOnEscape: true as const }), focus: true }).catch(() => undefined)
+  await $.ui.focus({ requestId: 'margin', key: 'notes:text' }).catch(() => undefined)
 }
 
 export async function deleteNow($: EngineInterface, ctx: TabCtx): Promise<void> {
@@ -944,6 +948,12 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
             </Box>
           )}
         </Box>
+        {/* The engine keeps the focus by place: with no title button, this keeps back second, as in the list. */}
+        {readOnly && (
+          <Button plain key="notes:slot" onPress={() => undefined}>
+            <Text></Text>
+          </Button>
+        )}
         <Box position="absolute" top={0} left={0}>
           <Button plain key="notes:back" onPress={() => void goCards($)}>
             <Text color="claude">{` ${backGlyph} `}</Text>
@@ -1005,7 +1015,8 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
           <Box key="notes:text-box" marginLeft={-PAD} flexDirection="column">
             <Button
               plain
-              key="notes:text"
+              // Its own key in Trash: a restore's focus must land in the next view, where the text has another place.
+              key={st.trash ? 'notes:trashed-text' : 'notes:text'}
               label={bare ? 'edit note' : undefined}
               onPress={async () => {
                 // The live state: a press can land on a view drawn before the delete was noticed.
