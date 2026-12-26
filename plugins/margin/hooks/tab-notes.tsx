@@ -331,6 +331,8 @@ export async function newDraft($: EngineInterface): Promise<void> {
   Object.assign(st, { view: 'note', path: undefined, stamp: undefined, text: '', editing: true, focusSeen: false, off: false, textTop: 0, typed: undefined, deleted: false, naming: undefined })
   st.remount++
   $.ui.invalidate('ui.render')
+  await $.ui.open({ ...paneBase, ...(escapeSent.value && { closeOnEscape: true as const }), focus: true }).catch(() => undefined)
+  await $.ui.focus({ requestId: 'margin', key: `notes:field:${st.remount}` }).catch(() => undefined)
 }
 
 export async function askDelete($: EngineInterface, ctx: TabCtx, row: NoteRow, from: 'note' | 'card'): Promise<void> {

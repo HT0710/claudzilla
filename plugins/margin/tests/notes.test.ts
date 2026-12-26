@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { HUD, ICON, PAD, TABLE_LINE } from '../hooks/kit'
 import { RAIL_COLUMNS } from '../hooks/register'
-import { cardWindow, cutLine, goCards, resetNotes, submit, wrapCells } from '../hooks/tab-notes'
+import { cardWindow, cutLine, goCards, newDraft, resetNotes, submit, wrapCells } from '../hooks/tab-notes'
 import { escapeSent, resetSeeds } from '../hooks/tab-file'
 import { resetLinks } from '../hooks/note-link'
 import { clock, disk, hold, keyMatching, lines, lists, props, realPaths, runs, store, textOf, tree, waitFor, open } from './explorer-helpers'
@@ -2293,6 +2293,15 @@ for (const [title, text, moves] of [
     resetNotes()
     expect(focused).toEqual([...moves])
   })
+
+test('+ new takes the keys for the empty field', async () => {
+  resetNotes()
+  const takes: string[] = []
+  // A stub `$`, because Claude Code 2.1.346 shows test hooks no `ui.focus` from a plugin.
+  await newDraft({ ui: { open: async (a: { focus?: boolean }) => void (a.focus && takes.push('open')), focus: async (a: { key: string }) => void takes.push(a.key), invalidate: () => undefined } } as any)
+  resetNotes()
+  expect(takes).toEqual(['open', 'notes:field:1'])
+})
 
 test('a press on the text draws the field with focus', async ($, on) => {
   const ui = await notesPane($, on, 'one', props)
