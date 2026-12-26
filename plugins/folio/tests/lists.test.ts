@@ -94,3 +94,8 @@ test('CRLF lines and tab indents read as list lines', () => {
 test('alt+q unmarks an empty item', () => {
   expect(unmark('  •')).toBe('  -')
 })
+
+test('a hard line break inside an item stays a break', () => {
+  expect(parseList('- one  \n  two\n- three\\\n  four').map(i => i.text)).toEqual(['one  \ntwo', 'three  \nfour'])
+  expect(parseList('- a\\\\\n  b').map(i => i.text)).toEqual(['a\\\\ b'])
+})
