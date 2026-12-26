@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 import { stamp } from '../hooks/prompt'
 import { DEFAULTS } from '../hooks/palette'
@@ -1686,4 +1686,28 @@ test('an old command row scrolled into view opens no turn', async ($, on) => {
   await tfSettle()
   await tfPress(one.line, 'turn-ri1', note)
   expect(await tfBlank(note)).toBe(true)
+})
+
+test('after a resume away and back, a fold counts no section rows a whole reply replaced', async ($, on) => {
+  tfEngine(on, false)
+  on('clock.every', () => ({ value: undefined }))
+  on('session.end', () => ({ sessionId: 's1' }))
+  mock.store(on)
+  await sxSetup($, on, undefined, true, 0, () => ({ value: undefined }))
+  await tfCard($, 'req_c9card')
+  const text = 'lead\n\n## A\n\nbody\n\n## B\n\nmore'
+  const shown = (of: number) => ({ text, isFirstOfReply: true, onScreen: { first: 0, last: of - 1, of } })
+  const reply = await tfMount($, 'AssistantMessage', sxId('A'), shown(2))
+  await tfSettle()
+  const id = `${sxId('A').slice(0, 24)}-s1`
+  const section = await tfMount($, 'Placed', `row-${id}`, { plugin: 'folio', id, onScreen: { first: 0, last: 4, of: 5 } })
+  const line = await mountTurn($, 'turn-c9', {}, TF_VIEW)
+  await tfSettle()
+  for (const ui of [reply, section, line]) await ui.unmount()
+  await $.session.end({ reason: 'resume' } as any)
+  const back = await tfMount($, 'AssistantMessage', sxId('A'), shown(9))
+  const again = await mountTurn($, 'turn-c9', {}, TF_VIEW)
+  await tfSettle()
+  await tfPress(again, 'turn-c9', back)
+  expect(await tfTexts(again)).toContain('9')
 })

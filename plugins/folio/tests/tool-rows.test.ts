@@ -5,8 +5,8 @@ import { cells, stamp } from '../hooks/prompt'
 import { agentLabel, cutPath, durationText, writeTargets } from '../hooks/register'
 import {
   DETAILED_FILE, DONE, GAP, OWN, VIEW, agentDone, bash, bashFs, block, breakRow, breakRows, call, click, colored,
-  configured, drawn, endBash, finishRow, finished, group, groupOf, groups, head, launched, leafText, litLabels,
-  liveBash, mainSteps, mountGroup, mountRow, native, nativePrompt, npmTest, off, patch, prompt, rail, reads, said,
+  configured, drawn, endBash, engineTurn, finishRow, finished, group, groupOf, groups, head, launched, leafText, litLabels,
+  liveBash, mainSteps, mountGroup, mountRow, mountTurn, native, nativePrompt, npmTest, off, patch, prompt, rail, reads, said,
   sentRow, setRows, shellNotice, start, startRows, textOf, transcript, treeOf, twoReads, useRow,
   sxSettle,
 } from './folio-helpers'
@@ -2281,6 +2281,7 @@ test('simple: a lone running SendMessage names its recipient', async ($, on) => 
 
 test('simple: a running margin intent call draws no work line', async ($, on) => {
   native(on)
+  engineTurn(on)
   await setRows($, on, 'simple')
   const ui = await mountRow($, 'mcp__margin__intent', undefined, { isRunning: true, input: {} }, '/p/a.txt', 'i1')
   expect(await ui.find({ type: 'Text', text: /^Calling/ })).toBeUndefined()
@@ -3863,4 +3864,25 @@ test('a group led by a hidden tool between two edits joins their run', async ($,
   await mountGroup($, 'c1', [hiddenCall(), call('r1', 'Read', { file_path: '/p/a.txt' })])
   await mountRow($, 'Edit', patch('+c'), {}, '/p/b.txt', 'e2')
   expect(await textOf(first, 'e1')).toBe('◼ Edited (2 files) · Read (1 file)  +2')
+})
+
+test('simple: an old run scrolled into view while a turn runs draws no work line', async ($, on) => {
+  native(on)
+  on('session.end', () => ({ sessionId: 's1' }))
+  const at = '1970-01-01T00:00:00.000Z'
+  transcript(on, '/t/old.jsonl', [
+    { type: 'user', uuid: 'req_oldcard', timestamp: at, origin: { kind: 'human' }, message: { content: 'ask' } },
+    { type: 'assistant', uuid: 'req_oldtools', timestamp: at, message: { content: ['o1', 'o2'].map(id => ({ type: 'tool_use', id, name: 'Edit', input: {} })) } },
+    { type: 'system', subtype: 'turn_duration', uuid: 'turn-old', timestamp: at, durationMs: 3000 },
+  ])
+  const step = mainSteps($, on)
+  // A turn line reads the transcript.
+  await mountTurn($, 'turn-old', {})
+  await sxSettle()
+  await step()
+  const old = await mountRow($, 'Edit', patch('+a'), {}, '/p/a.txt', 'o1')
+  await mountRow($, 'Edit', patch('+b'), {}, '/p/b.txt', 'o2')
+  await sxSettle()
+  await old.redraw()
+  expect(await textOf(old, 'o1')).toBe('◼ Used 2 tools  +2')
 })
