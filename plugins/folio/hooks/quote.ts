@@ -23,8 +23,11 @@ export function forgetLines(): void {
   records.clear()
 }
 
+// The marker folio draws before a ref that opens a peek card.
+const unpeek = (s: string) => s.replace(/[▸▾] (?=[A-Z][a-z]+ [1-9]|[1-9]\d?[A-Z]\b)|(?<=^ *|(?:,|\band) )[▸▾] (?=[1-9]\d?\b)/g, '')
+
 // The reply bullet and a list marker are drawn apart from the recorded text.
-const key = (s: string) => s.trim().replace(/^● /, '').replace(/^(?:[-*+]|\d+[.)]|[a-z]+[.)]|[☐☑])\s+/, '')
+const key = (s: string) => unpeek(s.trim()).replace(/^● /, '').replace(/^(?:[-*+]|\d+[.)]|[a-z]+[.)]|[☐☑])\s+/, '')
 
 /** The selection without folio's rail and card borders. */
 export function cleanSelection(text: string): string {
@@ -37,7 +40,9 @@ export function cleanSelection(text: string): string {
     const at = pair ? [start, line.length - pair.length + start].find(n => n > 0 && /^│ [→ ] │/.test(line.slice(n))) : undefined
     // Spaces for the middle sides keep the columns.
     const row = at ? `${line.slice(0, at)}  ${line[at + 2]}  ${line.slice(at + 5)}` : line
-    return [unmark(row.replace(/ *│$/, '').replace(/ ╌{3,} \d+ lines?$/, '').replace(LEFT, '$1').trimEnd())]
+    const text = row.replace(/ *│$/, '').replace(/ ╌{3,} \d+ lines?$/, '').replace(LEFT, '$1').trimEnd()
+    // A card's row has a right side, or the rail and its left side when the drag cut that off; its text is code.
+    return [/│$|^│ │/.test(row) ? text : unpeek(unmark(text))]
   })
   const indent = rows.reduce((least, row) => (row ? Math.min(least, row.search(/[^ ]/)) : least), Infinity)
   const lines = rows.map(row => row.slice(indent))
