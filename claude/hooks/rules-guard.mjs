@@ -1175,7 +1175,8 @@ function ghMerge(t, cwd, text) {
   const a = ghWords(t);
   if (a[0] === "pr") return a[1] === "merge" ? t : null;
   if (a[0] !== "api") return null;
-  if (a.includes("graphql")) return /\bmergePullRequest\b/.test(`${a.join(" ")} ${queryFile(a, cwd, text)}`) ? mergeWords() : null;
+  // No leading \b: in a $'…' query a word can follow a literal `\n`.
+  if (a.includes("graphql")) return /mutation\b[\s\S]*mergePullRequest\b/.test(`${a.join(" ")} ${queryFile(a, cwd, text)}`) ? mergeWords() : null;
   const m = a.map((x) => MERGE_PATH.exec(x)).find(Boolean);
   if (!m || apiMethod(a) !== "PUT") return null;
   return mergeWords(m[2], /^\{owner\}\/\{repo\}$/.test(m[1]) ? undefined : m[1]);
@@ -1323,13 +1324,16 @@ function checkBash(cmd, cwd, s) {
   const globFlag = zshGlobFlag(cmd);
   if (globFlag) hitter(loadConfig(cwd).cfg, hits)("quoteGlob", WHY.quoteGlob.replace(/Escape it:.*/, `Escape it: ${globFlag.replace(/[*?]/g, "\\$&")}`));
   let stale = false, ghN = 0;
-  const moved = {};
+  const moved = {}, dirs = { "": { cwd, lost: false } };
+  // A subshell starts where its parent is and leaves the parent where it was.
+  const dirOf = (scope) => (dirs[scope] ??= { ...dirOf(scope.slice(0, scope.lastIndexOf("/"))) });
   for (const t of expand(cmd)) {
+    const at = dirOf(t.scope);
     // popd and a bare or rotating pushd land in a folder the command doesn't name.
-    if (t[0] === "popd" || (t[0] === "pushd" && !/^[^+-]/.test(t[1] ?? ""))) { moved.lost = true; continue; }
+    if (t[0] === "popd" || (t[0] === "pushd" && !/^[^+-]/.test(t[1] ?? ""))) { at.lost = true; continue; }
     if ((t[0] === "cd" || t[0] === "pushd") && t[1]) {
-      moved.lost = t[1] === "-" || /[$`]/.test(t[1]) || (moved.lost && !isAbsolute(home(t[1])));
-      cwd = resolve(cwd, home(t[1]));
+      at.lost = t[1] === "-" || /[$`]/.test(t[1]) || (at.lost && !isAbsolute(home(t[1])));
+      at.cwd = resolve(at.cwd, home(t[1]));
       continue;
     }
     if (t[0] === "git") {
@@ -1344,7 +1348,7 @@ function checkBash(cmd, cwd, s) {
       else if (rp) { hitter(loadConfig(rp.dir).cfg, hits)("pushVerify", !verified(s) && WHY.pushVerify); moved.push = true; }
       else if (ghWords(t).slice(0, 2).join(" ") === "pr checkout") moved.branch = true;
       const merge = !pr && ghMerge(t, cwd, cmd);
-      if (merge) { mergeChecks(merge, cwd, hits, cmd, moved); releaseSync(cwd, hits); }
+      if (merge) { mergeChecks(merge, cwd, hits, cmd, { ...moved, lost: at.lost }); releaseSync(cwd, hits); }
       writingHit(cwd, hits, ghBody(t, cmd, cwd, ghN), s);
       if (isGhWrite(t)) ghN++;
     }

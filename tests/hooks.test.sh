@@ -1616,12 +1616,14 @@ for c in 'cd $REPO && gh pr merge 5' 'cd "$(cat d)" && gh pr merge 5' 'cd `cat d
   check "merge checks: unreadable cd is denied: $c" denied "$(ghc "$(ck pass)" "$c")"
 done
 mkdir -p sub
-for c in 'cd sub && gh pr merge 5' '(cd sub && gh pr merge 5)' 'pushd sub && gh pr merge 5' "cd \$REPO && cd $W && gh pr merge 5"; do
+for c in 'cd sub && gh pr merge 5' '(cd sub && gh pr merge 5)' 'pushd sub && gh pr merge 5' "cd \$REPO && cd $W && gh pr merge 5" \
+  '(cd $REPO && make) && gh pr merge 5' '(cd nope; ls); gh pr merge 5' '(popd); gh pr merge 5'; do
   check "merge checks: readable cd is quiet: $c" silent ghc "$(ck pass)" "$c"
 done
 for c in 'rtk gh pr merge 5' 'rtk -v gh pr merge 5' 'rtk proxy gh pr merge 5' 'sudo rtk gh pr merge 5' \
   'gh api -X PUT repos/o/r/pulls/5/merge' 'gh api repos/o/r/pulls/5/merge --method=PUT -f merge_method=rebase' \
-  "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'"; do
+  "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'" \
+  "gh api graphql -f query=\$'\\nmutation {\\nmergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'"; do
   check "merge checks: a reworded merge is denied: $c" denied "$(ghc "$(ck fail)" "$c")"
 done
 check "merge checks: a push through rtk counts" has "$(ghc "$(ck pass)" 'rtk git push && gh pr merge 5')" "can't tell"
@@ -1630,7 +1632,8 @@ check_eq "merge checks: the API path asks about that PR" 'pr checks 5 -R o/r --j
 : > "$TMP/gh.log"; ghc "$(ck pass)" 'gh api -X PUT repos/{owner}/{repo}/pulls/5/merge' >/dev/null
 check_eq "merge checks: API placeholders mean this repo" 'pr checks 5 --json name,bucket' "$(cat "$TMP/gh.log")"
 check "merge checks: an API merge after a push is unclear" has "$(ghc "$(ck pass)" 'git push && gh api -X PUT repos/o/r/pulls/5/merge')" "can't tell"
-for c in 'gh api repos/o/r/pulls/5/merge' "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {pullRequestId: \"x\"}) { clientMutationId } }'" 'rtk gain' 'rtk' 'rtk read gh pr merge 5'; do
+for c in 'gh api repos/o/r/pulls/5/merge' "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {pullRequestId: \"x\"}) { clientMutationId } }'" 'rtk gain' 'rtk' 'rtk read gh pr merge 5' \
+  "gh api graphql -f query='query { search(query: \"mergePullRequest\", type: ISSUE, first: 1) { issueCount } }'"; do
   check "merge checks: not a merge: $c" silent ghc "$(ck fail)" "$c"
 done
 mm() { GH_CHECKS=$1 hook PreToolUse tool_name=mcp__github__merge_pull_request "${@:2}"; }
