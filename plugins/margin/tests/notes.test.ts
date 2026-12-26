@@ -2272,6 +2272,15 @@ test('a press on the text takes the keys without a forced closeOnEscape', async 
   expect(takes[0].closeOnEscape).toBeUndefined()
 })
 
+test('a press on the text in a pane that has the keys still takes them for the field', async ($, on) => {
+  const takes = recordTakes(on)
+  const ui = await notesPane($, on, 'one', { ...props, isFocused: true })
+  await editField(ui)
+  await waitFor(() => takes.length > 0)
+  // The open stands for the ring move right after it, which Claude Code 2.1.346 hides from test hooks.
+  expect(takes).toContain('open')
+})
+
 test('a press on the text draws the field with focus', async ($, on) => {
   const ui = await notesPane($, on, 'one', props)
   await editField(ui)

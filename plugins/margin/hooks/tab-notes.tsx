@@ -1026,7 +1026,6 @@ export async function draw($: EngineInterface, ctx: TabCtx): Promise<TabDraw> {
                 st.focusSeen = false
                 st.remount++
                 $.ui.invalidate('ui.render')
-                if (ctx.props.isFocused) return
                 await $.ui.open({ ...paneBase, ...(escapeSent.value && { closeOnEscape: true as const }), focus: true }).catch(() => undefined)
                 await $.ui.focus({ requestId: 'margin', key: `notes:field:${st.remount}` }).catch(() => undefined)
               }}
