@@ -2,8 +2,39 @@ import type { EngineInterface } from 'claude-code'
 
 import { cells, tidy } from './prompt'
 
-// The engine's own logo: each row's start, its body over the eyes' colour, and its end.
-export const LOGO = [[' ▐', '▛███▛█', ''], ['▝▜', '█████', '█▀'], [' ▝▝   ▝▝', '', '']] as const
+// claudzilla's logo in pixels, as in .github/assets/logo.svg: b body, d shade, h horns, k eyes and mouth, w teeth.
+export const LOGO = [
+  '.......hh............',
+  '....hh.hh.hh.........',
+  '...bbbbbbbbbb........',
+  '..bbbbbbbbbbbb.......',
+  '..bbkbbbbbbkbb......b',
+  '..bbkbbbbbbkbb.....hb',
+  'bbbbbbbbbbbbbbbb...bb',
+  'bbbbbbbbbbbbbbbb..hbb',
+  '..bbbkwkkwkbbb....bb.',
+  '..bbbbbbbbbbbb..hbbb.',
+  '..bbbbbbbbbbbbbbbbb..',
+  '..ddddddddddddbbbb...',
+  '..ddddddddddddddd....',
+  '...d.d....d.d........',
+  '...d.d....d.d........',
+]
+
+type Run = { text: string; ink: string; back: string }
+
+/** Two pixel rows as one terminal line: `ink` and `back` are pixel letters, `.` for none. */
+export function logoRuns(top: string, low = ''): Run[] {
+  const runs: Run[] = []
+  for (let x = 0; x < top.length; x++) {
+    const a = top[x]!, b = low[x] ?? '.'
+    const [text, ink, back] = a === b ? [a === '.' ? ' ' : '█', a, '.'] : a === '.' ? ['▄', b, '.'] : ['▀', a, b]
+    const last = runs.at(-1)
+    if (last && last.text[0] === text && last.ink === ink && last.back === back) last.text += text
+    else runs.push({ text, ink, back })
+  }
+  return runs
+}
 
 export type Ask = { text: string; at: number }
 export type Start = { version: string; ask?: Ask }

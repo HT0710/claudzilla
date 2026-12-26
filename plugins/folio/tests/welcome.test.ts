@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { ago, lastAsk } from '../hooks/welcome'
+import { ago, lastAsk, LOGO, logoRuns } from '../hooks/welcome'
 
 const row = (display: string, project = '/p', sessionId = 'old', timestamp = 1000) => JSON.stringify({ display, pastedContents: {}, timestamp, project, sessionId })
 
@@ -28,6 +28,12 @@ test('an ask that starts with a path is not a command', () => {
 
 test('an age counts in its largest unit', () => {
   expect([0, 59_999, 600_000, 2 * 3_600_000 + 1, 3 * 86_400_000].map(ago)).toEqual(['just now', 'just now', '10m ago', '2h ago', '3d ago'])
+})
+
+test('two pixel rows make one line, and pixels that draw alike join into one run', () => {
+  expect(logoRuns('.bbk', 'hbdb')).toEqual([{ text: '▄', ink: 'h', back: '.' }, { text: '█', ink: 'b', back: '.' }, { text: '▀', ink: 'b', back: 'd' }, { text: '▀', ink: 'k', back: 'b' }])
+  expect(logoRuns('b..')).toEqual([{ text: '▀', ink: 'b', back: '.' }, { text: '  ', ink: '.', back: '.' }])
+  expect(new Set(LOGO.map(r => r.length))).toEqual(new Set([21]))
 })
 
 const props = { version: '2.1.347', model: 'Opus 5.5 with xhigh effort', plan: 'Claude Pro', cwd: '~/p', agent: null, isLive: true }
@@ -59,7 +65,7 @@ test('the start card names both versions, the model, the plan and the last ask h
   expect((await ui.find({ type: 'Text', text: /^Claude Code$/ }))?.props.bold).toBe(true)
   expect(await ui.find({ type: 'Text', text: 'Opus 5.5 xhigh · Claude Pro' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'last here, 10m ago: "fix the expiry check"' })).toBeDefined()
-  expect((await ui.find({ type: 'Text', text: /▐▛███▛█/ }))?.props.color).toBe('claude')
+  expect((await ui.find({ type: 'Text', text: /^▀{12}$/ }))?.props).toMatchObject({ color: 'claude', backgroundColor: 'promptBorder' })
 })
 
 test('with no ask or version to show, the card keeps the folder and the name', async ($, on) => {
@@ -119,4 +125,17 @@ test('hideLastAsk true holds when the card draws before session.start', async ($
   await new Promise(r => setTimeout(r, 50))
   expect(await ui.find({ type: 'Text', text: /last here/ })).toBeUndefined()
   expect(w.reads).not.toContain('/cfg/history.jsonl')
+})
+
+test('the card takes back the blank lines around it in the fullscreen layout only', async ($, on) => {
+  machine(on, '')
+  await $.session.start(start)
+  const margins = async (isFullscreen: boolean, isLive = true) => {
+    const ui = await $.ui.mount({ plugin: 'folio', surface: 'terminal', component: 'Welcome', requestId: `w:${isFullscreen}:${isLive}`, props: { ...props, isLive }, viewport: { columns: 100, rows: 20, isFullscreen } })
+    const box = await ui.find({ type: 'Box', text: /claudzilla/ })
+    return [box?.props.marginTop, box?.props.marginBottom]
+  }
+  expect(await margins(true)).toEqual([-1, -1])
+  expect(await margins(false)).toEqual([0, 0])
+  expect(await margins(true, false)).toEqual([0, 0])
 })

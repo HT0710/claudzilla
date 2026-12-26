@@ -19,7 +19,7 @@ import { cutTables, isRule, rowKey, sectionIdOf, tableGrid, type Cut } from './t
 import { alignNumeric, isWide, padTable } from './table'
 import { tracer } from './trace'
 import { traceIo } from './trace-io'
-import { ago, LOGO, readStart, type Start } from './welcome'
+import { ago, LOGO, logoRuns, readStart, type Start } from './welcome'
 
 let LIT = DEFAULTS.shared.lit
 let FAINT = DEFAULTS.shared.faint
@@ -33,6 +33,7 @@ let MEMORY = DEFAULTS.shared.memory
 let NOTE = DEFAULTS.shared.note
 const PAD = 1
 let SKILL = DEFAULTS.hud.skill
+let HORN = DEFAULTS.hud.rampHot
 
 type State = 'running' | 'working' | 'remote' | 'done' | 'failed' | 'stopped' | 'interrupted'
 const stateColour = (state: State) => ({ running: 'claude', working: 'claude', remote: 'claude', done: 'success', failed: 'error', stopped: 'inactive', interrupted: 'inactive' })[state]
@@ -1827,6 +1828,7 @@ export const register: Register = on => {
     MEMORY = shared.memory
     NOTE = shared.note
     SKILL = hud.skill
+    HORN = hud.rampHot
     DIVIDER = shared.tableLine
     isConfigRead = true
     const read = await readFolioConfig($, e.cwd)
@@ -1963,12 +1965,16 @@ export const register: Register = on => {
     const { version, model, plan, cwd, agent, isLive } = e.props
     // An empty folder is one the engine hides, so what was typed there stays hidden too.
     const ask = isLive && cwd ? started.ask : undefined
+    // One line back on each side: 2 below covers the logo with a startup notice. Outside the fullscreen layout, moving up cuts the horns.
+    const live = isLive && e.viewport?.isFullscreen
+    // The face keeps its own colours in every theme, since it sits on the body, not on the terminal's background.
+    const inks: Record<string, string> = { b: 'claude', d: 'promptBorder', h: HORN, k: '#0f1c28', w: '#ffffff' }
     return (
-      <Box>
-        <Box flexDirection="column" flexShrink={0} width={11}>
-          {LOGO.map(([head, body, tail]) => (
-            <Text color="claude">{head}<Text color="claude" backgroundColor="#000000">{body}</Text>{tail}</Text>
-          ))}
+      <Box alignItems="center" marginTop={live ? -1 : 0} marginBottom={live ? -1 : 0}>
+        <Box flexDirection="column" flexShrink={0} width={23}>
+          {LOGO.flatMap((top, y) => (y % 2 ? [] : [
+            <Text>{logoRuns(top, LOGO[y + 1]).map(r => <Text color={inks[r.ink]} backgroundColor={inks[r.back]}>{r.text}</Text>)}</Text>,
+          ]))}
         </Box>
         <Box flexDirection="column" flexShrink={1}>
           <Text wrap="truncate-end">
