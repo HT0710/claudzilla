@@ -104,7 +104,7 @@ export async function saveNow($: EngineInterface, typed?: string): Promise<void>
 }
 
 // The engine drops a redrawn value equal to the last one it had, so a new key remounts the field.
-async function submit($: EngineInterface, v: string, from: number): Promise<void> {
+export async function submit($: EngineInterface, v: string, from: number): Promise<void> {
   const st = state
   if (from !== st.remount) return
   if (wasCleared(st, v)) return putBack($, st)
@@ -112,6 +112,8 @@ async function submit($: EngineInterface, v: string, from: number): Promise<void
   if (v !== '') (st.editing = false, st.focusSeen = false)
   st.remount++
   $.ui.invalidate('ui.render')
+  // The engine keeps the ring by place, which a hidden menu button holds in the text view.
+  if (v !== '') void $.ui.focus({ requestId: 'margin', key: 'notes:text' }).catch(() => undefined)
   await save($, st, v)
 }
 

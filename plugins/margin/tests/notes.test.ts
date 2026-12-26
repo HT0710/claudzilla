@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { HUD, ICON, PAD, TABLE_LINE } from '../hooks/kit'
 import { RAIL_COLUMNS } from '../hooks/register'
-import { cardWindow, cutLine, goCards, resetNotes, wrapCells } from '../hooks/tab-notes'
+import { cardWindow, cutLine, goCards, resetNotes, submit, wrapCells } from '../hooks/tab-notes'
 import { escapeSent, resetSeeds } from '../hooks/tab-file'
 import { resetLinks } from '../hooks/note-link'
 import { clock, disk, hold, keyMatching, lines, lists, props, realPaths, runs, store, textOf, tree, waitFor, open } from './explorer-helpers'
@@ -2280,6 +2280,19 @@ test('a press on the text in a pane that has the keys still takes them for the f
   // The open stands for the ring move right after it, which Claude Code 2.1.346 hides from test hooks.
   expect(takes).toContain('open')
 })
+
+for (const [title, text, moves] of [
+  ['Enter in the field moves the ring back onto the text', 'one', ['notes:text']],
+  ['Enter in an empty field leaves the ring in it', '', []],
+] as const)
+  test(title, async () => {
+    resetNotes()
+    const focused: string[] = []
+    // A stub `$`, because Claude Code 2.1.346 shows test hooks no `ui.focus` from a plugin.
+    await submit({ ui: { focus: async (a: { key: string }) => void focused.push(a.key), invalidate: () => undefined, toast: () => undefined } } as any, text, 0)
+    resetNotes()
+    expect(focused).toEqual([...moves])
+  })
 
 test('a press on the text draws the field with focus', async ($, on) => {
   const ui = await notesPane($, on, 'one', props)
