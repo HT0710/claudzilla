@@ -1779,3 +1779,16 @@ test('paths: a multi-line command shows the line that matches', () => {
   expect(sec).toContain('- `claude plugin test plugins/folio`')
   expect(sec).not.toContain('cd /x')
 })
+
+const OLD_NOTE = "# Handoff from aaaaaaaa-1\n\n## Chain\n\n- 1 aaaaaaaa (root): old goal\n\n## How to dig\n\nx\n\n## User's ask\n\nold ask\n\n"
+
+test('chain: an older note quoted in the compact summary does not win', () => {
+  const quoting = earlier(E1, E2).replace('## Chain', `${OLD_NOTE}## Chain`)
+  for (const input of [{ firstPrompt: quoting }, { firstPrompt: `${quoting}\n\n## User's ask\n\ngo` }, { firstPrompt: '@/cfg/claudzilla-handoff/bbbbbbbb-2.md', earlierNote: quoting }])
+    expect(chainOf(chainNote({ ...input, overview: { topics: [], summary: 'g' } }))).toContain(`${E1}\n${E2}\n- 3 wwwwwwww: g`)
+})
+
+test("chain: an older note pasted in the user's ask does not win", () => {
+  const n = chainNote({ firstPrompt: `${earlier(E1, E2)}\n\n## User's ask\n\nfix this:\n\n${OLD_NOTE}`, overview: { topics: [], summary: 'g' } })
+  expect(chainOf(n)).toContain(`${E1}\n${E2}\n- 3 wwwwwwww: g`)
+})

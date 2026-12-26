@@ -238,6 +238,13 @@ function sectionOf(text: string, heading: string): string[] {
   return lines.slice(at + 1, end < 0 ? undefined : end)
 }
 
+// A note's own chain entries. Its compact summary or ask can quote another note's; its own ends with the session in its header.
+function ownChain(note: string): string[] {
+  const id = /^# Handoff from (\S{8})/.exec(note)?.[1]
+  const all = note.split('\n## Chain\n').slice(1).map(s => s.split('\n## ')[0]!.split('\n').filter(l => /^- \d+ /.test(l)))
+  return all.find(c => id && c.at(-1)?.split(' ')[2]?.startsWith(id)) ?? all[0] ?? []
+}
+
 // The note's chain of earlier sessions, ending with this one; a session that did not start from a handoff is its root,
 // so the next session's name number and Overview line come from here.
 function chainEntries(input: HandoffInput, wants: string | undefined, lastPrompt: string | undefined): string {
@@ -247,7 +254,7 @@ function chainEntries(input: HandoffInput, wants: string | undefined, lastPrompt
   const one = (t: string) => t.replace(/\s+/g, ' ').trim()
   const entry = (n: number, id: string, goal?: string, path?: string, root?: boolean) => `- ${n} ${id.slice(0, 8)}${root ? ' (root)' : ''}${goal ? `: ${goal}` : ''}${path ? ` · ${path}` : ''}`
   const lines: string[] = []
-  let entries = sectionOf(src ?? '', 'Chain').filter(l => /^- \d+ /.test(l))
+  let entries = ownChain(src ?? '')
   if (link && src === undefined) {
     lines.push('Earlier links lost.')
     entries = [entry(1, link[1], undefined, undefined, true)]
